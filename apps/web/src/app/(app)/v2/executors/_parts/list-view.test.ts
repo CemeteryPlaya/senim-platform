@@ -60,9 +60,9 @@ describe("вид списка мастеров", () => {
     expect(view.empty).toBeNull();
   });
 
-  it("без отзывов, без уровня, без оконченных сделок; иллюстрация сида — не фото", () => {
+  it("без отзывов, без уровня, без оконченных сделок", () => {
     const view = executorsListView(
-      { items: [item({ segment: null, reviewsCount: 0, ratingAvg: 0, stats: { deals: 2, ended: 0, successful: 0, successRate: null }, cover: { src: "/demo/portfolio/x.svg", alt: "x" } })], total: 1 },
+      { items: [item({ segment: null, reviewsCount: 0, ratingAvg: 0, stats: { deals: 2, ended: 0, successful: 0, successRate: null }, cover: null })], total: 1 },
       { page: 1, requestId: null },
       null,
     );

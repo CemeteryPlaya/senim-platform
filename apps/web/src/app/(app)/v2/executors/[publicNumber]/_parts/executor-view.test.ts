@@ -194,8 +194,7 @@ describe("executorView: лучшие работы", () => {
     ]);
   });
 
-  it("иллюстрация сида — не фото мастера; нет витрины — пусто (раздел скрыт)", () => {
-    expect(executorView(page({ highlights: [card({ photo: { src: "/demo/portfolio/a.svg", alt: "a" } })] })).highlights[0]).not.toHaveProperty("photo");
+  it("нет витрины — пусто (раздел скрыт)", () => {
     expect(executorView(page()).highlights).toEqual([]);
   });
 });
@@ -262,11 +261,10 @@ describe("executorView: сделки на площадке", () => {
 });
 
 describe("executorView: работы вне площадки и действие", () => {
-  const seed = { id: "f1", src: "/demo/portfolio/a.svg", alt: "a" };
   const real = { id: "f2", src: "/files/abc", alt: "Кухня" };
 
-  it("карточка: место, цена в тиынах; пометки «вне площадки» и типа нет (их держат заголовки); только загруженные фото", () => {
-    const [w] = executorView(page({ offPlatform: [work({ photos: [seed, real] })] })).offPlatform.works;
+  it("карточка: место, цена в тиынах; пометки «вне площадки» и типа нет (их держат заголовки); фото с адресом", () => {
+    const [w] = executorView(page({ offPlatform: [work({ photos: [real] })] })).offPlatform.works;
     expect(w).toMatchObject({
       id: "w1",
       title: "Светлая кухня",
@@ -275,7 +273,7 @@ describe("executorView: работы вне площадки и действие
       photo: { src: "/files/abc", alt: "Кухня" },
     });
     expect(w).not.toHaveProperty("byline");
-    expect(executorView(page({ offPlatform: [work({ photos: [seed] })] })).offPlatform.works[0]).not.toHaveProperty("photo");
+    expect(executorView(page({ offPlatform: [work({ photos: [] })] })).offPlatform.works[0]).not.toHaveProperty("photo");
   });
 
   it("карточки неинтерактивны: адреса нет; цена null — поля нет", () => {
@@ -283,10 +281,10 @@ describe("executorView: работы вне площадки и действие
     expect(executorView(page({ offPlatform: [work({ priceFrom: null })] })).offPlatform.works[0]).not.toHaveProperty("priceFrom");
   });
 
-  it("галерея: обложки работ первыми, потом остальные снимки; иллюстрации сида не попадают", () => {
+  it("галерея: обложки работ первыми, потом остальные снимки", () => {
     const more = { id: "f3", src: "/files/def", alt: "Вид сбоку" };
     const other = { id: "f4", src: "/files/ghi", alt: "Шкаф" };
-    const { gallery } = executorView(page({ offPlatform: [work({ id: "a", photos: [seed, real, more] }), work({ id: "b", title: "Шкаф", photos: [other] })] })).offPlatform;
+    const { gallery } = executorView(page({ offPlatform: [work({ id: "a", photos: [real, more] }), work({ id: "b", title: "Шкаф", photos: [other] })] })).offPlatform;
     expect(gallery.map((p) => p.src)).toEqual(["/files/abc", "/files/ghi", "/files/def"]);
     expect(gallery[0]).toEqual({ src: "/files/abc", alt: "Кухня", caption: "Светлая кухня" });
     expect(executorView(page({ offPlatform: [] })).offPlatform).toEqual({ works: [], gallery: [] });

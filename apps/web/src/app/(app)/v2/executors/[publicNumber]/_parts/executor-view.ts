@@ -2,7 +2,7 @@ import { ru } from "@/i18n/ru";
 import type { HighlightCard, PublicExecutorPage, PublicExecutorView } from "@/modules/companies";
 import type { DealHistoryItem, ExecutorStats } from "@/modules/deal-core";
 import { to } from "../../../../_shell/paths";
-import { isUploadedSrc, toTiyn, workCardView, workGallery, type WorkCardView, type WorkPhoto } from "../../../_parts/work-card";
+import { toTiyn, workCardView, workGallery, type WorkCardView, type WorkPhoto } from "../../../_parts/work-card";
 
 const t = ru.app.guest.executor;
 
@@ -120,7 +120,7 @@ function statsOf(view: PublicExecutorView, stats: ExecutorStats): StatView[] {
 }
 
 function highlightView(card: HighlightCard): HighlightView {
-  const photo = card.photo && isUploadedSrc(card.photo.src) ? { photo: card.photo } : {};
+  const photo = card.photo ? { photo: card.photo } : {};
   return { id: card.id, title: card.title, meta: t.highlightKind[card.kind], ...photo };
 }
 

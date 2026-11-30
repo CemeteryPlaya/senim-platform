@@ -9,9 +9,6 @@ import { to } from "../../../../_shell/paths";
 
 const t = ru.app.masterPortfolio;
 
-/** Корень статических иллюстраций сида: это не фото мастера (тот же приём, что у каталога). */
-const SEED_ILLUSTRATIONS = "/demo/";
-
 export type WorkRow = {
   id: string;
   href: string;
@@ -30,7 +27,7 @@ export type WorkListView = { rows: WorkRow[]; media: "none" | "slot" };
 export const workHref = (id: string): string => to(`/executor/portfolio/${id}`);
 
 export function workRow(item: OwnPortfolioItem): WorkRow {
-  const cover = item.photos.find((p) => p.src !== null && !p.src.startsWith(SEED_ILLUSTRATIONS));
+  const cover = item.photos.find((p) => p.src !== null);
   return {
     id: item.id,
     href: workHref(item.id),

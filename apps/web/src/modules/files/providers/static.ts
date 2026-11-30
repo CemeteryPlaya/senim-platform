@@ -6,7 +6,7 @@ import { readOrNull, resolveInside } from "./local";
 
 /**
  * Только чтение из public/: файлы сида стенда (StoredFile.provider = "static",
- * ключ — путь внутри public/, например demo/portfolio/kitchen-sage.svg).
+ * ключ — путь внутри public/, например stand-photos/kitchen-sage.webp).
  * Адрес — обычный статический путь, его отдаёт Next.js (и CDN на Vercel).
  * get() читает с диска: на Vercel public/ нет в файловой системе функции, поэтому
  * экранам нужен только downloadUrl, а get — для локальной генерации документов.

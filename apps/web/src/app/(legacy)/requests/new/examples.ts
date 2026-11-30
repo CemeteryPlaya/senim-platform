@@ -1,5 +1,6 @@
 import "server-only";
 import { listInspiration } from "@/modules/companies";
+import { standPhoto } from "@/platform/stand-photos";
 import { STYLE_KEYS } from "@/modules/requests";
 import type { StyleKey } from "@/verticals/furniture";
 
@@ -8,12 +9,12 @@ import type { StyleKey } from "@/verticals/furniture";
 
 /** Пример стиля, когда во «Вдохновении» нет работы этого стиля для выбранного типа мебели. */
 const STYLE_FALLBACK: Readonly<Record<StyleKey, string>> = {
-  modern: "/demo/portfolio/kitchen-sage.svg",
-  minimalism: "/demo/portfolio/wardrobe-white.svg",
-  scandi: "/demo/portfolio/tv-zone-scandi.svg",
-  loft: "/demo/portfolio/shelving-loft.svg",
-  neoclassic: "/demo/portfolio/kitchen-neoclassic.svg",
-  classic: "/demo/portfolio/office-walnut.svg",
+  modern: standPhoto("kitchen-sage").src,
+  minimalism: standPhoto("wardrobe-white").src,
+  scandi: standPhoto("tv-zone-scandi").src,
+  loft: standPhoto("shelving-loft").src,
+  neoclassic: standPhoto("kitchen-neoclassic").src,
+  classic: standPhoto("office-walnut").src,
 };
 
 export type StyleExample = { style: StyleKey; src: string };

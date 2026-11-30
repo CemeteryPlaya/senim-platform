@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { EXECUTORS_PAGE_SIZE, type ExecutorListItem } from "@/modules/companies";
 import { TZ_PATH, type RequestPath } from "@/modules/requests/client";
 import { to } from "../../../_shell/paths";
-import { cardsMedia, isUploadedSrc } from "../../_parts/work-card";
+import { cardsMedia } from "../../_parts/work-card";
 
 const t = ru.app.guest.executors;
 const segments = ru.app.guest.executor.segments;
@@ -82,7 +82,7 @@ function cardView(item: ExecutorListItem, invite: InviteContext | null): Executo
     title: item.label,
     meta: [item.segment ? segments[item.segment] : null, rating].filter(Boolean).join(" · "),
     byline: t.statsLine(item.stats.deals, item.stats.successRate),
-    ...(item.cover && isUploadedSrc(item.cover.src) ? { photo: item.cover } : {}),
+    ...(item.cover ? { photo: item.cover } : {}),
   };
 }
 

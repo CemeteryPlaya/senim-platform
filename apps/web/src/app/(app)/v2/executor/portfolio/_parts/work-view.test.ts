@@ -28,8 +28,8 @@ describe("список работ", () => {
     expect(row.photo).toEqual({ src: "https://files.example/1.jpg", alt: "Фото 1" });
   });
 
-  it("скрытая без фото и без цены; иллюстрации сида не считаются фото; ноль — цены нет", () => {
-    const row = workRow(item({ published: false, priceFrom: 0, photos: [{ id: "f", src: "/demo/portfolio/x.svg", alt: "" }] }));
+  it("скрытая без фото и без цены; ноль — цены нет", () => {
+    const row = workRow(item({ published: false, priceFrom: 0, photos: [] }));
     expect(row.status).toBe(t.list.hidden);
     expect(row.priceFrom).toBeUndefined();
     expect(row.photo).toBeUndefined();

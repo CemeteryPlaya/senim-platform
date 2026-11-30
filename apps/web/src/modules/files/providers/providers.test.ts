@@ -62,22 +62,22 @@ describe("static (public/)", () => {
   const storage = () => createStaticStorage(path.join(dir, "public"));
 
   beforeAll(async () => {
-    await mkdir(path.join(dir, "public", "demo", "portfolio"), { recursive: true });
-    await writeFile(path.join(dir, "public", "demo", "portfolio", "kitchen.svg"), "<svg/>");
+    await mkdir(path.join(dir, "public", "stand-photos"), { recursive: true });
+    await writeFile(path.join(dir, "public", "stand-photos", "kitchen.svg"), "<svg/>");
   });
 
   it("читает файл из public/ по ключу и отдаёт публичный адрес", async () => {
     const s = storage();
-    expect(new TextDecoder().decode((await s.get("demo/portfolio/kitchen.svg"))!)).toBe("<svg/>");
-    expect(await s.downloadUrl("demo/portfolio/kitchen.svg", { expiresInSec: 60 })).toBe("/demo/portfolio/kitchen.svg");
-    expect(await s.get("demo/portfolio/none.svg")).toBeNull();
+    expect(new TextDecoder().decode((await s.get("stand-photos/kitchen.svg"))!)).toBe("<svg/>");
+    expect(await s.downloadUrl("stand-photos/kitchen.svg", { expiresInSec: 60 })).toBe("/stand-photos/kitchen.svg");
+    expect(await s.get("stand-photos/none.svg")).toBeNull();
   });
 
   it("только чтение: запись и удаление запрещены, загрузки нет", async () => {
     const s = storage();
-    const put = await s.put("demo/x.svg", bytes("x"), "image/svg+xml").catch((e: unknown) => e);
+    const put = await s.put("stand-photos/x.svg", bytes("x"), "image/svg+xml").catch((e: unknown) => e);
     expect(isAppError(put) && put.code).toBe("FORBIDDEN");
-    const del = await s.delete("demo/portfolio/kitchen.svg").catch((e: unknown) => e);
+    const del = await s.delete("stand-photos/kitchen.svg").catch((e: unknown) => e);
     expect(isAppError(del) && del.code).toBe("FORBIDDEN");
     expect(s.uploadTarget).toBeUndefined();
   });

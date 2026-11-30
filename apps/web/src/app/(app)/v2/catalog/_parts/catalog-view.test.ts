@@ -112,23 +112,19 @@ describe("catalogView: карточки", () => {
     expect(view(result({ items: [card({ priceFrom: 0 })] })).cards[0]).not.toHaveProperty("priceFrom");
   });
 
-  it("вид карточек страницы: хотя бы одно настоящее фото — slot у всех, иначе none", () => {
+  it("вид карточек страницы: хотя бы одно фото — slot у всех, иначе none", () => {
     const real = { id: "p1", src: "https://files.example/p1.jpg?sig=1", alt: "Фото 1" };
-    const seed = { id: "p2", src: "/demo/portfolio/kitchen-sage.svg", alt: "Фото 2" };
     const two = (a: PortfolioCard["photos"], b: PortfolioCard["photos"]) => view(result({ items: [card({ id: "a", photos: a }), card({ id: "b", photos: b })], total: 2 }));
     expect(two([], []).media).toBe("none");
-    expect(two([seed], [seed]).media).toBe("none");
     const mixed = two([real], []);
     expect(mixed.media).toBe("slot");
     expect(mixed.cards[1]).not.toHaveProperty("photo");
   });
 
-  it("фото: загруженный снимок идёт в карточку, статичная иллюстрация сида — нет", () => {
+  it("фото: снимок идёт в карточку, без снимка — поля нет", () => {
     const real = { id: "p1", src: "https://files.example/p1.jpg?sig=1", alt: "Фото 1" };
-    const seed = { id: "p2", src: "/demo/portfolio/kitchen-sage.svg", alt: "Фото 2" };
     expect(view(result({ items: [card({ photos: [real] })] })).cards[0].photo).toEqual({ src: real.src, alt: real.alt });
-    expect(view(result({ items: [card({ photos: [seed] })] })).cards[0]).not.toHaveProperty("photo");
-    expect(view(result({ items: [card({ photos: [seed, real] })] })).cards[0].photo?.src).toBe(real.src);
+    expect(view(result({ items: [card({ photos: [] })] })).cards[0]).not.toHaveProperty("photo");
   });
 });
 

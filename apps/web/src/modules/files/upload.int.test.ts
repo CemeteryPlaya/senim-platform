@@ -210,7 +210,7 @@ describe("поиск повторов по dHash", () => {
 
 describe("fileUrl", () => {
   it("static — публичный путь в public/, local — подписанная ссылка", async () => {
-    expect(await fileUrl({ provider: "static", storageKey: "demo/portfolio/kitchen-sage.svg" })).toBe("/demo/portfolio/kitchen-sage.svg");
+    expect(await fileUrl({ provider: "static", storageKey: "stand-photos/kitchen-sage.webp" })).toBe("/stand-photos/kitchen-sage.webp");
     expect(await fileUrl({ provider: "local", storageKey: "a/b.jpg" })).toMatch(/^\/api\/files\/a\/b\.jpg\?exp=\d+&sig=/);
   });
 

@@ -12,25 +12,16 @@ export type WorkCardView = {
   meta: string;
   /** Тиыны. Нет цены — поля нет. */
   priceFrom?: bigint;
-  /** Только загруженный снимок; иллюстрации сида из `public/` в карточку не идут (будет заглушка). */
+  /** Фото обложки; нет снимка — заглушка. */
   photo?: { src: string; alt: string };
 };
-
-/**
- * Корень статических иллюстраций сида: это не фото мастера. Правило держится на префиксе пути (провайдер хранилища в
- * `PhotoView` не приходит): другие статические пути потребуют правки здесь.
- */
-const SEED_ILLUSTRATIONS = "/demo/";
-
-/** Загруженный снимок, а не иллюстрация сида. */
-export const isUploadedSrc = (src: string): boolean => !src.startsWith(SEED_ILLUSTRATIONS);
 
 /** Цена в модуле — целые тенге; в интерфейсе деньги — тиыны. */
 export const toTiyn = (tenge: number): bigint => BigInt(Math.round(tenge)) * 100n;
 
 /** Чистое отображение работы портфолио в данные карточки: каталог и профиль мастера показывают её одинаково. */
 export function workCardView(card: PortfolioCard): WorkCardView {
-  const cover = card.photos.find((p) => p.src !== null && !p.src.startsWith(SEED_ILLUSTRATIONS));
+  const cover = card.photos.find((p) => p.src !== null);
   // Карточка — уменьшенная копия (thumb), если она есть; исходник — для галереи на весь экран.
   return {
     id: card.id,
@@ -65,18 +56,17 @@ export type WorkPhoto = { src: string; alt: string; caption: string };
 /** Верхняя граница снимков в галерее профиля: больше экран не листают, а страница тяжелеет. */
 const GALLERY_LIMIT = 24;
 
-const isUpload = (p: PortfolioCard["photos"][number]): p is { id: string; src: string; alt: string } => p.src !== null && !p.src.startsWith(SEED_ILLUSTRATIONS);
+const hasSrc = (p: PortfolioCard["photos"][number]): p is { id: string; src: string; alt: string } => p.src !== null;
 
 /**
  * Снимки всех работ мастера для мозаики и галереи: сначала обложка каждой работы (в порядке портфолио — первые три
- * видны плитками, и это три разные работы), затем остальные снимки работ. Только загруженные фото: иллюстрации сида
- * (`/demo/`) не показываются, как и в карточке работы.
+ * видны плитками, и это три разные работы), затем остальные снимки работ. Только фото, у которых есть адрес.
  */
 export function workGallery(cards: readonly PortfolioCard[]): WorkPhoto[] {
   const covers: WorkPhoto[] = [];
   const rest: WorkPhoto[] = [];
   for (const card of cards) {
-    const photos = card.photos.filter(isUpload);
+    const photos = card.photos.filter(hasSrc);
     photos.forEach((p, i) => (i === 0 ? covers : rest).push({ src: p.src, alt: p.alt, caption: card.title }));
   }
   return [...covers, ...rest].slice(0, GALLERY_LIMIT);
