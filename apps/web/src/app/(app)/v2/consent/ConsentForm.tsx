@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ru } from "@/i18n/ru";
 import type { ConsentDocument } from "@/i18n/ru/consent";
-import { ActionDock, Button, Card, Checkbox, cn, Explain, HiddenField, Notice, Stack } from "@/kit";
+import { ActionDock, Button, Card, Checkbox, cn, Explain, HiddenField, Stack } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../_shell/FormError";
@@ -81,38 +81,35 @@ export function ConsentForm({ document: doc, updated, next, step, total, device 
         {/* Высота области текста: телефон — до max-h-64 (отметка и кнопка остаются на первом экране 390x844 и 412x839),
             компьютер — до max-h-80. Растяжение flex-1 на свободное место не годится: высоту содержимого колонки оно не
             ограничивает, и отметка уходила под док. */}
-        <Stack>
-          <Notice tone="warn">{doc.draft}</Notice>
-          <Card>
-            {/* Область со своей прокруткой, в фокусе клавиатуры: стрелки и PageDown читают текст, диктор называет область.
-                Что текст длиннее показанного, видно по затуханию у нижнего края и подписи (scroll-fade). */}
-            <div data-end={atEnd} className="scroll-fade">
-              <div
-                ref={region}
-                role="region"
-                aria-label={t.textLabel}
-                tabIndex={0}
-                onScroll={checkEnd}
-                className="max-h-64 overflow-y-auto desktop:max-h-80"
-              >
-                <Stack>
-                  <p className="text-sub text-muted">{t.edition(doc.version)}</p>
-                  <p className="text-headline text-ink">{doc.title}</p>
-                  {doc.sections.map((section) => (
-                    <section key={section.heading} className="flex flex-col gap-1">
-                      <h2 className="text-headline text-ink">{section.heading}</h2>
-                      <p className="text-body text-ink">{section.body}</p>
-                    </section>
-                  ))}
-                </Stack>
-              </div>
+        <Card>
+          {/* Область со своей прокруткой, в фокусе клавиатуры: стрелки и PageDown читают текст, диктор называет область.
+              Что текст длиннее показанного, видно по затуханию у нижнего края и подписи (scroll-fade). */}
+          <div data-end={atEnd} className="scroll-fade">
+            <div
+              ref={region}
+              role="region"
+              aria-label={t.textLabel}
+              tabIndex={0}
+              onScroll={checkEnd}
+              className="max-h-64 overflow-y-auto desktop:max-h-80"
+            >
+              <Stack>
+                <p className="text-sub text-muted">{t.edition(doc.version)}</p>
+                <p className="text-headline text-ink">{doc.title}</p>
+                {doc.sections.map((section) => (
+                  <section key={section.heading} className="flex flex-col gap-1">
+                    <h2 className="text-headline text-ink">{section.heading}</h2>
+                    <p className="text-body text-ink">{section.body}</p>
+                  </section>
+                ))}
+              </Stack>
             </div>
-            {/* Подпись держит место всегда (раскладка не прыгает); в конце текста гаснет и уходит от диктора. */}
-            <p aria-hidden={atEnd} className={cn("mt-3 text-sub text-muted transition-opacity duration-100", atEnd && "opacity-0")}>
-              {t.scrollHint}
-            </p>
-          </Card>
-        </Stack>
+          </div>
+          {/* Подпись держит место всегда (раскладка не прыгает); в конце текста гаснет и уходит от диктора. */}
+          <p aria-hidden={atEnd} className={cn("mt-3 text-sub text-muted transition-opacity duration-100", atEnd && "opacity-0")}>
+            {t.scrollHint}
+          </p>
+        </Card>
         <form key={doc.version} id={FORM} method="post" onSubmit={form.onSubmit} noValidate>
           <Stack gap="section">
             <Checkbox name="agreed" value="on" label={t.agree} error={form.fieldErrors.agreed} />

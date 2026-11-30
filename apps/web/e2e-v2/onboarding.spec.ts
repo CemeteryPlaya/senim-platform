@@ -60,7 +60,8 @@ test("новый номер: согласие → знакомство → по�
   const text = page.getByRole("region", { name: consent.textLabel });
   await expect(text).toContainText(doc.sections[0].heading);
   await expect(text).toHaveAttribute("tabindex", "0");
-  await expect(page.getByText(doc.draft)).toBeVisible();
+  // Плашки «Черновик, требует юридической проверки» нет: текст согласия — рабочая редакция.
+  await expect(page.getByText(/юридической проверки/)).toHaveCount(0);
 
   // Без отметки — ошибка у поля, дальше не уходим.
   await primary(page, consent.submit).click();

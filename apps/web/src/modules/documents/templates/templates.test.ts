@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { assertNoPlaceholders } from "@/i18n/placeholders";
 import { plainText as rawText, type PdfSpec } from "../pdf/spec";
 import { acceptanceActSpec, gpsLine } from "./acceptance-act";
 import { contractSpec } from "./contract";
@@ -53,6 +54,54 @@ const act = (over: Partial<AcceptanceActData> = {}): AcceptanceActData => ({
   ...over,
 });
 
+const statement = (over: Partial<MoneyStatementData> = {}): MoneyStatementData => ({
+  number: "В-0014",
+  version: 2,
+  issuedAt: new Date("2026-11-21T06:00:00Z"),
+  contractNumber: "Д-0014/2026",
+  dealTitle: "Кухня угловая",
+  money: MONEY,
+  entries: [
+    { type: "HOLD", status: "SUCCEEDED", amountTiyn: 100_000_000n, at: new Date("2026-11-06T06:00:00Z"), operationRef: "П-17" },
+    { type: "SPLIT_MASTER", status: "PENDING", amountTiyn: 94_000_000n, at: new Date("2026-11-21T05:00:00Z"), operationRef: null },
+  ],
+  bankBalanceTiyn: 100_000_000n,
+  ...over,
+});
+
+const receipt = (over: Partial<ReleaseReceiptData> = {}): ReleaseReceiptData => ({
+  number: "Р-0014",
+  version: 1,
+  issuedAt: new Date("2026-11-21T06:00:00Z"),
+  city: "Астана",
+  contractNumber: "Д-0014/2026",
+  actNumber: "А-0014",
+  actSha256: "cd".repeat(32),
+  client: { fullName: "Сапарова Айгерим Болатовна", iin: "900101300123" },
+  executor: { legalForm: "IP", legalName: "ИП Нурланов", binIin: "880101300111", signerFullName: null, iban: "KZ86125KZT5004100100" },
+  money: MONEY,
+  release: { masterTiyn: 96_000_000n, platformTiyn: 6_000_000n, refundTiyn: 0n },
+  ...over,
+});
+
+const SHA = "ef".repeat(32);
+const sheet = (over: Partial<SignatureSheetData> = {}): SignatureSheetData => ({
+  documentTitle: "Оферта № Д-0014/2026, версия 1",
+  sha256: SHA,
+  issuedAt: new Date("2026-11-06T06:00:00Z"),
+  parties: [
+    {
+      party: "CLIENT",
+      role: "Покупатель",
+      name: "Сапарова Айгерим",
+      hand: { image: null, typedName: "Сапарова Айгерим", signedAt: new Date("2026-11-06T05:00:00Z"), documentSha256: SHA },
+      ecp: { method: "EGOV_QR", signedAt: new Date("2026-11-06T05:01:00Z"), signedSha256: SHA, certSubject: "САПАРОВА АЙГЕРИМ", certSerial: "4F01", certIinLast4: "0123" },
+    },
+    { party: "EXECUTOR", role: "Мастер", name: "ИП Нурланов", hand: null, ecp: null },
+  ],
+  ...over,
+});
+
 const FORBIDDEN_FOR_PARTIES = /эскроу|комисси/i;
 
 describe("оферта", () => {
@@ -80,9 +129,9 @@ describe("оферта", () => {
     expect(text).toContain("12 месяцев");
   });
 
-  it("пометка о юридической проверке — в колонтитуле; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
+  it("в колонтитуле — номер, версия и редакция шаблона; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
     const real = contractSpec(contract());
-    expect(real.footer).toContain("Шаблон требует юридической проверки");
+    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-11-30, ТЗ MVP v1.0");
     expect(plainText(real)).not.toMatch(/тестов/i);
     expect(plainText(contractSpec(contract({ provider: "MOCK" })))).toBe(plainText(real));
   });
@@ -121,21 +170,6 @@ describe("акт приёмки (макет стр. 18)", () => {
 });
 
 describe("выписка по деньгам", () => {
-  const statement = (over: Partial<MoneyStatementData> = {}): MoneyStatementData => ({
-    number: "В-0014",
-    version: 2,
-    issuedAt: new Date("2026-11-21T06:00:00Z"),
-    contractNumber: "Д-0014/2026",
-    dealTitle: "Кухня угловая",
-    money: MONEY,
-    entries: [
-      { type: "HOLD", status: "SUCCEEDED", amountTiyn: 100_000_000n, at: new Date("2026-11-06T06:00:00Z"), operationRef: "П-17" },
-      { type: "SPLIT_MASTER", status: "PENDING", amountTiyn: 94_000_000n, at: new Date("2026-11-21T05:00:00Z"), operationRef: null },
-    ],
-    bankBalanceTiyn: 100_000_000n,
-    ...over,
-  });
-
   it("таймлайн операций журнала с суммами, статусом и номером; остаток в банке", () => {
     const text = plainText(moneyStatementSpec(statement()));
     expect(text).toContain("Деньги покупателя зарезервированы в банке");
@@ -158,28 +192,11 @@ describe("выписка по деньгам", () => {
 });
 
 describe("расписка на раскрытие (manual)", () => {
-  const receipt = (over: Partial<ReleaseReceiptData> = {}): ReleaseReceiptData => ({
-    number: "Р-0014",
-    version: 1,
-    issuedAt: new Date("2026-11-21T06:00:00Z"),
-    city: "Астана",
-    contractNumber: "Д-0014/2026",
-    actNumber: "А-0014",
-    actSha256: "cd".repeat(32),
-    client: { fullName: "Сапарова Айгерим Болатовна", iin: "900101300123" },
-    executor: { legalForm: "IP", legalName: "ИП Нурланов", binIin: "880101300111", signerFullName: null, iban: "KZ86125KZT5004100100" },
-    money: MONEY,
-    release: { masterTiyn: 96_000_000n, platformTiyn: 6_000_000n, refundTiyn: 0n },
-    ...over,
-  });
-
-  it("крупная пометка «требует юридической проверки» в начале и в конце", () => {
+  it("без крупных пометок; отдельной строкой — что это форма платформы, а не банка", () => {
     const spec = releaseReceiptSpec(receipt());
-    const notices = spec.blocks.filter((b) => b.kind === "notice");
-    expect(notices).toHaveLength(2);
-    expect(spec.blocks[0].kind).toBe("notice");
-    expect(spec.blocks.at(-1)?.kind).toBe("notice");
-    expect(JSON.stringify(notices[0])).toContain("ШАБЛОН ТРЕБУЕТ ЮРИДИЧЕСКОЙ ПРОВЕРКИ");
+    expect(spec.blocks.filter((b) => b.kind === "notice")).toEqual([]);
+    expect(spec.blocks[0]?.kind).toBe("title");
+    expect(plainText(spec)).toContain("Расписка составлена по форме платформы «Сенім» и не является формой банка.");
   });
 
   it("суммы раскрытия, IBAN мастера и основание — акт с хэшем", () => {
@@ -194,24 +211,6 @@ describe("расписка на раскрытие (manual)", () => {
 });
 
 describe("лист подписей", () => {
-  const SHA = "ef".repeat(32);
-  const sheet = (over: Partial<SignatureSheetData> = {}): SignatureSheetData => ({
-    documentTitle: "Оферта № Д-0014/2026, версия 1",
-    sha256: SHA,
-    issuedAt: new Date("2026-11-06T06:00:00Z"),
-    parties: [
-      {
-        party: "CLIENT",
-        role: "Покупатель",
-        name: "Сапарова Айгерим",
-        hand: { image: null, typedName: "Сапарова Айгерим", signedAt: new Date("2026-11-06T05:00:00Z"), documentSha256: SHA },
-        ecp: { method: "EGOV_QR", signedAt: new Date("2026-11-06T05:01:00Z"), signedSha256: SHA, certSubject: "САПАРОВА АЙГЕРИМ", certSerial: "4F01", certIinLast4: "0123" },
-      },
-      { party: "EXECUTOR", role: "Мастер", name: "ИП Нурланов", hand: null, ecp: null },
-    ],
-    ...over,
-  });
-
   it("подписанный хэш, напечатанное имя, ЭЦП с маской ИИН; кто не подписал — «нет»", () => {
     const text = plainText(signatureSheetSpec(sheet()));
     expect(text).toContain(SHA);
@@ -239,5 +238,32 @@ describe("параметры заказа из заявки", () => {
   it("неожиданный JSON не ломает оферту", () => {
     expect(subjectDetails({ furnitureType: null, style: null, details: { widthCm: "много" }, wishes: "Без ручек" })).toEqual(["Пожелания: Без ручек"]);
     expect(subjectDetails({ furnitureType: null, style: null, details: null, wishes: "" })).toEqual([]);
+  });
+});
+
+describe("тексты PDF без заглушек и пометок (чек-лист банка, п. 3 и п. 7)", () => {
+  /** Строки документа: заголовок, колонтитул, абзацы, ячейки, подписи. */
+  const lines = (spec: PdfSpec) => rawText(spec).split("\n");
+
+  it("оферта, акт, выписка, расписка, лист подписей на образцовых данных", () => {
+    const specs = [
+      contractSpec(contract()),
+      contractSpec(contract({ executor: { legalForm: "IP", legalName: "ИП Нурланов", binIin: "880101300111", signerFullName: null }, client: { fullName: "Иванов Иван", iin: null } })),
+      acceptanceActSpec(act()),
+      acceptanceActSpec(act({ photos: [], gps: null })),
+      moneyStatementSpec(statement()),
+      moneyStatementSpec(statement({ contractNumber: null, entries: [] })),
+      releaseReceiptSpec(receipt()),
+      releaseReceiptSpec(receipt({ actNumber: null, release: { masterTiyn: 48_000_000n, platformTiyn: 3_000_000n, refundTiyn: 51_000_000n } })),
+      signatureSheetSpec(sheet()),
+    ];
+    assertNoPlaceholders(specs.flatMap(lines));
+  });
+
+  it("исключение — пометка мока в листе подписей (Ruling P5-5: мок в prod запрещён, документ с ним не выглядит действительным)", () => {
+    const [client] = sheet().parties;
+    const mock = lines(signatureSheetSpec(sheet({ parties: [{ ...client!, ecp: { ...client!.ecp!, method: "MOCK" } }] })));
+    expect(() => assertNoPlaceholders(mock)).toThrow(/тестовая подпись без юридической силы/);
+    assertNoPlaceholders(mock, [/^ЭЦП \(тестовая подпись без юридической силы\)/u]);
   });
 });

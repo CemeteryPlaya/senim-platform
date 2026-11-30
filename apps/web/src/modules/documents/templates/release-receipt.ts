@@ -1,17 +1,16 @@
 import { brand } from "@/config/brand";
 import type { PdfSpec } from "../pdf/spec";
-import { LEGAL_REVIEW_NOTICE, TEMPLATE_EDITION, date, money } from "./common";
+import { TEMPLATE_EDITION, date, money } from "./common";
 import { clientParty, executorParty } from "./contract";
 import type { ReleaseReceiptData } from "./types";
 
 /*
  * Расписка на раскрытие эскроу-счёта для банка (провайдер manual, Freedom Bank: раскрытие по расписке).
- * ШАБЛОН: форма расписки у банка своя; текст требует юридической проверки и сверки с формой банка —
- * пометка крупно в начале и в конце документа. Формирует оператор; подписывается на бумаге или по форме банка.
+ * Форма платформы: у банка может быть своя форма расписки, поэтому в документе отдельной строкой — «не является формой
+ * банка» (без неё расписку можно принять за банковский бланк). Формирует оператор; подписывается на бумаге или по форме банка.
  */
 
 export function releaseReceiptSpec(d: ReleaseReceiptData): PdfSpec {
-  const notice = { kind: "notice" as const, text: `${LEGAL_REVIEW_NOTICE.toUpperCase()}. Не является формой банка` };
   const basis = d.actNumber
     ? `акт приёмки № ${d.actNumber} к договору № ${d.contractNumber}${d.actSha256 ? ` (SHA-256 подписанного файла: ${d.actSha256})` : ""}`
     : `решение по спору по договору № ${d.contractNumber}`;
@@ -23,9 +22,8 @@ export function releaseReceiptSpec(d: ReleaseReceiptData): PdfSpec {
   return {
     title: `Расписка на раскрытие эскроу-счёта № ${d.number}`,
     issuedAt: d.issuedAt,
-    footer: `Расписка № ${d.number}, версия ${d.version} · ${TEMPLATE_EDITION} · ${LEGAL_REVIEW_NOTICE}`,
+    footer: `Расписка № ${d.number}, версия ${d.version} · ${TEMPLATE_EDITION}`,
     blocks: [
-      notice,
       { kind: "title", text: `РАСПИСКА НА РАСКРЫТИЕ ЭСКРОУ-СЧЁТА № ${d.number}` },
       { kind: "subtitle", text: `по договору № ${d.contractNumber} · г. ${d.city} · ${date(d.issuedAt)}` },
       {
@@ -43,6 +41,7 @@ export function releaseReceiptSpec(d: ReleaseReceiptData): PdfSpec {
       { kind: "paragraph", text: d.executor.iban ? `Счёт Мастера для выплаты (IBAN): ${d.executor.iban}.` : "Счёт Мастера для выплаты — по данным банка." },
       { kind: "paragraph", text: `Реквизиты платформы — по трёхстороннему договору с банком. Основание: ${basis}.` },
       { kind: "paragraph", text: "Претензий друг к другу по сумме раскрытия Стороны не имеют." },
+      { kind: "paragraph", text: `Расписка составлена по форме платформы «${brand.name}» и не является формой банка.` },
       {
         kind: "signatures",
         parties: [
@@ -50,7 +49,6 @@ export function releaseReceiptSpec(d: ReleaseReceiptData): PdfSpec {
           { role: "Бенефициар (Мастер)", name: d.executor.legalName, caption: "Подпись: ______________" },
         ],
       },
-      notice,
     ],
   };
 }

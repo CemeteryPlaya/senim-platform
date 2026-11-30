@@ -173,7 +173,7 @@ describe("карточка сделки /v2/operator/deals/[id]", () => {
     const before = await render(cardPage(f.dealId));
     expect(before).toContain(t.release.title);
     expect(before).toContain(t.release.createReceipt);
-    expect(before).toContain(t.release.legalReview);
+    expect(before).toContain(t.release.notBankForm);
 
     const made = await createReleaseReceiptAction({ dealId: f.dealId });
     expect(made).toMatchObject({ ok: true });

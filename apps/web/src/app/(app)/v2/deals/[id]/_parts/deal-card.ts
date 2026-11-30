@@ -175,7 +175,7 @@ function buyerNow(i: NowInput): NowView {
       if (!i.manual) return row("pay-pending", n.payPending);
       return row(
         "pay-transfer",
-        { title: n.payTransfer.title(formatMoney(i.payTiyn)), next: n.payTransfer.next },
+        { title: n.payTransfer.title(formatMoney(i.payTiyn)), body: n.payTransfer.body, next: n.payTransfer.next },
         null,
         i.contractPdf ? { label: ru.app.deal.openDocument.CONTRACT, href: i.contractPdf, external: true } : null,
       );

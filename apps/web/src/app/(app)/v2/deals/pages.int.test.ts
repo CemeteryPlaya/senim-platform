@@ -96,14 +96,16 @@ describe("карточка сделки покупателя: «что сейч�
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 
-  it("ручной провайдер после «Оплатить»: «Переведите 100 000 ₸ по реквизитам из оферты», ссылка на PDF оферты, кнопки нет", async () => {
+  it("ручной провайдер после «Оплатить»: «Переведите 100 000 ₸ на счёт сделки в банке», как — подскажет поддержка; ссылка на PDF оферты, кнопки нет", async () => {
     const client = await buyer();
     const f = await dealAt("SIGNED", { client, provider: "manual" });
     await payForDeal(client, { dealId: f.dealId });
     const contract = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "CONTRACT" } });
     await signInAs(client);
     const out = await card(f.dealId);
-    expect(plain(out)).toContain(`Переведите ${money(100_000_00n)} по реквизитам из оферты`);
+    expect(plain(out)).toContain(`Переведите ${money(100_000_00n)} на счёт сделки в банке`);
+    expect(plain(out)).toContain(now.payTransfer.body);
+    expect(plain(out)).not.toContain("реквизитам из оферты");
     expect(plain(out)).toContain(now.payTransfer.next);
     expect(out).toContain(`href="/api/documents/${contract.id}/pdf"`);
     expect(plain(out)).toContain(t.card.money.transfer.title);

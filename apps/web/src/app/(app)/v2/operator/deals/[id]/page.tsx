@@ -54,7 +54,7 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
               ) : (
                 <Stack gap="tight">
                   <ReceiptForm dealId={dealId} />
-                  <StatusChip tone="warn">{r.legalReview}</StatusChip>
+                  <StatusChip tone="warn">{r.notBankForm}</StatusChip>
                 </Stack>
               ),
             },

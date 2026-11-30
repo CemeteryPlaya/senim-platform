@@ -13,9 +13,6 @@ import { to } from "../../_shell/paths";
 /** Картинка для next/image: адрес статики и размеры (без сдвига раскладки). */
 export type LandingImage = { src: string; width: number; height: number; alt: string };
 
-/** Фото первого экрана и временное ли оно (от этого — подпись). */
-export type HeroPhoto = LandingImage & { temporary: boolean };
-
 /** Плитка ленты работ: фото, тип мебели и ссылка в каталог с этим типом. */
 export type WorkTile = { key: string; image: LandingImage; title: string; href: string };
 
@@ -35,9 +32,13 @@ const WORK_KEYS: readonly StandPhotoKey[] = [
 
 const TYPE_NAMES = new Map<string, string>(DEFAULT_FURNITURE_TYPES.map((t) => [t.slug, t.name]));
 
-export function heroPhoto(): HeroPhoto {
+/**
+ * Фото первого экрана — без подписи: стоковое фото не выдаём за работу конкретного мастера в конкретном городе, а пометка
+ * «для примера» — заглушка, которой на рабочем сайте нет (требования банка, п. 7).
+ */
+export function heroPhoto(): LandingImage {
   const p = standPhoto(HERO_KEY);
-  return { src: p.src, width: p.width, height: p.height, alt: p.alt, temporary: p.temporary };
+  return { src: p.src, width: p.width, height: p.height, alt: p.alt };
 }
 
 export function workTiles(): WorkTile[] {

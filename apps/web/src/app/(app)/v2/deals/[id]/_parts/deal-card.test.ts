@@ -56,7 +56,7 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "оплата закрыта: нет отметки мастера, своей тоже нет", action: "pay", mine: true, over: { bank: { mine: false, other: false } }, kind: "pay-wait-master", title: n.payWaitMaster.title, primary: null },
   { name: "оплата закрыта: своя отметка дана, ждём мастера", action: "pay", mine: true, over: { bank: { mine: true, other: false } }, kind: "pay-wait-master", title: n.payWaitMaster.titleMineGiven, primary: null },
   { name: "онлайн-оплата ждёт подтверждения банка", action: "waitPaymentConfirmation", mine: false, kind: "pay-pending", title: n.payPending.title, primary: null },
-  { name: "ручной провайдер: переведите N ₸ по реквизитам", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "pay-transfer", title: n.payTransfer.title(formatMoney(102_000_00n)), primary: null },
+  { name: "ручной провайдер: переведите N ₸ на счёт сделки", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "pay-transfer", title: n.payTransfer.title(formatMoney(102_000_00n)), primary: null },
   { name: "ждём начала работ", action: "waitStart", mine: false, kind: "wait-start", title: n.waitStart.title, primary: null },
   { name: "ждём готовности", action: "waitReady", mine: false, kind: "wait-ready", title: n.waitReady.title, primary: null },
   { name: "принять мебель (акт)", action: "signAct", mine: true, kind: "accept", title: n.accept.title, primary: { label: n.accept.action, href: "/v2/deals/d1/sign/a1" } },
@@ -110,11 +110,12 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("leaveReview", false)).toMatchObject({ kind: "done", primary: null });
   });
 
-  it("ручной провайдер: не «платить не нужно», а куда переводить; ссылка на PDF оферты; дальше — банк подтвердит", () => {
+  it("ручной провайдер: не «платить не нужно», а куда переводить; как — подскажет поддержка; ссылка на PDF оферты; дальше — банк подтвердит", () => {
     const view = now("waitPaymentConfirmation", false, { manual: true });
     expect(view).toMatchObject({ next: n.payTransfer.next, link: { label: ru.app.deal.openDocument.CONTRACT, href: "/api/documents/c1/pdf", external: true } });
-    // «Реквизиты — в оферте» уже сказали заголовок и ссылка на оферту: строки пояснения нет.
-    expect(view.body).toBeUndefined();
+    // Реквизитов счёта в оферте нет: пояснение говорит, кто подскажет, а не отсылает к оферте.
+    expect(view.body).toBe(n.payTransfer.body);
+    expect(JSON.stringify(view)).not.toContain("реквизитам из оферты");
     expect(JSON.stringify(view)).not.toContain("не нужно");
     expect(now("waitPaymentConfirmation", false, { manual: true, contractPdf: null }).link).toBeNull();
     expect(now("waitPaymentConfirmation", false).body).toBe(n.payPending.body);

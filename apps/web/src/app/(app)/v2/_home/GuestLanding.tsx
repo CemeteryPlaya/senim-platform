@@ -8,7 +8,7 @@ import { ButtonLink, Money, PhoneFrame, TextLink, TopBarOverPhoto } from "@/kit"
 import type { Device } from "@/platform/device";
 import { to } from "../../_shell/paths";
 import { ABOUT_ANCHORS } from "../about/anchors";
-import type { HeroPhoto, LandingImage, WorkTile } from "./landing-media";
+import type { LandingImage, WorkTile } from "./landing-media";
 import { loginHref } from "./links";
 
 /**
@@ -23,15 +23,13 @@ const t = ru.app.guest.home;
 /** Цена в примере тёмного раздела: 200 000 ₸ в тиынах (как на «О сервисе»); остальное считает computeDealMoney. */
 const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
 
-const captionOf = (photo: HeroPhoto) => (photo.temporary ? t.photoCaption.temporary : t.photoCaption.work);
-
 /**
  * Первый экран компьютера: фото на всю ширину области содержимого (на лендинге она во всю ширину окна — landing.css) под
  * стеклянной шапкой, затемнение слева, сверху и снизу (`scrim-hero`), заголовок 64 px белым, подзаголовок 21 px, белая
- * главная кнопка и ссылка мастера, внизу справа — подпись фото; нижний край фото растворяется в
+ * главная кнопка и ссылка мастера; подписи у фото нет (landing-media.ts, heroPhoto); нижний край фото растворяется в
  * фоне страницы (`hero-fade`, ниже текста). Высота min(88vh, 860px), при крупном шрифте растёт. Кольцо фокуса — двойное.
  */
-export function DesktopHero({ photo }: { photo: HeroPhoto }) {
+export function DesktopHero({ photo }: { photo: LandingImage }) {
   return (
     <section data-hero className="hero-fold relative isolate flex w-full flex-col justify-end overflow-hidden bg-photo-fallback">
       {/* Шапка над фото: прозрачная с белым текстом вверху, стекло с 1rem прокрутки (landing.css). */}
@@ -57,7 +55,6 @@ export function DesktopHero({ photo }: { photo: HeroPhoto }) {
             <ChevronRight aria-hidden className="size-4 shrink-0" />
           </Link>
         </div>
-        <p className="self-end text-small text-on-photo">{captionOf(photo)}</p>
       </div>
     </section>
   );
@@ -65,22 +62,19 @@ export function DesktopHero({ photo }: { photo: HeroPhoto }) {
 
 /**
  * Первый экран телефона: название продукта, заголовок (`text-hero-mobile` — 36 px, три строки на 390 px), сразу под ним
- * фото 4:5 со скруглением 24, подпись фото — отдельно, под фото справа, тихим текстом. Подзаголовок и ссылка мастера — под фото: на первом экране фото видно
+ * фото 4:5 со скруглением 24, без подписи. Подзаголовок и ссылка мастера — под фото: на первом экране фото видно
  * целиком над доком главной кнопки. Главная кнопка — в доке (GuestHome).
  */
-export function MobileHero({ photo }: { photo: HeroPhoto }) {
+export function MobileHero({ photo }: { photo: LandingImage }) {
   return (
     <div className="flex flex-col gap-stack-section">
       <header className="flex flex-col gap-3">
         <p className="text-headline text-ink">{ru.common.brand}</p>
         <h1 className="text-balance text-hero-mobile text-ink">{t.title}</h1>
       </header>
-      <figure className="flex flex-col gap-2">
-        <div className="photo-frame aspect-4/5 rounded-hero">
-          <Image src={photo.src} alt={photo.alt} fill preload sizes="100vw" className="object-cover" />
-        </div>
-        <figcaption className="self-end text-small text-muted">{captionOf(photo)}</figcaption>
-      </figure>
+      <div className="photo-frame aspect-4/5 rounded-hero">
+        <Image src={photo.src} alt={photo.alt} fill preload sizes="100vw" className="object-cover" />
+      </div>
       <p className="text-body text-muted">{t.lead}</p>
       <div>
         <TextLink href={loginHref("executor")}>{t.executorLink}</TextLink>

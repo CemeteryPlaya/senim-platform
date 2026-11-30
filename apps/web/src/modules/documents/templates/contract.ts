@@ -1,11 +1,11 @@
 import { brand } from "@/config/brand";
 import type { Block, PdfSpec } from "../pdf/spec";
-import { LEGAL_REVIEW_NOTICE, TEMPLATE_EDITION, date, money, months } from "./common";
+import { TEMPLATE_EDITION, date, money, months } from "./common";
 import type { ContractData, DealMoney, ExecutorParty } from "./types";
 
 /*
- * Оферта (договор сделки) по ТЗ MVP v1.0 и ADR-009. ПРОЕКТ: текст требует юридической проверки
- * (пометка — в колонтитуле каждой страницы). Текст не обещает больше, чем делает продукт:
+ * Оферта (договор сделки) по ТЗ MVP v1.0 и ADR-009; редакция — в колонтитуле каждой страницы. Текст не обещает больше,
+ * чем делает продукт:
  * платформа не сторона договора и не принимает деньги; деньги покупателя лежат на эскроу-счёте банка.
  * В оферте слово «эскроу» допустимо (ADR-009, раздел 2.1.4 решений владельца).
  */
@@ -66,7 +66,7 @@ function payment(d: ContractData): Block[] {
 }
 
 export function contractSpec(d: ContractData): PdfSpec {
-  const footer = `Договор № ${d.number}, версия ${d.version} · ${TEMPLATE_EDITION} · ${LEGAL_REVIEW_NOTICE}`;
+  const footer = `Договор № ${d.number}, версия ${d.version} · ${TEMPLATE_EDITION}`;
   return {
     title: `Оферта (договор сделки) № ${d.number}`,
     issuedAt: d.issuedAt,

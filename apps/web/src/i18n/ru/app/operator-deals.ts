@@ -113,7 +113,8 @@ export const operatorDeals = {
     receiptOpen: (number: string) => `Расписка ${number} (PDF)`,
     createReceipt: "Сформировать расписку (PDF)",
     receiptCreated: "Расписка сформирована",
-    legalReview: "Шаблон требует юридической проверки",
+    /** У банка может быть своя форма расписки (release-receipt.ts): сверить перед передачей. */
+    notBankForm: "Форма платформы: сверьте с формой банка",
     total: "Раскрыть со счёта сделки",
     master: "Мастеру",
     platform: "Доход платформы (гарантия 6%)",

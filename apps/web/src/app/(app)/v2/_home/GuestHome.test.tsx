@@ -31,15 +31,15 @@ describe("главная гостя (лендинг)", () => {
         expect(master?.[0]).not.toContain("data-primary-action");
       });
 
-      it("фото первого экрана — next/image из манифеста стенда, загружается заранее только оно; подпись временного фото честная", () => {
+      it("фото первого экрана — next/image из манифеста стенда, загружается заранее только оно; подписи под фото нет", () => {
         expect(count(out, 'rel="preload"')).toBe(1);
         expect(out).toMatch(/<link rel="preload" as="image" imageSrcSet="[^"]*hero-kitchen-oak\.webp/);
         expect(out).toMatch(/<img [^>]*sizes="100vw"[^>]*srcSet="[^"]*hero-kitchen-oak\.webp/);
         // Остальные картинки — ленивые.
         const lazy = out.match(/<img [^>]*loading="lazy"/g) ?? [];
         expect(lazy.length).toBe(count(out, "<img") - 1);
-        expect(out).toContain(t.photoCaption.temporary);
-        expect(out).not.toContain(t.photoCaption.work);
+        expect(out).not.toContain("<figcaption");
+        expect(out).not.toMatch(/Фото для примера|Работа мастера · /);
       });
 
       it("на фото нет капсулы «Деньги в банке под защитой»: это говорят заголовок, шаг 3 и «Где ваши деньги»", () => {
@@ -166,7 +166,7 @@ describe("главная гостя (лендинг)", () => {
     }
   });
 
-  it("телефон: название продукта над заголовком 36 px, сразу фото 4:5 со скруглением 24, подпись — отдельно под фото; подзаголовок под фото; подвала нет; кнопка — в доке последней", () => {
+  it("телефон: название продукта над заголовком 36 px, сразу фото 4:5 со скруглением 24, без подписи; подзаголовок под фото; подвала нет; кнопка — в доке последней", () => {
     const out = html(<GuestHome device="mobile" />);
     expect(out.indexOf(`>${ru.common.brand}</p>`)).toBeLessThan(out.indexOf("<h1"));
     const h1 = out.match(/<h1[^>]*>/)?.[0] ?? "";
@@ -175,8 +175,6 @@ describe("главная гостя (лендинг)", () => {
     const photo = tagWith(out, "aspect-4/5");
     expect(hasClass(photo, "rounded-hero")).toBe(true);
     expect(hasClass(photo, "photo-frame")).toBe(true);
-    // Подпись — не на фото, а под ним справа, тихим текстом.
-    expect(out).toContain(`<figcaption class="self-end text-small text-muted">${t.photoCaption.temporary}</figcaption>`);
     expect(out.indexOf(photo)).toBeLessThan(out.indexOf(`>${t.lead}</p>`));
     // Тёмный раздел — за поля колонки, растяжением без w-full (иначе он шириной колонки, сдвинутый влево).
     const dark = tagWith(out, 'data-theme="dark"');

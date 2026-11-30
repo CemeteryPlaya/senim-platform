@@ -77,10 +77,10 @@ describe("экран оплаты", () => {
     expect(plain(out)).toContain(t.money.explain.label);
     expect(plain(out)).toContain(t.where.section);
     expect(plain(out)).toContain(ru.consent.documents.BANK_TRANSFER.title);
-    // Редакция — как на экране согласия этапа 2; «Черновик…» — отдельной плашкой.
+    // Редакция — как на экране согласия этапа 2; плашки «Черновик…» нет.
     expect(plain(out)).toContain(ru.app.onboarding.consent.edition(ru.consent.documents.BANK_TRANSFER.version));
-    expect(plain(out)).toContain("Редакция от 11 ноября 2026");
-    expect(plain(out)).toContain(ru.consent.documents.BANK_TRANSFER.draft);
+    expect(plain(out)).toContain("Редакция от 30 ноября 2026");
+    expect(plain(out)).not.toMatch(/черновик|юридической проверки/i);
     expect(plain(out)).toContain(t.consent.scrollHint);
     expect(plain(out)).toContain(t.consent.agree);
     expect(primaries(out)).toHaveLength(1);
@@ -102,7 +102,7 @@ describe("экран оплаты", () => {
     expect(plain(out)).not.toContain(ru.app.deal.openDocument.CONTRACT);
   });
 
-  it("ручной провайдер: «Оплатить переводом N ₸», рядом — перевести по реквизитам из оферты (PDF) и когда деньги будут под защитой", async () => {
+  it("ручной провайдер: «Оплатить переводом N ₸», рядом — как перевести (подскажет поддержка), PDF оферты и когда деньги будут под защитой", async () => {
     const f = await signed(["CLIENT", "EXECUTOR"], "manual");
     const out = await render(f.dealId);
     const amount = formatMoney(computeDealMoney(PRICE).buyerTotalTiyn);

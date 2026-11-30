@@ -17,7 +17,7 @@ test("новый номер: согласие → знакомство → ка�
 
   await expect(page).toHaveURL(/\/consent\?next=/);
   await expect(page.getByRole("heading", { level: 1, name: "Согласие на сбор и обработку персональных данных" })).toBeVisible();
-  await expect(page.getByRole("main")).toContainText("Черновик, требует юридической проверки");
+  await expect(page.getByRole("main")).not.toContainText("юридической проверки");
   // «Назад» на экране согласия — выход (кнопка, как на второй ступени оператора): без согласия идти некуда.
   await expect(page.getByRole("main").getByRole("button", { name: "Назад", exact: true })).toBeVisible();
   await expectOnePrimary(page);

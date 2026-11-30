@@ -1,11 +1,11 @@
 import type { Block, PdfSpec } from "../pdf/spec";
-import { LEGAL_REVIEW_NOTICE, TEMPLATE_EDITION, date, dateTime, money } from "./common";
+import { TEMPLATE_EDITION, date, dateTime, money } from "./common";
 import { moneyTable } from "./contract";
 import type { AcceptanceActData } from "./types";
 
 /*
  * Акт приёмки по макету стр. 18 (ТЗ п. 7): работа, сумма, дата сдачи, фото сдачи и GPS-отметка, подписи.
- * ПРОЕКТ до юридической проверки (пометка — в колонтитуле). Реквизиты сторон (ИИН/БИН) раскрываются
+ * Редакция шаблона — в колонтитуле. Реквизиты сторон (ИИН/БИН) раскрываются
  * только в оферте: в акте стороны названы по имени и через номер оферты.
  */
 
@@ -32,7 +32,7 @@ export function acceptanceActSpec(d: AcceptanceActData): PdfSpec {
   return {
     title: `Акт приёмки № ${d.number}`,
     issuedAt: d.issuedAt,
-    footer: `Акт № ${d.number}, версия ${d.version}, к договору № ${d.contractNumber} · ${TEMPLATE_EDITION} · ${LEGAL_REVIEW_NOTICE}`,
+    footer: `Акт № ${d.number}, версия ${d.version}, к договору № ${d.contractNumber} · ${TEMPLATE_EDITION}`,
     blocks: [
       { kind: "title", text: `АКТ ПРИЁМКИ ВЫПОЛНЕННЫХ РАБОТ № ${d.number}` },
       { kind: "subtitle", text: `к оферте (договору сделки) № ${d.contractNumber} · г. ${d.city} · ${date(d.issuedAt)}` },

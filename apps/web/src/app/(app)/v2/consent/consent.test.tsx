@@ -152,9 +152,9 @@ describe("экран согласия", () => {
     expect(text(render())).not.toContain("Шаг 1 из 3Согласие");
   });
 
-  it("текст согласия показан целиком, как в документе: отметка черновика, редакция, все разделы", () => {
+  it("текст согласия показан целиком, как в документе: редакция, все разделы; плашки «Черновик» нет", () => {
     const plain = text(render());
-    expect(plain).toContain(doc.draft);
+    expect(plain).not.toMatch(/черновик|юридической проверки/i);
     expect(plain).toContain(t.edition(doc.version));
     for (const section of doc.sections) {
       expect(plain).toContain(section.heading);

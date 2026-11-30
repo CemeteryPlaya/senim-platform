@@ -6,11 +6,12 @@ import { canonicalJson, consentTextSha256, needsConsent } from "./consent-text";
 /**
  * Закреплённые хэши текстов согласий: identity хранит версию и SHA-256 показанного текста, поэтому любая правка текста —
  * новая версия. Тест падает, если текст изменился, а версия — нет. Сменили текст — смените `version` в ru/consent.ts и
- * закрепите здесь новую пару (старую редакцию identity хранит в записях согласий).
+ * закрепите здесь новую пару (старую редакцию identity хранит в записях согласий). Реквизиты в тексте — из config/company.ts:
+ * владелец заполнит их — хэш сменится, нужна новая версия (ожидаемо, спека 2026-11-30, раздел 7).
  */
 const PINNED = {
-  PD_PROCESSING: { version: "2026-11-11-d1", sha256: "fb08a2f72968416372000b3230633897f9c7a511ebf1f5d28df4e841359a1c62" },
-  BANK_TRANSFER: { version: "2026-11-11-d1", sha256: "e6134ff86cb97b837c07f1ca4e8cd61c4b3d7c2245dcfec5dc8853fd6a3d8fe5" },
+  PD_PROCESSING: { version: "2026-11-30-r1", sha256: "46cb507225a8480c55b1ada688bb3b9f4ff97aa9a3d1a39c791cd76d3743ace3" },
+  BANK_TRANSFER: { version: "2026-11-30-r1", sha256: "1fc5c0df29965eb4526e7ad889af6d5e29328d2518e0bf2fb125e7c0154944e9" },
 } as const;
 
 describe("тексты согласий: версия и хэш", () => {
@@ -30,9 +31,9 @@ describe("тексты согласий: версия и хэш", () => {
     expect(canonicalJson(changed)).not.toBe(canonicalJson(doc));
   });
 
-  it("структура A.8: черновик первой строкой; 12 разделов ПДн, 4 — передачи банку; версия и цели — по правилам identity", () => {
+  it("структура A.8: 12 разделов ПДн, 4 — передачи банку; версия и цели — по правилам identity", () => {
     for (const doc of Object.values(CONSENT_DOCUMENTS)) {
-      expect(doc.draft).toBe("Черновик, требует юридической проверки");
+      expect(doc).not.toHaveProperty("draft");
       expect(doc.version).toMatch(/^[A-Za-z0-9.-]{1,32}$/);
       expect(doc.purposes.length).toBeGreaterThan(0);
       expect(doc.purposes.length).toBeLessThanOrEqual(32);
@@ -43,9 +44,8 @@ describe("тексты согласий: версия и хэш", () => {
     }
     expect(CONSENT_DOCUMENTS.PD_PROCESSING.sections).toHaveLength(12);
     expect(CONSENT_DOCUMENTS.BANK_TRANSFER.sections.map((s) => s.heading)).toEqual(["1. Цель", "2. Какие данные передаются", "3. Банк-партнёр", "4. Срок и отзыв"]);
-    // Название продукта — из brand.ts; реквизиты ТОО и банка — заполнители до проверки юристом.
+    // Название продукта — из brand.ts; реквизиты — из config/company.ts (заглушек нет: i18n/no-placeholders.test.ts).
     expect(CONSENT_DOCUMENTS.PD_PROCESSING.sections[0]!.body).toContain(brand.name);
-    expect(CONSENT_DOCUMENTS.PD_PROCESSING.sections[0]!.body).toContain("[наименование ТОО, БИН]");
   });
 });
 
