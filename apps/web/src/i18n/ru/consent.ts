@@ -2,7 +2,7 @@
 // (оферта и оплата), «Мои данные» (P7) и отзыв согласия. Структура текста согласия — правовое исследование, A.8, сроки
 // хранения — A.3 (docs/legal/2026-11-07-legal-research.md); проверку текстов юристом организует владелец.
 import { company, type Company } from "@/config/company";
-import { AUTOMATED, NOT_PUBLIC, operatorSentence, partnerWords, responsibleSentence, RETENTION, rightsSentence, transferList } from "./company-words";
+import { AUTOMATED, NOT_PUBLIC, operatorSentence, partnerWords, PROCESSED_DATA, responsibleSentence, RETENTION, rightsSentence, transferList } from "./company-words";
 
 export type ConsentKindName = "PD_PROCESSING" | "BANK_TRANSFER";
 
@@ -25,7 +25,8 @@ export function consentDocuments(c: Company = company): Record<ConsentKindName, 
   const partner = partnerWords(c);
   return {
     PD_PROCESSING: {
-      version: "2026-11-30-r1",
+      // r2: перечень данных (раздел 4) — общий с политикой конфиденциальности (PROCESSED_DATA).
+      version: "2026-11-30-r2",
       purposes: [
         "Учётная запись и вход",
         "Заявка, отклики и чат с маскировкой контактов",
@@ -52,7 +53,7 @@ export function consentDocuments(c: Company = company): Record<ConsentKindName, 
         },
         {
           heading: "4. Какие данные обрабатываются",
-          body: "Телефон; фамилия, имя и отчество; ИИН или БИН; IBAN для выплаты (у мастера); адрес объекта; фото; расстояние от места сдачи работы до адреса объекта; переписка в чате; изображение собственноручной подписи; данные сертификата ЭЦП; IP-адрес и устройство при подписании.",
+          body: Object.values(PROCESSED_DATA).join(" "),
         },
         {
           heading: "5. Передача третьим лицам",

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { brand } from "@/config/brand";
 import { company } from "@/config/company";
-import { ALL_FILLED, BANK_WORDS, GAP, KINDS, sampleCompany } from "../company-samples";
+import { ALL_FILLED, BANK_WORDS, GAP, KINDS, sampleCompany } from "../company-samples.test-utils";
 import { assertNoPlaceholders } from "../placeholders";
+import { consentDocuments } from "./consent";
 import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
 
 /**
@@ -36,7 +37,8 @@ describe("оферта и политика: форма документа", () =
 });
 
 describe("оферта и политика правдивы при любом наборе реквизитов", () => {
-  it("без заглушек, пустых «БИН», «null» и следов пропущенных частей; у платёжной организации нет слов о банке", () => {
+  // 8192 наборов реквизитов × 3 вида партнёра × 2 документа: на полном прогоне под нагрузкой 5 с по умолчанию не хватает.
+  it("без заглушек, пустых «БИН», «null» и следов пропущенных частей; у платёжной организации нет слов о банке", { timeout: 30_000 }, () => {
     const texts = new Set<string>();
     const wrongBankWords: string[] = [];
     for (let mask = 0; mask <= ALL_FILLED; mask++) {
@@ -137,6 +139,25 @@ describe("политика конфиденциальности", () => {
     expect(text).toMatch(/«Заказать мебель» или «Я мастер»/u);
     expect(text).toMatch(/тем/u);
     expect(text).toMatch(/рекламы и аналитики/u);
+  });
+
+  it("перечень данных и передача — те же, что в согласии на обработку ПДн (спека 5.3: без противоречий)", () => {
+    for (const kind of KINDS) {
+      const c = sampleCompany(ALL_FILLED, kind);
+      const sections = privacyPolicy(c).sections;
+      const consent = consentDocuments(c).PD_PROCESSING.sections;
+      const data = sections.find((s) => s.id === "data")!.paragraphs.map((p) => p.replace(/^\d+\.\d+\. /u, ""));
+      expect(consent[3]!.body).toBe(data.join(" "));
+      for (const word of ["адрес электронной почты", "Instagram", "город", "координаты места сдачи работы, если устройство их передало", "push-уведомления", "журнал входов"]) {
+        expect(consent[3]!.body).toContain(word);
+      }
+      const transfer = sections.find((s) => s.id === "transfer")!.paragraphs.map((p) => p.replace(/^\d+\.\d+\. /u, ""));
+      expect(transfer).toContain(consent[4]!.body);
+    }
+  });
+
+  it("сдача работы: расстояние — только если устройство передало место сдачи (координаты необязательны)", () => {
+    expect(joined(publicOffer(sampleCompany(0, null)))).toContain("Если устройство передало место сдачи, площадка отмечает расстояние от него до адреса объекта.");
   });
 
   it("заполненные реквизиты: обработчики и уполномоченный орган названы", () => {

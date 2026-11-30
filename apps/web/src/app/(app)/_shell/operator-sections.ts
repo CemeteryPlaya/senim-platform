@@ -36,6 +36,9 @@ export const OPERATOR_READY: readonly { path: string; exact?: boolean }[] = [
   // Общие экраны любой роли: профиль (имя, телефон, тема, выход) и уведомления.
   { path: to("/profile"), exact: true },
   { path: to("/notifications") },
+  // Документы площадки для всех: публичная оферта и политика конфиденциальности.
+  { path: to("/offer") },
+  { path: to("/privacy") },
 ];
 
 /** Готов ли экран v2 по этому адресу (путь без строки запроса) для оператора. */

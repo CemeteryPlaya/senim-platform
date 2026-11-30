@@ -102,7 +102,8 @@ async function applyOutcome(tx: Tx, deal: DealState, disputeId: string, outcome:
 /**
  * Решение оператора (таблица ADR-009 раздел 3): во всех итогах — UNFREEZE;
  * CONTINUE — и только; FULL_REFUND — REFUND всего оплаченного (защита тоже возвращается, доход 0);
- * PARTIAL_SPLIT — RELEASE, SPLIT_MASTER = ⌊Y×0,96⌋, SPLIT_PLATFORM = ⌈Y×0,02⌉ + (Y − ⌊Y×0,96⌋), REFUND остатка.
+ * PARTIAL_SPLIT — RELEASE, SPLIT_MASTER = ⌊Y×0,94⌋, SPLIT_PLATFORM = Y − ⌊Y×0,94⌋ (гарантия 6% с признанной части, ADR-015;
+ * computeSplit), REFUND остатка.
  * Двойной клик — CONFLICT: спор закрывается условным обновлением «where status = OPEN».
  */
 export const resolveDispute: ResolveDispute = async (operator, raw) => {

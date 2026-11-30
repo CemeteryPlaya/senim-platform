@@ -9,6 +9,10 @@ describe("isOperatorReady: экраны v2, готовые для операто
     ["/v2/profile", true],
     ["/v2/notifications", true],
     ["/v2/notifications/n1", true],
+    // Документы площадки (публичная оферта, политика) — для всех, без заглушки «раздел переносится».
+    ["/v2/offer", true],
+    ["/v2/privacy", true],
+    ["/v2/offerx", false],
     // Очереди (Q2).
     ["/v2/operator/money", true],
     ["/v2/operator/kyc", true],

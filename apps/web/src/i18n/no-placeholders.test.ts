@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { brand } from "@/config/brand";
-import { ALL_FILLED, BANK_WORDS, GAP, KINDS, sampleCompany } from "./company-samples";
+import { ALL_FILLED, BANK_WORDS, GAP, KINDS, sampleCompany } from "./company-samples.test-utils";
 import { assertNoPlaceholders, findPlaceholders } from "./placeholders";
 import { ru } from "./ru";
 import { CONSENT_DOCUMENTS, consentDocuments } from "./ru/consent";
