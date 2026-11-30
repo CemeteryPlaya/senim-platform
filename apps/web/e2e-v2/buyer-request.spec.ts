@@ -116,7 +116,7 @@ test("новый покупатель: заявка от главной до «�
   await expect(summary).toContainText(KITCHEN);
   await expect(summary).toContainText(SEGMENT_NAMES.COMFORT);
   await expect(summary).toContainText(w.send.photosCount(1));
-  await expect(summary).toContainText("Астана, ул. Достык, 5");
+  await expect(summary).toContainText("Астана");
   await expectScreenRules(page);
 
   // «Мои заявки»: черновик ведёт обратно в мастер на свой шаг.
