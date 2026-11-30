@@ -14,6 +14,7 @@ import {
   type CurrentUser,
 } from "@/modules/identity";
 import { isAppError } from "@/platform/errors";
+import { isEnabled } from "@/platform/features";
 import { pendingOnboarding } from "./onboarding";
 import { makePaths, ONBOARDING_SCREENS, safeLocalPath, to } from "./paths";
 import { recallRole, type ChosenRole } from "./role-cookie";
@@ -60,7 +61,7 @@ export const safeNext = makeSafeNext(BASE);
 /**
  * Дом человека после всех первых шагов: заказчик и мастер с одобренным профилем — главная v2 (у каждого своя «что сейчас»),
  * мастер без профиля, на проверке или с отказом — регистрация мастера (анкета и статус проверки), оператор — его раздел,
- * замерщик — замеры, администратор — админка. Выбор «Я мастер» на первом шаге входа ведёт заказчика без профиля исполнителя на регистрацию мастера
+ * замерщик — его замеры (флаг preContractFlows; без флага замеров нет — его дом «Профиль»), администратор — админка. Выбор «Я мастер» на первом шаге входа ведёт заказчика без профиля исполнителя на регистрацию мастера
  * (роль в identity от выбора не меняется).
  *
  * Регистрация мастера — дом и заказчика без профиля, и неодобренного мастера: её страница берёт пользователя с обеими ролями
@@ -75,7 +76,7 @@ export function homeFor(user: Pick<StepUser, "role" | "executor">, chosen: Chose
     case "OPERATOR":
       return to("/operator");
     case "MEASURER":
-      return to("/measurer");
+      return isEnabled("preContractFlows") ? to("/measurer") : to("/profile");
     case "ADMIN":
       return to("/admin");
   }

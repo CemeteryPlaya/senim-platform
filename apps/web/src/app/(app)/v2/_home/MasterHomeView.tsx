@@ -33,6 +33,8 @@ export type MasterHomeData = {
   stats: { fresh: number; earnedTiyn: bigint };
   /** Обложка карточки-героя — последнее фото отчёта сделки из «Сейчас»; `null` — без обложки. */
   cover?: DealCover | null;
+  /** Ссылка «Замеры» — только при флаге preContractFlows (как пункт главной v1); нет — ссылки нет. */
+  measurementsHref?: string | null;
 };
 
 /**
@@ -144,7 +146,8 @@ function FreshRequests({ fresh, total }: { fresh: IncomingListItem[]; total: num
  * Показ главной мастера по готовому выбору. Одна колонка на обоих устройствах (компьютер — 760 px по центру, разбор 3.9):
  * «Сейчас» — карточкой-героем, когда речь о сделке (обложка из отчёта, «Вы получите…», ход, кнопка внутри на компьютере),
  * иначе «Сейчас / Дальше» с кнопкой внутри на компьютере; под ним первые шаги и «Как взять заказ» (до первого
- * предложения); затем сводка (получено за месяц), остальные сделки, новые заявки. Телефон — главное действие в доке в конце экрана.
+ * предложения); затем сводка (получено за месяц), остальные сделки, новые заявки и (только при флаге preContractFlows)
+ * ссылка «Замеры». Телефон — главное действие в доке в конце экрана.
  */
 export function MasterHomeView({ data, name, device }: { data: MasterHomeData; name: string | null; device: Device }) {
   const { view } = data;
@@ -190,6 +193,7 @@ export function MasterHomeView({ data, name, device }: { data: MasterHomeData; n
       <Summary stats={data.stats} />
       <Deals deals={rest} more={data.moreDeals} />
       <FreshRequests fresh={data.fresh} total={data.stats.fresh} />
+      {data.measurementsHref && <TextLink href={data.measurementsHref}>{ru.app.masterMeasurements.title}</TextLink>}
       {device === "mobile" && action}
     </Stack>
   );

@@ -27,6 +27,7 @@ const ALLOWED_PATHS: ReadonlyMap<string, string> = new Map([
   ["app.kit.showcase.chips.neutral", DRAFT_STATE],
   // Название шага «Проект» (дизайн-проект мебели) в договорённостях до договора — Фаза 2, за флагом; не пометка документа.
   ["requests.pre.steps.project", "шаг «Проект» (дизайн-проект мебели), не пометка документа"],
+  ["app.preContractFlow.steps.project", "шаг «Проект» (дизайн-проект мебели) на карточке сделки v2, не пометка документа"],
   // Маска контакта в чате до оферты (инвариант CLAUDE.md): скобки — часть показанной маски, а не незаполненное поле.
   ["companies.chat.maskPlaceholder", "маска скрытого контакта в чате до оферты"],
   ["deal.testDeal", MOCK_ONLY],

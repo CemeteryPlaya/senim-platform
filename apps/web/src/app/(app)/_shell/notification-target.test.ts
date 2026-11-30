@@ -17,8 +17,8 @@ describe("notificationTarget: куда ведёт уведомление (спи
     expect(notificationTarget("OPERATOR", "/operator/unknown")).toBe("/operator/unknown");
   });
 
-  it("замерщик — ссылка v1 как есть", () => {
-    expect(notificationTarget("MEASURER", "/measurer/visits/1")).toBe("/measurer/visits/1");
+  it("замерщик — экран v2: его замеры перенесены", () => {
+    expect(notificationTarget("MEASURER", "/measurer/sm1")).toBe("/v2/measurer/sm1");
   });
 
   it("покупатель и мастер — экран v2", () => {
@@ -29,6 +29,6 @@ describe("notificationTarget: куда ведёт уведомление (спи
   it("чужой сайт — главная (v2 у покупателя и мастера), а не внешний адрес", () => {
     expect(notificationTarget("CLIENT", "https://evil.example/x")).toBe("/v2");
     expect(notificationTarget("OPERATOR", "//evil.example")).toBe("/");
-    expect(notificationTarget("MEASURER", "https://evil.example")).toBe("/");
+    expect(notificationTarget("MEASURER", "https://evil.example")).toBe("/v2");
   });
 });

@@ -6,6 +6,7 @@ import { deal } from "./deal";
 import { guest } from "./guest";
 import { kit } from "./kit";
 import { login } from "./login";
+import { measurer } from "./measurer";
 import { master } from "./master";
 import { masterDeal } from "./master-deal";
 import { masterDispute } from "./master-dispute";
@@ -13,6 +14,7 @@ import { masterMoney } from "./master-money";
 import { masterOffer } from "./master-offer";
 import { masterCompany } from "./master-company";
 import { masterFinance } from "./master-finance";
+import { masterMeasurements } from "./master-measurements";
 import { masterPortfolio } from "./master-portfolio";
 import { masterProfile } from "./master-profile";
 import { masterRegister } from "./master-register";
@@ -25,6 +27,7 @@ import { operatorDeals } from "./operator-deals";
 import { operatorDisputes } from "./operator-disputes";
 import { operatorQueues } from "./operator-queues";
 import { operatorSettings } from "./operator-settings";
+import { preContractFlow } from "./pre-contract-flow";
 import { profile } from "./profile";
 import { requestCard } from "./request-card";
 import { requests } from "./requests";
@@ -38,6 +41,7 @@ export const app = {
   guest,
   kit,
   login,
+  measurer,
   master,
   masterDeal,
   masterDispute,
@@ -45,6 +49,7 @@ export const app = {
   masterOffer,
   masterCompany,
   masterFinance,
+  masterMeasurements,
   masterPortfolio,
   masterProfile,
   masterRegister,
@@ -57,6 +62,7 @@ export const app = {
   operatorDisputes,
   operatorQueues,
   operatorSettings,
+  preContractFlow,
   profile,
   requestCard,
   requests,

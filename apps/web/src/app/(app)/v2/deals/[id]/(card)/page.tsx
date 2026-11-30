@@ -5,8 +5,9 @@ import { dealContacts } from "@/modules/companies";
 import { bankConsentState, getDealShowcase, isEndedSigned, type DealView } from "@/modules/deal-core";
 import { readDealDocuments } from "@/modules/documents";
 import type { CurrentUser } from "@/modules/identity";
-import { getDealAddress, getIncomingRequest } from "@/modules/requests";
+import { getDealAddress, getFlowProgress, getIncomingRequest, type FlowProgress } from "@/modules/requests";
 import { getDevice, type Device } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import { pageHref, requireV2User } from "../../../../_shell/auth";
 import { to } from "../../../../_shell/paths";
@@ -31,6 +32,7 @@ import {
   showcaseLine,
 } from "../_parts/deal-card";
 import { DealCardView, type CardView } from "../_parts/DealCardView";
+import { flowView } from "../_parts/flow-view";
 import { partyDealOnce } from "./party-deal-once";
 
 const t = ru.app.deal.card;
@@ -73,6 +75,20 @@ async function masterAddress(user: CurrentUser, deal: DealView): Promise<Place> 
 }
 
 /**
+ * Этапы заявки сценария до оферты (как `DealFlowSteps` v1): только при флаге preContractFlows и пока оферта не исполняется
+ * (`CREATED`). Путь ТЗ — `current: null`, блока нет. Сбой чтения не роняет карточку: блока нет.
+ */
+async function flowOf(user: CurrentUser, deal: DealView): Promise<FlowProgress | null> {
+  if (!isEnabled("preContractFlows") || deal.status !== "CREATED") return null;
+  try {
+    return await getFlowProgress(user, { offerId: deal.offerId });
+  } catch (error) {
+    logger.warn("deal flow progress failed", { dealId: deal.id, error });
+    return null;
+  }
+}
+
+/**
  * Карточка сделки стороны в активной роли (главный экран доверия): что сейчас и одно главное действие шага, деньги из
  * журнала, ход сделки, ход работ (отчёты мастера — обеим сторонам), заказ, документы, другая сторона (контакты — после оферты), история; отмена и
  * спор — в меню «Действия». Действие шага ведёт на свой экран (подпись, оплата, отзыв — покупатель; подпись, начало
@@ -85,7 +101,7 @@ export default async function DealPage({ params, searchParams }: Props) {
   const user = await requireV2User(pageHref(`/deals/${encodeURIComponent(id)}`, sp));
   // Сделку уже прочитали ворота (layout.tsx) — то же чтение из `cache`, второго запроса нет.
   const { deal, side } = await partyDealOnce(user, id);
-  const [documents, contacts, bank, place, showcase, device] = await Promise.all([
+  const [documents, contacts, bank, place, showcase, flow, device] = await Promise.all([
     readDealDocuments(user, deal.id),
     dealContacts(user, deal.id),
     // Отметки «Передача данных банку» есть только до оплаты. Сбой чтения не роняет карточку: кнопка оплаты остаётся
@@ -104,9 +120,11 @@ export default async function DealPage({ params, searchParams }: Props) {
           return null;
         })
       : Promise.resolve(null),
+    flowOf(user, deal),
     getDevice(),
   ]);
-  return <DealCardView view={cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device })} device={device} />;
+  const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
+  return <DealCardView view={{ ...view, flow: flowView(flow) }} device={device} />;
 }
 
 /**

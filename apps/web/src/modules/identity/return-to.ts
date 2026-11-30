@@ -1,4 +1,3 @@
-import type { Role } from "@/generated/prisma/enums";
 
 export const LOGIN_PATH = "/login";
 /** Экран второй ступени входа оператора (код из приложения-аутентификатора). */
@@ -52,21 +51,4 @@ export const CONSENT_PATH = "/consent";
 export function consentHref(returnTo?: string): string {
   const next = safeReturnTo(returnTo);
   return next ? `${CONSENT_PATH}?${new URLSearchParams({ next })}` : CONSENT_PATH;
-}
-
-/** Куда вести после входа, если адреса возврата нет. Маршруты — по таблице владения фазы B. */
-export function homePathFor(user: { role: Role; executor: { status: string } | null }): string {
-  switch (user.role) {
-    case "CLIENT":
-      return "/requests";
-    case "OPERATOR":
-      return "/operator";
-    case "MEASURER":
-      return "/measurer";
-    case "ADMIN":
-      // Админка есть только в v2 (v1 заморожен): сразу её адрес v2, иначе вход через v1 вёл бы на 404.
-      return "/v2/admin";
-    case "EXECUTOR":
-      return user.executor?.status === "APPROVED" ? "/executor/requests" : EXECUTOR_REGISTRATION_PATH;
-  }
 }

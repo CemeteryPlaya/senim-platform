@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import type { CurrentUser } from "@/modules/identity";
+import { resetEnvCache } from "@/platform/env";
 
 const h = vi.hoisted(() => ({
   user: null as unknown,
@@ -48,6 +49,16 @@ async function target(p: Promise<unknown>): Promise<string | null> {
 
 const NEXT = "/v2/deals/1";
 const Q = `?next=${encodeURIComponent(NEXT)}`;
+
+// Дом замерщика зависит от флага preContractFlows (env()), а env() требует строку подключения к базе — в модульном тесте её нет.
+beforeAll(() => {
+  vi.stubEnv("DATABASE_URL", "postgresql://unit-test");
+  resetEnvCache();
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  resetEnvCache();
+});
 
 beforeEach(() => {
   h.user = person();

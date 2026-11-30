@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetEnvCache } from "@/platform/env";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import { homeAfterSwitch, homeFor, makeSafeNext, masterStatusOf, nextStepFor, safeNext, type StepUser } from "./auth";
 
@@ -145,7 +146,18 @@ describe("nextStepFor", () => {
 });
 
 describe("homeFor", () => {
-  it("замерщик — замеры", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetEnvCache();
+  });
+
+  it("замерщик без флага preContractFlows — профиль (экрана замеров нет), с флагом — замеры", () => {
+    // Флаги читаются через env(), а env() требует строку подключения к базе — в модульном тесте её нет.
+    vi.stubEnv("DATABASE_URL", "postgresql://unit-test");
+    resetEnvCache();
+    expect(homeFor({ role: "MEASURER", executor: null })).toBe("/v2/profile");
+    vi.stubEnv("FEATURE_PRE_CONTRACT_FLOWS", "true");
+    resetEnvCache();
     expect(homeFor({ role: "MEASURER", executor: null })).toBe("/v2/measurer");
   });
 

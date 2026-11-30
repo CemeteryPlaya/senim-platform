@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import type { CurrentUser } from "@/modules/identity";
+import { resetEnvCache } from "@/platform/env";
 import { AppError } from "@/platform/errors";
 
 const h = vi.hoisted(() => ({
@@ -69,6 +70,16 @@ async function outcome(p: Promise<unknown>): Promise<string | null> {
 const HERE = "/v2/chats";
 const notFoundError = () => new AppError("NOT_FOUND", "нет такой сделки");
 
+// Дом замерщика зависит от флага preContractFlows (env()), а env() требует строку подключения к базе — в модульном тесте её нет.
+beforeAll(() => {
+  vi.stubEnv("DATABASE_URL", "postgresql://unit-test");
+  resetEnvCache();
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  resetEnvCache();
+});
+
 beforeEach(() => {
   h.user = person();
   h.chosen = null;
@@ -109,11 +120,16 @@ describe("requireParty: сторона сделки в активной роли
     expect(await outcome(requireParty(HERE))).toBe(`/v2/consent?next=${encodeURIComponent(HERE)}`);
   });
 
-  it("оператор и замерщик — в свой дом, не на сторону", async () => {
+  it("оператор и замерщик — в свой дом, не на сторону (замерщик без флага preContractFlows — в профиль)", async () => {
     h.user = operator();
     expect(await outcome(requireParty(HERE))).toBe("/v2/operator");
     h.user = person({ role: "MEASURER", roles: ["MEASURER"] });
+    expect(await outcome(requireParty(HERE))).toBe("/v2/profile");
+    vi.stubEnv("FEATURE_PRE_CONTRACT_FLOWS", "true");
+    resetEnvCache();
     expect(await outcome(requireParty(HERE))).toBe("/v2/measurer");
+    vi.stubEnv("FEATURE_PRE_CONTRACT_FLOWS", "false");
+    resetEnvCache();
   });
 });
 

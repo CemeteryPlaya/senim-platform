@@ -176,10 +176,11 @@ describe("navFor: вкладки по ролям", () => {
     expect(activeHref(items, "/v2/profile", exact)).toBe("/v2/profile");
   });
 
-  it("замерщик: «Замеры» только при включённом флаге сценариев до договора", () => {
-    expect(labels(navFor(measurer, ON))).toEqual(["Замеры", "Чат", "Профиль"]);
-    expect(hrefs(navFor(measurer, ON))).toEqual(["/v2/measurer", "/v2/chats", "/v2/profile"]);
-    expect(labels(navFor(measurer, OFF))).toEqual(["Чат", "Профиль"]);
+  it("замерщик: «Замеры» только при включённом флаге сценариев до оферты; «Чата» нет — диалогов у замерщика нет", () => {
+    expect(labels(navFor(measurer, ON))).toEqual(["Замеры", "Профиль"]);
+    expect(hrefs(navFor(measurer, ON))).toEqual(["/v2/measurer", "/v2/profile"]);
+    expect(labels(navFor(measurer, OFF))).toEqual(["Профиль"]);
+    expect(hrefs(navFor(measurer, OFF))).toEqual(["/v2/profile"]);
   });
 
   it("администратор: Статистика · Данные · Профиль; в шапке те же разделы, без «Заказать мебель» и без меню оператора", () => {

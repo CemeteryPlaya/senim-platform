@@ -122,7 +122,7 @@ const OP = {
   profile: { href: to("/profile"), label: op.profile, icon: "profile" },
 } as const satisfies Record<string, NavItem>;
 
-/** Вкладки за флагами: «Замеры» замерщика — сценарии до договора (Фаза 2, по умолчанию выключены). */
+/** Вкладки за флагами: «Замеры» замерщика — сценарии до оферты (Фаза 2, по умолчанию выключены). */
 const FLAGGED: Readonly<Partial<Record<NavItem["href"], keyof NavFeatures>>> = {
   [R.measurements.href]: "preContractFlows",
   [OP.materials.href]: "materialsCalculator",
@@ -171,7 +171,9 @@ function roleTabs(user: NavUser): NavItem[] {
         ? [R.home, R.incoming, R.deals, R.chat, R.profile]
         : [R.registration, R.company, R.profile];
     case "MEASURER":
-      return [R.measurements, R.chat, R.profile];
+      // Замерщик: его замеры (за флагом preContractFlows) и профиль — без флага это его дом (`homeFor`). «Чата» нет:
+      // диалоги — только у сторон заявки (`requireParty`), у замерщика список пуст.
+      return [R.measurements, R.profile];
     case "OPERATOR":
       // Вкладок нет: разделы оператора — меню слева по группам (компьютер) и «Меню» шторкой (телефон), см. operatorNav.
       return [];

@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ru } from "@/i18n/ru";
 import { sendOffer } from "@/modules/requests";
 import { db } from "@/platform/db";
-import { makeAdmin, makeClient, makeExecutor, makeOperator } from "../../../../test/factories";
+import { makeAdmin, makeClient, makeExecutor, makeOperator, makeUser } from "../../../../test/factories";
 import { dealAt } from "../../../../test/factories/deal";
-import { freshBrowser } from "../../../../test/factories/identity";
+import { freshBrowser, setEnv } from "../../../../test/factories/identity";
 import { makeDraft, makeExecutorWithTerms, makeOpenRequest, offerInput } from "../../../../test/factories/requests";
 import { signInAs } from "../../../../test/factories/session";
 import V2Home from "./(home)/page";
@@ -209,5 +209,16 @@ describe("/v2 для сотрудников: главная уводит в их
     freshBrowser();
     await signInAs(admin, undefined, { mfaVerifiedAt: null });
     expect(await where()).toBe(`/v2/operator/mfa?next=${encodeURIComponent("/v2")}`);
+  });
+
+  it("замерщик: без флага preContractFlows — профиль (экрана замеров нет), с флагом — его замеры", async () => {
+    await signInAs(await makeUser("MEASURER"));
+    expect(await where()).toBe("/v2/profile");
+    setEnv({ FEATURE_PRE_CONTRACT_FLOWS: "true" });
+    try {
+      expect(await where()).toBe("/v2/measurer");
+    } finally {
+      setEnv({ FEATURE_PRE_CONTRACT_FLOWS: undefined });
+    }
   });
 });

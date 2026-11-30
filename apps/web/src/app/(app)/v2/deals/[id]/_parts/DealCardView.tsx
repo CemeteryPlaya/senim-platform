@@ -39,6 +39,7 @@ import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import type { DealStepsView, DealTone } from "../../../_parts/deal-summary";
 import type { DeliveryView, DocumentRow, MoneyView, NowView, OrderRow, ReportView } from "./deal-card";
+import type { FlowView } from "./flow-view";
 import { dealHelpItems } from "../../_parts/help-items";
 import { DealActions } from "./DealActions";
 
@@ -89,6 +90,8 @@ export type CardView = {
   /** Покупателю оконченной сделки с офертой, когда он уже выбирал (после отзыва): строка выбора показа в профиле мастера; иначе нет. */
   showcase?: { text: string; href: string } | null;
   actions: { cancelText: string | null; disputeHref: string | null };
+  /** Этапы заявки сценария до оферты (флаг preContractFlows, только пока оферта не исполняется); нет — блока нет. */
+  flow?: FlowView | null;
 };
 
 /**
@@ -139,6 +142,20 @@ function Progression({ steps, device, captionOnCover = false }: { steps: DealSte
             </More>
           </Stack>
         )}
+      </Card>
+    </Section>
+  );
+}
+
+/** Этапы заявки сценария до оферты (как `FlowSteps` v1): сценарий строкой и шкала шагов, текущий выделен. */
+function Flow({ flow }: { flow: FlowView }) {
+  return (
+    <Section title={flow.title}>
+      <Card>
+        <Stack>
+          <p className="text-body text-ink">{flow.caption}</p>
+          <Steps label={flow.title} items={flow.items} />
+        </Stack>
       </Card>
     </Section>
   );
@@ -487,6 +504,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   const cover = view.cover && <Cover cover={view.cover} steps={view.steps} report={fromCover} />;
   const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} />;
   const delivery = view.delivery && <Delivery delivery={view.delivery} />;
+  const flow = view.flow && <Flow flow={view.flow} />;
 
   if (device === "desktop") {
     return (
@@ -498,6 +516,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
               {cover}
               {nowBlock}
               <Progression steps={view.steps} device={device} />
+              {flow}
               {delivery}
               {reports}
               <Documents view={view} />
@@ -544,6 +563,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
           {reports}
         </>
       )}
+      {flow}
       <Order view={view} />
       <Documents view={view} />
       <Party view={view} device={device} />

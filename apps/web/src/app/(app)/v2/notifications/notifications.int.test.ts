@@ -164,12 +164,12 @@ describe("уведомления: открытие по нажатию на push
     expect(await run(n.id)).toBe("/v2/deals/d7");
   });
 
-  it("оператор — в перенесённый раздел v2, замерщик — ссылка модуля как есть; уведомление прочитано", async () => {
+  it("оператор — в перенесённый раздел v2, замерщик — в свои замеры v2; уведомление прочитано", async () => {
     const cases = [
       { role: "OPERATOR", link: "/operator/disputes/d1", target: "/v2/operator/disputes/d1" },
       // Раздела в v2 нет — ссылка v1, а не заглушка «раздел переносится».
       { role: "OPERATOR", link: "/deals/d1", target: "/deals/d1" },
-      { role: "MEASURER", link: "/measurer/m1", target: "/measurer/m1" },
+      { role: "MEASURER", link: "/measurer/m1", target: "/v2/measurer/m1" },
     ] as const;
     for (const { role, link, target } of cases) {
       const staff = await makeClient();

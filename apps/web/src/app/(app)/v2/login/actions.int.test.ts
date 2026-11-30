@@ -239,6 +239,21 @@ describe("verifyCodeAction", () => {
     expect(await recallRole()).toBeNull();
   });
 
+  it("замерщик: без флага preContractFlows — в профиль (экрана замеров нет), с флагом — на замеры", async () => {
+    identityFake.addUser({ phone: PHONE, defaultRole: Role.MEASURER });
+    await run(requestCodeAction({ phone: PHONE }));
+    expect(await run(verifyCodeAction({ phone: PHONE, code: FAKE_OTP_CODE, next: "" }))).toEqual({ redirect: "/v2/profile" });
+
+    setEnv({ FEATURE_PRE_CONTRACT_FLOWS: "true" });
+    try {
+      freshBrowser({ "user-agent": "vitest" });
+      await run(requestCodeAction({ phone: PHONE }));
+      expect(await run(verifyCodeAction({ phone: PHONE, code: FAKE_OTP_CODE, next: "" }))).toEqual({ redirect: "/v2/measurer" });
+    } finally {
+      setEnv({ FEATURE_PRE_CONTRACT_FLOWS: undefined });
+    }
+  });
+
   it("существующий человек с безопасным next — next", async () => {
     await existingClient();
     await run(requestCodeAction({ phone: PHONE }));

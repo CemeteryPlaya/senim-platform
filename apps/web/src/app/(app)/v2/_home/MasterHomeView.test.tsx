@@ -158,4 +158,12 @@ describe.each(["mobile", "desktop"] as const)("главная мастера (%s
     expect(count(shown, "data-primary-action")).toBe(1);
     expect(render(data({ docs }, { showHowTo: false }), device)).not.toContain(howTo.title);
   });
+
+  it("ссылка «Замеры» — только когда её дала главная (флаг preContractFlows), и без главного действия", () => {
+    const off = render(data({ freshCount: 0 }), device);
+    expect(off).not.toContain('href="/v2/executor/measurements"');
+    const on = render(data({ freshCount: 0 }, { measurementsHref: "/v2/executor/measurements" }), device);
+    expect(on).toMatch(/<a [^>]*href="\/v2\/executor\/measurements"[^>]*>[^<]*Замеры/);
+    expect(count(on, "data-primary-action")).toBe(count(off, "data-primary-action"));
+  });
 });

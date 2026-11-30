@@ -5,8 +5,10 @@ import { getExecutorFinance, listDeals, monthOf, nextStepsOf, type NextStep } fr
 import { getOwnKyc, getOwnPayout, type CurrentUser } from "@/modules/identity";
 import { getNegotiation, listIncomingRequests, listMyOffers } from "@/modules/requests";
 import type { Device } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import type { MasterStatus } from "../../_shell/auth";
+import { to } from "../../_shell/paths";
 import { dealCover } from "../_parts/deal-cover";
 import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
@@ -111,6 +113,8 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
     fresh: fresh.slice(0, SHOWN_REQUESTS),
     stats: { fresh: fresh.length, earnedTiyn: finance.months.find((m) => m.month === month)?.receivedTiyn ?? 0n },
     cover,
+    // Замеры до оферты — за флагом preContractFlows, как в v1 (ссылка на главной мастера).
+    measurementsHref: isEnabled("preContractFlows") ? to("/executor/measurements") : null,
   };
   return <MasterHomeView data={data} name={name} device={device} />;
 }
