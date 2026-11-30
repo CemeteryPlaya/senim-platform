@@ -210,3 +210,25 @@ describe("история покупателя", () => {
     }
   });
 });
+
+describe("документы сервиса: публичная оферта и политика конфиденциальности", () => {
+  it("у покупателя и мастера — ссылки на /v2/offer и /v2/privacy; у сотрудников площадки их нет", () => {
+    const docs = [
+      { label: t.documents.offer, href: "/v2/offer" },
+      { label: t.documents.privacy, href: "/v2/privacy" },
+    ];
+    expect(profileModel(client).documents).toEqual(docs);
+    expect(profileModel(master("APPROVED")).documents).toEqual(docs);
+    expect(profileModel({ ...client, role: "OPERATOR", roles: ["OPERATOR"] }).documents).toEqual([]);
+  });
+
+  it.each(["mobile", "desktop"] as const)("%s: раздел «Документы сервиса» с двумя строками-ссылками после разделов профиля", (device) => {
+    const out = render(client, device);
+    const at = out.indexOf(`>${t.documents.title}</h2>`);
+    expect(at).toBeGreaterThan(out.indexOf('href="/v2/help"'));
+    const section = out.slice(at);
+    expect(section).toContain('href="/v2/offer"');
+    expect(section).toContain('href="/v2/privacy"');
+    expect(render({ ...client, role: "OPERATOR", roles: ["OPERATOR"] }, device)).not.toContain(t.documents.title);
+  });
+});

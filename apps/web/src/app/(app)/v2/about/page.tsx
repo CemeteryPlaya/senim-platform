@@ -11,11 +11,12 @@ import { loginHref } from "../_home/links";
 import { ABOUT_ANCHORS } from "./anchors";
 
 const t = ru.app.guest.about;
+const s = t.services;
 const themeText = ru.app.shell.theme;
 
 export const metadata: Metadata = { title: t.title };
 
-/** Цена в примерах раздела «Сколько это стоит»: 200 000 ₸ в тиынах. Остальные суммы считает `computeDealMoney`. */
+/** Цена в примерах раздела «Услуги и цены»: 200 000 ₸ в тиынах. Остальные суммы считает `computeDealMoney`. */
 const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
 
 /** Абзацы раздела в одной карточке. */
@@ -43,7 +44,8 @@ function primaryAction(role: string | null): Action {
 }
 
 /**
- * «О сервисе»: четыре раздела с якорями (деньги, цена по ролям с примером, что делать с мебелью, как стать мастером).
+ * «О сервисе»: четыре раздела с якорями — «Услуги и цены» (что делает сервис и цена для каждой стороны с примером; ссылка
+ * из подвала; единственный раздел о цене), деньги, что делать с мебелью, как стать мастером.
  * Компьютер — `Split` с прилипающей правой колонкой: оглавление (ссылки-якоря, без шевронов) и карточка с единственным
  * главным действием; внизу страницы кнопки нет. Телефон — одна колонка и `ActionDock` в конце. Вошедшему заказчику
  * действие ведёт на новую заявку, мастеру и оператору главного действия нет, и ссылка регистрации мастера им не
@@ -58,8 +60,8 @@ export default async function AboutPage() {
   const canBecomeMaster = role === null || role === "CLIENT";
   const money = computeDealMoney(EXAMPLE_PRICE_TIYN);
   const toc = [
+    { id: ABOUT_ANCHORS.services, label: t.services.title },
     { id: ABOUT_ANCHORS.money, label: t.money.title },
-    { id: ABOUT_ANCHORS.price, label: t.price.title },
     { id: ABOUT_ANCHORS.refusal, label: t.refusal.title },
     { id: ABOUT_ANCHORS.master, label: t.master.title },
   ];
@@ -93,27 +95,34 @@ export default async function AboutPage() {
         stickyAside={device === "desktop"}
         main={
           <Stack gap="section">
+            <Section id={ABOUT_ANCHORS.services} title={s.title}>
+              <Card padded={false}>
+                <List>
+                  {s.items.map((item) => (
+                    <ListRow key={item.title} label={item.title} value={item.text} stacked />
+                  ))}
+                </List>
+              </Card>
+              <Card as="article">
+                <p className="text-sub text-muted">{s.buyerLabel}</p>
+                <h3 className="mt-1 text-headline text-ink">{s.buyerTitle}</h3>
+                <p className="mt-1 text-body text-ink">
+                  {s.buyerPrice} <Money tiyn={money.priceTiyn} /> — {s.buyerPays} <Money tiyn={money.buyerTotalTiyn} />, {s.buyerNoExtra}
+                </p>
+                <p className="mt-1 text-body text-muted">{s.buyerNote}</p>
+              </Card>
+              <Card as="article">
+                <p className="text-sub text-muted">{s.masterLabel}</p>
+                <h3 className="mt-1 text-headline text-ink">{s.masterTitle}</h3>
+                <p className="mt-1 text-body text-ink">
+                  {s.masterPrice} <Money tiyn={money.priceTiyn} /> — {s.masterGuarantee} <Money tiyn={money.guaranteeTiyn} /> —{" "}
+                  {s.masterGets} <Money tiyn={money.payoutTiyn} />
+                </p>
+                <p className="mt-1 text-body text-muted">{s.masterNote}</p>
+              </Card>
+            </Section>
             <Section id={ABOUT_ANCHORS.money} title={t.money.title}>
               <Paragraphs items={t.money.paragraphs} />
-            </Section>
-            <Section id={ABOUT_ANCHORS.price} title={t.price.title}>
-              <Card as="article">
-                <p className="text-sub text-muted">{t.price.buyerLabel}</p>
-                <h3 className="mt-1 text-headline text-ink">{t.price.buyerTitle}</h3>
-                <p className="mt-1 text-body text-ink">
-                  {t.price.buyerPrice} <Money tiyn={money.priceTiyn} /> — {t.price.buyerPays}{" "}
-                  <Money tiyn={money.buyerTotalTiyn} />
-                </p>
-                <p className="mt-1 text-body text-muted">{t.price.buyerNote}</p>
-              </Card>
-              <Card as="article">
-                <p className="text-sub text-muted">{t.price.masterLabel}</p>
-                <h3 className="mt-1 text-headline text-ink">{t.price.masterTitle}</h3>
-                <p className="mt-1 text-body text-ink">
-                  {t.price.masterPrice} <Money tiyn={money.priceTiyn} /> — {t.price.masterGets}{" "}
-                  <Money tiyn={money.payoutTiyn} />
-                </p>
-              </Card>
             </Section>
             <Section id={ABOUT_ANCHORS.refusal} title={t.refusal.title}>
               <Paragraphs items={t.refusal.paragraphs} />

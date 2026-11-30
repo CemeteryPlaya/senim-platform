@@ -48,6 +48,26 @@ describe("CodeStep: поле → «Войти» → повтор; к номер�
     expect(at(out, "data-action-dock")).toBeLessThan(at(out, "data-resend-code"));
   });
 
+  it("тихая строка о публичной оферте у «Войти»: телефон — над доком, компьютер — сразу под ним; ссылка на /v2/offer", () => {
+    vi.useFakeTimers({ now: NOW });
+    expect(t.terms.before + t.terms.link).toBe("Входя, вы принимаете публичную оферту");
+    const mobile = html(render());
+    expect(at(mobile, "data-resend-code")).toBeLessThan(at(mobile, "data-login-terms"));
+    expect(at(mobile, "data-login-terms")).toBeLessThan(at(mobile, "data-action-dock"));
+    const desktop = html(render({}, "desktop"));
+    expect(at(desktop, "data-action-dock")).toBeLessThan(at(desktop, "data-login-terms"));
+    expect(at(desktop, "data-login-terms")).toBeLessThan(at(desktop, "data-resend-code"));
+    for (const out of [mobile, desktop]) {
+      const line = out.slice(out.lastIndexOf("<p", at(out, "data-login-terms")), out.indexOf("</p>", at(out, "data-login-terms")));
+      expect(hasClass(line, "text-sub")).toBe(true);
+      expect(hasClass(line, "text-muted")).toBe(true);
+      expect(line).toMatch(new RegExp(`<a [^>]*href="/v2/offer"[^>]*>${t.terms.link}</a>`));
+      expect(hasClass(line.match(/<a [^>]*>/)?.[0] ?? "", "min-h-control")).toBe(true);
+      // Одна главная кнопка: строка — не действие.
+      expect(count(out, "data-primary-action")).toBe(1);
+    }
+  });
+
   it("подпись поля кода — только для диктора: поле одно, его называет заголовок", () => {
     vi.useFakeTimers({ now: NOW });
     const out = html(render());

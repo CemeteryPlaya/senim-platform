@@ -13,6 +13,8 @@ import {
   NOT_PUBLIC,
   operatorSentence,
   PROCESSED_DATA,
+  requisiteRows,
+  requisiteText,
   responsibleSentence,
   RETENTION,
   rightsSentence,
@@ -71,16 +73,9 @@ function contactSentence(c: Company): string {
   return filled(c.phone) ? `по адресу ${c.email} или по телефону ${c.phone}` : `по адресу ${c.email}`;
 }
 
-/** Реквизиты ТОО строками «подпись: значение»; пустые строки опускаются (почта есть всегда). */
+/** Реквизиты ТОО строками «подпись: значение»; пустые строки опускаются (почта есть всегда). Те же строки — в подвале сайта. */
 function requisites(c: Company): string[] {
-  const rows: (string | null)[] = [
-    filled(c.legalName) ? c.legalName : null,
-    binOf(c),
-    filled(c.legalAddress) ? `Юридический адрес: ${c.legalAddress}` : null,
-    filled(c.phone) ? `Телефон: ${c.phone}` : null,
-    `Электронная почта: ${c.email}`,
-  ];
-  return rows.filter((r): r is string => r !== null);
+  return requisiteRows(c).map(requisiteText);
 }
 
 /**

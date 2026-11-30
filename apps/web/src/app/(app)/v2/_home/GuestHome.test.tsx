@@ -104,7 +104,7 @@ describe("главная гостя (лендинг)", () => {
         expect(count(out, "<details")).toBe(2);
         for (const q of [t.helpPrice, t.helpRefusal]) expect(out).toMatch(new RegExp(`<summary[^>]*>${q.replace("?", "\\?")}`));
         const helpLinks = [...out.matchAll(/<a [^>]*href="(\/v2\/about#[a-z]+)"/g)].map((m) => m[1]);
-        expect(helpLinks).toEqual([`/v2/about#${ABOUT_ANCHORS.price}`]);
+        expect(helpLinks).toEqual([`/v2/about#${ABOUT_ANCHORS.services}`]);
         const help = out.slice(out.indexOf(`>${ru.app.kit.help.title}</h2>`));
         const card = help.slice(help.indexOf("rounded-card bg-surface"), help.indexOf("</section>"));
         expect(card.lastIndexOf("</details>")).toBeLessThan(card.indexOf(`>${ru.app.kit.help.contact}</a>`));
@@ -128,14 +128,11 @@ describe("главная гостя (лендинг)", () => {
     expect(hasClass(primary, "bg-on-photo")).toBe(true);
     expect(out.indexOf("data-primary-action")).toBeLessThan(out.indexOf("</section>"));
     expect(out).not.toContain("data-action-dock");
-    // Подвал — название и разделы, без обещания продукта (оно — заголовок первого экрана).
-    const footer = out.slice(out.indexOf("<footer"));
-    expect(footer).toContain(`>${ru.common.brand}</p>`);
-    expect(footer).not.toContain(ru.common.tagline);
-    expect(out.indexOf("<footer")).toBeGreaterThan(out.indexOf(`>${ru.app.kit.help.title}</h2>`));
+    // Подвал рисует оболочка гостя (SiteFooter) на обоих устройствах — своего у лендинга нет.
+    expect(out).not.toContain("<footer");
   });
 
-  it("компьютер: шаги, работы, «Помощь» и подвал — в колонке содержимого; тёмный раздел — от края до края", () => {
+  it("компьютер: шаги, работы и «Помощь» — в колонке содержимого; тёмный раздел — от края до края", () => {
     const out = html(<GuestHome device="desktop" />);
     const columns = out.match(/<div class="mx-auto flex w-full max-w-content flex-col gap-24 px-6">/g) ?? [];
     expect(columns).toHaveLength(2);

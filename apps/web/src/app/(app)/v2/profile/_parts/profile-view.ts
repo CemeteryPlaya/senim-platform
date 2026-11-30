@@ -70,6 +70,8 @@ export type ProfileModel = {
   sections: ProfileLink[];
   /** Смена роли: другая выданная роль и, если роли мастера нет, «Стать мастером». */
   roles: ProfileLink[];
+  /** Документы сервиса (публичная оферта, политика конфиденциальности) — у всех, кроме сотрудников площадки. */
+  documents: ProfileLink[];
   /** История и счётчики — только у активной роли «покупатель» и только если их передали; иначе null. */
   history: HistoryModel | null;
 };
@@ -122,6 +124,12 @@ export function profileModel(user: ProfileUser, history?: BuyerHistory): Profile
     work: user.role === "EXECUTOR" ? masterLinks(user.executor) : [],
     sections,
     roles: roleLinks(user),
+    documents: isStaffRole(user.role)
+      ? []
+      : [
+          { label: t.documents.offer, href: to("/offer") },
+          { label: t.documents.privacy, href: to("/privacy") },
+        ],
     history: user.role === "CLIENT" && history ? historyModel(history) : null,
   };
 }

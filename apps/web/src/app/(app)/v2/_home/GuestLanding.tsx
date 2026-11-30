@@ -13,7 +13,7 @@ import { loginHref } from "./links";
 
 /**
  * Части лендинга гостя (разбор 3.8): первый экран для телефона и компьютера и блоки ниже — «Как это работает» со
- * снимками экранов, тёмный раздел «Где ваши деньги», лента работ, «Помощь» и подвал (только компьютер). Сборка —
+ * снимками экранов, тёмный раздел «Где ваши деньги», лента работ, «Помощь». Подвал рисует оболочка гостя (SiteFooter). Сборка —
  * GuestHome. «Деньги в банке… мастер получит, когда вы примете мебель» говорят заголовок, шаг 3 и «Где ваши деньги» —
  * больше нигде (капсулы на фото и полосы фактов нет: аудит «лишнего», 26.11.2026).
  */
@@ -240,7 +240,7 @@ export function Works({ device, tiles }: { device: Device; tiles: WorkTile[] }) 
 export function Help() {
   const about = ru.app.guest.about;
   const items = [
-    { question: t.helpPrice, answer: [about.price.buyerTitle, about.price.buyerNote], anchor: ABOUT_ANCHORS.price, more: true },
+    { question: t.helpPrice, answer: [about.services.buyerTitle, about.services.buyerNote], anchor: ABOUT_ANCHORS.services, more: true },
     { question: t.helpRefusal, answer: about.refusal.paragraphs, anchor: ABOUT_ANCHORS.refusal, more: false },
   ];
   return (
@@ -277,30 +277,5 @@ export function Help() {
         </a>
       </div>
     </section>
-  );
-}
-
-/**
- * Подвал компьютера: название продукта и разделы. На телефоне подвала нет — разделы есть в панели вкладок (вернуть,
- * когда появятся юридические ссылки).
- */
-export function Footer() {
-  const nav = ru.app.shell.nav;
-  return (
-    <footer className="flex flex-row items-start justify-between gap-4 border-t border-line pt-8">
-      <p className="text-headline text-ink">{ru.common.brand}</p>
-      <ul className="flex flex-wrap gap-x-6">
-        <li>
-          <Link href={to("/catalog")} className="inline-flex min-h-control items-center text-sub text-muted no-underline hover:underline">
-            {nav.masters}
-          </Link>
-        </li>
-        <li>
-          <Link href={to("/about")} className="inline-flex min-h-control items-center text-sub text-muted no-underline hover:underline">
-            {nav.about}
-          </Link>
-        </li>
-      </ul>
-    </footer>
   );
 }

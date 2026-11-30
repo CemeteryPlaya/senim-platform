@@ -11,7 +11,7 @@ const t = ru.app.profile;
 
 /**
  * Профиль — корневой экран вкладки: кто вошёл (имя, телефон; роль — когда их две), разделы списком со шевроном,
- * «Оформление» с переключателем темы на месте, смена роли (если есть что менять) и тихая «Выйти» внизу. Главного действия
+ * документы сервиса (публичная оферта и политика конфиденциальности), «Оформление» с переключателем темы на месте, смена роли (если есть что менять) и тихая «Выйти» внизу. Главного действия
  * на экране нет. Телефон — одна колонка: «Стать мастером» / «Переключиться на…» — последними строками списка разделов
  * (отдельный раздел ради одной строки не нужен). Компьютер — две колонки: слева человек и разделы, справа оформление,
  * «Роль» и выход.
@@ -100,6 +100,17 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
       </Card>
     </nav>
   );
+  const documents = model.documents.length > 0 && (
+    <Section title={t.documents.title}>
+      <Card padded={false}>
+        <List>
+          {model.documents.map((row) => (
+            <ListRow key={row.href} label={row.label} href={row.href} />
+          ))}
+        </List>
+      </Card>
+    </Section>
+  );
   const appearance = (
     <Section title={t.theme.title}>
       <Card>
@@ -137,6 +148,7 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
               {history}
               {work}
               {sections}
+              {documents}
               {faq}
             </Stack>
           }
@@ -155,6 +167,7 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
           {history}
           {work}
           {sections}
+          {documents}
           {appearance}
           {faq}
           {logout}

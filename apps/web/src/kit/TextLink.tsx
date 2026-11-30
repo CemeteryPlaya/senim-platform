@@ -14,7 +14,9 @@ export type TextLinkProps = {
   external?: boolean;
 };
 
-const CLASS = "inline-flex min-h-control w-fit items-center gap-1 text-body font-medium text-ink no-underline hover:underline";
+// max-w-full и wrap-anywhere: слово длиннее колонки («Зарегистрироваться» при шрифте 200 % на 360 px) переносится внутри
+// ссылки, а не выводит её и страницу за край экрана; обычный текст по-прежнему переносится по пробелам.
+const CLASS = "inline-flex min-h-control w-fit max-w-full items-center gap-1 wrap-anywhere text-body font-medium text-ink no-underline hover:underline";
 
 /**
  * Тихая навигационная ссылка в потоке: «Я мастер», «Как это работает». Цвет `ink`, вес 500, после текста шеврон 16 px

@@ -13,6 +13,29 @@ export const named = (name: string | null) => (filled(name) ? ` ${name}` : "");
 export const sentence = (text: string) => (text.endsWith(".") ? text : `${text}.`);
 
 /**
+ * Реквизиты ТОО по строкам — одно место для раздела «Реквизиты» публичной оферты и подвала сайта. Только заполненные; почта
+ * есть всегда. `label` — подпись строки («Телефон»); у наименования подписи нет, у БИН подпись стоит без двоеточия.
+ */
+export type RequisiteRow = { key: "name" | "bin" | "address" | "phone" | "email"; label: string | null; value: string };
+
+export const REQUISITE_LABELS = { bin: "БИН", address: "Юридический адрес", phone: "Телефон", email: "Электронная почта" } as const;
+
+export function requisiteRows(c: Company): RequisiteRow[] {
+  const L = REQUISITE_LABELS;
+  const rows: (RequisiteRow | null)[] = [
+    filled(c.legalName) ? { key: "name", label: null, value: c.legalName } : null,
+    filled(c.bin) ? { key: "bin", label: L.bin, value: c.bin } : null,
+    filled(c.legalAddress) ? { key: "address", label: L.address, value: c.legalAddress } : null,
+    filled(c.phone) ? { key: "phone", label: L.phone, value: c.phone } : null,
+    { key: "email", label: L.email, value: c.email },
+  ];
+  return rows.filter((r): r is RequisiteRow => r !== null);
+}
+
+/** Строка реквизита текстом: «БИН 123…», «Телефон: +7 …», наименование — как есть. */
+export const requisiteText = (r: RequisiteRow): string => (r.label === null ? r.value : r.key === "bin" ? `${r.label} ${r.value}` : `${r.label}: ${r.value}`);
+
+/**
  * Кто оператор ПДн. Фраза — правда при любом наборе реквизитов: без наименования — «товарищество, которому принадлежит
  * площадка», из БИН и адреса — только заполненные.
  */

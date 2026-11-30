@@ -3,8 +3,9 @@
  * из «Помощи», а `/v2/about` ставит их на заголовки разделов.
  */
 export const ABOUT_ANCHORS = {
+  /** «Услуги и цены» — единственный раздел о цене (ссылка из подвала и «Подробнее» в «Помощи» лендинга). */
+  services: "services",
   money: "money",
-  price: "price",
   refusal: "refusal",
   master: "master",
 } as const;

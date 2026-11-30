@@ -12,6 +12,7 @@ import { NotificationsLink } from "./NotificationsLink";
 import { OperatorNavList } from "./OperatorNav";
 import { ShellAction } from "./ShellAction";
 import { MAIN_ID, SkipLink, UnavailableNotice } from "./ShellParts";
+import { SiteFooter } from "./SiteFooter";
 import { TopNav } from "./TopNav";
 
 /** Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. */
@@ -41,6 +42,7 @@ export type DesktopShellProps = {
  * посередине — страница прокручивается вбок, а не сжимается. При крупном шрифте, если строка шапки не помещается, правая группа переходит
  * на вторую строку у правого края — шапка растёт, ничего не обрезается и не наезжает.
  * Сверху области содержимого — NetworkStatus: плашка «Нет связи», обновление экрана при возврате связи и во вкладку.
+ * Гостю под содержимым — подвал сайта (SiteFooter: разделы, документы, реквизиты, знаки платёжных систем).
  *
  * Оператор (`nav.operator`, спека, раздел 5): разделов в шапке нет — меню слева по группам (колонка 240 px прилипает под
  * шапкой и прокручивается сама, если длиннее окна), содержимое — таблицы и очереди — на остальную ширину рабочего места до
@@ -98,6 +100,8 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
           {content}
         </main>
       )}
+      {/* Подвал гостя — после main, в колонке содержимого (на лендинге тоже: его main во всю ширину, подвал — нет). */}
+      {nav.guest && <SiteFooter device="desktop" />}
     </div>
   );
 }

@@ -124,3 +124,19 @@ describe("/v2/help для мастера", () => {
     expect(master).not.toContain(t.notFit.title);
   });
 });
+
+describe("/v2/help: документы сервиса", () => {
+  const docs = ru.app.profile.documents;
+  it.each([
+    ["покупатель", "CLIENT", HELP_ANCHORS.documents],
+    ["мастер", "EXECUTOR", MASTER_HELP_ANCHORS.documents],
+  ] as const)("%s: раздел с якорем, ссылки на публичную оферту и политику конфиденциальности", async (_who, role, anchor) => {
+    h.guest = false;
+    h.role = role;
+    const out = await render();
+    const section = out.slice(out.indexOf(`<h2 id="${anchor}"`));
+    expect(section).toContain(`>${docs.title}</h2>`);
+    expect(section).toMatch(new RegExp(String.raw`<a [^>]*href="/v2/offer"[^>]*>[\s\S]*?${docs.offer}`));
+    expect(section).toMatch(new RegExp(String.raw`<a [^>]*href="/v2/privacy"[^>]*>[\s\S]*?${docs.privacy}`));
+  });
+});

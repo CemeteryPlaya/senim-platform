@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, PageTitle, Section, Split, Stack } from "@/kit";
 import type { Device } from "@/platform/device";
 import { to } from "../../../_shell/paths";
@@ -17,6 +18,21 @@ export function Paragraphs({ items }: { items: readonly string[] }) {
         ))}
       </Stack>
     </Card>
+  );
+}
+
+/** Документы сервиса — публичная оферта и политика конфиденциальности строками-ссылками; общий раздел покупателя и мастера. */
+export function DocumentsSection({ id }: { id: string }) {
+  const d = ru.app.profile.documents;
+  return (
+    <Section id={id} title={d.title}>
+      <Card padded={false}>
+        <List>
+          <ListRow label={d.offer} href={to("/offer")} />
+          <ListRow label={d.privacy} href={to("/privacy")} />
+        </List>
+      </Card>
+    </Section>
   );
 }
 

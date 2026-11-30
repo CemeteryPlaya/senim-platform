@@ -8,6 +8,7 @@ import { NetworkStatus } from "./NetworkStatus";
 import { NotificationsLink } from "./NotificationsLink";
 import { OperatorMenu } from "./OperatorNav";
 import { MAIN_ID, SkipLink, UnavailableNotice } from "./ShellParts";
+import { SiteFooter } from "./SiteFooter";
 import { TabBar } from "./TabBar";
 import { TitleBell } from "./TitleBell";
 
@@ -32,6 +33,7 @@ export type MobileShellProps = {
  * Сосредоточенная оболочка (`nav.focus`, первые шаги после входа): вместо панели вкладок — узкая шапка с названием
  * продукта и «Выйти»; вкладок нет, док стоит у самого нижнего края (как у оператора).
  * Сверху области содержимого — NetworkStatus: плашка «Нет связи», обновление экрана при возврате связи и в приложение.
+ * Гостю после области содержимого — подвал сайта (SiteFooter: разделы, документы, реквизиты, знаки платёжных систем).
  *
  * Оператор (`nav.operator`, спека, раздел 5): вкладок нет — узкая шапка, как у сосредоточенной оболочки: название (ссылка
  * на главную оператора) слева, колокольчик и «Меню» справа; «Меню» открывает шторку со всеми разделами по группам. Док
@@ -79,6 +81,9 @@ export function MobileShell({ nav, unavailable = false, unread = null, children 
           children
         )}
       </main>
+      {/* Подвал гостя — в конце прокрутки, после main: над панелью вкладок (она в потоке ниже), док экрана к этому месту уже
+          отпущен в конец своей колонки, поэтому подвал ничем не перекрыт. */}
+      {nav.guest && <SiteFooter device="mobile" />}
       {/* Подложка: ниже дока (z-10) и панели (z-20), выше содержимого; без вкладок и дока скрыта (bar-underlay). */}
       <div aria-hidden data-bar-underlay className="bar-underlay z-0" />
       {nav.tabs.length > 0 && <TabBar items={nav.tabs} />}

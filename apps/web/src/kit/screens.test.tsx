@@ -412,6 +412,10 @@ describe("TextLink", () => {
     for (const cls of ["text-ink", "font-medium", "min-h-control", "hover:underline", "no-underline"]) expect(hasClass(out, cls), cls).toBe(true);
     expect(out).not.toMatch(/class="[^"]*\b-?(?:px|pl|pr|ml|mr|mx)-/);
   });
+
+  it("длинное слово при шрифте 200 % не выводит ссылку за колонку: не шире родителя, слово переносится только если не влезает", () => {
+    for (const cls of ["max-w-full", "wrap-anywhere"]) expect(hasClass(out, cls), cls).toBe(true);
+  });
 });
 
 describe("TextLink external", () => {

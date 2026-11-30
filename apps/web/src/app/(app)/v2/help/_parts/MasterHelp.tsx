@@ -4,7 +4,7 @@ import { partyEstimate } from "@/modules/payments";
 import type { Device } from "@/platform/device";
 import { SUPPORT_HREF } from "../../../_shell/support";
 import { MASTER_HELP_ANCHORS as A } from "../anchors";
-import { HelpFrame, Paragraphs } from "./HelpFrame";
+import { DocumentsSection, HelpFrame, Paragraphs } from "./HelpFrame";
 
 const t = ru.app.masterProfile.help;
 
@@ -12,7 +12,7 @@ const t = ru.app.masterProfile.help;
 const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
 
 /**
- * «Помощь» мастера: как получать заявки, сколько стоит, когда придут деньги, спор, почему скрыты контакты, поддержка.
+ * «Помощь» мастера: как получать заявки, сколько стоит, когда придут деньги, спор, почему скрыты контакты, документы сервиса, поддержка.
  * Только факты продукта. Главного действия на экране нет.
  */
 export function MasterHelp({ device }: { device: Device }) {
@@ -23,6 +23,7 @@ export function MasterHelp({ device }: { device: Device }) {
     { id: A.money, label: t.money.title },
     { id: A.dispute, label: t.dispute.title },
     { id: A.contacts, label: t.contacts.title },
+    { id: A.documents, label: ru.app.profile.documents.title },
     { id: A.support, label: t.support.tocLabel },
   ];
   return (
@@ -50,6 +51,7 @@ export function MasterHelp({ device }: { device: Device }) {
       <Section id={A.contacts} title={t.contacts.title}>
         <Paragraphs items={t.contacts.paragraphs} />
       </Section>
+      <DocumentsSection id={A.documents} />
       <Section id={A.support} title={t.support.title}>
         <Card>
           <TextLink href={SUPPORT_HREF}>{t.support.action}</TextLink>

@@ -13,6 +13,7 @@ const TITLES: Record<HelpAnchor, string> = {
   [HELP_ANCHORS.notFit]: h.notFit.title,
   [HELP_ANCHORS.cancel]: h.cancel.title,
   [HELP_ANCHORS.contacts]: h.contacts.title,
+  [HELP_ANCHORS.documents]: ru.app.profile.documents.title,
   [HELP_ANCHORS.support]: h.support.title,
 };
 
@@ -26,6 +27,7 @@ const MASTER_TITLES: Record<MasterHelpAnchor, string> = {
   [MASTER_HELP_ANCHORS.money]: mh.money.title,
   [MASTER_HELP_ANCHORS.dispute]: mh.dispute.title,
   [MASTER_HELP_ANCHORS.contacts]: mh.contacts.title,
+  [MASTER_HELP_ANCHORS.documents]: ru.app.profile.documents.title,
   [MASTER_HELP_ANCHORS.support]: mh.support.title,
 };
 

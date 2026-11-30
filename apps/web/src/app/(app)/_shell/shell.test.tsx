@@ -151,7 +151,8 @@ describe("MobileShell", () => {
 
   it("гость: «Войти» — последняя вкладка", () => {
     const m = html(<MobileShell nav={guestNav}>x</MobileShell>);
-    const hrefs = anchors(m)
+    // Только панель вкладок: ссылки подвала гостя (SiteFooter) идут раньше неё.
+    const hrefs = anchors(m.slice(m.indexOf("data-tab-bar")))
       .filter((a) => !a.includes('href="#content"'))
       .map((a) => /href="([^"]+)"/.exec(a)?.[1]);
     expect(hrefs).toEqual(["/v2", "/v2/catalog", "/v2/about", "/v2/login"]);
@@ -580,5 +581,35 @@ describe("ThemeSwitch: своя подпись группы", () => {
   it("legend задаётся снаружи (раздел «Оформление» на «О сервисе»)", () => {
     const out = html(<ThemeSwitch current="light" legend="Цветовая тема" />);
     expect(out).toContain("Цветовая тема");
+  });
+});
+
+describe("подвал сайта (SiteFooter): только у гостя, на обоих устройствах", () => {
+  const shells = {
+    mobile: (n: typeof guestNav) => html(<MobileShell nav={n}>x</MobileShell>),
+    desktop: (n: typeof guestNav) => html(<DesktopShell nav={n} user={n.guest ? null : client}>x</DesktopShell>),
+  };
+
+  it.each(["mobile", "desktop"] as const)("%s: у гостя подвал после main, вне его (свой ориентир contentinfo)", (device) => {
+    const out = shells[device](guestNav);
+    expect(count(out, "data-site-footer")).toBe(1);
+    expect(out.indexOf("<footer")).toBeGreaterThan(out.indexOf("</main>"));
+    expect(out).toContain(`>${ru.app.shell.footer.offer}</a>`);
+  });
+
+  it("телефон: подвал — в колонке содержимого (до 560 px, поля как у main), раньше панели вкладок", () => {
+    const out = shells.mobile(guestNav);
+    const footer = tagWith(out, "data-site-footer");
+    for (const cls of ["max-w-column", "safe-gutter", "mx-auto", "w-full"]) expect(hasClass(footer, cls), cls).toBe(true);
+    expect(out.indexOf("data-site-footer")).toBeLessThan(out.indexOf("data-tab-bar"));
+  });
+
+  it("компьютер: подвал — в колонке содержимого (до 1100 px)", () => {
+    const footer = tagWith(shells.desktop(guestNav), "data-site-footer");
+    for (const cls of ["max-w-content", "px-6", "mx-auto", "w-full"]) expect(hasClass(footer, cls), cls).toBe(true);
+  });
+
+  it.each(["mobile", "desktop"] as const)("%s: у вошедшего, на первых шагах и у оператора подвала нет", (device) => {
+    for (const n of [clientNav, focusNav, operatorNav]) expect(shells[device](n)).not.toContain("data-site-footer");
   });
 });

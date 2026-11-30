@@ -55,8 +55,8 @@ describe("шапка профиля мастера", () => {
   it("в текстах гостевых экранов и входа нет слова «платформа» (кроме юридических текстов, которых здесь нет)", () => {
     const all = JSON.stringify(ru.app.guest) + JSON.stringify(ru.app.login) + JSON.stringify(ru.app.onboarding) + JSON.stringify(ru.app.shell);
     expect(all).not.toMatch(/платформ/i);
-    expect(ru.app.guest.about.price.buyerLabel).toBe("Если вы покупатель");
-    expect(ru.app.guest.about.price.masterLabel).toBe("Если вы мастер");
+    expect(ru.app.guest.about.services.buyerLabel).toBe("Если вы покупатель");
+    expect(ru.app.guest.about.services.masterLabel).toBe("Если вы мастер");
   });
 });
 

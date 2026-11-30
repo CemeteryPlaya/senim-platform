@@ -48,6 +48,7 @@ describe("/v2/about: структура", () => {
     expect(headings.map((x) => x.match(/id="([a-z]+)"/)?.[1])).toEqual(Object.values(ABOUT_ANCHORS));
     for (const tag of headings) expect(hasClass(tag, "desktop:scroll-anchor")).toBe(true);
     expect(out).toContain(`>${t.refusal.title}</h2>`);
+    expect(Object.values(ABOUT_ANCHORS)).toEqual(["services", "money", "refusal", "master"]);
   });
 
   it("каждый якорь из «Помощи» главной существует на «О сервисе»", async () => {
@@ -65,24 +66,43 @@ describe("/v2/about: структура", () => {
   });
 });
 
-describe("/v2/about: цена по ролям", () => {
-  it("покупатель — «Только цена мастера, без доплат» и «Гарантия оплаты и клиента (6%)» для мастера — отдельными карточками", async () => {
+describe("/v2/about: услуги и цены (чек-лист банка, п. 4)", () => {
+  const s = t.services;
+
+  it("один раздел о цене — «Услуги и цены» с якорем services, первым; «Сколько это стоит» и якоря price больше нет", async () => {
     const out = await render();
-    expect(out).toContain(`>${t.price.buyerTitle}</h3>`);
-    expect(out).toContain(`>${t.price.masterTitle}</h3>`);
-    expect(t.price.buyerTitle).toBe("Только цена мастера, без доплат");
-    expect(out).not.toMatch(/Защита сделки|2\s?%/);
-    expect(t.price.masterTitle).toContain("Гарантия оплаты и клиента (6%)");
-    expect(out).not.toContain("Заявка бесплатная");
+    expect(s.title).toBe("Услуги и цены");
+    expect(out).toContain(`<h2 id="${ABOUT_ANCHORS.services}"`);
+    expect(out.match(/<h2 id="([a-z]+)"/)?.[1]).toBe(ABOUT_ANCHORS.services);
+    expect(Object.keys(ABOUT_ANCHORS)).not.toContain("price");
+    expect(out).not.toContain("Сколько это стоит");
+    expect(count(out, `>${s.title}</h2>`)).toBe(1);
   });
 
-  it("над карточками подписи ролей: «вы платите» и «вы получите» не читаются как обращённые к одному человеку", async () => {
+  it("что делает площадка: подбор мастера, оферта и документы, деньги в банке под защитой, спор — строками одной карточки", async () => {
     const out = await render();
-    const at = (s: string) => out.indexOf(s);
-    expect(at(t.price.buyerLabel)).toBeGreaterThan(0);
-    expect(at(t.price.buyerLabel)).toBeLessThan(at(`>${t.price.buyerTitle}</h3>`));
-    expect(at(t.price.masterLabel)).toBeGreaterThan(at(`>${t.price.buyerTitle}</h3>`));
-    expect(at(t.price.masterLabel)).toBeLessThan(at(`>${t.price.masterTitle}</h3>`));
+    const section = out.slice(out.indexOf(`>${s.title}</h2>`), out.indexOf(`>${s.buyerLabel}<`));
+    expect(s.items).toHaveLength(4);
+    for (const item of s.items) {
+      expect(section).toContain(`>${item.title}<`);
+      expect(section).toContain(`>${item.text}<`);
+    }
+    expect(JSON.stringify(s.items)).toContain("в банке под защитой");
+  });
+
+  it("покупатель — «0 ₸ за пользование», мастер — «Гарантия оплаты и клиента (6%)» — отдельными карточками с подписями ролей", async () => {
+    const out = await render();
+    expect(s.buyerTitle).toBe("0 ₸ за пользование");
+    expect(s.masterTitle).toBe("Гарантия оплаты и клиента (6%)");
+    expect(out).toContain(`>${s.buyerTitle}</h3>`);
+    expect(out).toContain(`>${s.masterTitle}</h3>`);
+    const at = (x: string) => out.indexOf(x);
+    expect(at(s.buyerLabel)).toBeGreaterThan(0);
+    expect(at(s.buyerLabel)).toBeLessThan(at(`>${s.buyerTitle}</h3>`));
+    expect(at(s.masterLabel)).toBeGreaterThan(at(`>${s.buyerTitle}</h3>`));
+    expect(at(s.masterLabel)).toBeLessThan(at(`>${s.masterTitle}</h3>`));
+    expect(out).not.toMatch(/Защита сделки|2\s?%/);
+    expect(JSON.stringify(s)).toContain("без доплат");
     expect(count(out, "<h1")).toBe(1);
   });
 
@@ -94,11 +114,13 @@ describe("/v2/about: цена по ролям", () => {
     expect(money.buyerTotalTiyn).toBe(price + protection);
     expect(money.payoutTiyn).toBe(price - guarantee);
     const out = await render();
-    expect(out).toContain(`${t.price.buyerPrice} <span class="whitespace-nowrap tabular-nums text-ink">${formatMoney(price)}</span>`);
+    expect(out).toContain(`${s.buyerPrice} <span class="whitespace-nowrap tabular-nums text-ink">${formatMoney(price)}</span>`);
+    expect(out).toContain(`${s.masterPrice} <span class="whitespace-nowrap tabular-nums text-ink">${formatMoney(price)}</span>`);
     expect(out).toContain(formatMoney(price + protection));
+    expect(out).toContain(formatMoney(guarantee));
     expect(out).toContain(formatMoney(price - guarantee));
-    expect(formatMoney(price + protection).replace(/\s/g, " ")).toBe("200 000 ₸");
     expect(formatMoney(price - guarantee).replace(/\s/g, " ")).toBe("188 000 ₸");
+    expect(formatMoney(guarantee).replace(/\s/g, " ")).toBe("12 000 ₸");
   });
 });
 

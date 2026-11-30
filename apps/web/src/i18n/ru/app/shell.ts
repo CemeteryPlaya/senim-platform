@@ -1,5 +1,40 @@
 // Оболочка нового интерфейса (v2): навигация, шапка, переключатель темы, заглушка раздела, которого в v2 ещё нет.
+import { REQUISITE_LABELS, requisiteRows, requisiteText } from "../company-words";
+import { profile } from "./profile";
+
 export const shell = {
+  /**
+   * Подвал гостя (чек-лист банка, пп. 2–5): разделы и документы, реквизиты ТОО из config/company.ts (пустые строки
+   * опускаются), знаки платёжных систем, «© год правообладатель».
+   */
+  footer: {
+    /** Имя списка ссылок подвала для диктора. */
+    navLabel: "Сервис и документы",
+    about: "О сервисе",
+    services: "Услуги и цены",
+    help: "Помощь",
+    offer: profile.documents.offer,
+    privacy: profile.documents.privacy,
+    address: REQUISITE_LABELS.address,
+    phone: REQUISITE_LABELS.phone,
+    email: REQUISITE_LABELS.email,
+    /** Реквизиты строками — те же, что в разделе «Реквизиты ТОО» публичной оферты. */
+    requisites: requisiteRows,
+    requisiteText,
+    /** «© 2026 ТОО «…»»: правообладатель — наименование ТОО, пока его нет — название продукта. */
+    copyright: (year: number, holder: string) => `© ${year} ${holder}`,
+    marks: {
+      /** Группы знаков — для диктора: знаки приёма карт и знаки 3-D Secure (отдельно — по правилам Visa и Mastercard). */
+      acceptanceLabel: "Оплата картами",
+      secureLabel: "Защита платежей 3-D Secure",
+      visa: "Visa",
+      mastercard: "Mastercard",
+      visaSecure: "Visa Secure",
+      idCheck: "Mastercard ID Check",
+    },
+  },
+
+
   movingTitle: "Раздел переносится",
   movingBody: "Пока он открывается в прежнем виде.",
   openOld: "Открыть раздел",

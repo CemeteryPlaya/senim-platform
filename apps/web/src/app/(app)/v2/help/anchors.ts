@@ -6,6 +6,8 @@ export const HELP_ANCHORS = {
   notFit: "not-fit",
   cancel: "cancel",
   contacts: "contacts",
+  /** Публичная оферта и политика конфиденциальности (у гостя они ещё и в подвале). */
+  documents: "documents",
   support: "support",
 } as const;
 
@@ -18,6 +20,7 @@ export const MASTER_HELP_ANCHORS = {
   money: "money",
   dispute: "dispute",
   contacts: "contacts",
+  documents: "documents",
   support: "support",
 } as const;
 

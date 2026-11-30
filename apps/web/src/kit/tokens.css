@@ -166,6 +166,10 @@
   /* QR-код подключения приложения-аутентификатора (экран второго шага оператора): 224px — сканируется с экрана компьютера
      и с соседнего телефона; в px, чтобы при шрифте 200 % не выйти за колонку телефона (w-qr max-w-full). */
   --spacing-qr: 224px;
+  /* Знаки платёжных систем в подвале (h-payment-mark): 32px по высоте файла — в файлах правообладателей уже есть поле вокруг
+     знака, видимая часть 15–21 px; ID Check при этой высоте 112 px шириной (у Mastercard не меньше 90 px). В px: при шрифте
+     200 % знаки не растут и ряд не выходит за колонку телефона. */
+  --spacing-payment-mark: 32px;
   /* Поле содержимого телефона сверху и снизу — 24px (safe-block); от него считается положение дока в конце страницы. */
   --spacing-column-block: 1.5rem;
   /* Монограмма: 36px — шапка (size-avatar), 44px — чаты (size-avatar-md), 72px — профиль (size-avatar-lg). */
@@ -1152,4 +1156,41 @@
   & > nav[data-tab-nav] {
     display: none;
   }
+}
+
+/*
+ * Изображение для одной темы (знаки платёжных систем: на светлом фоне — цветной знак, на тёмном — разрешённый
+ * правообладателем светлый). Темы — те же, что у ролей цвета выше: тёмная по выбору (data-theme="dark") и тёмная по
+ * системе, если не выбрана светлая. Скрытое изображение — display: none, диктор его не читает.
+ */
+@utility only-light {
+  :where([data-theme="dark"]) & {
+    display: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-theme="light"])) & {
+      display: none;
+    }
+  }
+}
+
+@utility only-dark {
+  display: none;
+  :where([data-theme="dark"]) & {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-theme="light"])) & {
+      display: block;
+    }
+  }
+}
+
+/*
+ * Нижнее поле подвала гостя на телефоне (SiteFooter): в конце прокрутки над панелью вкладок остаётся растворение
+ * bar-underlay — 2,5rem без дока, высота дока (--underlay-dock) и 1,5rem перехода с доком. Поле не меньше этой полосы:
+ * последняя строка подвала («©») не уходит в растворение.
+ */
+@utility footer-clear {
+  padding-bottom: calc(var(--underlay-dock, 0px) + 2.5rem);
 }

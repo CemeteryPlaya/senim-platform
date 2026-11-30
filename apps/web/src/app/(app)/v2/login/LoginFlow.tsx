@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -219,7 +220,7 @@ function PhoneStep({ next, phone, onSent }: { next: string | null; phone: string
 }
 
 /**
- * Шаг 3: код из SMS. Порядок: поле кода → главная «Войти» → строка повторной отправки. К номеру ведёт «Назад» (ссылки
+ * Шаг 3: код из SMS. Порядок: поле кода → главная «Войти» → строка о публичной оферте → строка повторной отправки. К номеру ведёт «Назад» (ссылки
  * «Изменить номер» рядом нет — она повторяла бы «Назад»). На телефоне главная кнопка — в доке у нижнего края (док —
  * последний ребёнок колонки), поэтому повтор стоит сразу под полем; на компьютере док в потоке — повтор ниже него.
  */
@@ -258,6 +259,17 @@ export function CodeStep({
     </div>
   );
 
+  // Публичная оферта принимается входом и пользованием сервисом: тихая строка у «Войти» (на телефоне — над доком, на
+  // компьютере — сразу под ним). Ссылка — 48 px по высоте, как все ссылки; страница оферты открыта без входа.
+  const terms = (
+    <p data-login-terms className="text-sub text-muted">
+      {t.code.terms.before}
+      <Link href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
+        {t.code.terms.link}
+      </Link>
+    </p>
+  );
+
   return (
     <Stack gap="section">
       <PageTitle title={t.code.title} back={{ href: phoneStep, label: t.code.backLabel }} lead={t.code.sentTo(sent.phone)} />
@@ -292,11 +304,13 @@ export function CodeStep({
       {device === "desktop" ? (
         <>
           {dock}
+          {terms}
           {secondary}
         </>
       ) : (
         <>
           {secondary}
+          {terms}
           {dock}
         </>
       )}
