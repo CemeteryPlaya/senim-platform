@@ -144,10 +144,6 @@ describe("env: реквизиты организации (src/config/company.ts)
     expect(message).toContain("bin, paymentPartner.name");
   });
 
-  it("настоящий company.ts пока пуст: prod падает на bin", () => {
-    expect(() => parseEnv(production)).toThrow(/src\/config\/company\.ts[^\n]*bin/);
-  });
-
   it("prod с заполненными реквизитами — без замечаний", () => {
     expect(problems(production)).toBe("");
   });

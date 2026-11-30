@@ -16,8 +16,22 @@ const filled: Company = {
 };
 
 describe("реквизиты организации", () => {
-  it("пока не заполнены: нет ни БИН, ни платёжного партнёра", () => {
-    const missing = missingCompanyFields(company);
+  // Локальный пустой образец, а не живой `company`: тесты не ломаются, когда владелец заполнит реквизиты.
+  const empty: Company = {
+    legalName: null,
+    bin: null,
+    legalAddress: null,
+    phone: null,
+    email: brand.support.email,
+    pdResponsible: { name: null, phone: null, email: null },
+    paymentPartner: { name: null, kind: null },
+    processors: { signature: null, sms: null, hosting: null },
+    pdAuthority: null,
+    documentsEdition: null,
+  };
+
+  it("пустой образец: нет ни БИН, ни платёжного партнёра", () => {
+    const missing = missingCompanyFields(empty);
     expect(missing).toContain("bin");
     expect(missing).toContain("paymentPartner.name");
     expect(missing).toContain("pdResponsible.name");
@@ -25,7 +39,7 @@ describe("реквизиты организации", () => {
 
   it("почта — адрес поддержки из brand и никогда не в списке пустых", () => {
     expect(company.email).toBe(brand.support.email);
-    expect(missingCompanyFields(company)).not.toContain("email");
+    expect(missingCompanyFields(empty)).not.toContain("email");
     expect(missingCompanyFields({ ...filled, email: "" })).not.toContain("email");
   });
 

@@ -4,12 +4,26 @@
  * например статус заявки «Черновик» — состояние, а не пометка документа.
  */
 const L = String.raw`\p{L}`;
+/** Начало слова: не после буквы и не после дефиса («дизайн-проект» — не пометка документа). */
+const START = String.raw`(?<![${L}-])`;
+/** «проект»/«черновик» в любом падеже. */
+const MARK = String.raw`(?:проект|черновик)(?:а|у|ом|е)?`;
+/**
+ * Документ, к которому относится пометка: договор, оферта, документ, политика, согласие, соглашение, расписка; «акт» — отдельно,
+ * чтобы не ловить «актуальный».
+ */
+const DOC = String.raw`(?:(?:договор|оферт|документ|политик|согласи|соглашени|расписк)${L}*|акт(?:а|у|ом|е|ы|ов)?(?!${L}))`;
+
 const PATTERNS: readonly RegExp[] = [
   /\[[А-Яа-яЁё][^\]]*\]/u, // [наименование], [ИИН] — заглушка в квадратных скобках
-  new RegExp(String.raw`(?<!${L})(?:черновик|проект|рабочая редакция)(?!${L})`, "iu"), // пометка документа
+  // Пометка документа: «Проекта договора», «Черновик согласия». «Опишите проект кухни», «дизайн-проект» — обычные слова.
+  new RegExp(String.raw`${START}${MARK}\s+${DOC}`, "iu"),
+  new RegExp(String.raw`\(\s*${MARK}\s*\)`, "iu"), // «(проект)»
+  new RegExp(String.raw`^\s*${MARK}\s*$`, "iu"), // вся строка — «ПРОЕКТ»; статус «Черновик» — состояние, его разрешает allow
+  new RegExp(String.raw`${START}рабоч${L}+\s+редакци${L}*`, "iu"), // «рабочая редакция» в любой форме
   /требует юридической проверки/iu,
-  new RegExp(String.raw`(?<!${L})демо(?!${L})`, "iu"), // «демо», «демо-режим»
-  new RegExp(String.raw`(?<!${L})тест${L}*`, "iu"), // «тест», «тестовый», «тестирование»
+  new RegExp(String.raw`${START}демо(?!${L})`, "iu"), // «демо», «демо-режим»
+  new RegExp(String.raw`${START}тест${L}*`, "iu"), // «тест», «тестовый», «тестирование»
   /lorem/i,
   new RegExp(String.raw`(?<![${L}\p{N}_])(?:null|undefined)(?![${L}\p{N}_])`, "iu"), // утёкшее значение
 ];
@@ -24,11 +38,14 @@ export function findPlaceholders(text: string): string[] {
   return found;
 }
 
-/** Бросает с перечнем всех текстов, в которых есть заглушки; `allow` — точные строки, которым это разрешено. */
-export function assertNoPlaceholders(texts: Iterable<string>, allow: ReadonlySet<string> = new Set()): void {
+/**
+ * Бросает с перечнем всех текстов, в которых есть заглушки. `allow` — точные строки или регулярки (чтобы разрешить
+ * фрагмент, а не копию строки целиком).
+ */
+export function assertNoPlaceholders(texts: Iterable<string>, allow: ReadonlyArray<string | RegExp> = []): void {
   const bad: string[] = [];
   for (const text of texts) {
-    if (allow.has(text)) continue;
+    if (allow.some((a) => (typeof a === "string" ? a === text : a.test(text)))) continue;
     const found = findPlaceholders(text);
     if (found.length > 0) bad.push(`«${text}» — ${found.map((f) => `«${f}»`).join(", ")}`);
   }
