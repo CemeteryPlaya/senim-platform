@@ -58,10 +58,10 @@ export async function makePortfolioItem(
           ? undefined
           : {
               create: {
-                storageKey: `demo/portfolio/test-${n}.svg`,
+                storageKey: `stand-photos/test-${n}.webp`,
                 provider: "static",
                 purpose: "PORTFOLIO",
-                contentType: "image/svg+xml",
+                contentType: "image/webp",
                 size: 100,
                 sha256: "0".repeat(64),
                 uploadedById: executor.id,

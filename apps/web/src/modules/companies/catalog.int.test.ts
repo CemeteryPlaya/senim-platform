@@ -44,7 +44,7 @@ describe("каталог работ", () => {
       priceFrom: 1_200_000,
       executor: { id: executor.executor.id, label: `Исполнитель №${executor.executor.publicNumber}`, segment: "PREMIUM" },
     });
-    expect(card.photos[0].src).toMatch(/^\/demo\/portfolio\/.+\.svg$/);
+    expect(card.photos[0].src).toMatch(/^\/stand-photos\/.+\.webp$/);
     expect(JSON.stringify(card)).not.toContain("Тайное имя");
   });
 
