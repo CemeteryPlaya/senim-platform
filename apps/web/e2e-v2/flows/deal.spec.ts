@@ -206,7 +206,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await buyer.waitForURL(/\/pay$/);
   await expect(buyer.locator("h1")).toHaveText(t.pay.title);
   const pay = buyer.locator("[data-primary-action]");
-  // Провайдер стенда — ручной (перевод по реквизитам оферты); онлайн-провайдер — «Оплатить N ₸».
+  // Провайдер стенда — ручной (перевод, как — подсказывает поддержка); онлайн-провайдер — «Оплатить N ₸».
   await expect(pay).toHaveText(/^Оплатить (переводом )?\d/);
   // После пересева своего согласия банку у Айгерим по «Прихожей» нет: текст согласия, отметка, кнопка отключена до отметки.
   await expect(buyer.getByRole("region", { name: t.pay.consent.textLabel })).toBeVisible();

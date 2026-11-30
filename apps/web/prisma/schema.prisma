@@ -856,7 +856,7 @@ enum DocumentKind {
   CONTRACT // оферта (договор сделки)
   ACCEPTANCE_ACT // акт приёмки по макету стр. 18: фото и GPS сдачи
   MONEY_STATEMENT // выписка по деньгам из журнала
-  RELEASE_RECEIPT // расписка на раскрытие для банка (manual): шаблон требует юридической проверки
+  RELEASE_RECEIPT // расписка на раскрытие для банка (manual): форма платформы, сверяется с формой банка
 }
 
 enum DocumentStatus {

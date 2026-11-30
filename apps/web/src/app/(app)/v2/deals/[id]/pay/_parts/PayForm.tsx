@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
+import { companyMailto } from "@/config/company";
 import { ru } from "@/i18n/ru";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { ActionDock, Button, Card, Checkbox, CopyButton, HiddenField, Section, Stack, TextLink, toast } from "@/kit";
@@ -22,7 +23,7 @@ export type PayFormProps = {
   dealHref: string;
   /** «К оплате» строкой (итог сметы модуля, уже через `formatMoney`). */
   amount: string;
-  /** Оплата переводом на счёт сделки (`deal.paymentProvider === "MANUAL"`): адрес PDF оферты (или `null`, если его нет). */
+  /** Оплата переводом через платёжного партнёра (`deal.paymentProvider === "MANUAL"`): адрес PDF оферты (или `null`, если его нет). */
   manual: { offerHref: string | null; copy: { amount: string; purpose: string } } | null;
   /** Своё согласие на передачу данных банку по этой сделке уже дано (`bankConsentState().mine`). */
   consentGiven: boolean;
@@ -49,13 +50,16 @@ function ConsentGiven() {
   );
 }
 
-/** Оплата переводом: что сделать после нажатия (реквизиты счёта подскажет поддержка), сумма и назначение, PDF оферты. */
+/** Оплата переводом: через платёжного партнёра, как перевести — подскажет поддержка (ссылка на почту); сумма и назначение, PDF оферты. */
 function ManualHint({ amount, offerHref, copy }: { amount: string; offerHref: string | null; copy: { amount: string; purpose: string } }) {
   const m = t.manual;
   return (
     <Card>
       <Stack gap="tight">
         <p className="text-body text-ink">{m.hint(amount)}</p>
+        <div>
+          <TextLink href={companyMailto}>{m.support}</TextLink>
+        </div>
         {/* Без выдуманных реквизитов: копируются только сумма и назначение платежа (номер сделки и оферты — из данных; ручной провайдер ничего в банк не передаёт, это текст для самого перевода); получатель и счёт подсказывает поддержка. */}
         <dl className="flex flex-col">
           {[

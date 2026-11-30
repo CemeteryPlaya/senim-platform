@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { brand } from "@/config/brand";
 import { renderToStaticMarkup } from "react-dom/server";
 import { formatMoney } from "@/kit";
 import { ru } from "@/i18n/ru";
@@ -96,15 +97,16 @@ describe("карточка сделки покупателя: «что сейч�
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 
-  it("ручной провайдер после «Оплатить»: «Переведите 100 000 ₸ на счёт сделки в банке», как — подскажет поддержка; ссылка на PDF оферты, кнопки нет", async () => {
+  it("ручной провайдер после «Оплатить»: «Переведите 100 000 ₸ через платёжного партнёра сервиса», как — подскажет поддержка (ссылка на почту); оферта — в документах; кнопки нет", async () => {
     const client = await buyer();
     const f = await dealAt("SIGNED", { client, provider: "manual" });
     await payForDeal(client, { dealId: f.dealId });
     const contract = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "CONTRACT" } });
     await signInAs(client);
     const out = await card(f.dealId);
-    expect(plain(out)).toContain(`Переведите ${money(100_000_00n)} на счёт сделки в банке`);
+    expect(plain(out)).toContain(`Переведите ${money(100_000_00n)} через платёжного партнёра сервиса`);
     expect(plain(out)).toContain(now.payTransfer.body);
+    expect(out).toContain(`href="mailto:${brand.support.email}"`);
     expect(plain(out)).not.toContain("реквизитам из оферты");
     expect(plain(out)).toContain(now.payTransfer.next);
     expect(out).toContain(`href="/api/documents/${contract.id}/pdf"`);

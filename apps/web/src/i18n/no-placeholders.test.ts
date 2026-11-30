@@ -62,15 +62,16 @@ function leaves(value: unknown, path: string): { path: string; text: string }[] 
 const OPTIONAL: readonly ((c: Company) => void)[] = [
   (c) => (c.legalName = "ТОО «Образец»"),
   (c) => (c.bin = "000000000000"),
-  (c) => (c.legalAddress = "г. Астана, ул. Образцовая, 1"),
-  (c) => (c.pdResponsible.name = "Образцова Анна"),
+  // Значения с точкой в конце (адрес, инициалы, орган): точка предложения не удваивается.
+  (c) => (c.legalAddress = "г. Астана, ул. Образцовая, 1."),
+  (c) => (c.pdResponsible.name = "Образцова А. Б."),
   (c) => (c.pdResponsible.phone = "+7 700 000 00 01"),
   (c) => (c.pdResponsible.email = "pd@example.kz"),
-  (c) => (c.paymentPartner.name = "АО «Образец Банк»"),
+  (c) => (c.paymentPartner.name = "АО «Образец»"),
   (c) => (c.processors.signature = "ТОО «Подпись»"),
   (c) => (c.processors.sms = "ТОО «СМС»"),
   (c) => (c.processors.hosting = "ТОО «Хостинг»"),
-  (c) => (c.pdAuthority = "Комитет по защите персональных данных"),
+  (c) => (c.pdAuthority = "Комитет по защите персональных данных МЦРИАП РК."),
 ];
 const KINDS: readonly (PaymentPartnerKind | null)[] = [null, "bank", "payment-organization"];
 
@@ -94,8 +95,15 @@ function sampleCompany(mask: number, kind: PaymentPartnerKind | null): Company {
   return c;
 }
 
-/** Следы пропущенной части фразы: пробел перед знаком, двойные знаки, тире перед точкой, двойной пробел. */
-const GAP = /\s[,.;]|[,;]\s*[,.;]|—\s*[.,;]|\s{2}|«»/u;
+/** Следы пропущенной части фразы: пробел перед знаком, двойные знаки и точки, тире перед точкой, двойной пробел. */
+const GAP = /\s[,.;]|[,;]\s*[,.;]|\.\.|—\s*[.,;]|\s{2}|«»/u;
+/** Слова о банке в разделах согласия о партнёре (передача в ПДн, разделы согласия на передачу). */
+const BANK_WORDS = /в банке|банку|банк-партн/iu;
+/** Разделы, где слова о партнёре зависят от его вида: ПДн §5 и все разделы согласия на передачу (название и цель — нет). */
+const partnerTexts = (docs: ReturnType<typeof consentDocuments>) => [
+  docs.PD_PROCESSING.sections[4]!.body,
+  ...docs.BANK_TRANSFER.sections.flatMap((s) => [s.heading, s.body]),
+];
 
 describe("тексты без заглушек и пометок (чек-лист банка, п. 3 и п. 7)", () => {
   it("все строки ru", () => {
@@ -119,14 +127,21 @@ describe("тексты без заглушек и пометок (чек-лис�
   });
 
   it("согласия правдивы при любом наборе реквизитов: без заглушек, пустых «БИН», «null» и следов пропущенных частей", () => {
+    // Разные тексты всех наборов — одним списком (большинство разделов от реквизитов не зависит), проверки — разом.
+    const texts = new Set<string>();
+    const wrongBankWords: string[] = [];
     for (let mask = 0; mask < 1 << OPTIONAL.length; mask++) {
       for (const kind of KINDS) {
-        const texts = Object.values(consentDocuments(sampleCompany(mask, kind))).flatMap((doc) => leaves(doc, "").map((l) => l.text));
-        assertNoPlaceholders(texts);
-        const gaps = texts.filter((t) => GAP.test(t) || /БИН\s*[,.]/u.test(t));
-        expect(gaps, `маска ${mask}, вид ${kind}`).toEqual([]);
+        const docs = consentDocuments(sampleCompany(mask, kind));
+        for (const doc of Object.values(docs)) for (const l of leaves(doc, "")) texts.add(l.text);
+        // Платёжная организация — не банк: в разделах о партнёре нет «в банке», «банку», «банк-партнёр»; иначе — есть.
+        const bankWords = BANK_WORDS.test(partnerTexts(docs).join("\n"));
+        if (bankWords !== (kind !== "payment-organization")) wrongBankWords.push(`маска ${mask}, вид ${kind}`);
       }
     }
+    assertNoPlaceholders(texts);
+    expect([...texts].filter((t) => GAP.test(t) || /БИН\s*[,.]/u.test(t))).toEqual([]);
+    expect(wrongBankWords).toEqual([]);
   });
 
   it("пустые и заполненные реквизиты: что говорит текст", () => {
@@ -136,18 +151,24 @@ describe("тексты без заглушек и пометок (чек-лис�
       `Собственник и оператор персональных данных — товарищество, которому принадлежит площадка «${brand.name}». Вопросы об обработке персональных данных принимаются по адресу ${brand.support.email}.`,
     );
     expect(full.PD_PROCESSING.sections[0]!.body).toBe(
-      `Собственник и оператор персональных данных площадки «${brand.name}» — ТОО «Образец», БИН 000000000000, г. Астана, ул. Образцовая, 1. Лицо, ответственное за организацию обработки персональных данных, — Образцова Анна, +7 700 000 00 01, pd@example.kz.`,
+      `Собственник и оператор персональных данных площадки «${brand.name}» — ТОО «Образец», БИН 000000000000, г. Астана, ул. Образцовая, 1. Лицо, ответственное за организацию обработки персональных данных, — Образцова А. Б., +7 700 000 00 01, pd@example.kz.`,
     );
-    expect(full.PD_PROCESSING.sections[4]!.body).toContain("б) банку-партнёру АО «Образец Банк» — для открытия счёта");
+    expect(full.PD_PROCESSING.sections[4]!.body).toContain("б) банку-партнёру АО «Образец» — для открытия счёта, на котором деньги сделки лежат в банке под защитой, и для проверки клиента банком;");
     expect(full.PD_PROCESSING.sections[4]!.body).toContain("сервису отправки SMS ТОО «СМС»; д) хостинг-провайдеру в Республике Казахстан ТОО «Хостинг»");
     expect(empty.PD_PROCESSING.sections[4]!.body).toContain("б) банку-партнёру — для открытия счёта");
     expect(empty.PD_PROCESSING.sections[9]!.body).toContain(`по адресу ${brand.support.email}.`);
-    expect(full.PD_PROCESSING.sections[10]!.body).toMatch(/в уполномоченный орган в сфере защиты персональных данных — Комитет по защите персональных данных\.$/u);
+    expect(full.PD_PROCESSING.sections[10]!.body).toMatch(/в уполномоченный орган в сфере защиты персональных данных — Комитет по защите персональных данных МЦРИАП РК\.$/u);
     expect(empty.PD_PROCESSING.sections[10]!.body).toMatch(/в уполномоченный орган в сфере защиты персональных данных\.$/u);
-    expect(full.BANK_TRANSFER.sections[2]!.body).toMatch(/^АО «Образец Банк» — банк\. Партнёр обрабатывает/u);
-    expect(consentDocuments(sampleCompany(1 << 6, "payment-organization")).PD_PROCESSING.sections[4]!.body).toContain(
-      "б) платёжному партнёру — платёжной организации АО «Образец Банк» — для открытия счёта",
+    expect(full.BANK_TRANSFER.sections[2]).toEqual({ heading: "3. Банк-партнёр", body: expect.stringMatching(/^АО «Образец»\. Банк обрабатывает/u) as unknown });
+    const org = consentDocuments(sampleCompany(1 << 6, "payment-organization"));
+    expect(org.PD_PROCESSING.sections[4]!.body).toContain(
+      "б) платёжному партнёру — платёжной организации АО «Образец» — для учёта денег сделки на счёте платёжного партнёра",
     );
+    expect(org.BANK_TRANSFER.sections[2]).toEqual({ heading: "3. Платёжный партнёр", body: expect.stringMatching(/^АО «Образец» — платёжная организация\. Платёжный партнёр обрабатывает/u) as unknown });
+    expect(org.BANK_TRANSFER.sections[3]!.body).toContain("данные нужны платёжному партнёру");
+    // Название вида и цель — о банке-партнёре при любом виде: ждут решения основателей (спека, раздел 7).
+    expect(org.BANK_TRANSFER.title).toBe(empty.BANK_TRANSFER.title);
+    expect(org.BANK_TRANSFER.purposes).toEqual(empty.BANK_TRANSFER.purposes);
     // Сроки хранения — таблица A.3 правового исследования.
     expect(empty.PD_PROCESSING.sections[8]!.body).toContain("5 лет после закрытия сделки или окончания гарантии");
   });

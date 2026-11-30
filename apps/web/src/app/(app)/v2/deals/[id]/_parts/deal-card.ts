@@ -1,3 +1,4 @@
+import { companyMailto } from "@/config/company";
 import type { DealStatus, DocumentKind, DocumentStatus } from "@/generated/prisma/enums";
 import { formatDate, formatDateTime, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
@@ -78,8 +79,6 @@ export type NowInput = {
   /** Действующие оферта и акт приёмки (их подписывают обе стороны). */
   contractId: string | null;
   actId: string | null;
-  /** PDF оферты (реквизиты для перевода при ручном провайдере). */
-  contractPdf: string | null;
   /** Покупатель: к оплате — главная сумма блока денег до оплаты. Мастеру не показывается. */
   payTiyn: bigint;
   /** Оплата переводом по реквизитам (провайдер `MANUAL`): перевод делает сам покупатель, оператор подтверждает. */
@@ -177,7 +176,8 @@ function buyerNow(i: NowInput): NowView {
         "pay-transfer",
         { title: n.payTransfer.title(formatMoney(i.payTiyn)), body: n.payTransfer.body, next: n.payTransfer.next },
         null,
-        i.contractPdf ? { label: ru.app.deal.openDocument.CONTRACT, href: i.contractPdf, external: true } : null,
+        // Реквизитов в оферте нет: ссылка — на почту поддержки (оферта — в разделе «Документы» карточки).
+        { label: n.payTransfer.support, href: companyMailto },
       );
     case "waitStart":
       return row("wait-start", n.waitStart);

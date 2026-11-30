@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { brand } from "@/config/brand";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
@@ -102,7 +103,7 @@ describe("экран оплаты", () => {
     expect(plain(out)).not.toContain(ru.app.deal.openDocument.CONTRACT);
   });
 
-  it("ручной провайдер: «Оплатить переводом N ₸», рядом — как перевести (подскажет поддержка), PDF оферты и когда деньги будут под защитой", async () => {
+  it("ручной провайдер: «Оплатить переводом N ₸», рядом — через платёжного партнёра, как перевести — подскажет поддержка (ссылка на почту), PDF оферты и когда деньги будут под защитой", async () => {
     const f = await signed(["CLIENT", "EXECUTOR"], "manual");
     const out = await render(f.dealId);
     const amount = formatMoney(computeDealMoney(PRICE).buyerTotalTiyn);
@@ -110,6 +111,8 @@ describe("экран оплаты", () => {
     expect(primaries(out)[0]?.text).toBe(t.manual.submit(amount));
     expect(plain(out)).toContain(money(computeDealMoney(PRICE).buyerTotalTiyn));
     expect(plain(out)).toContain(t.manual.hint(amount).replace(/[  ]/g, " "));
+    expect(out).toContain(`href="mailto:${brand.support.email}"`);
+    expect(plain(out)).toContain(t.manual.support);
     expect(plain(out)).toContain(t.manual.protectedAfter);
     const contract = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "CONTRACT" } });
     expect(out).toContain(`href="/api/documents/${contract.id}/pdf"`);

@@ -35,6 +35,9 @@ export const company: Company = {
   documentsEdition: null,
 };
 
+/** Ссылка «написать на почту» организации (поддержка): на телефоне открывает почтовое приложение. */
+export const companyMailto = `mailto:${encodeURI(company.email)}`;
+
 /** Пути пустых обязательных полей (`"bin"`, `"pdResponsible.name"`); обязательны все, кроме `email`. */
 export function missingCompanyFields(c: Company = company): string[] {
   const missing: string[] = [];

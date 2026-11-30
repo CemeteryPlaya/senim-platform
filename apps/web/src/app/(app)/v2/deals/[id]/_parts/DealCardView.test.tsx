@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
 import { count, html, text } from "@/kit/test-utils";
 import type { MoneyBlock } from "@/modules/payments";
@@ -23,7 +24,6 @@ const nowBase: NowInput = {
   next: { action: "pay", mine: true },
   contractId: "c1",
   actId: null,
-  contractPdf: "/api/documents/c1/pdf",
   payTiyn: 102_000_00n,
   manual: false,
   bank: null,
@@ -247,9 +247,9 @@ it("«Помощь» ведёт в разделы помощи: где день�
   expect(out).toContain('href="/v2/help#not-fit"');
 });
 
-it("ссылка на PDF оферты при переводе — обычная ссылка в новом окне", () => {
+it("при переводе под «Сейчас» — ссылка на почту поддержки (реквизитов в оферте нет)", () => {
   const out = html(<DealCardView view={view({}, awaiting, { next: { action: "waitPaymentConfirmation", mine: false }, manual: true })} device="desktop" />);
-  expect(out).toMatch(/<a href="\/api\/documents\/c1\/pdf" target="_blank"[^>]*>Открыть оферту/);
+  expect(out).toMatch(new RegExp(`<a [^>]*href="mailto:${brand.support.email}"[^>]*>${ru.app.deal.card.now.payTransfer.support}`));
 });
 
 it("телефон: главное действие — в доке, последним на экране; компьютер — под «Сейчас»", () => {

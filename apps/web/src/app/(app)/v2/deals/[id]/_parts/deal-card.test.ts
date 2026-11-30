@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
 import { formatDateTime } from "@/features/format/format";
 import { formatMoney } from "@/kit";
@@ -30,7 +31,6 @@ const base: NowInput = {
   next: { action: "none", mine: false },
   contractId: "c1",
   actId: "a1",
-  contractPdf: "/api/documents/c1/pdf",
   payTiyn: 102_000_00n,
   manual: false,
   bank: null,
@@ -110,14 +110,13 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("leaveReview", false)).toMatchObject({ kind: "done", primary: null });
   });
 
-  it("ручной провайдер: не «платить не нужно», а куда переводить; как — подскажет поддержка; ссылка на PDF оферты; дальше — банк подтвердит", () => {
+  it("ручной провайдер: не «платить не нужно», а перевод через платёжного партнёра; как — подскажет поддержка (ссылка на почту); дальше — банк подтвердит", () => {
     const view = now("waitPaymentConfirmation", false, { manual: true });
-    expect(view).toMatchObject({ next: n.payTransfer.next, link: { label: ru.app.deal.openDocument.CONTRACT, href: "/api/documents/c1/pdf", external: true } });
-    // Реквизитов счёта в оферте нет: пояснение говорит, кто подскажет, а не отсылает к оферте.
-    expect(view.body).toBe(n.payTransfer.body);
-    expect(JSON.stringify(view)).not.toContain("реквизитам из оферты");
+    expect(view).toMatchObject({ next: n.payTransfer.next, body: n.payTransfer.body, link: { label: n.payTransfer.support, href: `mailto:${brand.support.email}` } });
+    expect(view.link?.label).toContain(brand.support.email);
+    // Реквизитов в оферте нет, вид партнёра не утверждается: ни «реквизитов из оферты», ни нового «счёта в банке».
+    expect(JSON.stringify(view)).not.toMatch(/реквизитам из оферты|сч[её]т сделки в банке/);
     expect(JSON.stringify(view)).not.toContain("не нужно");
-    expect(now("waitPaymentConfirmation", false, { manual: true, contractPdf: null }).link).toBeNull();
     expect(now("waitPaymentConfirmation", false).body).toBe(n.payPending.body);
   });
 
