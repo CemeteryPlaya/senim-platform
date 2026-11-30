@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { ru } from "@/i18n/ru";
+import { seedBuyerState } from "./offers";
 
 /**
  * Каркас нового интерфейса (/v2): версия по заголовкам, оболочки, тема, накладки kit, заглушка раздела.
@@ -492,8 +493,24 @@ test.describe("форма на useActionForm (витрина)", () => {
 
 // ───────── 19. ActionDock над панелью вкладок ─────────
 
+/**
+ * Контракт дока (19, 20а) меряется у вошедшего: у гостя после main стоит подвал сайта (SiteFooter), и в конце прокрутки
+ * док по замыслу отпускается над подвалом, а не над панелью (ruling: регрессия задачи 4; гостевой экран с доком и
+ * подвалом — e2e-v2/footer.spec.ts). Вход засеянным покупателем — один раз на прогон (состояние во временной папке ОС).
+ */
+let buyerState: Promise<string> | null = null;
+const signedIn = (browser: Browser, baseURL: string | undefined) =>
+  (buyerState ??= seedBuyerState(browser, baseURL, "foundation-dock-buyer.json"));
+
 test.describe("ActionDock на телефоне", () => {
   test.skip(({ isMobile }) => !isMobile, "только проект mobile");
+  let stateFile = "";
+  test.beforeAll(async ({ browser }, info) => {
+    if (!info.project.use.isMobile) return;
+    test.setTimeout(120_000);
+    stateFile = await signedIn(browser, info.project.use.baseURL);
+  });
+  test.use({ storageState: async ({}, provide) => provide(stateFile || undefined) });
   const DOCK_PAGE = "/v2/ui-kit/dock";
   const dockText = showcase.dockPage;
 
@@ -517,6 +534,7 @@ test.describe("ActionDock на телефоне", () => {
   test("19а. док стоит над панелью с зазором 8 px в начале, середине и конце страницы", async ({ page }) => {
     await page.goto(DOCK_PAGE);
     await expect(dockOf(page)).toBeVisible();
+    await expect(page.locator("[data-site-footer]"), "контракт дока меряется без подвала гостя").toHaveCount(0);
     for (const fraction of [0, 0.5, 1]) {
       await scrollTo(page, fraction);
       await expect.poll(async () => Math.abs((await gapToBar(page)) - 8), { message: `прокрутка ${fraction}` }).toBeLessThanOrEqual(2);
@@ -618,23 +636,34 @@ test.describe("ActionDock на телефоне", () => {
 test.describe("оболочка телефона: док не ломает раскладку", () => {
   test.skip(({ isMobile }) => !isMobile, "только проект mobile");
 
-  test("20а. профиль мастера (длинный экран с доком): док прилипает над панелью, содержимое не перекрыто", async ({ page }) => {
-    await page.goto("/v2/executors/5");
-    const dock = page.locator("[data-action-dock]");
-    const bar = page.locator("[data-tab-bar]");
-    await expect(dock).toBeVisible();
-    const gap = async () => (await box(bar)).y - ((await box(dock)).y + (await box(dock)).height);
-    for (const fraction of [0, 0.5, 1]) {
-      await page.evaluate((f) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * f), fraction);
-      await expect.poll(async () => Math.abs((await gap()) - 8), { message: `прокрутка ${fraction}` }).toBeLessThanOrEqual(2);
-    }
-    // В конце страницы предыдущий элемент колонки целиком выше дока.
-    const overlap = await page.evaluate(() => {
-      const d = document.querySelector("[data-action-dock]");
-      const prev = d?.previousElementSibling;
-      return prev && d ? prev.getBoundingClientRect().bottom - d.getBoundingClientRect().top : 0;
+  test.describe("вошедший покупатель (без подвала гостя)", () => {
+    let stateFile = "";
+    test.beforeAll(async ({ browser }, info) => {
+      if (!info.project.use.isMobile) return;
+      test.setTimeout(120_000);
+      stateFile = await signedIn(browser, info.project.use.baseURL);
     });
-    expect(overlap, "док перекрывает содержимое").toBeLessThanOrEqual(0);
+    test.use({ storageState: async ({}, provide) => provide(stateFile || undefined) });
+
+    test("20а. профиль мастера (длинный экран с доком): док прилипает над панелью, содержимое не перекрыто", async ({ page }) => {
+      await page.goto("/v2/executors/5");
+      await expect(page.locator("[data-site-footer]"), "вошедший без подвала").toHaveCount(0);
+      const dock = page.locator("[data-action-dock]");
+      const bar = page.locator("[data-tab-bar]");
+      await expect(dock).toBeVisible();
+      const gap = async () => (await box(bar)).y - ((await box(dock)).y + (await box(dock)).height);
+      for (const fraction of [0, 0.5, 1]) {
+        await page.evaluate((f) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * f), fraction);
+        await expect.poll(async () => Math.abs((await gap()) - 8), { message: `прокрутка ${fraction}` }).toBeLessThanOrEqual(2);
+      }
+      // В конце страницы предыдущий элемент колонки целиком выше дока.
+      const overlap = await page.evaluate(() => {
+        const d = document.querySelector("[data-action-dock]");
+        const prev = d?.previousElementSibling;
+        return prev && d ? prev.getBoundingClientRect().bottom - d.getBoundingClientRect().top : 0;
+      });
+      expect(overlap, "док перекрывает содержимое").toBeLessThanOrEqual(0);
+    });
   });
 
   for (const path of ["/v2", "/v2/catalog", "/v2/about", "/v2/deals/1"]) {

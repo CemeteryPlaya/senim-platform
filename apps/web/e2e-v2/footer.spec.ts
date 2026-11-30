@@ -99,6 +99,43 @@ test.describe("подвал: iPhone, 360 px, шрифт 200 %", () => {
   }
 });
 
+test.describe("подвал: гостевой экран с доком (телефон)", () => {
+  test.skip(({ isMobile }) => !isMobile, "только проект mobile");
+
+  /** Прокрутка: 0 — начало, 1 — самый низ. */
+  const scrollTo = (page: Page, fraction: number) =>
+    page.evaluate((f) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * f), fraction);
+
+  // Витрина дока (длинная страница) и профиль мастера — экраны гостя с доком главного действия.
+  for (const path of ["/v2/ui-kit/dock", "/v2/executors/5"]) {
+    test(`${path}: в начале док над панелью с зазором 8 px; в конце док отпущен над подвалом, подвал ничем не перекрыт`, async ({ page }) => {
+      await page.goto(path);
+      const dock = page.locator("[data-action-dock]");
+      const bar = page.locator("[data-tab-bar]");
+      const footer = page.locator("[data-site-footer]");
+      await expect(dock).toBeVisible();
+      await expect(footer).toHaveCount(1);
+
+      await scrollTo(page, 0);
+      await expect.poll(async () => Math.abs((await box(bar)).y - ((await box(dock)).y + (await box(dock)).height) - 8)).toBeLessThanOrEqual(2);
+
+      await toBottom(page);
+      const [d, f, b] = await Promise.all([box(dock), box(footer), box(bar)]);
+      expect(d.y + d.height, "док наезжает на подвал").toBeLessThanOrEqual(f.y + 1);
+      // Последний элемент подвала («© …») целиком на экране, выше панели вкладок и выше растворения над ней.
+      const last = await box(footer.getByText(/^© \d{4} /));
+      expect(last.y, "«©» за верхним краем").toBeGreaterThanOrEqual(0);
+      expect(last.y + last.height, "«©» под панелью вкладок").toBeLessThanOrEqual(b.y);
+      const underlay = await box(page.locator("[data-bar-underlay]"));
+      expect(last.y + last.height, "«©» в растворении над панелью").toBeLessThanOrEqual(underlay.y + 0.5);
+      // Подвал не под панелью: панель начинается не выше конца подвала.
+      expect(f.y + f.height, "подвал под панелью вкладок").toBeLessThanOrEqual(b.y + 1);
+      const width = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(width.scroll, "страница шире окна").toBeLessThanOrEqual(width.client);
+    });
+  }
+});
+
 test.describe("подвал: компьютер", () => {
   test.skip(({ isMobile }) => isMobile, "только проект desktop");
 
