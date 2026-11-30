@@ -10,6 +10,7 @@ import { executor } from "./ru/executor";
 import { files } from "./ru/files";
 import { identity } from "./ru/identity";
 import { landing } from "./ru/landing";
+import { legal } from "./ru/legal";
 import { materials } from "./ru/materials";
 import { notifications } from "./ru/notifications";
 import { operator } from "./ru/operator";
@@ -39,6 +40,8 @@ export const ru = {
   landing,
   pwa,
   chats,
+  /** Публичная оферта и политика конфиденциальности (страницы /v2/offer и /v2/privacy). */
+  legal,
   /** Новый интерфейс (v2, /v2): свои тексты, отдельно от зон v1. */
   app,
 } as const;

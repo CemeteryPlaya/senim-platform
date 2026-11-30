@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { brand } from "@/config/brand";
-import type { Company, PaymentPartnerKind } from "@/config/company";
+import { ALL_FILLED, BANK_WORDS, GAP, KINDS, sampleCompany } from "./company-samples";
 import { assertNoPlaceholders, findPlaceholders } from "./placeholders";
 import { ru } from "./ru";
 import { CONSENT_DOCUMENTS, consentDocuments } from "./ru/consent";
@@ -58,47 +58,6 @@ function leaves(value: unknown, path: string): { path: string; text: string }[] 
   return [];
 }
 
-/** Строковые реквизиты, которые могут быть пустыми, — по одному биту маски. */
-const OPTIONAL: readonly ((c: Company) => void)[] = [
-  (c) => (c.legalName = "ТОО «Образец»"),
-  (c) => (c.bin = "000000000000"),
-  // Значения с точкой в конце (адрес, инициалы, орган): точка предложения не удваивается.
-  (c) => (c.legalAddress = "г. Астана, ул. Образцовая, 1."),
-  (c) => (c.pdResponsible.name = "Образцова А. Б."),
-  (c) => (c.pdResponsible.phone = "+7 700 000 00 01"),
-  (c) => (c.pdResponsible.email = "pd@example.kz"),
-  (c) => (c.paymentPartner.name = "АО «Образец»"),
-  (c) => (c.processors.signature = "ТОО «Подпись»"),
-  (c) => (c.processors.sms = "ТОО «СМС»"),
-  (c) => (c.processors.hosting = "ТОО «Хостинг»"),
-  (c) => (c.pdAuthority = "Комитет по защите персональных данных МЦРИАП РК."),
-];
-const KINDS: readonly (PaymentPartnerKind | null)[] = [null, "bank", "payment-organization"];
-
-/** Образец реквизитов: заполнены поля из маски. Пустой образец — локальный, а не живой `company` (его заполнит владелец). */
-function sampleCompany(mask: number, kind: PaymentPartnerKind | null): Company {
-  const c: Company = {
-    legalName: null,
-    bin: null,
-    legalAddress: null,
-    phone: null,
-    email: brand.support.email,
-    pdResponsible: { name: null, phone: null, email: null },
-    paymentPartner: { name: null, kind },
-    processors: { signature: null, sms: null, hosting: null },
-    pdAuthority: null,
-    documentsEdition: null,
-  };
-  OPTIONAL.forEach((fill, bit) => {
-    if (mask & (1 << bit)) fill(c);
-  });
-  return c;
-}
-
-/** Следы пропущенной части фразы: пробел перед знаком, двойные знаки и точки, тире перед точкой, двойной пробел. */
-const GAP = /\s[,.;]|[,;]\s*[,.;]|\.\.|—\s*[.,;]|\s{2}|«»/u;
-/** Слова о банке в разделах согласия о партнёре (передача в ПДн, разделы согласия на передачу). */
-const BANK_WORDS = /в банке|банку|банк-партн/iu;
 /** Разделы, где слова о партнёре зависят от его вида: ПДн §5 и все разделы согласия на передачу (название и цель — нет). */
 const partnerTexts = (docs: ReturnType<typeof consentDocuments>) => [
   docs.PD_PROCESSING.sections[4]!.body,
@@ -130,7 +89,7 @@ describe("тексты без заглушек и пометок (чек-лис�
     // Разные тексты всех наборов — одним списком (большинство разделов от реквизитов не зависит), проверки — разом.
     const texts = new Set<string>();
     const wrongBankWords: string[] = [];
-    for (let mask = 0; mask < 1 << OPTIONAL.length; mask++) {
+    for (let mask = 0; mask <= ALL_FILLED; mask++) {
       for (const kind of KINDS) {
         const docs = consentDocuments(sampleCompany(mask, kind));
         for (const doc of Object.values(docs)) for (const l of leaves(doc, "")) texts.add(l.text);
@@ -146,7 +105,7 @@ describe("тексты без заглушек и пометок (чек-лис�
 
   it("пустые и заполненные реквизиты: что говорит текст", () => {
     const empty = consentDocuments(sampleCompany(0, null));
-    const full = consentDocuments(sampleCompany((1 << OPTIONAL.length) - 1, "bank"));
+    const full = consentDocuments(sampleCompany(ALL_FILLED, "bank"));
     expect(empty.PD_PROCESSING.sections[0]!.body).toBe(
       `Собственник и оператор персональных данных — товарищество, которому принадлежит площадка «${brand.name}». Вопросы об обработке персональных данных принимаются по адресу ${brand.support.email}.`,
     );
