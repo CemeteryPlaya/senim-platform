@@ -29,9 +29,12 @@ const standProduction = {
   STAND_ACCESS_PASSWORD: "пароль-стенда-длинный",
 };
 
-function problems(source: Record<string, string>): string {
+/** Реквизиты заполнены: проверка prod их не замечает (иначе каждый prod-тест упёрся бы в пустой company.ts). */
+const filledCompany = (): string[] => [];
+
+function problems(source: Record<string, string>, missingCompany: () => string[] = filledCompany): string {
   try {
-    parseEnv(source);
+    parseEnv(source, missingCompany);
     return "";
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
@@ -118,7 +121,7 @@ describe("env: production", () => {
   it("DEMO_MODE больше не переменная: лишнее значение ни на что не влияет", () => {
     expect(problems({ ...production, DEMO_MODE: "true" })).toBe("");
     expect(problems({ ...production, DEMO_MODE: "true", SMS_PROVIDER: "mock" })).toMatch(/SMS_PROVIDER: mock запрещён при APP_ENV=prod/);
-    expect(parseEnv({ ...production, DEMO_MODE: "true" })).not.toHaveProperty("DEMO_MODE");
+    expect(parseEnv({ ...production, DEMO_MODE: "true" }, filledCompany)).not.toHaveProperty("DEMO_MODE");
   });
 
   it("APP_ENV задаётся явно: забытый контур в production не превращается в dev с тестовыми платежами", () => {
@@ -131,6 +134,35 @@ describe("env: production", () => {
     expect(problems({ ...production, PAYMENT_PROVIDER: "mock" })).toMatch(/PAYMENT_PROVIDER: mock запрещён при APP_ENV=prod/);
     expect(problems({ ...production, APP_ENV: "dev" })).toBe("");
     expect(problems({ ...standProduction, PAYMENT_PROVIDER: "mock" })).toBe("");
+  });
+});
+
+describe("env: реквизиты организации (src/config/company.ts)", () => {
+  it("prod без реквизитов не стартует и называет файл и поля", () => {
+    const message = problems(production, () => ["bin", "paymentPartner.name"]);
+    expect(message).toContain("src/config/company.ts");
+    expect(message).toContain("bin, paymentPartner.name");
+  });
+
+  it("настоящий company.ts пока пуст: prod падает на bin", () => {
+    expect(() => parseEnv(production)).toThrow(/src\/config\/company\.ts[^\n]*bin/);
+  });
+
+  it("prod с заполненными реквизитами — без замечаний", () => {
+    expect(problems(production)).toBe("");
+  });
+
+  it("staging и dev реквизитов не требуют", () => {
+    const empty = () => ["bin"];
+    const staging = {
+      ...production,
+      APP_ENV: "staging",
+      FREEDOMPAY_API_URL: "https://x",
+      FREEDOMPAY_MERCHANT_ID: "m",
+      FREEDOMPAY_SECRET_KEY: "k",
+    };
+    expect(problems(staging, empty)).not.toContain("company.ts");
+    expect(problems({ DATABASE_URL: "postgresql://x" }, empty)).toBe("");
   });
 });
 
@@ -202,7 +234,7 @@ describe("env: контуры APP_ENV (ТЗ п. 11)", () => {
   it("prod без моков — провайдер manual", async () => {
     const { resolvePaymentProvider } = await import("./env");
     expect(problems(prod)).toBe("");
-    expect(resolvePaymentProvider(parseEnv(prod))).toBe("manual");
+    expect(resolvePaymentProvider(parseEnv(prod, filledCompany))).toBe("manual");
   });
 
   it.each([

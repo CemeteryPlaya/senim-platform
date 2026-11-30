@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingCompanyFields } from "@/config/company";
 
 const bool = z
   .enum(["true", "false", "1", "0", ""])
@@ -141,7 +142,9 @@ type Checks = {
   appEnvExplicit: boolean;
   /** Переменная обязательна при условии `when`. */
   require: (key: keyof RawEnv, when: string) => void;
-  issue: (key: keyof RawEnv, message: string) => void;
+  issue: (key: keyof RawEnv | "COMPANY", message: string) => void;
+  /** Пути пустых обязательных реквизитов организации (src/config/company.ts); в тестах подменяется. */
+  missingCompany: () => string[];
 };
 
 /**
@@ -207,9 +210,16 @@ function providerChecks({ env, require }: Checks) {
   }
 }
 
-/** prod — пилот с реальными деньгами: моки запрещает mockChecks; freedompay — только staging (ADR-009, OPEN_QUESTIONS №41). */
-function appEnvChecks({ env, appEnvExplicit, issue }: Checks) {
+/**
+ * prod — пилот с реальными деньгами: моки запрещает mockChecks; freedompay — только staging (ADR-009, OPEN_QUESTIONS №41);
+ * без реквизитов организации (подвал, оферта, политика — требования банка) боевой сайт не стартует.
+ */
+function appEnvChecks({ env, appEnvExplicit, issue, missingCompany }: Checks) {
   if (env.NODE_ENV === "production" && !appEnvExplicit) issue("APP_ENV", "обязательна, когда NODE_ENV=production: dev, staging или prod");
+  if (env.APP_ENV === "prod") {
+    const missing = missingCompany();
+    if (missing.length > 0) issue("COMPANY", `не заполнены реквизиты в src/config/company.ts: ${missing.join(", ")}`);
+  }
   if (env.PAYMENT_PROVIDER === "freedompay" && env.APP_ENV !== "staging") {
     issue("PAYMENT_PROVIDER", "freedompay разрешён только при APP_ENV=staging: схема без зачисления на счёт ТОО не подтверждена");
   }
@@ -244,22 +254,28 @@ export function resolvePaymentProvider(env: Pick<RawEnv, "APP_ENV" | "PAYMENT_PR
 /** Условные обязательные переменные: каждая группа правил — своя функция, порядок сообщений прежний. */
 const withAppEnv = (raw: z.output<typeof base>): RawEnv => ({ ...raw, APP_ENV: raw.APP_ENV ?? "dev" });
 
-const schema = base
-  .superRefine((raw, ctx) => {
-    const env = withAppEnv(raw);
-    const issue = (key: keyof RawEnv, message: string) => ctx.addIssue({ code: "custom", path: [key], message });
-    const checks: Checks = { env, appEnvExplicit: raw.APP_ENV !== undefined, issue, require: (key, when) => !env[key] && issue(key, `обязательна, когда ${when}`) };
-    for (const check of [productionChecks, standChecks, mockChecks, providerChecks, appEnvChecks, freedomPayChecks, pushChecks, meshChecks]) check(checks);
-  })
-  .transform(withAppEnv);
+const schemaWith = (missingCompany: () => string[]) =>
+  base
+    .superRefine((raw, ctx) => {
+      const env = withAppEnv(raw);
+      const issue: Checks["issue"] = (key, message) => ctx.addIssue({ code: "custom", path: [key], message });
+      const checks: Checks = { env, appEnvExplicit: raw.APP_ENV !== undefined, issue, missingCompany, require: (key, when) => !env[key] && issue(key, `обязательна, когда ${when}`) };
+      for (const check of [productionChecks, standChecks, mockChecks, providerChecks, appEnvChecks, freedomPayChecks, pushChecks, meshChecks]) check(checks);
+    })
+    .transform(withAppEnv);
+
+const schema = schemaWith(() => missingCompanyFields());
 
 export type Env = z.output<typeof schema>;
 
 let cached: Env | undefined;
 
-/** Проверка набора переменных; бросает Error со списком всех проблем. */
-export function parseEnv(source: Record<string, string | undefined>): Env {
-  const parsed = schema.safeParse(source);
+/**
+ * Проверка набора переменных; бросает Error со списком всех проблем. `missingCompany` — источник пустых реквизитов
+ * (по умолчанию src/config/company.ts); тесты подставляют свой.
+ */
+export function parseEnv(source: Record<string, string | undefined>, missingCompany?: () => string[]): Env {
+  const parsed = (missingCompany ? schemaWith(missingCompany) : schema).safeParse(source);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Некорректные переменные окружения:\n${issues}`);

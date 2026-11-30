@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetEnvCache } from "@/platform/env";
 import { storageByName } from "./registry";
+
+// Реквизиты организации заполнены: тест про файлы сида, а не про company.ts (его проверяет env.test.ts).
+vi.mock("@/config/company", async (original) => ({ ...(await original<typeof import("@/config/company")>()), missingCompanyFields: () => [] }));
 
 const KEY = Buffer.alloc(32, 1).toString("base64");
 /** Минимальное рабочее окружение пилота (APP_ENV=prod): как в env.test.ts. */
