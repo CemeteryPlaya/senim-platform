@@ -1,6 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetEnvCache } from "@/platform/env";
 import { newSessionToken, sessionCookieName, sessionCookieOptions } from "./session-cookie";
+
+// Реквизиты организации заполнены: тест про cookie контура prod, а не про company.ts (его проверяет env.test.ts).
+vi.mock("@/config/company", async (original) => ({ ...(await original<typeof import("@/config/company")>()), missingCompanyFields: () => [] }));
 
 const saved = { ...process.env };
 beforeEach(() => {
