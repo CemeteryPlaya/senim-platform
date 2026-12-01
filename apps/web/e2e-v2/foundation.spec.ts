@@ -241,8 +241,8 @@ test.describe("шрифт 200% при 360 px", () => {
 
 test.describe("неизвестный адрес", () => {
   // Заглушки «раздел переносится» больше нет (этап 6: старый интерфейс удалён): любой адрес без страницы — 404.
-  test("15b. выдуманный адрес (/executor/orders/1, //example.com) — «Страница не найдена» внутри оболочки", async ({ page }) => {
-    for (const path of ["/executor/orders/1", "//example.com"]) {
+  test("15b. выдуманный адрес (/executor/orders/1, /no//example.com) — «Страница не найдена» внутри оболочки", async ({ page }) => {
+    for (const path of ["/executor/orders/1", "/no//example.com"]) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(404);
       await expect(page.getByRole("heading", { level: 1, name: shell.notFoundTitle }), path).toBeVisible();

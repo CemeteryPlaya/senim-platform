@@ -1,5 +1,5 @@
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import sharp from "sharp";
 import { ru } from "@/i18n/ru";
 import { DEFAULT_FURNITURE_TYPES, SEGMENT_NAMES } from "@/verticals/furniture";
 import { freshPhone, loginV2, open, passOnboarding } from "./support";
@@ -16,7 +16,12 @@ const w = ru.app.requests.wizard;
 const v = ru.requests.validation;
 const step = ru.app.kit.wizard.step;
 const KITCHEN = DEFAULT_FURNITURE_TYPES[0].name;
-const PHOTO = path.join(__dirname, "..", "public", "landing", "kitchen.jpg");
+/** Фото помещения — настоящий JPEG (сервер проверяет формат), без файла в репозитории. */
+const photo = async () => ({
+  name: "kitchen.jpg",
+  mimeType: "image/jpeg",
+  buffer: await sharp({ create: { width: 640, height: 480, channels: 3, background: "#c8b49a" } }).jpeg().toBuffer(),
+});
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -73,7 +78,7 @@ test("новый покупатель: заявка от главной до «�
   // Шаг 3: фото и описание.
   await expect(heading(page, w.room.title)).toBeVisible();
   // Выбор из галереи; рядом — «Снять на камеру» (второе поле файла, с capture).
-  await page.locator('input[type="file"]:not([capture]):not([accept*="application/pdf"])').setInputFiles(PHOTO);
+  await page.locator('input[type="file"]:not([capture]):not([accept*="application/pdf"])').setInputFiles(await photo());
   await expect(page.getByText(ru.app.kit.uploader.done)).toHaveCount(1, { timeout: 30_000 });
   await expect(page.getByText(ru.app.kit.uploader.counter(1, 10))).toBeVisible();
   await page.getByLabel(w.room.description).fill("Кухня до потолка, нужна посудомойка");

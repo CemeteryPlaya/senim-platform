@@ -44,7 +44,7 @@ async function expectScreenRules(page: Page) {
 
 const bell = (page: Page, unread: number) => page.getByRole("link", { name: notificationsLabel(unread) });
 
-test("пустой экран; список с непрочитанным; переход ведёт на экран v2; «Прочитать все» обнуляет счётчик", async ({ page, context }) => {
+test("пустой экран; список с непрочитанным; переход ведёт на экран ссылки; «Прочитать все» обнуляет счётчик", async ({ page, context }) => {
   await context.clearCookies();
   const phone = freshPhone();
   await loginV2(page, phone.typed);
@@ -64,7 +64,7 @@ test("пустой экран; список с непрочитанным; пе�
   }
 
   await insertNotifications(phone.digits, [
-    { title: `Сообщение ${run}`, link: "/requests/e2e-request/offers/e2e-offer#chat" },
+    { title: `Сообщение ${run}`, link: "/chats/e2e-offer" },
     { title: `Сделка ${run}`, link: "/deals/e2e-deal" },
     { title: `Без ссылки ${run}`, link: null },
   ]);
@@ -91,7 +91,7 @@ test("пустой экран; список с непрочитанным; пе�
   expect(await css(timeText, "font-size")).toBe("13px");
   expect(await css(bodyText, "color")).toBe(await css(timeText, "color"));
 
-  // Переход по уведомлению: на экран v2 (диалог), уведомление прочитано, счётчик меньше.
+  // Переход по уведомлению: на экран его ссылки (диалог), уведомление прочитано, счётчик меньше.
   await page.getByRole("button", { name: new RegExp(`Сообщение ${run}`) }).click();
   await page.waitForURL(/\/chats\/e2e-offer$/);
   await open(page, "/");
