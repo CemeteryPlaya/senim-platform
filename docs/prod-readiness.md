@@ -1,0 +1,118 @@
+# Что мешает подняться в прод
+
+Дата: 01.12.2026. Спека — `docs/superpowers/specs/2026-11-30-prod-readiness-merchant-switch-design.md`, разделы 5.9 и 7.
+Только перечень со ссылками на код: деплоя, регистрации сервисов и покупки домена здесь нет. Значения переменных и
+реквизитов не выдумываются: нет данных — поле пустое, `APP_ENV=prod` не стартует и называет, чего не хватает.
+
+Ближайший прод — показ продукта платёжному сервису, к которому подключаемся: покупатель платит партнёру, партнёр держит
+деньги до приёмки и выплачивает мастеру цену минус гарантию 6%, гарантию — ТОО; через счета ТОО деньги покупателя не
+проходят. Полной интеграции оплаты нет, в проде `PAYMENT_PROVIDER=manual`.
+
+## 1. Без этого prod не стартует или не работает главный путь
+
+| Что | Почему | Где в коде |
+|---|---|---|
+| Реквизиты организации | `APP_ENV=prod` не стартует, пока пусты обязательные поля `company.ts` (все, кроме `email`): «COMPANY: не заполнены реквизиты…» | [`company.ts`](../apps/web/src/config/company.ts), [`env.ts` → `appEnvChecks`](../apps/web/src/platform/env.ts#L217) |
+| Код входа (SMS / Telegram Gateway) в `identity` | `IDENTITY_OTP_PROVIDER` и `IDENTITY_EMAIL_PROVIDER` допускают только `mock`, а `mock` при `APP_ENV=prod` запрещён: **`identity` в prod не стартует**, вход невозможен. Доставка кода — план 6 (`notify`, Telegram Gateway, позже SMS), ADR-013 | [`identity/internal/config.go#L114`](../services/identity/internal/config.go#L114), [`pkg/config` → `Provider`](../pkg/config/config.go#L135), [ADR-013](adr/013-identity-login-and-user-projection.md) |
+| Подпись (SIGEX) | `SIGNATURE_PROVIDER=mock` при prod запрещён, а `sigex` — скелет без HTTP-клиента: подпись отвечает «Подпись через SIGEX ещё не подключена». **В prod оферта сделки и акт не подписываются** — сделка не заключается. Нужна документация SIGEX и клиент по ней | [`documents/providers/index.ts`](../apps/web/src/modules/documents/providers/index.ts), [`documents/providers/sigex.ts`](../apps/web/src/modules/documents/providers/sigex.ts), [`env.ts` → `mockChecks`](../apps/web/src/platform/env.ts#L191) |
+| SMS-уведомления web | `SMS_PROVIDER=mock` при prod запрещён; `http` — универсальный шлюз (POST JSON с Bearer-токеном), формат конкретного провайдера не подтверждён. Нужны провайдер, его документация, `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER` | [`notifications/sms.ts`](../apps/web/src/modules/notifications/sms.ts), [`notifications/index.ts#L121`](../apps/web/src/modules/notifications/index.ts#L121) |
+| Платформа v2 включена | Вход и сессии идут через `identity` за mesh (`rpc.ts` без `V2_ENABLED` бросает ошибку). Нужны `V2_ENABLED=true`, `MESH_URL` (https), `MESH_TLS_CERT_FILE`, `MESH_TLS_KEY_FILE`, `MESH_TLS_CA_FILE` | [`platform/rpc.ts#L37`](../apps/web/src/platform/rpc.ts#L37), [`env.ts` → `meshChecks`](../apps/web/src/platform/env.ts#L238) |
+
+## 2. Переменные web (`apps/web`) при `APP_ENV=prod`
+
+Проверки — [`src/platform/env.ts`](../apps/web/src/platform/env.ts). Сборка `next build` / образ [`apps/web/Dockerfile`](../apps/web/Dockerfile) (цели `runner` и `migrate`).
+
+| Переменная | Что требуется в prod | Сейчас (стенд) | У кого данные |
+|---|---|---|---|
+| `APP_ENV` | явно `prod` (в production-сборке без неё сервер не стартует) | `dev` / `staging` | — |
+| `DATABASE_URL` | база web в РК | Postgres стенда | хостинг |
+| `APP_URL` | адрес боевого домена: от него строятся `sitemap.xml` и ссылки на документы (`/d/<token>`). **Не проверяется при старте**, по умолчанию `http://localhost:3100` | localhost | домен (основатели) |
+| `TRUST_PROXY` | `true` (без IP клиента не работают лимиты входа по IP) | `true` в compose | — |
+| `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` | 32 байта base64, из менеджера секретов | dev-значения в `deploy/compose/dev.vars` | менеджер секретов хостинга |
+| `FILE_URL_SECRET`, `CRON_SECRET` | обязательны | dev-значения | менеджер секретов |
+| `STAND_ACCESS_PASSWORD`, `STAND_OPEN` | **запрещены** при prod | стенд | — |
+| `SMS_PROVIDER` (+ `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER`) | `http`, `mock` запрещён | `mock` | SMS-провайдер (основатели) |
+| `SIGNATURE_PROVIDER` | `sigex`, `mock` запрещён; клиент SIGEX не написан (раздел 1) | `mock` | сервис подписи (основатели) |
+| `PAYMENT_PROVIDER` | по умолчанию `manual`; `mock` запрещён; `freedompay` разрешён только при `staging` | `manual` / `mock` | платёжный партнёр |
+| `STORAGE_PROVIDER` (+ `S3_*`) | S3-совместимое хранилище в РК. **Не проверяется при старте**: без переменной файлы пишутся на локальный диск (`./storage`) | `local` | хостинг в РК |
+| `EMAIL_PROVIDER`, `EMAIL_FROM` | есть только `mock`, и prod его **не запрещает**: акт приёмки письмом (ТЗ п. 7) в prod никуда не уходит. Почтовый сервис не выбран (TODO в коде) | `mock` | почтовый сервис и домен |
+| `GEOCODER_PROVIDER` | есть только `mock` | `mock` | — |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | необязательны; без них push выключен, уведомления в приложении работают | нет | генерируются (`npx web-push generate-vapid-keys`) |
+| `AI_*` | ИИ выключен (`AI_ENABLED=false`), флаг Фазы 2 | выключен | — |
+| `FEATURE_*` | см. раздел 9 | по умолчанию | — |
+
+Фоновые задачи: `/api/cron/run` с `Authorization: Bearer <CRON_SECRET>` ([`api/cron/run/route.ts`](../apps/web/src/app/api/cron/run/route.ts));
+расписание сейчас описано только для Vercel ([`apps/web/vercel.json`](../apps/web/vercel.json)), а Vercel для prod не подходит
+(хранение в РК) — на хостинге в РК нужен свой планировщик или процесс `npm run jobs -- --watch` ([`src/jobs.ts`](../apps/web/src/jobs.ts)).
+
+## 3. Переменные `identity` при `APP_ENV=prod`
+
+Конфиг — [`services/identity/internal/config.go`](../services/identity/internal/config.go), общие правила — [`pkg/config`](../pkg/config).
+
+| Переменная | Что требуется в prod |
+|---|---|
+| `APP_ENV` | `prod` |
+| `IDENTITY_APP_DSN`, `IDENTITY_OWNER_DSN` (migrate) | TLS с полной проверкой сертификата (`sslmode=verify-full`) — [`pkg/config/prod.go`](../pkg/config/prod.go) |
+| `NATS_URL`, `NATS_USER`, `NATS_PASSWORD` | `tls://`, своя учётная запись, пароль-секрет (ADR-012, [`pkg/natsx`](../pkg/natsx/natsx.go)); конфиг NATS — [`tools/natsconf`](../tools/natsconf) |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE`, `TLS_CA_FILE` | сертификаты сервиса от боевого CA (сейчас dev-CA из [`tools/devcerts`](../tools/devcerts)) |
+| `IDENTITY_OTP_PROVIDER`, `IDENTITY_EMAIL_PROVIDER` | реального провайдера нет — **блокер** (раздел 1) |
+| `IDENTITY_OTP_HMAC_KEY`, `IDENTITY_TOKEN_SIGNING_KEY`, `IDENTITY_TOKEN_KID` | секреты base64 нужной длины, попарно различны; при ротации — `IDENTITY_TOKEN_PREVIOUS_PUBLIC_KEY` |
+| `PII_KEKS`, `PII_KEK_CURRENT`, `PII_INDEX_KEY` | ключи конвертного шифрования ПДн и слепого индекса ([`pkg/pii/config.go`](../pkg/pii/config.go)) |
+| `IDENTITY_OTP_*`, `IDENTITY_EMAIL_*` (лимиты) | не слабее умолчаний (`requireNotWeaker`); значения стенда из `dev.vars` в prod не пройдут |
+| `IDENTITY_RETAIN_*`, `IDENTITY_RETENTION_EVERY` | сроки хранения технических данных (коды, сессии, лимиты, идемпотентность, outbox) — [`retention.go`](../services/identity/internal/retention.go) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | пусто или `https://` |
+
+## 4. Инфраструктура и миграции
+
+- **Стенд сейчас — только для машины разработчика:** [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) — все сервисы с `APP_ENV: dev`, базы без TLS (`sslmode=disable`), dev-пароли в [`dev.vars`](../deploy/compose/dev.vars).
+- **Домен и HTTPS:** edge (Envoy) слушает обычный HTTP на 8180 ([`envoy/edge.yaml`](../deploy/compose/envoy/edge.yaml)); для prod нужны домен, сертификат и HTTPS на входе (HSTS web уже включает в production — [`next.config.ts`](../apps/web/next.config.ts)).
+- **mTLS mesh:** [`envoy/mesh.yaml`](../deploy/compose/envoy/mesh.yaml), сертификаты от dev-CA — для prod свой CA и выпуск сертификатов.
+- **Роли баз:** [`postgres/init`](../deploy/compose/postgres/init), [`tools/dbinit`](../tools/dbinit); пароли — из менеджера секретов.
+- **Миграции:** web — `prisma migrate deploy` (цель `migrate` в [`apps/web/Dockerfile`](../apps/web/Dockerfile)); identity — подкоманда `migrate`. Сид стенда при `APP_ENV=prod` не пишется ([`prisma/seed.ts`](../apps/web/prisma/seed.ts)) — **каталог и список мастеров на старте пусты**, для показа нужны реальные одобренные мастера.
+- **Хранилище файлов:** S3-совместимое в РК; образ MinIO не выбран (профиль `storage`, план 4).
+- **Хостинг в РК:** не выбран. Закон о ПДн (ст. 12 п. 2, с 25.08.2026 без исключений): базы, файлы, резервные копии и логи с ПДн — в ЦОД в РК; Vercel и Neon не подходят ([правовое исследование, P1](legal/2026-11-07-legal-research.md)). Договор с хостингом — P17 там же.
+- **Резервные копии и их ротация:** в коде нет. План — `pg_dump`/WAL в S3 по расписанию с проверочным восстановлением ([спека v2, раздел 4](superpowers/specs/2026-11-08-platform-v2-architecture-design.md)); срок ротации нужен и для обещанных сроков удаления (раздел 5).
+- **Секреты:** менеджер секретов хостинга; dev-значения из `dev.vars` в prod не использовать.
+
+## 5. Тексты обещают больше, чем делает продукт
+
+- **Сроки хранения обещаны, задач удаления нет.** Согласие на ПДн и политика называют сроки (5 лет, 3 года, 12 и 24 месяца — `RETENTION` в [`company-words.ts`](../apps/web/src/i18n/ru/company-words.ts#L104), раздел «Сроки хранения» в [`legal.ts`](../apps/web/src/i18n/ru/legal.ts#L290), [`consent.ts`](../apps/web/src/i18n/ru/consent.ts#L75)), а в коде удаляются только технические данные `identity` ([`retention.go`](../services/identity/internal/retention.go)) и файлы-сироты (`files.cleanupOrphans` в [`src/jobs.ts`](../apps/web/src/jobs.ts)). Нужны задачи удаления и обезличивания по срокам (заявки, учётные записи без сделок, координаты, журналы входов) и ротация бэкапов ([правовое исследование, P8](legal/2026-11-07-legal-research.md)).
+- **«Хранение в РК» и сроки зависят от выбора хостинга и от задач удаления.** Политика пишет «Базы данных и файлы площадки хранятся в Республике Казахстан» ([`legal.ts#L308`](../apps/web/src/i18n/ru/legal.ts#L308)) — это правда только после выбора хостинга в РК (раздел 4); сроки — только после задач удаления.
+- **Оплата «картой на странице партнёра», а в prod — `manual`.** Оферта: «способами, которые предлагает платёжный партнёр, в том числе банковской картой на странице платёжного партнёра» ([`legal.ts#L138`](../apps/web/src/i18n/ru/legal.ts#L138)); в prod `PAYMENT_PROVIDER=manual` ([`env.ts` → `DEFAULT_PAYMENT_PROVIDER`](../apps/web/src/platform/env.ts#L246)) — страницы оплаты партнёра нет, экран оплаты говорит «Переведите … через платёжного партнёра сервиса. Как перевести — подскажет поддержка» ([`ru/app/deal.ts#L144`](../apps/web/src/i18n/ru/app/deal.ts#L144)), операцию подтверждает оператор. Интеграция — отдельная работа по документации партнёра; `freedompay` — только `staging` ([`payments/providers/freedompay`](../apps/web/src/modules/payments/providers/freedompay/index.ts)).
+- **«Деньги в банке под защитой», если партнёр — не банк.** Фраза интерфейса — инвариант `CLAUDE.md` ([`ru/common.ts#L156`](../apps/web/src/i18n/ru/common.ts#L156), [`ru/landing.ts#L20`](../apps/web/src/i18n/ru/landing.ts#L20), [`ru/requests.ts#L205`](../apps/web/src/i18n/ru/requests.ts#L205), экран оплаты «Банк подтвердит поступление» — [`ru/app/deal.ts`](../apps/web/src/i18n/ru/app/deal.ts#L148)). Оферта уже меняет формулировку по `company.paymentPartner.kind` («на счёте платёжного партнёра под защитой» — [`legal.ts#L67`](../apps/web/src/i18n/ru/legal.ts#L67)), интерфейс — нет. Если партнёр — платёжная организация, нужно решение основателей, как говорить в интерфейсе.
+
+## 6. Реквизиты, домен, почта
+
+- Все реквизиты — в [`src/config/company.ts`](../apps/web/src/config/company.ts): `legalName`, `bin`, `legalAddress`, `phone`, `email`, `pdResponsible`, `paymentPartner`, `processors`, `pdAuthority`, `documentsEdition`. Подвал ([`_shell/SiteFooter.tsx`](../apps/web/src/app/%28app%29/_shell/SiteFooter.tsx)), оферта, политика и согласия берут их оттуда; пустое поле — фраза опускается.
+- Домена нет: e-mail организации — адрес поддержки из [`brand.ts`](../apps/web/src/config/brand.ts) (почтовый ящик не на домене компании). Когда будет домен — заменить в `brand.ts`/`company.ts` и задать `APP_URL`, `EMAIL_FROM`, `VAPID_SUBJECT`.
+- Пока нет `documentsEdition`, у оферты и политики нет строки «Редакция от …».
+
+## 7. Знаки платёжных систем
+
+Файлы и правила — [`apps/web/public/payments/SOURCES.md`](../apps/web/public/payments/SOURCES.md), список — [`_shell/payment-marks.ts`](../apps/web/src/app/%28app%29/_shell/payment-marks.ts).
+- Visa и Mastercard — в подвале (официальные файлы).
+- Visa Secure (знак 3-D Secure) выдаётся только через VDAM — файла нет; пока его нет, оба знака 3-D Secure (Visa Secure и Mastercard Identity Check) не показываются.
+- Mastercard: в подвале Symbol; нужно ли вместо него Acceptance Mark — уточнить у банка или партнёра.
+
+## 8. Платёжный партнёр и интеграция оплаты
+
+- `PAYMENT_PROVIDER=manual`: покупатель переводит через партнёра, оператор подтверждает операцию ([`payments/providers/manual.ts`](../apps/web/src/modules/payments/providers/manual.ts)). Модель денег и журнал (`MoneyTransaction`) не меняются.
+- Полная интеграция — провайдер по документации партнёра за интерфейсом `PaymentProvider`; API не выдумываем.
+- Наименование и вид партнёра (`company.paymentPartner`) нужны оферте, политике и согласию на передачу данных партнёру.
+
+## 9. Флаги
+
+- Отзывы и портфолио сделок **включены по умолчанию** (`FEATURE_REVIEWS`, `FEATURE_DEAL_PORTFOLIO` — `boolOn` в [`env.ts#L117`](../apps/web/src/platform/env.ts#L117), решение владельца 17.11.2026): в prod они видны. Выключить — `FEATURE_REVIEWS=false`, `FEATURE_DEAL_PORTFOLIO=false`.
+- Остальные флаги Фазы 2 ([`platform/features.ts`](../apps/web/src/platform/features.ts)) выключены. Публичная оферта описывает только Фазу 1: **при включении флага Фазы 2 нужна новая редакция оферты** (и `documentsEdition`).
+
+## 10. Данные от основателей
+
+- Юридическое наименование полностью, с «ТОО»; БИН; юридический адрес; телефон; e-mail на домене компании.
+- Ответственный за обработку ПДн: ФИО, телефон, e-mail.
+- Платёжный партнёр: наименование и вид (банк или платёжная организация) — и ответ, как говорить в интерфейсе вместо «деньги в банке под защитой», если не банк.
+- Провайдеры: сервис подписи, SMS-сервис (и/или Telegram Gateway для кодов входа), хостинг в РК.
+- Дата редакции оферты и политики.
+- Наименование уполномоченного органа по ПДн (проверить актуальное).
+- Домен (и почтовый сервис).
+- От банка или партнёра: файл Visa Secure (VDAM); нужны ли знаки 3-D Secure; Mastercard Symbol или Acceptance Mark ([`SOURCES.md`](../apps/web/public/payments/SOURCES.md)).
+- Документация платёжного партнёра, SIGEX и SMS-провайдера — без неё клиенты не пишутся.
