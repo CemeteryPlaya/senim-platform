@@ -16,7 +16,7 @@ afterEach(() => {
 
 const KEY = Buffer.alloc(32, 1).toString("base64");
 /** Минимально допустимый набор переменных для контуров staging и prod. */
-const SERVER_VARS = { PAYMENT_PROVIDER: "manual", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "f", CRON_SECRET: "c" };
+const SERVER_VARS = { APP_URL: "https://app.example.kz", PAYMENT_PROVIDER: "manual", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "f", CRON_SECRET: "c" };
 
 function useEnv(appEnv: string | undefined) {
   Object.assign(process.env, SERVER_VARS);

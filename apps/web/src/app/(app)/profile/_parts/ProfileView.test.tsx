@@ -194,7 +194,7 @@ describe("история покупателя", () => {
     for (const label of Object.values(h.status)) expect(count(out, `>${label}</span>`)).toBe(1);
     expect(out).not.toContain("В процессе");
     // Три числа сводки в одну строку.
-    expect(out).toMatch(/role="group" aria-label="[^"]*" class="[^"]*\*:last:flex-1/);
+    expect(out).toMatch(/role="group" aria-label="[^"]*" class="[^"]*\*:min-w-min \*:flex-1/);
     expect(out).toContain("Мастер Асет");
     expect(out).toContain("120");
     expect(count(out, "data-primary-action")).toBe(0);
