@@ -6,7 +6,6 @@ export const deal = {
   number: (n: number) => `Сделка №${n}`,
   clientLabel: "Покупатель",
   createdAt: "Создана",
-  testDeal: "Тестовая сделка",
 
   status: {
     CREATED: "Оферта: подпись и оплата",

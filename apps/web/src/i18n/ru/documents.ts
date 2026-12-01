@@ -7,11 +7,6 @@ export const documents = {
   signingDescription: (kind: string, number: string) => `${kind} № ${number}`,
   parties: { CLIENT: "Покупатель", EXECUTOR: "Мастер" },
   status: { SIGNING: "Ждёт подписей", SIGNED: "Подписан", SUPERSEDED: "Заменён новой версией", NOT_REQUIRED: "Подпись не нужна" },
-  methods: {
-    EGOV_QR: { label: "Через приложение eGov Mobile на телефоне", description: "Откройте приложение и наведите камеру на QR-код" },
-    NCALAYER: { label: "Ключом ЭЦП на компьютере", description: "На компьютере должна быть запущена программа NCALayer" },
-    MOCK: { label: "Демо-подпись", description: "Имитация подписи для показа" },
-  },
 
   section: {
     title: "Документы",
@@ -44,7 +39,6 @@ export const documents = {
     qrAlt: "QR-код для подписи в eGov Mobile",
     qrHint: "Откройте eGov Mobile → «Сканировать QR» и подтвердите подпись. Затем нажмите «Я подписал — проверить».",
     ncalayerHint: "Подтвердите подпись в окне NCALayer, затем нажмите «Я подписал — проверить».",
-    mockNotice: "Демо-режим: подпись имитируется и не имеет юридической силы.",
     signedOk: "Подпись принята",
     handSignedOk: "Собственноручная подпись принята",
     fullySigned: "Документ подписан всеми сторонами",

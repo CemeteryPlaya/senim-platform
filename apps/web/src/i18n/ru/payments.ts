@@ -58,7 +58,6 @@ export const payments = {
     },
     status: { PENDING: "В обработке банком", SUCCEEDED: "Выполнено", FAILED: "Не прошло" },
     basis: "Документ-основание",
-    testMark: "тестовый платёж",
     statement: "Выписка по сделке (PDF)",
   },
 

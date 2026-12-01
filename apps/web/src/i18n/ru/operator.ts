@@ -224,8 +224,6 @@ export const operator = {
     REFUNDED: "Деньги возвращены",
   },
   providers: { MOCK: "Тестовый (mock)", MANUAL: "Ручной: банк без API", FREEDOMPAY: "Freedom Pay, песочница" },
-  testMark: "тестовая",
-
   money: {
     title: "Деньги в банке",
     description: "Отметьте каждую операцию по банковскому документу: номер, дата и скан.",
@@ -302,7 +300,6 @@ export const operator = {
         refundedPending: (amount: string) => `Возврат покупателю ${amount} — ждёт подтверждения банка`,
       },
       bankBalance: (amount: string) => `Остаток на счёте сделки по журналу: ${amount}`,
-      test: "Тестовые деньги: настоящие не списываются",
       pendingTitle: "Ждут банковского документа",
       journal: "Журнал денег",
       journalEmpty: "Операций пока нет",
@@ -336,7 +333,6 @@ export const operator = {
     hash: "SHA-256 документа",
     noSignatures: "Подписей пока нет",
     parties: { CLIENT: "Покупатель", EXECUTOR: "Мастер" },
-    methods: { MOCK: "тестовая ЭЦП", EGOV_QR: "ЭЦП eGov Mobile (QR)", NCALAYER: "ЭЦП NCALayer" },
     hand: "собственноручная подпись",
     typed: (name: string) => `собственноручно: напечатано имя «${name}»`,
     hashMatches: "подписан этот хэш",
@@ -390,7 +386,6 @@ export const operator = {
     provider: "Провайдер оплаты для новых сделок",
     providerDefault: "выбран по APP_ENV: PAYMENT_PROVIDER не задан",
     providerEnv: "задан в PAYMENT_PROVIDER",
-    providerNames: { mock: "тестовый (mock)", manual: "ручной: оператор по банковским документам", freedompay: "Freedom Pay, песочница" },
     providerNote: "Идущие сделки остаются со своим провайдером.",
     flags: "Флаги",
     columns: { flag: "Флаг", envVar: "Переменная окружения", state: "Состояние" },

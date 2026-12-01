@@ -22,24 +22,15 @@ const ALLOWED_PATHS: ReadonlyMap<string, string> = new Map([
   ["requests.status.DRAFT", DRAFT_STATE],
   ["app.requests.state.draft", DRAFT_STATE],
   ["app.requests.list.draftTitle", DRAFT_STATE],
-  // Витрины компонентов (kit, v1 uiKit) показывают плашку с тем же статусом заявки.
-  ["common.uiKit.sample.badges.neutral", DRAFT_STATE],
+  // Витрина компонентов kit показывает плашку с тем же статусом заявки.
   ["app.kit.showcase.chips.neutral", DRAFT_STATE],
   // Название шага «Проект» (дизайн-проект мебели) в договорённостях до договора — Фаза 2, за флагом; не пометка документа.
   ["requests.pre.steps.project", "шаг «Проект» (дизайн-проект мебели), не пометка документа"],
   ["app.preContractFlow.steps.project", "шаг «Проект» (дизайн-проект мебели) на карточке сделки v2, не пометка документа"],
   // Маска контакта в чате до оферты (инвариант CLAUDE.md): скобки — часть показанной маски, а не незаполненное поле.
   ["companies.chat.maskPlaceholder", "маска скрытого контакта в чате до оферты"],
-  ["deal.testDeal", MOCK_ONLY],
   ["payments.block.testPayment", MOCK_ONLY],
-  ["payments.history.testMark", MOCK_ONLY],
-  ["documents.methods.MOCK.label", MOCK_ONLY],
-  ["documents.panel.mockNotice", MOCK_ONLY],
   ["operator.providers.MOCK", MOCK_ONLY],
-  ["operator.testMark", MOCK_ONLY],
-  ["operator.deals.card.test", MOCK_ONLY],
-  ["operator.documents.methods.MOCK", MOCK_ONLY],
-  ["operator.settings.providerNames.mock", MOCK_ONLY],
   ["operator.income.testMark", MOCK_ONLY],
   ["app.operatorDeals.providers.MOCK", MOCK_ONLY],
   ["app.operatorDeals.testMark", MOCK_ONLY],
