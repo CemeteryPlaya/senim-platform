@@ -180,6 +180,10 @@ describe("env: APP_URL при APP_ENV=prod (robots.txt, sitemap.xml, ссылк�
     expect(problems(production)).toBe("");
   });
 
+  it("адрес без схемы — ошибка называет APP_URL, а не TypeError", () => {
+    expect(problems({ ...production, APP_URL: "app.example.kz" })).toContain("APP_URL: Invalid URL");
+  });
+
   it("dev и staging — умолчание localhost допустимо", () => {
     expect(problems({ DATABASE_URL: "postgresql://x" })).toBe("");
     expect(problems({ ...standProduction, APP_URL: "http://localhost:3110" })).toBe("");

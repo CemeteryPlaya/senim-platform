@@ -221,6 +221,8 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
  * умолчание `http://localhost:3100` — карту сайта с localhost у обходчика и проверяющего банка.
  */
 function prodAppUrlProblem(appUrl: string): string | null {
+  // Неразбираемый адрес уже назвала схема (z.url()); superRefine zod 4 идёт и после её ошибки — не бросать TypeError.
+  if (!URL.canParse(appUrl)) return null;
   const url = new URL(appUrl);
   if (LOCAL_HOSTS.has(url.hostname) || url.hostname.endsWith(".localhost")) return "обязательна при APP_ENV=prod: адрес боевого сайта, не localhost";
   if (url.protocol !== "https:") return "должен начинаться с https:// при APP_ENV=prod";
