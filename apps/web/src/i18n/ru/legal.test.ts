@@ -14,11 +14,12 @@ import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
 const textsOf = (d: LegalDocument): string[] => [d.title, ...(d.edition ? [d.edition] : []), ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
 const joined = (d: LegalDocument) => textsOf(d).join("\n");
 const BUILDERS = { offer: publicOffer, privacy: privacyPolicy } as const;
+const VERSIONS = { offer: "2026-11-30-r1", privacy: "2026-12-01-r1" } as const;
 
 describe("оферта и политика: форма документа", () => {
-  it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (_, build) => {
+  it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (name, build) => {
     const empty = build(sampleCompany(0, null));
-    expect(empty.version).toBe("2026-11-30-r1");
+    expect(empty.version).toBe(VERSIONS[name as keyof typeof VERSIONS]);
     expect(empty.edition).toBeNull();
     expect(build(sampleCompany(ALL_FILLED, "bank")).edition).toBe("30.11.2026");
     const ids = empty.sections.map((s) => s.id);
@@ -139,6 +140,11 @@ describe("политика конфиденциальности", () => {
     expect(text).toMatch(/«Заказать мебель» или «Я мастер»/u);
     expect(text).toMatch(/тем/u);
     expect(text).toMatch(/рекламы и аналитики/u);
+  });
+
+  it("постоянное хранилище браузера — отметка о скрытой подсказке установки (features/pwa/install-offer.ts)", () => {
+    const cookies = privacyPolicy(sampleCompany(0, null)).sections.find((s) => s.id === "cookies")!;
+    expect(cookies.paragraphs.join("\n")).toMatch(/В постоянном хранилище браузера площадка запоминает только одно: что вы скрыли подсказку об установке приложения/u);
   });
 
   it("перечень данных и передача — те же, что в согласии на обработку ПДн (спека 5.3: без противоречий)", () => {

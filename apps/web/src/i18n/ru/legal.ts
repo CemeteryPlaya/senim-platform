@@ -27,8 +27,10 @@ export type LegalSection = { id: string; heading: string; paragraphs: string[] }
 /** `edition` — дата редакции (ДД.ММ.ГГГГ) из `company.documentsEdition`; нет даты — строка «Редакция от …» не показывается. */
 export type LegalDocument = { version: string; title: string; edition: string | null; sections: LegalSection[] };
 
-/** Редакция обоих документов: правка текста — новая версия (латиница, цифры, точка, дефис, до 32 символов). */
-const VERSION = "2026-11-30-r1";
+/** Редакция каждого документа: правка текста — новая версия (латиница, цифры, точка, дефис, до 32 символов). */
+const OFFER_VERSION = "2026-11-30-r1";
+/** 2026-12-01-r1: в разделе о хранилище браузера — отметка «подсказку установки скрыли» (localStorage). */
+const PRIVACY_VERSION = "2026-12-01-r1";
 
 type Draft = { id: string; heading: string; paragraphs: string[]; /** Без номеров пунктов (реквизиты). */ plain?: boolean };
 
@@ -85,7 +87,7 @@ function requisites(c: Company): string[] {
  */
 export function publicOffer(c: Company = company): LegalDocument {
   return {
-    version: VERSION,
+    version: OFFER_VERSION,
     title: "Публичная оферта",
     edition: c.documentsEdition,
     sections: numbered([
@@ -242,12 +244,12 @@ export function publicOffer(c: Company = company): LegalDocument {
  * Политика конфиденциальности — по Закону РК «О персональных данных и их защите» и ADR-014. Согласуется с согласием
  * PD_PROCESSING: общие фразы (оператор, ответственное лицо, передача, сроки, права) — из company-words.ts. Cookie — те,
  * что ставит приложение: сессия (modules/identity/session-cookie.ts), выбор на входе (_shell/role-cookie.ts), тема
- * (_shell/theme-actions.ts).
+ * (_shell/theme-actions.ts); постоянное хранилище браузера — отметка о скрытой подсказке установки (features/pwa/install-offer.ts).
  */
 export function privacyPolicy(c: Company = company): LegalDocument {
   const responsible = filled(c.pdResponsible.name) || filled(c.pdResponsible.phone) || filled(c.pdResponsible.email);
   return {
-    version: VERSION,
+    version: PRIVACY_VERSION,
     title: "Политика конфиденциальности",
     edition: c.documentsEdition,
     sections: numbered([
@@ -342,6 +344,7 @@ export function privacyPolicy(c: Company = company): LegalDocument {
           "Cookie выбора на входе («Заказать мебель» или «Я мастер») нужна, чтобы после первых шагов открыть нужный раздел; действует сутки.",
           "Cookie темы оформления ставится, если вы выбрали светлую или тёмную тему; действует год.",
           "В хранилище вкладки браузера площадка держит то, что вы ввели в форму и ещё не отправили, и недавние адреса для кнопки «Назад»; эти данные стираются, когда вкладка закрыта.",
+          "В постоянном хранилище браузера площадка запоминает только одно: что вы скрыли подсказку об установке приложения, — чтобы не показывать её снова. Отметка остаётся, пока вы не очистите данные сайта в браузере.",
         ],
       },
       {
