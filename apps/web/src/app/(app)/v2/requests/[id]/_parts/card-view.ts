@@ -1,11 +1,13 @@
-import type { OfferStatus, RequestStatus, Segment } from "@/generated/prisma/enums";
+import type { MeasurementTerms, OfferStatus, RequestStatus, Segment } from "@/generated/prisma/enums";
 import { formatDays, formatDeals, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import type { StatusTone } from "@/kit";
+import { formatMoney, type StatusTone } from "@/kit";
+import { kztToTiyn } from "@/modules/payments/client";
 import { TZ_PATH, type OfferSort, type RequestDetails, type RequestPath } from "@/modules/requests/client";
 import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../../../_shell/paths";
 import type { RequestState } from "../../../_parts/request-state";
+import { offersNext } from "./pre-view";
 
 // Вид карточки заявки покупателя (чистая логика без React и базы): «Сейчас / Дальше» по состоянию, предложения мастеров,
 // «Что в заявке». Страница читает модули и отдаёт сюда готовые данные; тексты — `ru.app.requestCard` и `ru.app.buyer`.
@@ -81,7 +83,8 @@ function nowState(i: NowInput): Omit<NowView, "secondary"> {
     case "draft":
       return { kind: "draft", ...buyer.draft, primary: { label: buyer.draft.action, href: draftHref(i.id) } };
     case "choose":
-      return { kind: "offers", title: buyer.offers.title(i.state.liveOffers), next: t.now.offers.next, primary: null };
+      // Сценарий до оферты (флаг preContractFlows): после выбора — его шаг (замер, проект…), а не сразу оферта.
+      return { kind: "offers", title: buyer.offers.title(i.state.liveOffers), next: i.path === TZ_PATH ? t.now.offers.next : offersNext(i.path), primary: null };
     case "waiting":
       return i.mode === "DIRECT"
         ? { kind: "waiting-direct", ...t.now.waitingDirect, primary: null }
@@ -128,6 +131,9 @@ export type OfferInput = {
   warrantyMonths: number;
   createdAt: Date;
   executor: { label: string; ratingAvg: number; reviewsCount: number; completedDeals: number };
+  /** Условия замера (`listOffers`): строкой у предложения сценария до оферты. */
+  measurementTerms?: MeasurementTerms;
+  measurementFee?: number | null;
 };
 
 export type OfferRow = {
@@ -140,6 +146,8 @@ export type OfferRow = {
   rating: { value: number | null; count: number };
   /** «Срок: 30 дней», «Гарантия: 24 месяца», «12 сделок в сервисе»: каждая часть не переносится внутри себя. */
   terms: string[];
+  /** Условия замера строкой под условиями (сценарий до оферты, как `OfferCard` v1); иначе — `null`. */
+  measurement: string | null;
   chip: { tone: StatusTone; text: string } | null;
 };
 
@@ -148,7 +156,14 @@ const CHIPS: Partial<Record<OfferStatus, { tone: StatusTone; text: string }>> = 
   DECLINED: { tone: "neutral", text: t.offers.status.declined },
 };
 
-export function offerRow(requestId: string, o: OfferInput): OfferRow {
+/** Условия замера словами покупателя (как `termsText` v1); плата — целые тенге модуля, на экран — через тиыны. */
+function measurementText(terms: MeasurementTerms, fee: number | null | undefined): string {
+  const w = ru.app.buyerPreContract.offer.terms;
+  return terms === "FEE_IF_NO_DEAL" ? w.FEE_IF_NO_DEAL(formatMoney(kztToTiyn(fee ?? 0))) : w[terms];
+}
+
+/** `pre` — сценарий до оферты (флаг preContractFlows): цена предварительная («Предварительная цена»), строка условий замера. */
+export function offerRow(requestId: string, o: OfferInput, pre = false): OfferRow {
   const parts = [t.offers.term(formatDays(o.durationDays)), t.offers.warranty(formatMonths(o.warrantyMonths))];
   if (o.executor.completedDeals > 0) parts.push(t.offers.deals(formatDeals(o.executor.completedDeals)));
   return {
@@ -156,7 +171,8 @@ export function offerRow(requestId: string, o: OfferInput): OfferRow {
     href: `${requestHref(requestId)}/offers/${encodeURIComponent(o.id)}`,
     label: o.executor.label,
     priceTiyn: o.priceTiyn,
-    priceLabel: o.withDeal ? t.offers.dealPrice : null,
+    priceLabel: o.withDeal ? t.offers.dealPrice : pre ? ru.app.buyerPreContract.offer.price : null,
+    measurement: pre && o.measurementTerms ? measurementText(o.measurementTerms, o.measurementFee) : null,
     rating: { value: o.executor.reviewsCount > 0 ? o.executor.ratingAvg : null, count: o.executor.reviewsCount },
     terms: parts,
     chip: CHIPS[o.status] ?? null,
@@ -188,9 +204,9 @@ function byShownPrice(offers: readonly OfferInput[], sort: OfferSort): OfferInpu
  * Список предложений. Пока заявка ждёт предложений (OPEN, замер площадки), в нём только действующие (`live`: торг идёт) —
  * отклонённые и закрытые не считаются и не показываются; у заявки со сделкой или отменённой — вся история с плашками.
  */
-export function offersView(i: { id: string; status: RequestStatus }, offers: readonly OfferInput[], sort: OfferSort): OffersView {
+export function offersView(i: { id: string; status: RequestStatus; pre?: boolean }, offers: readonly OfferInput[], sort: OfferSort): OffersView {
   const expecting = i.status === "OPEN" || i.status === "PLATFORM_MEASURING";
-  const rows = byShownPrice(expecting ? offers.filter((o) => o.live) : offers, sort).map((o) => offerRow(i.id, o));
+  const rows = byShownPrice(expecting ? offers.filter((o) => o.live) : offers, sort).map((o) => offerRow(i.id, o, i.pre === true));
   return { rows, sort, sortable: expecting && rows.length > 1, shown: rows.length > 0 };
 }
 

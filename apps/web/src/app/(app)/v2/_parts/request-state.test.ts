@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DealStatus, RequestStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { offersByRequest, requestState, type RequestOfferInput } from "./request-state";
+import { offersByRequest, requestState, withChoosable, type RequestOfferInput } from "./request-state";
 
 const s = ru.app.requests.state;
 const live: RequestOfferInput = { live: true, deal: null };
@@ -58,5 +58,18 @@ describe("requestState: одна заявка — одно состояние н
     expect(map.get("a")?.map((o) => o.live)).toEqual([true, false]);
     expect(map.get("b")).toHaveLength(1);
     expect(map.get("c")).toBeUndefined();
+  });
+});
+
+describe("withChoosable: сценарий до оферты (флаг preContractFlows)", () => {
+  const sent = { status: "SENT" as const, live: false, deal: null };
+  it("флаг включён, заявка открыта — отправленное предложение действует («выберите мастера»)", () => {
+    const offers = withChoosable([sent, { ...sent, status: "DECLINED" as const }], "OPEN", true);
+    expect(offers.map((o) => o.live)).toEqual([true, false]);
+    expect(requestState({ status: "OPEN", offers }).kind).toBe("choose");
+  });
+  it("флаг выключен или заявка не открыта — как отдал модуль", () => {
+    expect(withChoosable([sent], "OPEN", false)[0]?.live).toBe(false);
+    expect(withChoosable([sent], "OFFER_CHOSEN", true)[0]?.live).toBe(false);
   });
 });

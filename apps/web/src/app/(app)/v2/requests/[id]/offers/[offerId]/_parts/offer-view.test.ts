@@ -4,7 +4,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
 import type { NegotiationView, OfferDetail } from "@/modules/requests";
-import { offerState, offerView, type OfferState, type OfferStateInput } from "./offer-view";
+import { offerState, offerView, preOfferView, type OfferState, type OfferStateInput } from "./offer-view";
 
 const t = ru.app.offer;
 
@@ -318,5 +318,50 @@ describe("ru.app.offer: слова интерфейса покупателя", (
     expect(all).toContain("без доплат");
     expect(all).toContain("в банке под защитой");
     expect(all).not.toMatch(/через сч[её]т/i);
+  });
+});
+
+describe("preOfferView: предложение на доофертном пути (флаг preContractFlows)", () => {
+  const p = ru.app.buyerPreContract.offer;
+  const pre = (over: Partial<OfferDetail> = {}, path: OfferDetail["request"]["path"] = "EXECUTOR_MEASURE"): OfferDetail => {
+    const base = offer();
+    return { ...base, measurementTerms: "FEE_IF_NO_DEAL", measurementFee: 7_000, canChoose: true, ...over, request: { ...base.request, path, ...(over.request ?? {}) } };
+  };
+  const none = { chosenOfferId: null, dealId: null };
+
+  it("путь ТЗ — `null` (экран торга)", () => {
+    expect(preOfferView(offer(), none)).toBeNull();
+  });
+
+  it("можно выбрать — «Выбрать и перейти к замеру» с подтверждением; предварительная цена и условия замера; сметы и истории нет", () => {
+    const v = preOfferView(pre(), none);
+    expect(v?.primary).toEqual({ kind: "choose", label: p.choose.label, confirmTitle: p.choose.dialog.title("Исполнителя №7"), confirmDescription: p.choose.dialog.body });
+    expect(v?.now.title).toBe(p.now.choose.title(formatMoney(1_180_000_00n)));
+    expect(v?.conditions[0]).toEqual({ label: p.price, value: formatMoney(1_180_000_00n) });
+    expect(v?.conditions.at(-1)).toEqual({ label: p.measurement, value: p.terms.FEE_IF_NO_DEAL(formatMoney(700_000n)), stacked: true });
+    expect(v?.money).toBeNull();
+    expect(v?.history).toEqual([]);
+  });
+
+  it("сценарий без выезда мастера — «Выбрать этого мастера»", () => {
+    const v = preOfferView(pre({}, "SELF_MEASURE"), none);
+    expect(v?.primary).toMatchObject({ kind: "choose", label: p.choose.labelNoVisit, confirmDescription: p.choose.dialog.bodyNoVisit });
+  });
+
+  it("выбран этот мастер — «Открыть заявку»; сделка — «Открыть сделку»", () => {
+    const chosen = preOfferView(pre({ status: "ACCEPTED", canChoose: false, request: { ...offer().request, status: "OFFER_CHOSEN", path: "EXECUTOR_MEASURE" } }), { chosenOfferId: "offer-1", dealId: null });
+    expect(chosen?.now.title).toBe(p.now.chosen.title);
+    expect(chosen?.primary).toEqual({ kind: "deal", href: "/v2/requests/req-1", label: p.toRequest });
+    const deal = preOfferView(pre({ status: "ACCEPTED", canChoose: false }), { chosenOfferId: "offer-1", dealId: "d1" });
+    expect(deal?.primary).toEqual({ kind: "deal", href: "/v2/deals/d1", label: t.actions.openDeal });
+  });
+
+  it("выбран другой — без главного действия, ссылка к другим предложениям; отменена — к заявке", () => {
+    const other = preOfferView(pre({ status: "DECLINED", canChoose: false }), { chosenOfferId: "o2", dealId: null });
+    expect(other?.primary).toBeNull();
+    expect(other?.now.title).toBe(p.now.declined.title);
+    expect(other?.secondary).toEqual({ kind: "link", href: "/v2/requests/req-1", label: t.actions.toOthers });
+    const cancelled = preOfferView(pre({ canChoose: false, request: { ...offer().request, status: "CANCELLED", path: "EXECUTOR_MEASURE" } }), none);
+    expect(cancelled?.secondary).toMatchObject({ label: t.actions.toRequest });
   });
 });

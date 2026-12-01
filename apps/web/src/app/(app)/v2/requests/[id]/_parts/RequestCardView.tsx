@@ -8,6 +8,8 @@ import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import { chooseOfferSort } from "../actions";
 import { sortOptions, type DetailRow, type InvitationRow, type NowView, type OffersView } from "./card-view";
+import { PreFlow, PreSecondary, PreSections, PreStep } from "./PreContract";
+import type { BuyerPreView } from "./pre-view";
 import { RequestActions } from "./RequestActions";
 import { SentNotice } from "./SentNotice";
 
@@ -30,6 +32,8 @@ export type CardView = {
   design: DesignView | null;
   /** Отмена разрешена: показываем «Действия»; число предложений — для текста последствий. */
   cancel: { offersCount: number; direct: boolean } | null;
+  /** Шаг сценария до оферты (флаг preContractFlows); `null` — путь ТЗ или флаг выключен: блоков нет. */
+  pre: BuyerPreView | null;
 };
 
 /** Второстепенное действие открытой заявки («Посмотреть мастеров»): тихая ссылка по левой линии. */
@@ -83,6 +87,7 @@ function Offers({ view }: { view: CardView }) {
                       </span>
                     ))}
                   </span>
+                  {row.measurement && <span className="text-sub wrap-break-word text-muted">{row.measurement}</span>}
                   {row.chip && (
                     <span>
                       <StatusChip tone={row.chip.tone}>{row.chip.text}</StatusChip>
@@ -161,7 +166,9 @@ function Details({ view }: { view: CardView }) {
  * Карточка заявки покупателя. Телефон — одна колонка: «Сейчас» → предложения → «Что в заявке»; главное действие
  * (сделка или выбранное предложение) — в `ActionDock` последним. Компьютер — `Split`: слева «Сейчас» (действие под ним) и
  * предложения, справа «Что в заявке». Второстепенное действие открытой заявки («Посмотреть мастеров») — тихой кнопкой-ссылкой
- * под списком предложений, а пока их нет — под «Сейчас». Плашки состояния в шапке нет: его называет «Сейчас».
+ * под списком предложений, а пока их нет — под «Сейчас». Плашки состояния в шапке нет: его называет «Сейчас». Сценарий до
+ * оферты (флаг preContractFlows): под «Сейчас» — блоки шага (итог замера, итоговая стоимость, проект), этапы заявки и
+ * «Сделка не состоится»; главная кнопка шага — в доке вместо ссылки карточки.
  */
 export function RequestCardView({ view, device }: { view: CardView; device: Device }) {
   const { now } = view;
@@ -177,7 +184,17 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
           <PageTitle
             title={view.title}
             back={{ href: to("/requests"), label: t.back }}
-            lead={t.numberLine(view.number)}
+            lead={
+              view.pre?.sizes ? (
+                <span className="flex flex-col items-start gap-2">
+                  <span>{t.numberLine(view.number)}</span>
+                  {/* По чьим размерам мастера считают цену (сценарий до оферты, как `SizesBasis` v1). */}
+                  <StatusChip tone="neutral">{view.pre.sizes}</StatusChip>
+                </span>
+              ) : (
+                t.numberLine(view.number)
+              )
+            }
           />
         </div>
         {view.cancel && <RequestActions requestId={view.id} offersCount={view.cancel.offersCount} direct={view.cancel.direct} device={device} />}
@@ -191,8 +208,12 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
             <Stack>
               <NowNext now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }} {...(now.next ? { next: now.next } : {})} />
               {!view.offers.shown && <Secondary link={now.secondary} />}
+              {view.pre && <PreSecondary pre={view.pre} device={device} />}
               {device === "desktop" && action}
+              {device === "desktop" && view.pre && <PreStep pre={view.pre} device={device} />}
             </Stack>
+            {view.pre && <PreSections pre={view.pre} device={device} />}
+            {view.pre && <PreFlow flow={view.pre.flow} />}
             <Offers view={view} />
             <Invitations view={view} />
           </Stack>
@@ -200,6 +221,7 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
         aside={<Details view={view} />}
       />
       {device === "mobile" && action}
+      {device === "mobile" && view.pre && <PreStep pre={view.pre} device={device} />}
     </Stack>
   );
 }

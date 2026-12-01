@@ -10,7 +10,7 @@ import { useActionForm } from "../../../../../../_shell/form";
 import { LinkButton } from "../../../../../../_shell/LinkButton";
 import { useSettle } from "../../../../../../_shell/settle";
 import { to } from "../../../../../../_shell/paths";
-import { acceptPriceAction, proposePriceAction, withdrawPriceAction } from "../actions";
+import { acceptPriceAction, chooseOfferAction, proposePriceAction, withdrawPriceAction } from "../actions";
 
 const t = ru.app.offer;
 
@@ -133,6 +133,31 @@ export function WithdrawButton({ device, proposalId }: { device: Device; proposa
         settle(await withdrawPriceAction({ proposalId }), () => {
           toast(t.toasts.withdrawn);
           router.refresh();
+        })
+      }
+    />
+  );
+}
+
+/**
+ * «Выбрать и перейти к замеру» (сценарий до оферты, флаг preContractFlows) — главное действие: подтверждение (шторка на
+ * телефоне, диалог на компьютере), затем карточка заявки со следующим шагом. Двойное нажатие гасит окно, повтор запроса —
+ * тот же ответ. Заявку успели изменить — тост и обновлённый экран.
+ */
+export function ChooseButton({ device, requestId, offerId, label, confirmTitle, confirmDescription }: Omit<AcceptButtonProps, "proposalId"> & { requestId: string }) {
+  const router = useRouter();
+  const settle = useSettle();
+  return (
+    <ConfirmDialog
+      device={device}
+      trigger={<Button>{label}</Button>}
+      title={confirmTitle}
+      description={confirmDescription}
+      confirmLabel={ru.app.buyerPreContract.offer.choose.dialog.action}
+      onConfirm={async () =>
+        settle(await chooseOfferAction({ requestId, offerId }), () => {
+          toast(ru.app.buyerPreContract.offer.choose.done);
+          router.push(to(`/requests/${encodeURIComponent(requestId)}`));
         })
       }
     />

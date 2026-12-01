@@ -7,7 +7,7 @@ import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import { dealCover, type DealCover } from "../_parts/deal-cover";
 import { payWaitingMaster } from "../_parts/pay-waits";
-import { offersByRequest } from "../_parts/request-state";
+import { offersByRequest, withChoosable } from "../_parts/request-state";
 import { BuyerHomeView } from "./BuyerHomeView";
 import { buyerHome, firstName, type HomeDealInput, type HomeRequestInput } from "./buyer-home";
 
@@ -42,7 +42,8 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
     number: r.number,
     title: r.title,
     status: r.status,
-    offers: offers.get(r.id) ?? [],
+    // Сценарий до оферты (флаг preContractFlows): отправленное предложение открытой заявки действует — его можно выбрать.
+    offers: withChoosable(offers.get(r.id) ?? [], r.status, isEnabled("preContractFlows")),
     cover: r.cover?.src ?? null,
   }));
   const view = buyerHome({ deals, requests: inputs });

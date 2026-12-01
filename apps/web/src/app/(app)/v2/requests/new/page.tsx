@@ -4,10 +4,13 @@ import { ru } from "@/i18n/ru";
 import { listFurnitureTypes } from "@/modules/companies";
 import {
   executorTarget,
+  flowRules,
   getDraft,
   likeTarget,
+  newRequestPath,
   resumeIndex,
   segmentPriceHints,
+  TZ_PATH,
   WIZARD_SCREENS,
 } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
@@ -21,7 +24,7 @@ import { WizardSegment } from "./WizardSegment";
 import { WizardSend } from "./WizardSend";
 import { WizardStart } from "./WizardStart";
 import type { WizardBase } from "./WizardFrame";
-import { advancedFrom, parseExecutorNumber, segmentOptions, segmentPriceNote, sendFootnote, summaryRows, typeChoice, wizardBack } from "./steps";
+import { advancedFrom, parseExecutorNumber, segmentOptions, segmentPriceNote, selfMeasureAdvanced, sendFootnote, summaryRows, typeChoice, wizardBack } from "./steps";
 
 export const metadata: Metadata = { title: ru.app.requests.wizard.metaTitle };
 
@@ -44,8 +47,9 @@ async function orNotFound<T>(promise: Promise<T>): Promise<T> {
  * → город и дата → проверка. Черновик сохраняется на каждом шаге; открыть можно сохранённый шаг или любой до него (resumeIndex
  * модуля), «Мои заявки» без шага открывают первый незаполненный. До черновика адрес может нести кому адресована заявка:
  * `like=<работа>` («Хочу похожее») или `executor=<номер>` (профиль мастера) — чужой, несуществующий или свой — 404.
- * Отправленная заявка — на свою карточку. Путь ТЗ: шагов и полей за флагами (`ai`, `materialsCalculator`,
- * `preContractFlows`) здесь нет.
+ * Отправленная заявка — на свою карточку. Путь ТЗ: шагов и полей за флагами (`ai`, `materialsCalculator`) здесь нет. Флаг
+ * preContractFlows со сценарием «Онлайн-замер» (путь новой заявки — `newRequestPath` модуля, как в v1): на первом шаге —
+ * «как замерить» и обязательные размеры, на шаге фото — обязательное фото стены с рулеткой.
  */
 export default async function NewRequestPage({ searchParams }: Props) {
   const params = await searchParams;
@@ -80,6 +84,9 @@ export default async function NewRequestPage({ searchParams }: Props) {
   };
   // Компонент шага пересоздаётся на каждом шаге и черновике: начальные значения берутся из сохранённого заново.
   const key = `${draft?.id ?? "new"}:${screen}`;
+  // Путь новой заявки: в онлайн-замере (только при флаге preContractFlows) нужны размеры и фото с рулеткой.
+  const path = await newRequestPath();
+  const selfMeasure = path !== TZ_PATH && flowRules(path).selfMeasure;
 
   if (screen === "start" || !draft) {
     const types = await listFurnitureTypes();
@@ -92,8 +99,9 @@ export default async function NewRequestPage({ searchParams }: Props) {
         initial={{
           type: typeChoice(types, { furnitureTypeId: draft?.furnitureTypeId ?? like?.furnitureTypeId ?? null, customType: draft?.customType ?? null }),
           style: draft?.style ?? like?.style ?? null,
-          advanced: advancedFrom(draft?.details ?? {}),
+          advanced: selfMeasure ? selfMeasureAdvanced(advancedFrom(draft?.details ?? {})) : advancedFrom(draft?.details ?? {}),
         }}
+        selfMeasure={selfMeasure}
       />
     );
   }
@@ -121,6 +129,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
           description={draft.details.description ?? ""}
           design={draft.design}
           designConfirmed={draft.designConfirmed}
+          selfMeasure={selfMeasure}
         />
       );
     case "place":

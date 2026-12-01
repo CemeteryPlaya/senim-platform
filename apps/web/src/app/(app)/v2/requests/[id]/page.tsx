@@ -7,8 +7,9 @@ import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { pageHref, requireBuyer } from "../../../_shell/auth";
 import { designView } from "../../_parts/design-files";
-import { requestState } from "../../_parts/request-state";
+import { requestState, withChoosable } from "../../_parts/request-state";
 import { detailRows, draftHref, invitationRows, nowView, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
+import { buyerPreView, withPre } from "./_parts/pre-view";
 import { RequestCardView, type CardView } from "./_parts/RequestCardView";
 
 export const metadata: Metadata = { title: ru.app.requestCard.metaTitle };
@@ -34,7 +35,9 @@ const cancellable = (status: RequestStatus): boolean =>
 /**
  * Карточка заявки покупателя: что сейчас, предложения мастеров (сортировка в адресе `?sort=`), что в заявке, отмена в меню.
  * Мастер — «Исполнитель №N», как отдаёт модуль. Выбрать мастера можно на экране предложения (торг и «Принять цену»);
- * здесь — переход к нему. Черновик ведёт в мастер заявки.
+ * здесь — переход к нему. Черновик ведёт в мастер заявки. Сценарий до оферты (флаг preContractFlows): этапы заявки, шаг
+ * сценария (залог, замер, проект, согласие на оферту) и его действие — `buyerPreView`; выбрать мастера — на экране
+ * предложения («Выбрать и перейти к замеру»). Флаг выключен — этих блоков нет.
  */
 export default async function RequestCardPage({ params, searchParams }: Props) {
   const { id } = await params;
@@ -54,16 +57,20 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   ]);
   const device = await getDevice();
 
-  const stateOf = new Map(states.map((s) => [s.offerId, s]));
+  // Сценарий до оферты (флаг preContractFlows; без флага модуль `pre` не отдаёт): торга нет, предложение действует, пока
+  // его можно выбрать — отправлено и заявка открыта.
+  const pre = buyerPreView(request);
+  const live = withChoosable(states, request.status, pre !== null);
+  const stateOf = new Map(live.map((s) => [s.offerId, s]));
   const inputs: OfferInput[] = offers.map((o) => {
     const st = stateOf.get(o.id);
     return { ...o, live: st?.live ?? false, priceTiyn: st?.priceTiyn ?? o.priceTiyn, withDeal: (st?.deal ?? null) !== null };
   });
   // Одно состояние заявки на всех экранах: «Пришло N предложений» — только действующие (торг по ним идёт).
-  const state = requestState({ status: request.status, offers: states });
+  const state = requestState({ status: request.status, offers: live });
   const notice = sentNotice(one(sp.sent) === "1", request.status, request.mode, state.liveOffers);
   const withoutSent = Object.fromEntries(Object.entries(sp).filter(([key]) => key !== "sent"));
-  const now = nowView({
+  const base = nowView({
     id,
     mode: request.mode,
     path: request.path,
@@ -71,6 +78,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     dealId: request.deal?.id ?? null,
     chosenOfferId: request.chosen?.id ?? null,
   });
+  const now = withPre(base, pre);
   const view: CardView = {
     id,
     title: request.title,
@@ -78,19 +86,23 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
     now,
     invitations: invitationRows(invitations),
-    offers: offersView({ id, status: request.status }, inputs, sort),
-    details: detailRows({
-      style: request.style,
-      segment: request.segment,
-      details: request.details,
-      city: request.city,
-      wishes: request.wishes,
-      directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
-    }),
+    offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
+    details: [
+      ...detailRows({
+        style: request.style,
+        segment: request.segment,
+        details: request.details,
+        city: request.city,
+        wishes: request.wishes,
+        directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
+      }),
+      ...(pre?.siteRows ?? []),
+    ],
     photos: photoView(own.photos),
     // Свой дизайн-проект: покупатель-загрузчик видит и скрытые оператором файлы — с пометкой.
     design: designView(request.design, ru.app.requests.wizard.room.design),
     cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT" } : null,
+    pre,
   };
   return <RequestCardView view={view} device={device} />;
 }

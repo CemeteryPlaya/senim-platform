@@ -7,7 +7,22 @@ import { RequestCardView, type CardView } from "./RequestCardView";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }), redirect: () => undefined }));
 vi.mock("@/modules/identity", () => ({ requireUser: async () => ({}) }));
-vi.mock("@/modules/requests", () => ({ cancelRequest: async () => undefined, cancelRequestSchema: { shape: {} }, OFFER_SORTS: ["price", "duration", "rating"] }));
+vi.mock("@/modules/requests", () => ({
+  cancelRequest: async () => undefined,
+  cancelRequestSchema: { shape: {} },
+  OFFER_SORTS: ["price", "duration", "rating"],
+  // Действия доофертных шагов (флаг preContractFlows): обёртка `action` подменена, схемы и функции не вызываются.
+  agreeToContract: async () => undefined,
+  approveProject: async () => undefined,
+  depositRefSchema: {},
+  getClientRequest: async () => undefined,
+  markDepositPaid: async () => undefined,
+  measurementNoDeal: async () => undefined,
+  noDealSchema: {},
+  projectRefSchema: {},
+  requestProjectChanges: async () => undefined,
+  requestProjectChangesSchema: {},
+}));
 vi.mock("@/platform/action", () => ({ action: () => async () => ({ ok: true }) }));
 
 const t = ru.app.requestCard;
@@ -39,6 +54,7 @@ function view(over: Partial<CardView> = {}, offers: OfferInput[] = [offer("3", 1
     photos: [{ id: "p1", src: "/f/p1", alt: "Фото помещения 1 из 1" }],
     design: null,
     cancel: { offersCount: offers.length, direct: false },
+    pre: null,
     ...over,
   };
 }

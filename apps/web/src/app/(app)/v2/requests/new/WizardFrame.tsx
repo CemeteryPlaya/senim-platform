@@ -47,12 +47,17 @@ export type WizardForm = {
  * `saveStepAction` сохраняет черновик и ведёт на следующий шаг; несохранённый ввод шага (sessionStorage) после этого
  * забывается. Повторное нажатие, пока идёт сохранение или переход, гасит `useActionForm` (один эффект). `blocked` —
  * отправлять рано (идёт загрузка фото): `onBlocked` объясняет почему. `saveOnBack` — «Назад» тоже сохраняет шаг (шаг фото:
- * загруженные фото иначе потерялись бы) и ведёт на прошлый.
+ * загруженные фото иначе потерялись бы) и ведёт на прошлый. `check` — своя проверка шага поверх схемы (не на «Назад»).
  */
 export function useWizardStep(
   screen: WizardScreen,
   base: WizardBase,
-  options: { blocked?: { when: boolean; onBlocked: () => void }; saveOnBack?: boolean } = {},
+  options: {
+    blocked?: { when: boolean; onBlocked: () => void };
+    saveOnBack?: boolean;
+    /** Своя проверка шага поверх схемы (онлайн-замер: размеры и фото обязательны); `null` — верно. */
+    check?: (fd: FormData) => Record<string, string> | null;
+  } = {},
 ): WizardForm {
   const formRef = useRef<HTMLFormElement>(null);
   // Первый шаг без черновика создаёт его: ключ повтора — чтобы обрыв связи после записи не дал второго черновика (тот же
@@ -79,7 +84,10 @@ export function useWizardStep(
   /** Проверить и сохранить шаг; `goto` — куда потом (по умолчанию — следующий шаг). */
   function save(fd: FormData, goto?: WizardScreen) {
     if (options.blocked?.when) return options.blocked.onBlocked();
-    const found = stepErrors(screen, fd);
+    // «Назад» с шага фото сохраняет то, что есть: обязательность фото онлайн-замера — только для «Дальше».
+    const schema = stepErrors(screen, fd);
+    const own = goto ? null : (options.check?.(fd) ?? null);
+    const found = schema || own ? { ...own, ...schema } : null;
     if (found) {
       form.reject(found);
       return;

@@ -1,4 +1,4 @@
-import type { DealStatus, RequestStatus } from "@/generated/prisma/enums";
+import type { DealStatus, OfferStatus, RequestStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { StatusTone } from "@/kit";
 
@@ -75,4 +75,12 @@ export function offersByRequest<T extends { requestId: string }>(states: readonl
   const map = new Map<string, T[]>();
   for (const s of states) map.set(s.requestId, [...(map.get(s.requestId) ?? []), s]);
   return map;
+}
+
+/**
+ * Сценарий до оферты (флаг preContractFlows): торга нет (`live` модуля — только путь ТЗ), предложение действует, пока его
+ * можно выбрать — отправлено, а заявка открыта. Без флага — как отдал модуль: выбрать такое предложение нельзя.
+ */
+export function withChoosable<T extends { status: OfferStatus; live: boolean }>(offers: readonly T[], requestStatus: RequestStatus, preContract: boolean): T[] {
+  return offers.map((o) => (o.live || !preContract || requestStatus !== "OPEN" || o.status !== "SENT" ? o : { ...o, live: true }));
 }

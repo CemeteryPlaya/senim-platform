@@ -11,7 +11,7 @@ function strings(value: unknown): string[] {
 
 const a = ru.app;
 // Тексты пути покупателя: главная, заявки, предложение, сделки, помощь, первые шаги.
-const BUYER = [a.buyer, a.requests, a.requestCard, a.offer, a.deal, a.chat, a.profile, a.onboarding, a.shell];
+const BUYER = [a.buyer, a.buyerPreContract, a.requests, a.requestCard, a.offer, a.deal, a.chat, a.profile, a.onboarding, a.shell];
 
 describe("тексты пути покупателя к одному виду", () => {
   it("мастер получает «оплату», не «выплату»", () => {

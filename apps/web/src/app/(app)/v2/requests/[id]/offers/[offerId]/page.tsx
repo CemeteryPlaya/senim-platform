@@ -18,13 +18,14 @@ import {
   Timeline,
 } from "@/kit";
 import type { CurrentUser } from "@/modules/identity";
-import { getClientRequest, getNegotiation, getOfferForClient } from "@/modules/requests";
+import { getClientRequest, getNegotiation, getOfferForClient, TZ_PATH } from "@/modules/requests";
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { isEnabled } from "@/platform/features";
 import { requireBuyer } from "../../../../../_shell/auth";
 import { to } from "../../../../../_shell/paths";
-import { AcceptButton, ProposeButton, WithdrawButton } from "./_parts/OfferActions";
-import { offerView, type OfferViewModel } from "./_parts/offer-view";
+import { AcceptButton, ChooseButton, ProposeButton, WithdrawButton } from "./_parts/OfferActions";
+import { offerView, preOfferView, type OfferViewModel } from "./_parts/offer-view";
 
 const t = ru.app.offer;
 
@@ -57,11 +58,21 @@ async function load(user: CurrentUser, requestId: string, offerId: string) {
 }
 
 /** Главное действие (не больше одного) — единственная кнопка дока; дети дока — кнопки напрямую. */
-function Actions({ view, device, offerId }: { view: OfferViewModel; device: Device; offerId: string }) {
+function Actions({ view, device, offerId, requestId }: { view: OfferViewModel; device: Device; offerId: string; requestId: string }) {
   const { primary } = view;
   if (!primary) return null;
   return (
     <ActionDock>
+      {primary.kind === "choose" && (
+        <ChooseButton
+          device={device}
+          requestId={requestId}
+          offerId={offerId}
+          label={primary.label}
+          confirmTitle={primary.confirmTitle}
+          confirmDescription={primary.confirmDescription}
+        />
+      )}
       {primary.kind === "accept" && (
         <AcceptButton
           device={device}
@@ -193,7 +204,8 @@ function History({ view }: { view: OfferViewModel }) {
  * свою цену» (когда открытой цены нет) или «Открыть сделку»; второстепенное — тихой кнопкой-ссылкой под «Сейчас».
  * У сделки блока денег нет: статус и деньги сделки — на её экране (из журнала). Смета — `partyEstimate` модуля (цена и к оплате —
  * без доплат, ADR-015). Мастер — «Исполнитель №N» (как отдаёт модуль), без контактов. Чата здесь нет — ссылка на экран
- * переписки. Выбор без торга и «Показать телефон» (флаги preContractFlows, clientPhoneConsent) не переносятся.
+ * переписки. Сценарий до оферты (флаг preContractFlows) — `preOfferView`: торга нет, цена предварительная, главное действие —
+ * «Выбрать и перейти к замеру». «Показать телефон» (флаг clientPhoneConsent) не переносится.
  * Телефон — одна колонка, действие в доке последним; компьютер — `Split`: слева торг и условия, справа деньги и мастер.
  */
 export default async function OfferPage({ params }: Props) {
@@ -201,7 +213,9 @@ export default async function OfferPage({ params }: Props) {
   const user = await requireBuyer(to(`/requests/${encodeURIComponent(id)}/offers/${encodeURIComponent(offerId)}`));
   const { offer, negotiation } = await load(user, id, offerId);
   const device = await getDevice();
-  const view = offerView(offer, negotiation);
+  // Сценарий до оферты (флаг preContractFlows): торга нет — выбор мастера и шаги заявки; без флага — экран торга как был.
+  const pre = isEnabled("preContractFlows") && offer.request.path !== TZ_PATH ? await getClientRequest(user, id) : null;
+  const view = (pre && preOfferView(offer, { chosenOfferId: pre.chosen?.id ?? null, dealId: pre.deal?.id ?? null })) || offerView(offer, negotiation);
   const title = <PageTitle title={view.title} back={view.back} lead={view.executorLabel} />;
   const now = <NowNext now={view.now} next={view.next} />;
   const secondary = <Secondary view={view} device={device} offerId={offer.id} />;
@@ -215,7 +229,7 @@ export default async function OfferPage({ params }: Props) {
             <Stack gap="section">
               <Stack>
                 {now}
-                <Actions view={view} device={device} offerId={offer.id} />
+                <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} />
                 {secondary}
               </Stack>
               <Conditions view={view} />
@@ -244,7 +258,7 @@ export default async function OfferPage({ params }: Props) {
       <Conditions view={view} />
       <Executor view={view} />
       <History view={view} />
-      <Actions view={view} device={device} offerId={offer.id} />
+      <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} />
     </Stack>
   );
 }

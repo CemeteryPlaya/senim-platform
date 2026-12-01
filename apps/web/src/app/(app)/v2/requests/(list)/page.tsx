@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Card, Chips, EmptyState, List, ListRow, PageTitle, Stack, StatusChip, TextLink } from "@/kit";
 import { listMyRequests, myOfferStates } from "@/modules/requests";
+import { isEnabled } from "@/platform/features";
 import { getDevice } from "@/platform/device";
 import { pageHref, requireBuyer } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
-import { offersByRequest } from "../../_parts/request-state";
+import { offersByRequest, withChoosable } from "../../_parts/request-state";
 import { thumbOf } from "../../_parts/Thumb";
 import { requestListView, type RequestListView } from "../_parts/list-view";
 import { wizardHref } from "../new/steps";
@@ -71,7 +72,10 @@ export default async function MyRequestsPage({ searchParams }: Props) {
   const user = await requireBuyer(pageHref("/requests", params));
   const status = typeof params.status === "string" ? params.status : undefined;
   const [list, offers] = await Promise.all([listMyRequests(user), myOfferStates(user)]);
-  const view = requestListView(list, status, offersByRequest(offers));
+  // Сценарий до оферты (флаг preContractFlows): отправленное предложение открытой заявки действует — его можно выбрать.
+  const byRequest = offersByRequest(offers);
+  const pre = isEnabled("preContractFlows");
+  const view = requestListView(list, status, new Map(list.map((r) => [r.id, withChoosable(byRequest.get(r.id) ?? [], r.status, pre)])));
   const device = await getDevice();
   const create = { href: wizardHref(), label: t.create };
   const title = <PageTitle title={t.title} />;

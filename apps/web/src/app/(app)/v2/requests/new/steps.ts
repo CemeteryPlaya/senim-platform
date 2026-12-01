@@ -163,6 +163,28 @@ export function stepErrors(screen: WizardScreen, fd: Fields, now: number = Date.
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
+/**
+ * Онлайн-замер (сценарий «Онлайн-замер», флаг preContractFlows): размеры и фото стены с рулеткой обязательны — как
+ * проверяет модуль при отправке (`selfMeasureComplete`), только сразу у шага. Первый шаг — ширина, высота и глубина;
+ * шаг фото — хотя бы одно фото (ошибка шага `form`: у загрузчика поля ошибки нет). `null` — шаг верен.
+ */
+export function selfMeasureErrors(screen: WizardScreen, fd: Fields): Record<string, string> | null {
+  const w = ru.app.buyerPreContract.wizard;
+  const errors: Record<string, string> = {};
+  if (screen === "start") {
+    for (const name of ["widthCm", "heightCm", "depthCm"] as const) {
+      if (text(fd, "sizeMode") !== "known" || text(fd, name).trim() === "") errors[name] = w.sizeRequired[name];
+    }
+  }
+  if (screen === "room" && ids(fd, "photoFileIds").length === 0) errors.form = w.photosRequired;
+  return Object.keys(errors).length > 0 ? errors : null;
+}
+
+/** Размеры и материалы в онлайн-замере: блок открыт, размеры «знаю» — их нужно указать. */
+export function selfMeasureAdvanced(state: AdvancedState): AdvancedState {
+  return { ...state, open: true, sizeKnown: true };
+}
+
 /** Часовой пояс Казахстана (Астана и Алматы) — UTC+5 без перехода на летнее время. */
 const ASTANA_OFFSET_MS = 5 * 3_600_000;
 

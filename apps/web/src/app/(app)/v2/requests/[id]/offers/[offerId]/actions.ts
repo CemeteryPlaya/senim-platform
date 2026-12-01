@@ -2,9 +2,10 @@
 
 import { ru } from "@/i18n/ru";
 import { requireUser, type CurrentUser } from "@/modules/identity";
-import { acceptPrice, getNegotiation, proposePrice, withdrawPrice } from "@/modules/requests";
+import { acceptPrice, cancelRequestSchema, chooseOffer, getClientRequest, getNegotiation, offerRefSchema, proposePrice, withdrawPrice } from "@/modules/requests";
 import { action } from "@/platform/action";
 import { AppError, isAppError, type ErrorCode } from "@/platform/errors";
+import { preFailure } from "../../_parts/pre-failure";
 import { acceptSchema, proposeSchema, withdrawSchema } from "./_parts/schema";
 
 // Торг по предложению мастера (ТЗ п. 9, решение 2.2.3) — обёртки над модулем requests. Вход — zod-схема (_parts/schema.ts),
@@ -77,5 +78,26 @@ export const withdrawPriceAction = action("app.offer.withdrawPrice", withdrawSch
     await withdrawPrice(user, { proposalId });
   } catch (e) {
     throw retext(e, { FORBIDDEN: t.notYours, CONFLICT: t.changed, NOT_FOUND: t.notFound });
+  }
+});
+
+const chooseSchema = offerRefSchema.extend({ requestId: cancelRequestSchema.shape.requestId });
+
+/**
+ * «Выбрать и перейти к замеру» (сценарий до оферты, флаг preContractFlows; та же схема и функция модуля, что у v1): заявка →
+ * «мастер выбран», остальные предложения отклоняются. Повтор, когда это предложение уже выбрано (двойное нажатие, вторая
+ * вкладка), — тот же ответ `ok` (`requestId` — чтобы это проверить);
+ * выбран другой или заявка уже не открыта — отказ текстом покупателя, второго эффекта нет.
+ */
+export const chooseOfferAction = action("app.offer.choose", chooseSchema, async ({ requestId, offerId }) => {
+  const user = await requireUser("CLIENT");
+  try {
+    await chooseOffer(user, { offerId });
+  } catch (e) {
+    if (isAppError(e) && e.code === "CONFLICT") {
+      const r = await getClientRequest(user, requestId).catch(() => null);
+      if (r?.chosen?.id === offerId) return;
+    }
+    throw preFailure(e);
   }
 });

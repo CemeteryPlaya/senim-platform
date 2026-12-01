@@ -1,6 +1,7 @@
 // Тексты нового интерфейса (v2). Каждая часть — свой файл в этой папке.
 import { admin } from "./admin";
 import { buyer } from "./buyer";
+import { buyerPreContract } from "./buyer-pre-contract";
 import { chat } from "./chat";
 import { deal } from "./deal";
 import { guest } from "./guest";
@@ -37,6 +38,7 @@ import { shell } from "./shell";
 export const app = {
   admin,
   buyer,
+  buyerPreContract,
   chat,
   deal,
   guest,

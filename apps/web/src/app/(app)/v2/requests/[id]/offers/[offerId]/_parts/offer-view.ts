@@ -1,7 +1,9 @@
 import { formatDateTime, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
+import { kztToTiyn } from "@/modules/payments/client";
 import type { NegotiationView, OfferDetail } from "@/modules/requests";
+import { flowRules, TZ_PATH } from "@/modules/requests/client";
 import { to } from "../../../../../../_shell/paths";
 
 const t = ru.app.offer;
@@ -58,7 +60,9 @@ export function offerState(input: OfferStateInput): OfferState {
 export type PrimaryAction =
   | { kind: "accept"; proposalId: string; label: string; confirmTitle: string; confirmDescription: string }
   | { kind: "propose" }
-  | { kind: "deal"; href: string; label: string };
+  | { kind: "deal"; href: string; label: string }
+  /** Сценарий до оферты (флаг preContractFlows): выбрать мастера без торга. */
+  | { kind: "choose"; label: string; confirmTitle: string; confirmDescription: string };
 
 /** Второстепенное действие: под карточкой «Сейчас», не в доке. У закрытого торга — ссылка на карточку заявки. */
 export type SecondaryAction = { kind: "propose" } | { kind: "withdraw"; proposalId: string } | { kind: "link"; href: string; label: string };
@@ -227,5 +231,85 @@ export function offerView(offer: OfferDetail, n: NegotiationView): OfferViewMode
     },
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: historyOf(n),
+  };
+}
+
+// ─── Сценарий до оферты (флаг preContractFlows) ─────────────────────────────────────────────────────────────────────
+
+const p = ru.app.buyerPreContract.offer;
+
+/** Заявка в объёме, нужном экрану предложения на доофертном пути (`getClientRequest`): выбранное предложение и сделка. */
+export type PreOfferRequest = { chosenOfferId: string | null; dealId: string | null };
+
+/** Условия замера по предложению (как `termsText` v1, словами покупателя). */
+function termsOf(offer: Pick<OfferDetail, "measurementTerms" | "measurementFee">): string {
+  if (offer.measurementTerms === "FEE_IF_NO_DEAL") return p.terms.FEE_IF_NO_DEAL(formatMoney(kztToTiyn(offer.measurementFee ?? 0)));
+  return p.terms[offer.measurementTerms];
+}
+
+/**
+ * Предложение мастера на доофертном пути (как карточка отклика v1 при флаге): торга нет, цена предварительная. Состояния:
+ * можно выбрать (`canChoose` модуля) — «Выбрать и перейти к замеру» с подтверждением (в сценариях без выезда мастера —
+ * «Выбрать этого мастера»); выбран — «Открыть заявку» (шаги там); сделка — «Открыть сделку»; выбран другой или заявка
+ * закрыта — ссылка к заявке. Условия: предварительная цена, срок, гарантия, комментарий, условия замера. Смета и история
+ * цены не показываются: оплаты здесь нет, цена — до замера. Путь ТЗ — `null` (экран торга).
+ */
+export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewModel | null {
+  const path = offer.request.path;
+  if (path === TZ_PATH) return null;
+  const ex = offer.executor;
+  const requestHref = to(`/requests/${encodeURIComponent(offer.request.id)}`);
+  const price = formatMoney(offer.priceTiyn);
+  const mine = r.chosenOfferId === offer.id;
+  const visit = flowRules(path).executorVisit;
+
+  let state: OfferState;
+  let now: OfferViewModel["now"];
+  let primary: PrimaryAction | null = null;
+  let secondary: SecondaryAction | null = null;
+  if (mine && r.dealId) {
+    state = { kind: "deal", dealId: r.dealId };
+    // Цена сделки — итоговая (замер, проект), а не предварительная цена предложения: её показывает экран сделки.
+    now = { title: t.now.deal.title };
+    primary = { kind: "deal", href: to(`/deals/${encodeURIComponent(r.dealId)}`), label: t.actions.openDeal };
+  } else if (offer.canChoose) {
+    state = { kind: "noPrice", by: "master" };
+    now = { title: p.now.choose.title(price), body: p.now.choose.body };
+    primary = {
+      kind: "choose",
+      label: visit ? p.choose.label : p.choose.labelNoVisit,
+      confirmTitle: p.choose.dialog.title(ex.labelGen),
+      confirmDescription: visit ? p.choose.dialog.body : p.choose.dialog.bodyNoVisit,
+    };
+  } else if (mine) {
+    state = { kind: "closed", reason: "closed" };
+    now = { ...p.now.chosen };
+    primary = { kind: "deal", href: requestHref, label: p.toRequest };
+  } else {
+    const cancelled = offer.request.status === "CANCELLED";
+    state = { kind: "closed", reason: cancelled ? "requestCancelled" : offer.status === "DECLINED" ? "otherChosen" : "closed" };
+    now = cancelled ? { title: t.now.requestCancelled.title } : offer.status === "DECLINED" ? { ...p.now.declined } : { ...p.now.closed };
+    secondary = { kind: "link", href: requestHref, label: cancelled ? t.actions.toRequest : t.actions.toOthers };
+  }
+
+  const conditions: OfferViewModel["conditions"] = [{ label: p.price, value: price }, ...conditionsOf(offer), { label: p.measurement, value: termsOf(offer), stacked: true }];
+  return {
+    state,
+    title: t.title,
+    executorLabel: ex.label,
+    back: { href: requestHref, label: offer.request.title },
+    now,
+    primary,
+    secondary,
+    proposeDescription: t.propose.description,
+    money: null,
+    conditions,
+    executor: {
+      rating: { value: ex.reviewsCount > 0 ? ex.ratingAvg : null, count: ex.reviewsCount },
+      deals: ex.completedDeals,
+      profileHref: to(`/executors/${ex.publicNumber}`),
+    },
+    chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
+    history: [],
   };
 }

@@ -6,7 +6,7 @@ import { Checkbox, HiddenField, Section, TextArea, toast, Uploader } from "@/kit
 import { LIMITS } from "@/modules/requests/client";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
 import { usePhotoUploads, type SavedPhoto } from "../../_upload/usePhotoUploads";
-import { designItems, type SavedDesign } from "./steps";
+import { designItems, selfMeasureErrors, type SavedDesign } from "./steps";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 
 const t = ru.app.requests.wizard.room;
@@ -23,6 +23,8 @@ type Props = {
   design: readonly (SavedPhoto & SavedDesign)[];
   /** Отметка «убрал из файлов контакты» уже стоит. */
   designConfirmed: boolean;
+  /** Онлайн-замер (флаг preContractFlows, сценарий «Онлайн-замер»): фото стены с рулеткой обязательно. */
+  selfMeasure?: boolean;
 };
 
 /**
@@ -31,8 +33,9 @@ type Props = {
  * (REQUEST_DESIGN: фото или PDF, до 5 файлов; при файлах — обязательная отметка о контактах, её проверяет и сервер). Пока
  * файлы загружаются, «Дальше» и «Назад» ждут; «Назад» сохраняет шаг; отклонённые файлы — тостом с причиной. К черновику
  * прикрепляются ровно выбранные файлы (модуль requests): пустой блок проекта уходит пустым списком — проект убирается.
+ * Онлайн-замер (`selfMeasure`, флаг preContractFlows): шаг не пропускается — нужно хотя бы одно фото стены с рулеткой.
  */
-export function WizardRoom({ base, photos, description, design, designConfirmed }: Props) {
+export function WizardRoom({ base, photos, description, design, designConfirmed, selfMeasure = false }: Props) {
   const uploads = usePhotoUploads("REQUEST_ROOM", photos, ru.requests.wizard.room.photoAlt);
   const project = usePhotoUploads("REQUEST_DESIGN", design, d.photo);
   // Отметка подтверждает именно эти файлы: новый файл проекта снимает её — нужно проверить и подтвердить заново;
@@ -44,9 +47,13 @@ export function WizardRoom({ base, photos, description, design, designConfirmed 
   };
   const busy = uploads.busy || project.busy;
   // «Назад» тоже сохраняет шаг: загруженные файлы и описание не теряются (пока файлы грузятся — ждёт, объясняя тостом).
-  const form = useWizardStep("room", base, { blocked: { when: busy, onBlocked: () => toast(t.uploading) }, saveOnBack: true });
+  const form = useWizardStep("room", base, {
+    blocked: { when: busy, onBlocked: () => toast(t.uploading) },
+    saveOnBack: true,
+    ...(selfMeasure ? { check: (fd: FormData) => selfMeasureErrors("room", fd) } : {}),
+  });
   return (
-    <WizardFrame base={base} title={t.title} lead={t.lead} form={form} busy={busy}>
+    <WizardFrame base={base} title={t.title} lead={selfMeasure ? ru.app.buyerPreContract.wizard.roomLead : t.lead} form={form} busy={busy}>
       <Uploader
         items={uploads.items}
         max={LIMITS.photos}

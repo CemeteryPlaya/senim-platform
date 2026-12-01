@@ -2,7 +2,7 @@
 
 import { LayoutGrid } from "lucide-react";
 import { ru } from "@/i18n/ru";
-import { Button, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
+import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { useStepMemory } from "./wizard-memory";
@@ -12,6 +12,7 @@ import {
   FACADE_OPTIONS,
   HARDWARE_OPTIONS,
   OTHER,
+  selfMeasureErrors,
   splitTypes,
   STYLE_OPTIONS,
   type AdvancedState,
@@ -19,6 +20,7 @@ import {
 } from "./steps";
 
 const t = ru.app.requests.wizard.start;
+const sm = ru.app.buyerPreContract.wizard;
 const facts = ru.requests.facts;
 const ADVANCED_ID = "request-advanced";
 
@@ -28,18 +30,54 @@ type Props = {
   /** slug типа → адрес фото плитки; типа нет в списке — плитка без фото (заливка со значком). */
   photos: Readonly<Record<string, string>>;
   initial: { type: { main: string; sub: string; custom: string }; style: string | null; advanced: AdvancedState };
+  /** Онлайн-замер (флаг preContractFlows, сценарий «Онлайн-замер»): как замерить, размеры обязательны. */
+  selfMeasure?: boolean;
 };
 
+/** Как снять размеры самому (как `SelfMeasureGuide` v1). */
+function SelfMeasureGuide() {
+  return (
+    <Card>
+      <Stack>
+        <h2 className="text-headline text-ink">{sm.howTitle}</h2>
+        <ol className="flex list-decimal flex-col gap-2 pl-6 text-body text-ink">
+          {sm.how.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ol>
+      </Stack>
+    </Card>
+  );
+}
+
 /** Размеры и материалы: у каждого «не знаю»; открыт — значения уходят в шаг (скрытое поле `advanced`). */
-function Advanced({ state, onChange, errors }: { state: AdvancedState; onChange: (patch: Partial<AdvancedState>) => void; errors: Record<string, string> }) {
+function Advanced({
+  state,
+  onChange,
+  errors,
+  selfMeasure,
+}: {
+  state: AdvancedState;
+  onChange: (patch: Partial<AdvancedState>) => void;
+  errors: Record<string, string>;
+  selfMeasure: boolean;
+}) {
   return (
     <div id={ADVANCED_ID}>
       <Stack gap="section">
         <HiddenField name="advanced" value="1" />
-        <RadioGroup legend={t.sizeLegend}>
-          <RadioCard label={t.sizeUnknown} name="sizeMode" value="unknown" checked={!state.sizeKnown} onChange={() => onChange({ sizeKnown: false })} />
-          <RadioCard label={t.sizeKnown} name="sizeMode" value="known" checked={state.sizeKnown} onChange={() => onChange({ sizeKnown: true })} />
-        </RadioGroup>
+        {/* Онлайн-замер: размеры нужны — выбора «не знаю» нет, поля открыты сразу. */}
+        {selfMeasure ? (
+          <>
+            <SelfMeasureGuide />
+            <HiddenField name="sizeMode" value="known" />
+          </>
+        ) : (
+          <RadioGroup legend={t.sizeLegend}>
+            <RadioCard label={t.sizeUnknown} name="sizeMode" value="unknown" checked={!state.sizeKnown} onChange={() => onChange({ sizeKnown: false })} />
+            <RadioCard label={t.sizeKnown} name="sizeMode" value="known" checked={state.sizeKnown} onChange={() => onChange({ sizeKnown: true })} />
+          </RadioGroup>
+        )}
         {state.sizeKnown && (
           <Stack>
             <LengthField label={t.width} name="widthCm" value={state.width} onChange={(width) => onChange({ width })} error={errors.widthCm} />
@@ -70,10 +108,11 @@ function Advanced({ state, onChange, errors }: { state: AdvancedState; onChange:
 /**
  * Шаг 1 «Что нужно сделать?»: тип мебели фото-плитками 2 × 3 (частые заказы с фото стенда и «Другое» со значком → список
  * справочника или свой вариант; подпись под фото), стиль списком («Не важно» по умолчанию). Размеры и материалы — по
- * кнопке, у каждого «не знаю» (блок «Для продвинутых» v1). Картинок-примеров стилей нет: стиль назван словами.
+ * кнопке, у каждого «не знаю» (блок «Для продвинутых» v1). Картинок-примеров стилей нет: стиль назван словами. Онлайн-замер
+ * (`selfMeasure`, флаг preContractFlows): блок открыт, «как замерить» по шагам, ширина, высота и глубина обязательны.
  */
-export function WizardStart({ base, types, photos, initial }: Props) {
-  const form = useWizardStep("start", base);
+export function WizardStart({ base, types, photos, initial, selfMeasure = false }: Props) {
+  const form = useWizardStep("start", base, selfMeasure ? { check: (fd) => selfMeasureErrors("start", fd) } : {});
   const { popular, rest } = splitTypes(types);
   // Несохранённый ввод шага переживает «Назад» и перезагрузку (sessionStorage).
   const [state, setState] = useStepMemory(base.draftId, "start", { type: initial.type, style: initial.style ?? "", advanced: initial.advanced });
@@ -144,12 +183,17 @@ export function WizardStart({ base, types, photos, initial }: Props) {
           </option>
         ))}
       </Select>
-      <div>
-        <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ ...advanced, open: !advanced.open })}>
-          {advanced.open ? t.less : t.more}
-        </Button>
-      </div>
-      {advanced.open && <Advanced state={advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} />}
+      {/* Онлайн-замер: размеры обязательны — блок не сворачивается. */}
+      {!selfMeasure && (
+        <div>
+          <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ ...advanced, open: !advanced.open })}>
+            {advanced.open ? t.less : t.more}
+          </Button>
+        </div>
+      )}
+      {(advanced.open || selfMeasure) && (
+        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} selfMeasure={selfMeasure} />
+      )}
     </WizardFrame>
   );
 }

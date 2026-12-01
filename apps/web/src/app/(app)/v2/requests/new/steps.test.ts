@@ -12,6 +12,8 @@ import {
   readStep,
   segmentOptions,
   segmentPriceNote,
+  selfMeasureAdvanced,
+  selfMeasureErrors,
   sendFootnote,
   splitTypes,
   stepErrors,
@@ -293,5 +295,30 @@ describe("желаемая дата заявки: не раньше сегодн
     expect(stepErrors("place", place("2026-11-17"), now)).toBeNull();
     expect(stepErrors("place", place("2027-01-01"), now)).toBeNull();
     expect(stepErrors("place", place(""), now)).toBeNull();
+  });
+});
+
+describe("онлайн-замер (флаг preContractFlows): размеры и фото обязательны", () => {
+  const w = ru.app.buyerPreContract.wizard;
+
+  it("первый шаг: без размеров — ошибка у каждого поля; все три указаны — верно", () => {
+    expect(selfMeasureErrors("start", form({ advanced: "1", sizeMode: "known", widthCm: "240", heightCm: "", depthCm: "" }))).toEqual({
+      heightCm: w.sizeRequired.heightCm,
+      depthCm: w.sizeRequired.depthCm,
+    });
+    expect(selfMeasureErrors("start", form({}))).toEqual(w.sizeRequired);
+    expect(selfMeasureErrors("start", form({ advanced: "1", sizeMode: "known", widthCm: "240", heightCm: "260", depthCm: "60" }))).toBeNull();
+  });
+
+  it("шаг фото: без фото — ошибка шага; с фото — верно; другие шаги не проверяются", () => {
+    expect(selfMeasureErrors("room", form({ description: "" }))).toEqual({ form: w.photosRequired });
+    expect(selfMeasureErrors("room", form({ photoFileIds: ["f1"] }))).toBeNull();
+    expect(selfMeasureErrors("place", form({}))).toBeNull();
+  });
+
+  it("блок размеров открыт и «знаю размеры» — сохранённые значения не теряются", () => {
+    const state = selfMeasureAdvanced(advancedFrom({ widthCm: 240 }));
+    expect(state).toMatchObject({ open: true, sizeKnown: true, width: "240" });
+    expect(selfMeasureAdvanced(advancedFrom({}))).toMatchObject({ open: true, sizeKnown: true, width: "" });
   });
 });
