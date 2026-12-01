@@ -26,6 +26,11 @@ describe("robots.txt", () => {
     expect(blocked("/executors")).toBe(false);
   });
 
+  it("prod: /landing — дубль главной гостя — закрыт, главная открыта", () => {
+    expect(blocked("/landing")).toBe(true);
+    expect(blocked("/")).toBe(false);
+  });
+
   it("стенд (dev, staging): закрыт целиком", () => {
     for (const APP_ENV of ["dev", "staging"] as const) {
       expect(robotsFor({ APP_ENV, APP_URL: "http://localhost:3110" }).rules).toEqual({ userAgent: "*", disallow: "/" });

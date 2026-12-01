@@ -7,7 +7,7 @@ import { baseUse, webServer } from "./e2e-v2/web-server";
 //  - flows-mobile / flows-desktop — сценарии, меняющие данные (e2e-v2/flows/*.spec.ts): перед ними один раз за прогон
 //    проект `reseed` пересевает базу e2e (e2e-v2/reseed.setup.ts; только база «senim_v2web_*»).
 //    Пересев стирает данные базы, поэтому эти проекты (и reseed) появляются только при E2E_FLOWS=1: обычный прогон
-//    (npm run test:e2e:v2, mobile + desktop) базу не трогает.
+//    (npm run test:e2e, mobile + desktop) базу не трогает.
 //    Запуск: E2E_FLOWS=1 npx playwright test -c playwright.v2.config.ts --project flows-mobile
 const FLOWS = "flows/**/*.spec.ts";
 const withFlows = process.env.E2E_FLOWS === "1";

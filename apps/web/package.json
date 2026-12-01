@@ -14,7 +14,6 @@
     "test:int": "vitest run --project integration",
     "test:watch": "vitest",
     "test:e2e": "playwright test -c playwright.v2.config.ts",
-    "test:e2e:v2": "playwright test -c playwright.v2.config.ts",
     "jobs": "tsx --import ./scripts/server-only-hook.mjs scripts/run-jobs.ts",
     "storage:prune": "tsx --import ./scripts/server-only-hook.mjs scripts/storage-prune.ts",
     "admin:schema": "tsx scripts/admin-schema.ts",
