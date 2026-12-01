@@ -22,6 +22,11 @@ export type ChatRoomModel = {
   operatorReason: string | null;
   /** Оферта не заключена: контакты скрыты, телефоны и ссылки в сообщениях замаскированы модулем. */
   beforeOffer: boolean;
+  /**
+   * Телефон покупателя до оферты по его согласию (флаг clientPhoneConsent, `view.clientPhone` модуля): мастеру — номер,
+   * покупателю — показать или скрыть; `null` — ничего (флаг выключен, не переписывались, чат закрыт, оферта заключена).
+   */
+  clientPhone: ChatView["clientPhone"];
 };
 
 /** Разделитель дня: «Сегодня», «Вчера», раньше — «12 ноября» (год — если не текущий). */
@@ -80,6 +85,7 @@ export function chatRoomModel(view: ChatView, now: Date = new Date(), side: Deal
     closedReason: closedText(view, side),
     operatorReason: view.closedByOperator?.reason ?? null,
     beforeOffer,
+    clientPhone: view.clientPhone,
   };
 }
 

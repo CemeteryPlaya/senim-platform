@@ -134,6 +134,8 @@ export const masterDeal = {
       toRequests: "Заявки",
     },
     room: {
+      /** Телефон покупателя до оферты — покупатель показал его сам (флаг clientPhoneConsent). */
+      clientPhone: "Телефон покупателя",
       aboutRequest: (title: string) => `Заявка: ${title}`,
       aboutRequestShort: "Заявка",
       log: "Переписка с покупателем",

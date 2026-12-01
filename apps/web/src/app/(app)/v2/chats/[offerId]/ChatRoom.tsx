@@ -11,6 +11,7 @@ import type { DealSide } from "../../../_shell/side";
 import { usePhotoUploads } from "../../_upload/usePhotoUploads";
 import { loadChatAction, sendMessageAction } from "../actions";
 import type { ChatRoomModel } from "../_parts/chat-view";
+import { ClientPhone } from "../_parts/ClientPhone";
 import { mergeRoom, type RoomState } from "../_parts/room-state";
 import { createGate, shouldPoll } from "../_parts/single-flight";
 
@@ -156,8 +157,22 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
     }
   };
 
+  // Телефон покупателя до оферты (флаг clientPhoneConsent): над полем ввода; скрыть свой номер можно и в закрытом чате.
+  const phone = model.clientPhone && (
+    <ClientPhone
+      offerId={offerId}
+      view={model.clientPhone}
+      device={device}
+      onChanged={(next) => {
+        epoch.current += 1;
+        setRoom((prev) => mergeRoom(prev, next, Date.now()));
+      }}
+    />
+  );
+
   const composer = model.canWrite ? (
     <>
+      {phone}
       {error && (
         <Notice tone="danger" live>
           {error}
@@ -175,10 +190,13 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       />
     </>
   ) : (
-    <Notice tone="warn" title={t.closedTitle}>
-      <p>{model.closedReason}</p>
-      {model.operatorReason && <p>{t.closedReason(model.operatorReason)}</p>}
-    </Notice>
+    <>
+      {phone}
+      <Notice tone="warn" title={t.closedTitle}>
+        <p>{model.closedReason}</p>
+        {model.operatorReason && <p>{t.closedReason(model.operatorReason)}</p>}
+      </Notice>
+    </>
   );
 
   return <Chat messages={model.messages} label={words.log} pageScroll={device === "mobile"} fill composer={composer} />;

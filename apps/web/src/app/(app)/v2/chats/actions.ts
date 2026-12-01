@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { CHAT_MAX_ATTACHMENTS, CHAT_MAX_LENGTH, getChat, sendMessage } from "@/modules/companies";
+import { CHAT_MAX_ATTACHMENTS, CHAT_MAX_LENGTH, getChat, revokeClientPhone, sendMessage, shareClientPhone } from "@/modules/companies";
 import { requireUser } from "@/modules/identity";
 import { action } from "@/platform/action";
 import { enforceRateLimit } from "@/platform/rate-limit";
@@ -48,3 +48,19 @@ export const sendMessageAction = action(
     return roomOf(user, input.offerId);
   },
 );
+
+/**
+ * «Показать мой телефон мастеру» / «Скрыть телефон» (флаг clientPhoneConsent, как v1): только покупатель отклика; флаг,
+ * условия (переписка была, чат открыт, оферты нет) и повтор (CONFLICT) проверяет модуль. Ответ — лента после изменения.
+ */
+export const shareClientPhoneAction = action("app.chat.sharePhone", z.strictObject({ offerId }), async (input) => {
+  const user = await requireUser("CLIENT");
+  await shareClientPhone(user, input.offerId);
+  return roomOf(user, input.offerId);
+});
+
+export const revokeClientPhoneAction = action("app.chat.revokePhone", z.strictObject({ offerId }), async (input) => {
+  const user = await requireUser("CLIENT");
+  await revokeClientPhone(user, input.offerId);
+  return roomOf(user, input.offerId);
+});

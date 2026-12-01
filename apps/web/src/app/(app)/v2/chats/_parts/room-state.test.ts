@@ -10,6 +10,7 @@ const room = (url: string, extra: string[] = []): ChatRoomModel => ({
   canWrite: true,
   closedReason: null,
   operatorReason: null,
+  clientPhone: null,
   beforeOffer: false,
 });
 
