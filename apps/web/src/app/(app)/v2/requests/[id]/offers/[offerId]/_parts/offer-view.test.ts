@@ -335,6 +335,7 @@ describe("preOfferView: предложение на доофертном пут�
 
   it("можно выбрать — «Выбрать и перейти к замеру» с подтверждением; предварительная цена и условия замера; сметы и истории нет", () => {
     const v = preOfferView(pre(), none);
+    expect(v?.state).toEqual({ kind: "choose" });
     expect(v?.primary).toEqual({ kind: "choose", label: p.choose.label, confirmTitle: p.choose.dialog.title("Исполнителя №7"), confirmDescription: p.choose.dialog.body });
     expect(v?.now.title).toBe(p.now.choose.title(formatMoney(1_180_000_00n)));
     expect(v?.conditions[0]).toEqual({ label: p.price, value: formatMoney(1_180_000_00n) });
@@ -350,6 +351,7 @@ describe("preOfferView: предложение на доофертном пут�
 
   it("выбран этот мастер — «Открыть заявку»; сделка — «Открыть сделку»", () => {
     const chosen = preOfferView(pre({ status: "ACCEPTED", canChoose: false, request: { ...offer().request, status: "OFFER_CHOSEN", path: "EXECUTOR_MEASURE" } }), { chosenOfferId: "offer-1", dealId: null });
+    expect(chosen?.state).toEqual({ kind: "chosen" });
     expect(chosen?.now.title).toBe(p.now.chosen.title);
     expect(chosen?.primary).toEqual({ kind: "deal", href: "/v2/requests/req-1", label: p.toRequest });
     const deal = preOfferView(pre({ status: "ACCEPTED", canChoose: false }), { chosenOfferId: "offer-1", dealId: "d1" });

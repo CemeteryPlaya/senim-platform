@@ -208,9 +208,10 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
             <Stack>
               <NowNext now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }} {...(now.next ? { next: now.next } : {})} />
               {!view.offers.shown && <Secondary link={now.secondary} />}
-              {view.pre && <PreSecondary pre={view.pre} device={device} />}
+              {/* Сначала главное действие (компьютер — под «Сейчас»), затем второстепенное «Сделка не состоится». */}
               {device === "desktop" && action}
               {device === "desktop" && view.pre && <PreStep pre={view.pre} device={device} />}
+              {view.pre && <PreSecondary pre={view.pre} device={device} />}
             </Stack>
             {view.pre && <PreSections pre={view.pre} device={device} />}
             {view.pre && <PreFlow flow={view.pre.flow} />}

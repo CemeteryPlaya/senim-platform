@@ -100,7 +100,8 @@ describe("предложение мастера: «Выбрать и перей�
     const offer = await offerPage(requestId, offerId);
     expect(primaries(offer)).toEqual([t.offer.choose.label]);
     expect(plain(offer)).toContain(t.offer.price);
-    expect(plain(offer)).toContain(t.offer.terms.FEE_IF_NO_DEAL("").split(" ")[0] ?? "");
+    // Условия замера — полным текстом с платой мастера (5 000 ₸ из его профиля).
+    expect(plain(offer)).toContain(plain(t.offer.terms.FEE_IF_NO_DEAL(formatMoney(500_000n))));
     expect(plain(offer)).not.toContain(ru.app.offer.now.closed.title);
     expect(plain(offer)).not.toMatch(V1);
   });
@@ -184,6 +185,12 @@ describe("карточка заявки: замер мастером", () => {
     expect(plain(out)).toContain(t.agree.projectPrice);
     expect(plain(out)).toContain(t.agree.payment);
     expect(plain(out)).not.toMatch(V1);
+    // Компьютер: под «Сейчас» сначала главная кнопка шага, затем второстепенное «Сделка не состоится».
+    h.device = "desktop";
+    const desk = plain(await render(m.requestId));
+    expect(desk.indexOf(t.agree.submit)).toBeGreaterThan(-1);
+    expect(desk.indexOf(t.agree.submit)).toBeLessThan(desk.indexOf(t.noDeal.action));
+    h.device = "mobile";
 
     const first = await actions.agreeToOfferAction({ requestId: m.requestId });
     expect(first.ok).toBe(true);
@@ -282,6 +289,7 @@ describe("мастер заявки: онлайн-замер", () => {
     await asBuyer(client);
     const start = await wizard({});
     expect(start).toContain(t.wizard.howTitle);
+    expect(start).toContain(t.wizard.lead);
     expect(start).toContain('name="widthCm"');
     expect(start).not.toContain(ru.app.requests.wizard.start.sizeUnknown);
     const draftId = await makeDraft(client);

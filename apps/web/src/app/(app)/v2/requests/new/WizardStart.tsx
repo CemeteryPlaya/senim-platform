@@ -123,7 +123,7 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false 
   const typeError = e.furnitureTypeId;
 
   return (
-    <WizardFrame base={base} title={t.title} form={form}>
+    <WizardFrame base={base} title={t.title} form={form} {...(selfMeasure ? { lead: sm.lead } : {})}>
       <PhotoChoiceGroup legend={t.typeLegend} error={type.main === OTHER ? undefined : typeError}>
         {popular.map((item) => (
           <PhotoChoice

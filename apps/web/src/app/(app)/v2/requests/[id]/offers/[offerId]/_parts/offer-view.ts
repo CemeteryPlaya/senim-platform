@@ -79,8 +79,12 @@ export type MoneyView = {
   rows: { label: string; amountTiyn: bigint; total?: true; explain?: true }[];
 };
 
+/** Состояние предложения на доофертном пути (флаг preContractFlows, торга нет): можно выбрать или этот мастер выбран. */
+export type PreOfferState = { kind: "choose" } | { kind: "chosen" };
+
 export type OfferViewModel = {
-  state: OfferState;
+  /** Состояние торга; на доофертном пути — ещё «можно выбрать» и «выбран» (`PreOfferState`). */
+  state: OfferState | PreOfferState;
   title: string;
   /** Подпись мастера ровно как её отдал модуль («Исполнитель №N»): строка под заголовком. */
   executorLabel: string;
@@ -263,7 +267,7 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
   const mine = r.chosenOfferId === offer.id;
   const visit = flowRules(path).executorVisit;
 
-  let state: OfferState;
+  let state: OfferViewModel["state"];
   let now: OfferViewModel["now"];
   let primary: PrimaryAction | null = null;
   let secondary: SecondaryAction | null = null;
@@ -273,7 +277,7 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
     now = { title: t.now.deal.title };
     primary = { kind: "deal", href: to(`/deals/${encodeURIComponent(r.dealId)}`), label: t.actions.openDeal };
   } else if (offer.canChoose) {
-    state = { kind: "noPrice", by: "master" };
+    state = { kind: "choose" };
     now = { title: p.now.choose.title(price), body: p.now.choose.body };
     primary = {
       kind: "choose",
@@ -282,7 +286,7 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
       confirmDescription: visit ? p.choose.dialog.body : p.choose.dialog.bodyNoVisit,
     };
   } else if (mine) {
-    state = { kind: "closed", reason: "closed" };
+    state = { kind: "chosen" };
     now = { ...p.now.chosen };
     primary = { kind: "deal", href: requestHref, label: p.toRequest };
   } else {
