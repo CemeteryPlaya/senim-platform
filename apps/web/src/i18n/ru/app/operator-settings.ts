@@ -90,7 +90,6 @@ export const operatorSettings = {
     providerNames: { mock: "тестовый (mock)", manual: "ручной: оператор по банковским документам", freedompay: "Freedom Pay, песочница" } as const,
     providerNote: "Идущие сделки остаются со своим провайдером.",
     flags: "Флаги",
-    flagsLabel: "Флаги Фазы 1",
     on: "включён",
     off: "выключен",
     flagNames: {

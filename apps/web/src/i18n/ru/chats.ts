@@ -3,7 +3,6 @@ export const chats = {
   metaTitle: "Чат",
   title: "Чат",
   listLabel: "Диалоги",
-  noMessages: "Пока без сообщений",
   closed: "Чат закрыт",
   empty: {
     title: "Диалогов пока нет",

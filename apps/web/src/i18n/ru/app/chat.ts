@@ -31,8 +31,6 @@ export const chat = {
     yesterday: "Вчера",
     /** «Назад: Чаты». */
     back: "Чаты",
-    /** Заголовок, если собеседника не удалось определить. */
-    fallbackTitle: "Переписка",
     aboutOffer: (title: string) => `Предложение: ${title}`,
     aboutDeal: (title: string) => `Сделка: ${title}`,
     aboutOfferShort: "Предложение мастера",

@@ -18,13 +18,11 @@ export const notifications = {
     title: "Уведомления",
     markAllRead: "Отметить все прочитанными",
     empty: "Уведомлений пока нет",
-    emptyHint: "Здесь появятся отклики, события сделок и решения оператора",
     unread: "Новое",
     open: "Открыть",
   },
   bell: {
     label: "Уведомления",
-    labelUnread: (n: number) => `Уведомления: ${n} непрочитанных`,
   },
   /** SMS: коротко, со ссылкой на событие. */
   sms: (title: string, url: string | null) => (url ? `${brand.name}: ${title}. ${url}` : `${brand.name}: ${title}`),

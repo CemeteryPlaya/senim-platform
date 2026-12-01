@@ -24,9 +24,6 @@ export const executor = {
   request: {
     photosLabel: "Фото помещения",
     photoAlt: (n: number) => `Фото помещения ${n}`,
-    illustration: "Иллюстрация вида мебели — заказчик не приложил фото",
-    contactsHidden: "Контакты заказчика откроются после оферты",
-    moreTitle: "Подробнее о заявке",
     published: "Опубликована",
   },
 
@@ -56,7 +53,6 @@ export const executor = {
     chipsLabel: "Показать замеры",
     chips: { upcoming: "Предстоящие", done: "Выполненные", other: "Без сделки и отменённые" },
     emptyFilter: "В этом разделе замеров нет.",
-    awaitingCount: (n: number) => `Ждут назначения: ${n}`,
   },
 
   portfolio: {
@@ -89,18 +85,9 @@ export const executor = {
     months: ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
     /** «+18% к октябрю». */
     monthsTo: ["январю", "февралю", "марту", "апрелю", "маю", "июню", "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю"],
-    prevMonth: "Предыдущий месяц",
-    nextMonth: "Следующий месяц",
-    monthTotal: "Получено за месяц",
     /** Изменение к прошлому месяцу в целых процентах: «+18% к октябрю», «−5% к маю», «0% к декабрю». */
     vsPrev: (percent: bigint, month: string) => `${percent > 0n ? "+" : percent < 0n ? "−" : ""}${percent < 0n ? -percent : percent}% к ${month}`,
-    chartLabel: "Выплаты по месяцам",
-    chartRange: (from: string, to: string) => `${from} — ${to}`,
     bar: (month: string, amount: string) => `${month}: ${amount}`,
-    monthPayouts: "Выплаты за месяц",
-    emptyMonth: "В этом месяце выплат не было.",
-    awaitingLine: (amount: string) => `Ожидает выплаты после приёмки: ${amount} — деньги в банке под защитой`,
     awaitingTitle: "Получите после подписания акта",
-    rowLine: (deal: string, date: string) => `${deal}, ${date}`,
   },
 } as const;

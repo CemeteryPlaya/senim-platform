@@ -1,6 +1,6 @@
 // Тексты зоны «materials»: справочник цен материалов у оператора и вилка по материалам в мастере заявки (ADR-007).
 
-import type { MaterialCategory, MaterialUnit, ProductUnit } from "@/verticals/furniture";
+import type { MaterialCategory, MaterialUnit } from "@/verticals/furniture";
 
 const categories: Record<MaterialCategory, string> = {
   carcass: "Плита корпуса",
@@ -13,12 +13,9 @@ const categories: Record<MaterialCategory, string> = {
 
 const units: Record<MaterialUnit, string> = { m2: "м²", sheet: "лист", lm: "п. м", pcs: "шт." };
 
-const productUnits: Record<ProductUnit, string> = { lm: "п. м", front_m2: "м² фасада" };
-
 export const materials = {
   categories,
   units,
-  productUnits,
 
   nav: "Цены материалов",
 
@@ -30,10 +27,8 @@ export const materials = {
     title: "Добавить материал",
     category: "Категория",
     name: "Название",
-    nameHint: "Например: «ЛДСП 16 мм, Egger»",
     unit: "Единица",
     price: "Средняя цена, ₸",
-    priceHint: "Целые тенге за единицу",
     segments: "Уровни",
     segmentsHint: "Один или несколько: материал войдёт в вилку каждого отмеченного уровня",
     submit: "Добавить",
