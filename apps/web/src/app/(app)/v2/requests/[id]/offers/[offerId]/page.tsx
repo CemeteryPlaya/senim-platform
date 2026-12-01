@@ -6,6 +6,7 @@ import {
   ButtonLink,
   Card,
   List,
+  ListItem,
   ListRow,
   MoneyPanel,
   NowNext,
@@ -25,7 +26,7 @@ import { isEnabled } from "@/platform/features";
 import { requireBuyer } from "../../../../../_shell/auth";
 import { to } from "../../../../../_shell/paths";
 import { AcceptButton, ChooseButton, ProposeButton, WithdrawButton } from "./_parts/OfferActions";
-import { offerView, preOfferView, type OfferViewModel } from "./_parts/offer-view";
+import { offerView, preOfferView, reviewsView, type OfferViewModel, type ReviewView } from "./_parts/offer-view";
 
 const t = ru.app.offer;
 
@@ -184,6 +185,34 @@ function Executor({ view }: { view: OfferViewModel }) {
   );
 }
 
+/** «Отзывы» (флаг reviews): последние отзывы о мастере — оценка, текст и дата; пусто — одной строкой. */
+function Reviews({ reviews }: { reviews: ReviewView[] | null }) {
+  if (!reviews) return null;
+  return (
+    <Section title={t.reviews.title}>
+      {reviews.length === 0 ? (
+        <p className="text-body text-muted">{t.reviews.empty}</p>
+      ) : (
+        <Card padded={false}>
+          <List>
+            {reviews.map((r) => (
+              <ListItem key={r.id}>
+                <figure className="m-0 flex flex-col gap-1 px-card py-3">
+                  <p className="flex flex-wrap gap-x-3 text-sub">
+                    <span className="text-ink">{r.rating}</span>
+                    <span className="text-muted">{r.date}</span>
+                  </p>
+                  {r.text && <blockquote className="m-0 whitespace-pre-line text-body text-ink">{r.text}</blockquote>}
+                </figure>
+              </ListItem>
+            ))}
+          </List>
+        </Card>
+      )}
+    </Section>
+  );
+}
+
 function History({ view }: { view: OfferViewModel }) {
   if (view.history.length === 0) return null;
   return (
@@ -205,7 +234,8 @@ function History({ view }: { view: OfferViewModel }) {
  * У сделки блока денег нет: статус и деньги сделки — на её экране (из журнала). Смета — `partyEstimate` модуля (цена и к оплате —
  * без доплат, ADR-015). Мастер — «Исполнитель №N» (как отдаёт модуль), без контактов. Чата здесь нет — ссылка на экран
  * переписки. Сценарий до оферты (флаг preContractFlows) — `preOfferView`: торга нет, цена предварительная, главное действие —
- * «Выбрать и перейти к замеру». «Показать телефон» (флаг clientPhoneConsent) не переносится.
+ * «Выбрать и перейти к замеру». Флаг reviews — раздел «Отзывы» о мастере (как в v1). «Показать телефон» (флаг
+ * clientPhoneConsent) — в переписке, как в v1.
  * Телефон — одна колонка, действие в доке последним; компьютер — `Split`: слева торг и условия, справа деньги и мастер.
  */
 export default async function OfferPage({ params }: Props) {
@@ -216,6 +246,7 @@ export default async function OfferPage({ params }: Props) {
   // Сценарий до оферты (флаг preContractFlows): торга нет — выбор мастера и шаги заявки; без флага — экран торга как был.
   const pre = isEnabled("preContractFlows") && offer.request.path !== TZ_PATH ? await getClientRequest(user, id) : null;
   const view = (pre && preOfferView(offer, { chosenOfferId: pre.chosen?.id ?? null, dealId: pre.deal?.id ?? null })) || offerView(offer, negotiation);
+  const reviews = reviewsView(offer.reviews, isEnabled("reviews"));
   const title = <PageTitle title={view.title} back={view.back} lead={view.executorLabel} />;
   const now = <NowNext now={view.now} next={view.next} />;
   const secondary = <Secondary view={view} device={device} offerId={offer.id} />;
@@ -240,6 +271,7 @@ export default async function OfferPage({ params }: Props) {
             <Stack gap="section">
               <Money view={view} device={device} />
               <Executor view={view} />
+              <Reviews reviews={reviews} />
             </Stack>
           }
         />
@@ -257,6 +289,7 @@ export default async function OfferPage({ params }: Props) {
       <Money view={view} device={device} />
       <Conditions view={view} />
       <Executor view={view} />
+      <Reviews reviews={reviews} />
       <History view={view} />
       <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} />
     </Stack>

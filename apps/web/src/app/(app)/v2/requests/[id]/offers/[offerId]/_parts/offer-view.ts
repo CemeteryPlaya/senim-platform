@@ -1,4 +1,4 @@
-import { formatDateTime, formatDays, formatMonths } from "@/features/format/format";
+import { formatDate, formatDateTime, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
@@ -316,4 +316,16 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: [],
   };
+}
+
+/** Отзыв о мастере на экране предложения: оценка словами, текст (уже очищен модулем) и дата. */
+export type ReviewView = { id: string; rating: string; text: string; date: string };
+
+/**
+ * Отзывы о мастере (`offer.reviews` — `listExecutorReviews` модуля companies, как в v1): только при флаге `reviews`, иначе
+ * `null` — раздела нет. Пустой текст отзыва — только оценка.
+ */
+export function reviewsView(reviews: readonly { id: string; rating: number; text: string | null; createdAt: Date }[], enabled: boolean): ReviewView[] | null {
+  if (!enabled) return null;
+  return reviews.map((r) => ({ id: r.id, rating: t.reviews.rating(r.rating), text: (r.text ?? "").trim(), date: formatDate(r.createdAt) }));
 }

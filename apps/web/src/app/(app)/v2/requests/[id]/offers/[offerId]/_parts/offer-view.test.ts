@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatDays, formatMonths } from "@/features/format/format";
+import { formatDate, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
 import type { NegotiationView, OfferDetail } from "@/modules/requests";
-import { offerState, offerView, preOfferView, type OfferState, type OfferStateInput } from "./offer-view";
+import { offerState, offerView, preOfferView, reviewsView, type OfferState, type OfferStateInput } from "./offer-view";
 
 const t = ru.app.offer;
 
@@ -365,5 +365,21 @@ describe("preOfferView: предложение на доофертном пут�
     expect(other?.secondary).toEqual({ kind: "link", href: "/v2/requests/req-1", label: t.actions.toOthers });
     const cancelled = preOfferView(pre({ canChoose: false, request: { ...offer().request, status: "CANCELLED", path: "EXECUTOR_MEASURE" } }), none);
     expect(cancelled?.secondary).toMatchObject({ label: t.actions.toRequest });
+  });
+});
+
+describe("reviewsView — отзывы о мастере (флаг reviews)", () => {
+  const reviews = [
+    { id: "r2", rating: 5, text: "  Сделали в срок  ", createdAt: new Date("2026-11-20T08:00:00Z") },
+    { id: "r1", rating: 3, text: "", createdAt: new Date("2026-10-01T08:00:00Z") },
+  ];
+
+  it("флаг выключен — раздела нет (null), включён — оценка словами, текст без пробелов по краям и дата, порядок модуля", () => {
+    expect(reviewsView(reviews, false)).toBeNull();
+    expect(reviewsView(reviews, true)).toEqual([
+      { id: "r2", rating: "Оценка 5 из 5", text: "Сделали в срок", date: formatDate(reviews[0].createdAt) },
+      { id: "r1", rating: "Оценка 3 из 5", text: "", date: formatDate(reviews[1].createdAt) },
+    ]);
+    expect(reviewsView([], true)).toEqual([]);
   });
 });
