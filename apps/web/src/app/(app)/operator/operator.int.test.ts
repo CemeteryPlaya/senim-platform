@@ -106,10 +106,10 @@ describe("экран /operator/mfa", () => {
     expect(await redirectTarget(confirmEnrollmentAction({ code: totpNow(renewed), next: "/operator" }))).toBe("/operator");
   });
 
-  it("подключено — только поле кода; адрес возврата не v2 или чужой — главная оператора", async () => {
+  it("подключено — только поле кода; адрес возврата свой — сохраняется, чужой — главная оператора", async () => {
     const { secret } = await operatorSession(null);
     expect(await formOf(page("https://evil.example"))).toEqual({ next: null, enrollment: null });
-    expect(await formOf(page("/operator/money"))).toMatchObject({ next: null });
+    expect(await formOf(page("/operator/money"))).toMatchObject({ next: "/operator/money" });
     expect(await redirectTarget(verifySecondFactorAction({ code: totpNow(secret), next: "//evil.example" }))).toBe("/operator");
   });
 

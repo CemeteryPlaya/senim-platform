@@ -81,9 +81,9 @@ describe("switchRoleAction", () => {
     expect(await run(switchRoleAction({ role: "EXECUTOR" }))).toEqual({ redirect: "/register/executor" });
   });
 
-  it("чужой и не-v2 возврат отбрасывается: идёт в дом", async () => {
+  it("чужой возврат, вход и выход из пути отбрасываются: идёт в дом", async () => {
     await both();
-    for (const returnTo of ["//evil.example/x", "https://evil.example", "/deals/1", "/login", "/\\evil.example"]) {
+    for (const returnTo of ["//evil.example/x", "https://evil.example", "/../admin", "/login", "/\\evil.example"]) {
       expect(await run(switchRoleAction({ role: "EXECUTOR", returnTo }))).toEqual({ redirect: "/" });
     }
   });

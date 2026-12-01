@@ -97,7 +97,8 @@ describe("/executors/[publicNumber]: что видит гость", () => {
     expect(out).toContain("Спасибо,");
     expect(out).toContain("7 лет");
     expect(out).toContain('href="/executors"');
-    expect(out).not.toMatch(/href="\/(catalog|executors|requests)/);
+    // Ссылок на прежние адреса /v2/… нет: экраны на корневых адресах.
+    expect(out).not.toMatch(/href="\/v2(\/|")/);
     // Режим «имя скрыто»: заголовок — метка с номером, не наименование.
     expect(out).toMatch(new RegExp(`<h1[^>]*>Исполнитель №${executor.executor.publicNumber}</h1>`));
     // Карточки работ неинтерактивны: ни одной ссылки на заявку, кроме главного действия.

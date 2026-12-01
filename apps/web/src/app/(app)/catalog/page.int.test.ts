@@ -63,7 +63,7 @@ async function expectNoContacts(out: string, ownerId: string) {
 }
 
 describe("/catalog: что видит гость", () => {
-  it("карточка: название, тип, цена в ₸, строка мастера, ссылка на профиль v2; нет ссылок на v1", async () => {
+  it("карточка: название, тип, цена в ₸, строка мастера, ссылка на профиль мастера; нет ссылок на /v2", async () => {
     const { executor } = await seed();
     const out = await render();
     expect(out).toContain("Светлая кухня");
@@ -72,7 +72,8 @@ describe("/catalog: что видит гость", () => {
     expect(out).toContain(`Исполнитель №${executor.executor.publicNumber}`);
     expect(out).toContain(`href="/executors/${executor.executor.publicNumber}"`);
     expect(out).toContain('href="/requests/new"');
-    expect(out).not.toMatch(/href="\/(catalog|executors|requests)/);
+    // Ссылок на прежние адреса /v2/… нет: экраны на корневых адресах.
+    expect(out).not.toMatch(/href="\/v2(\/|")/);
     expect(out).not.toContain("data-primary-action");
   });
 

@@ -104,13 +104,13 @@ describe("уведомления: «Прочитать все» не глота�
 });
 
 describe("уведомления: действия", () => {
-  it("открытие отмечает прочитанным и ведёт на экран v2: сделка, заявка, предложение; слой (app) сбрасывается", async () => {
+  it("открытие отмечает прочитанным и ведёт на экран по ссылке модуля: сделка, заявка, предложение; слой (app) сбрасывается", async () => {
     const me = await makeClient();
     await signInAs(me);
     const cases = [
       { link: "/deals/d1", to: "/deals/d1" },
       { link: "/requests/r1", to: "/requests/r1" },
-      { link: "/requests/r1/offers/o1#chat", to: "/chats/o1" },
+      { link: "/requests/r1/offers/o1", to: "/requests/r1/offers/o1" },
     ];
     for (const { link, to } of cases) {
       const n = await notify(me.id, { link });
