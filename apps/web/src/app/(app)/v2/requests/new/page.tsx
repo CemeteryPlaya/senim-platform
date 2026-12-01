@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
+import { aiEnabled, listVisualizations } from "@/modules/ai";
 import { listFurnitureTypes } from "@/modules/companies";
 import {
   executorTarget,
@@ -9,12 +10,15 @@ import {
   likeTarget,
   newRequestPath,
   resumeIndex,
+  segmentInputOf,
   segmentPriceHints,
   TZ_PATH,
   WIZARD_SCREENS,
 } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { isEnabled } from "@/platform/features";
+import { suggestSegment } from "@/verticals/furniture";
 import { pageHref, requireBuyer } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { choicePhotos } from "./choice-photos";
@@ -24,6 +28,10 @@ import { WizardSegment } from "./WizardSegment";
 import { WizardSend } from "./WizardSend";
 import { WizardStart } from "./WizardStart";
 import type { WizardBase } from "./WizardFrame";
+import { parseAssisted } from "./_ai/ai-view";
+import { DescribeAssistant } from "./_ai/DescribeAssistant";
+import type { SegmentHintView } from "./_ai/SegmentHint";
+import { VisualizationPanel } from "./_ai/VisualizationPanel";
 import { advancedFrom, parseExecutorNumber, segmentOptions, segmentPriceNote, selfMeasureAdvanced, sendFootnote, summaryRows, typeChoice, wizardBack } from "./steps";
 
 export const metadata: Metadata = { title: ru.app.requests.wizard.metaTitle };
@@ -42,14 +50,22 @@ async function orNotFound<T>(promise: Promise<T>): Promise<T> {
   }
 }
 
+/** Подсказка уровня по материалам и размерам черновика (правила вертикали, как `SegmentHint` v1); без сигналов — `null`. */
+function segmentHint(details: Parameters<typeof segmentInputOf>[0]): SegmentHintView | null {
+  const { segment, reasons } = suggestSegment(segmentInputOf(details));
+  return segment ? { segment, reasons } : null;
+}
+
 /**
  * Мастер заявки покупателя: пять шагов одного адреса (`?draft=<id>&step=<экран>`, как в v1) — что и стиль → уровень → фото
  * → город и дата → проверка. Черновик сохраняется на каждом шаге; открыть можно сохранённый шаг или любой до него (resumeIndex
  * модуля), «Мои заявки» без шага открывают первый незаполненный. До черновика адрес может нести кому адресована заявка:
  * `like=<работа>` («Хочу похожее») или `executor=<номер>` (профиль мастера) — чужой, несуществующий или свой — 404.
- * Отправленная заявка — на свою карточку. Путь ТЗ: шагов и полей за флагами (`ai`, `materialsCalculator`) здесь нет. Флаг
- * preContractFlows со сценарием «Онлайн-замер» (путь новой заявки — `newRequestPath` модуля, как в v1): на первом шаге —
- * «как замерить» и обязательные размеры, на шаге фото — обязательное фото стены с рулеткой.
+ * Отправленная заявка — на свою карточку. Флаг preContractFlows со сценарием «Онлайн-замер» (путь новой заявки —
+ * `newRequestPath` модуля, как в v1): на первом шаге — «как замерить» и обязательные размеры, на шаге фото — обязательное
+ * фото стены с рулеткой. Флаг `ai` (как в v1, у черновика): «Опишите своими словами» на первом шаге, подсказка уровня по
+ * материалам на шаге «Уровень», иллюстрация на фото помещения на шаге фото (есть сохранённые фото). Флаг
+ * `materialsCalculator`: строка о примерной цене в размерах и материалах; вилку по материалам отдаёт `segmentPriceHints`.
  */
 export default async function NewRequestPage({ searchParams }: Props) {
   const params = await searchParams;
@@ -82,8 +98,11 @@ export default async function NewRequestPage({ searchParams }: Props) {
     back: wizardBack(index, draft?.id ?? null, profile),
     direct: profile?.label ?? null,
   };
-  // Компонент шага пересоздаётся на каждом шаге и черновике: начальные значения берутся из сохранённого заново.
-  const key = `${draft?.id ?? "new"}:${screen}`;
+  // Компонент шага пересоздаётся на каждом шаге и черновике (и после переноса полей помощником — новая метка `assisted`):
+  // начальные значения берутся из сохранённого заново.
+  const assisted = draft ? parseAssisted(one(params.assisted)) : null;
+  const key = `${draft?.id ?? "new"}:${screen}:${assisted ?? ""}`;
+  const ai = aiEnabled();
   // Путь новой заявки: в онлайн-замере (только при флаге preContractFlows) нужны размеры и фото с рулеткой.
   const path = await newRequestPath();
   const selfMeasure = path !== TZ_PATH && flowRules(path).selfMeasure;
@@ -102,6 +121,8 @@ export default async function NewRequestPage({ searchParams }: Props) {
           advanced: selfMeasure ? selfMeasureAdvanced(advancedFrom(draft?.details ?? {})) : advancedFrom(draft?.details ?? {}),
         }}
         selfMeasure={selfMeasure}
+        calculator={isEnabled("materialsCalculator")}
+        assist={draft && ai ? <DescribeAssistant draftId={draft.id} types={types} applied={assisted !== null} /> : undefined}
       />
     );
   }
@@ -117,6 +138,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
           initial={draft.segment ?? draft.segmentSuggested ?? draft.target?.segment ?? direct?.segment ?? null}
           options={segmentOptions(prices)}
           priceNote={segmentPriceNote(prices)}
+          hint={ai ? segmentHint(draft.details) : null}
         />
       );
     }
@@ -130,6 +152,9 @@ export default async function NewRequestPage({ searchParams }: Props) {
           design={draft.design}
           designConfirmed={draft.designConfirmed}
           selfMeasure={selfMeasure}
+          assist={
+            ai && draft.photos.length > 0 ? <VisualizationPanel requestId={draft.id} photos={draft.photos} initial={await listVisualizations(user, draft.id)} /> : undefined
+          }
         />
       );
     case "place":

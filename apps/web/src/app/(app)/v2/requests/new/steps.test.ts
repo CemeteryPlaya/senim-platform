@@ -191,15 +191,24 @@ describe("уровень", () => {
     PREMIUM: { source: "materials" as const, from: 1, to: 2, typical: null },
   };
 
-  it("цена — только по предложениям мастеров; без вилки строки цены нет (о цене — один раз в подзаголовке)", () => {
+  it("цена — по предложениям мастеров и (флаг materialsCalculator) по материалам; без вилки строки цены нет", () => {
     const [economy, comfort, premium] = segmentOptions(prices);
     expect(economy.description).toBe(`${ru.requests.wizard.segment.explain.ECONOMY}.`);
     expect(comfort.description).toContain(t.segment.price(formatMoney(40_000_000n), formatMoney(90_000_000n)));
-    expect(premium.description).toBe(`${ru.requests.wizard.segment.explain.PREMIUM}.`);
+    expect(premium.description).toBe(`${ru.requests.wizard.segment.explain.PREMIUM}. ${t.segment.materials.price(formatMoney(100n), formatMoney(200n))}`);
     for (const o of segmentOptions(prices)) expect(o.description).not.toContain("назовут");
     expect(t.segment.lead).toContain("назовут цену");
     expect(JSON.stringify(segmentOptions(prices))).not.toMatch(/демо/i);
-    expect(segmentPriceNote(prices)).toBe(t.segment.priceNote(4));
+    // Вилки и по материалам, и по предложениям: откуда «примерно по материалам» и сколько предложений; о точной цене — один раз.
+    expect(segmentPriceNote(prices)).toBe(`${t.segment.materials.note} ${t.segment.priceNote(4)}`);
+    expect(segmentPriceNote({ ...prices, COMFORT: null })).toBe(`${t.segment.materials.note} ${t.segment.materials.exact}`);
+    expect(segmentPriceNote({ ECONOMY: null, COMFORT: null, PREMIUM: { source: "materials", from: 1, to: 2, typical: { productUnit: "lm", widthCm: 300, heightCm: 0 } } })).toBe(
+      `${t.segment.materials.note} ${t.segment.materials.typicalSize(t.segment.materials.sizeLm(300))} ${t.segment.materials.exact}`,
+    );
+    expect(segmentPriceNote({ ECONOMY: null, COMFORT: null, PREMIUM: { source: "materials", from: 1, to: 2, typical: { productUnit: "front_m2", widthCm: 120, heightCm: 200 } } })).toContain(
+      t.segment.materials.sizeFront(120, 200),
+    );
+    expect(segmentPriceNote({ ...prices, PREMIUM: null })).toBe(t.segment.priceNote(4));
     expect(t.segment.priceNote(4)).toMatch(/^Вилка — по 4 предложениям мастеров .* Точную цену назовут мастера.$/);
     expect(t.segment.priceNote(1)).toContain("по 1 предложению ");
     expect(t.segment.priceNote(21)).toContain("по 21 предложению ");

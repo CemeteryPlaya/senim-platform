@@ -282,27 +282,38 @@ export function designItems(items: readonly UploaderItem[], saved: readonly Save
 const kzt = (value: number): string => formatMoney(BigInt(Math.round(value)) * 100n);
 
 /**
- * Варианты уровня: название, что это значит и строка цены. Цена — только по настоящим предложениям мастеров (`offers`):
- * подсказка по материалам — возможность за флагом `materialsCalculator`, в v2 её нет (Фаза 1), уровень показывается без вилки.
- * Без вилки строки цены нет: что цену назовут мастера, сказано один раз в подзаголовке шага.
+ * Варианты уровня: название, что это значит и строка цены. Цена — по ценам материалов (`materials`, только при флаге
+ * `materialsCalculator`: модуль отдаёт такую вилку лишь при включённом флаге, ADR-007) или по настоящим предложениям
+ * мастеров (`offers`). Без вилки строки цены нет: что цену назовут мастера, сказано один раз в подзаголовке шага.
  */
 export function segmentOptions(prices: Readonly<Record<Segment, PriceHint | null>>): { value: Segment; label: string; description: string }[] {
   const s = t.segment;
   return SEGMENTS.map((segment) => {
     const hint = prices[segment];
     const explain = `${ru.requests.wizard.segment.explain[segment]}.`;
-    const description = hint?.source === "offers" ? `${explain} ${s.price(kzt(hint.from), kzt(hint.to))}` : explain;
-    return { value: segment, label: SEGMENT_NAMES[segment], description };
+    if (!hint) return { value: segment, label: SEGMENT_NAMES[segment], description: explain };
+    const price = hint.source === "materials" ? s.materials.price(kzt(hint.from), kzt(hint.to)) : s.price(kzt(hint.from), kzt(hint.to));
+    return { value: segment, label: SEGMENT_NAMES[segment], description: `${explain} ${price}` };
   });
 }
 
-/** Пояснение под вариантами: по скольким предложениям вилки; без вилок — `null`. */
+/**
+ * Пояснение под вариантами (как `priceNote` v1): откуда вилки — по материалам (и для какого типового размера, если размеров
+ * нет), по скольким предложениям мастеров; оговорка о точной цене — один раз. Без вилок — `null`.
+ */
 export function segmentPriceNote(prices: Readonly<Record<Segment, PriceHint | null>>): string | null {
-  const offers = SEGMENTS.reduce((n, segment) => {
-    const hint = prices[segment];
-    return n + (hint?.source === "offers" ? hint.count : 0);
-  }, 0);
-  return offers > 0 ? t.segment.priceNote(offers) : null;
+  const m = t.segment.materials;
+  const hints = SEGMENTS.flatMap((segment) => (prices[segment] ? [prices[segment]] : []));
+  const offers = hints.reduce((n, h) => n + (h.source === "offers" ? h.count : 0), 0);
+  const materials = hints.flatMap((h) => (h.source === "materials" ? [h] : []));
+  const typical = materials.find((h) => h.typical)?.typical;
+  const notes = [
+    materials.length > 0 ? m.note : null,
+    typical ? m.typicalSize(typical.productUnit === "lm" ? m.sizeLm(typical.widthCm) : m.sizeFront(typical.widthCm, typical.heightCm)) : null,
+    // Фраза о точной цене уже есть в пояснении про предложения.
+    offers > 0 ? t.segment.priceNote(offers) : materials.length > 0 ? m.exact : null,
+  ].filter((x): x is string => x !== null);
+  return notes.length > 0 ? notes.join(" ") : null;
 }
 
 // ─── сводка ────────────────────────────────────────────────────────────────────────────────────────────────────────

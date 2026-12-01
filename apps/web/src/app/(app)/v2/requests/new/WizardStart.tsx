@@ -1,6 +1,7 @@
 "use client";
 
 import { LayoutGrid } from "lucide-react";
+import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
@@ -32,6 +33,10 @@ type Props = {
   initial: { type: { main: string; sub: string; custom: string }; style: string | null; advanced: AdvancedState };
   /** Онлайн-замер (флаг preContractFlows, сценарий «Онлайн-замер»): как замерить, размеры обязательны. */
   selfMeasure?: boolean;
+  /** Калькулятор материалов (флаг materialsCalculator): под материалами — где будет примерная цена. */
+  calculator?: boolean;
+  /** Помощник ИИ «Опишите своими словами» (флаг `ai`, есть черновик): под формой шага — у него свои поля и кнопки. */
+  assist?: ReactNode;
 };
 
 /** Как снять размеры самому (как `SelfMeasureGuide` v1). */
@@ -56,11 +61,13 @@ function Advanced({
   onChange,
   errors,
   selfMeasure,
+  calculator,
 }: {
   state: AdvancedState;
   onChange: (patch: Partial<AdvancedState>) => void;
   errors: Record<string, string>;
   selfMeasure: boolean;
+  calculator: boolean;
 }) {
   return (
     <div id={ADVANCED_ID}>
@@ -100,6 +107,7 @@ function Advanced({
             ))}
           </Select>
         ))}
+        {calculator && <p className="text-body text-muted">{t.calculatorHint}</p>}
       </Stack>
     </div>
   );
@@ -111,7 +119,7 @@ function Advanced({
  * кнопке, у каждого «не знаю» (блок «Для продвинутых» v1). Картинок-примеров стилей нет: стиль назван словами. Онлайн-замер
  * (`selfMeasure`, флаг preContractFlows): блок открыт, «как замерить» по шагам, ширина, высота и глубина обязательны.
  */
-export function WizardStart({ base, types, photos, initial, selfMeasure = false }: Props) {
+export function WizardStart({ base, types, photos, initial, selfMeasure = false, calculator = false, assist }: Props) {
   const form = useWizardStep("start", base, selfMeasure ? { check: (fd) => selfMeasureErrors("start", fd) } : {});
   const { popular, rest } = splitTypes(types);
   // Несохранённый ввод шага переживает «Назад» и перезагрузку (sessionStorage).
@@ -123,7 +131,7 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false 
   const typeError = e.furnitureTypeId;
 
   return (
-    <WizardFrame base={base} title={t.title} form={form} {...(selfMeasure ? { lead: sm.lead } : {})}>
+    <WizardFrame base={base} title={t.title} form={form} footer={assist} {...(selfMeasure ? { lead: sm.lead } : {})}>
       <PhotoChoiceGroup legend={t.typeLegend} error={type.main === OTHER ? undefined : typeError}>
         {popular.map((item) => (
           <PhotoChoice
@@ -192,7 +200,7 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false 
         </div>
       )}
       {(advanced.open || selfMeasure) && (
-        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} selfMeasure={selfMeasure} />
+        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} selfMeasure={selfMeasure} calculator={calculator} />
       )}
     </WizardFrame>
   );

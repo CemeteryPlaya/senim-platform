@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { Checkbox, HiddenField, Section, TextArea, toast, Uploader } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
@@ -25,6 +25,8 @@ type Props = {
   designConfirmed: boolean;
   /** Онлайн-замер (флаг preContractFlows, сценарий «Онлайн-замер»): фото стены с рулеткой обязательно. */
   selfMeasure?: boolean;
+  /** Иллюстрация ИИ на фото помещения (флаг `ai`, есть сохранённые фото): под формой шага — у неё свои поля и кнопка. */
+  assist?: ReactNode;
 };
 
 /**
@@ -35,7 +37,7 @@ type Props = {
  * прикрепляются ровно выбранные файлы (модуль requests): пустой блок проекта уходит пустым списком — проект убирается.
  * Онлайн-замер (`selfMeasure`, флаг preContractFlows): шаг не пропускается — нужно хотя бы одно фото стены с рулеткой.
  */
-export function WizardRoom({ base, photos, description, design, designConfirmed, selfMeasure = false }: Props) {
+export function WizardRoom({ base, photos, description, design, designConfirmed, selfMeasure = false, assist }: Props) {
   const uploads = usePhotoUploads("REQUEST_ROOM", photos, ru.requests.wizard.room.photoAlt);
   const project = usePhotoUploads("REQUEST_DESIGN", design, d.photo);
   // Отметка подтверждает именно эти файлы: новый файл проекта снимает её — нужно проверить и подтвердить заново;
@@ -53,7 +55,7 @@ export function WizardRoom({ base, photos, description, design, designConfirmed,
     ...(selfMeasure ? { check: (fd: FormData) => selfMeasureErrors("room", fd) } : {}),
   });
   return (
-    <WizardFrame base={base} title={t.title} lead={selfMeasure ? ru.app.buyerPreContract.wizard.roomLead : t.lead} form={form} busy={busy}>
+    <WizardFrame base={base} title={t.title} lead={selfMeasure ? ru.app.buyerPreContract.wizard.roomLead : t.lead} form={form} busy={busy} footer={assist}>
       <Uploader
         items={uploads.items}
         max={LIMITS.photos}

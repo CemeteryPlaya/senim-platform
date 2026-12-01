@@ -8,6 +8,7 @@ import type { Device } from "@/platform/device";
 import { SEGMENT_NAMES, segmentMaterials } from "@/verticals/furniture";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { useStepMemory } from "./wizard-memory";
+import { SegmentHint, type SegmentHintView } from "./_ai/SegmentHint";
 
 const t = ru.app.requests.wizard.segment;
 
@@ -17,8 +18,10 @@ type Props = {
   /** Выбранный уровень: сохранённый, подсказанный по материалам или уровень мастера прямой заявки. */
   initial: Segment | null;
   options: { value: Segment; label: string; description: string }[];
-  /** Откуда вилки цен (по скольким предложениям) или `null`. */
+  /** Откуда вилки цен (по скольким предложениям, по материалам) или `null`. */
   priceNote: string | null;
+  /** Подсказка уровня по материалам и размерам (флаг `ai`) или `null`. */
+  hint?: SegmentHintView | null;
 };
 
 /** «Чем отличаются уровни»: материалы каждого уровня из справочников вертикали — по нажатию. */
@@ -52,13 +55,14 @@ function Differences({ device }: { device: Device }) {
 }
 
 /** Шаг 2 «Какой уровень мебели?»: три карточки (что значит уровень и обычная цена по предложениям мастеров). */
-export function WizardSegment({ base, device, initial, options, priceNote }: Props) {
+export function WizardSegment({ base, device, initial, options, priceNote, hint = null }: Props) {
   const form = useWizardStep("segment", base);
   const [state, setState] = useStepMemory(base.draftId, "segment", { segment: initial ?? "" });
   const lead = base.direct !== null ? t.leadDirect(base.direct) : t.lead;
   return (
     <WizardFrame base={base} title={t.title} lead={lead} form={form}>
       <Stack>
+        {hint && <SegmentHint hint={hint} device={device} />}
         <RadioGroup legend={t.legend} legendHidden error={form.errors.segment}>
           {options.map((o) => (
             <RadioCard
