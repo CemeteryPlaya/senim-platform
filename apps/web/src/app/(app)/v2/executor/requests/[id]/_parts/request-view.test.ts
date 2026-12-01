@@ -147,7 +147,7 @@ describe("requestView: экран заявки мастера", () => {
     expect([v.history, v.conditions]).toEqual([[], []]);
     expect(v.back).toEqual({ href: "/v2/executor/requests", label: t.back });
     // Когда опубликована — в строке номера под заголовком (кнопка копирует только номер); в разделе «Что нужно» её нет.
-    expect(v.lead).toEqual({ number: t.numberLine(18), published: t.published(formatRelative(at, now)), direct: null, invited: null });
+    expect(v.lead).toEqual({ number: t.numberLine(18), published: t.published(formatRelative(at, now)), direct: null, invited: null, sizes: null });
   });
 
   it("цена покупателя: «Принять X» с подтверждением и суммой «Вы получите» из partyEstimate(\"EXECUTOR\"); своя цена — второстепенное", () => {

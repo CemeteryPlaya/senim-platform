@@ -5,11 +5,14 @@ import type { IncomingRequest, NegotiationView } from "@/modules/requests";
 import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../../../../_shell/paths";
 import { designView, type DesignView } from "../../../../_parts/design-files";
+import type { FlowView } from "../../../../deals/[id]/_parts/flow-view";
+import { preFlow, preView, siteRows, sizesBadge, type PreView } from "./pre-view";
 
 // Вид заявки глазами мастера (чистая логика без React и базы): состояние заявки и торга, «Сейчас / Дальше», действия,
 // смета мастера, сводка заявки, своё предложение и история цены. Страница читает модули (`getIncomingRequest`,
 // `getNegotiation`) и отдаёт сюда готовые данные; тексты — `ru.app.masterOffer`. Зеркало `offer-view.ts` покупателя.
-// Только путь ТЗ: заявку порядка «до оферты» (флаг preContractFlows) страница сразу уводит в v1.
+// Заявка сценария до оферты (флаг preContractFlows): форма предложения та же (с условиями замера), а вместо торга — шаг
+// сценария (`pre-view.ts`: залог, замер, итоговая цена, проект, ожидание согласия покупателя) и этапы заявки.
 
 const t = ru.app.masterOffer;
 
@@ -87,7 +90,7 @@ export type RequestViewModel = {
   state: MasterState;
   title: string;
   /** Строка под заголовком: номер (его копирует кнопка), когда опубликована («· 6 дней назад»), метки. */
-  lead: { number: string; published: string | null; direct: string | null; invited: string | null };
+  lead: { number: string; published: string | null; direct: string | null; invited: string | null; sizes: string | null };
   back: { href: string; label: string };
   now: { title: string; body?: string };
   next?: string;
@@ -114,6 +117,10 @@ export type RequestViewModel = {
   /** Строка о скрытых контактах покупателя: до оферты — «откроются после оферты», у сделки — «на экране сделки». */
   contactsNote: string | null;
   history: { title: string; time: string; text: string; amountTiyn: bigint }[];
+  /** Шаг сценария до оферты по своему предложению (флаг preContractFlows); `null` — путь ТЗ или форма. */
+  pre: PreView | null;
+  /** Этапы заявки сценария до оферты; `null` — путь ТЗ. */
+  flow: FlowView | null;
 };
 
 function nowOf(state: MasterState, n: NegotiationView | null): Pick<RequestViewModel, "now" | "next"> {
@@ -296,15 +303,18 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
   const live = state.kind === "buyerPrice" || state.kind === "waiting" || state.kind === "noPrice";
   const buyerOpen = n?.open && !n.open.mine ? n.open.amountTiyn : null;
   const offerId = state.kind === "form" ? null : (r.myOffer?.id ?? null);
-  // Договориться уже нельзя: строки о контактах нет (они не откроются).
-  const over = state.kind === "closed" || state.kind === "unavailable";
-  return {
+  const pre = state.kind === "form" ? null : preView(r);
+  // Договориться уже нельзя (предложение отозвано или не выбрано): строки о контактах нет (они не откроются).
+  const over = pre ? r.myOffer?.status === "WITHDRAWN" || r.myOffer?.status === "DECLINED" : state.kind === "closed" || state.kind === "unavailable";
+  const dealt = pre ? pre.dealHref !== null : state.kind === "deal";
+  const base = {
     state,
     title: r.title,
     lead: {
       number: t.numberLine(r.number),
       published: r.publishedAt ? t.published(formatRelative(r.publishedAt, now)) : null,
       direct: r.mode === "DIRECT" ? t.direct : null, invited: r.invited ? t.invited : null,
+      sizes: sizesBadge(r.pre),
     },
     back: { href: to("/executor/requests"), label: t.back },
     ...nowOf(state, n),
@@ -315,12 +325,29 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
     proposeDescription: buyerOpen === null ? t.propose.description : t.propose.buyerPrice(formatMoney(buyerOpen)),
     money: moneyOf(state, n),
     conditions: conditionsOf(state, r.myOffer),
-    details: detailRows(r),
+    details: [...detailRows(r), ...siteRows(r.pre)],
     photos: photoView(r.photos),
     design: designView(r.design, t.request.design),
     chat: offerId ? { href: to(`/chats/${encodeURIComponent(offerId)}`), label: over ? t.actions.chatClosed : t.actions.chat } : null,
-    contactsNote: over ? null : state.kind === "deal" ? t.request.contactsDeal : t.request.contacts,
+    contactsNote: over ? null : dealt ? t.request.contactsDeal : t.request.contacts,
     // У формы (в том числе новой попытки) истории нет: прошлый торг закрыт и к новому предложению не относится.
     history: state.kind === "form" ? [] : historyOf(n),
+    pre,
+    flow: preFlow(r.pre),
+  };
+  if (!pre) return base;
+  // Сценарий до оферты: торга нет — «Сейчас», главное действие и меню отзыва — по шагу сценария.
+  // «Дальше» торга к шагу сценария не относится: берётся только «Дальше» шага.
+  const rest: RequestViewModel = { ...base };
+  delete rest.next;
+  return {
+    ...rest,
+    now: pre.now,
+    ...(pre.next ? { next: pre.next } : {}),
+    primary: pre.dealHref && pre.block === null ? { kind: "deal", href: pre.dealHref, label: t.actions.openDeal } : null,
+    secondary: pre.dealHref && pre.block !== null ? { kind: "link", href: pre.dealHref, label: t.actions.openDeal } : null,
+    withdrawOffer: r.myOffer?.status === "SENT" ? { offerId: r.myOffer.id } : null,
+    money: null,
+    history: [],
   };
 }

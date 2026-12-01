@@ -12,6 +12,7 @@ import { masterDeal } from "./master-deal";
 import { masterDispute } from "./master-dispute";
 import { masterMoney } from "./master-money";
 import { masterOffer } from "./master-offer";
+import { masterPreContract } from "./master-pre-contract";
 import { masterCompany } from "./master-company";
 import { masterFinance } from "./master-finance";
 import { masterMeasurements } from "./master-measurements";
@@ -47,6 +48,7 @@ export const app = {
   masterDispute,
   masterMoney,
   masterOffer,
+  masterPreContract,
   masterCompany,
   masterFinance,
   masterMeasurements,

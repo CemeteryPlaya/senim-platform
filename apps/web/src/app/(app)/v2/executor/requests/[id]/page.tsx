@@ -24,13 +24,14 @@ import { getIncomingRequest, getNegotiation, TZ_PATH, type IncomingRequest, type
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireMaster } from "../../../../_shell/auth";
-import { legacy, to } from "../../../../_shell/paths";
+import { to } from "../../../../_shell/paths";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import { readForMaster, REGISTER } from "../../_parts/approved";
 import { GATE_BACK, MasterGate } from "../../_parts/MasterGate";
 import { AcceptButton, DeclineInvitationButton, OfferMenu, ProposeButton, WithdrawPriceButton } from "./_parts/MasterOfferActions";
 import { MasterMoney } from "./_parts/MasterMoney";
 import { OfferForm } from "./_parts/OfferForm";
+import { PreExtras, PreFlow, PreStep } from "./_parts/PreContract";
 import { requestView, type RequestViewModel } from "./_parts/request-view";
 
 const t = ru.app.masterOffer;
@@ -42,8 +43,8 @@ type Props = { params: Promise<{ id: string }> };
 
 /**
  * Заявка и торг по своему предложению. Чужая и несуществующая заявка (модуль: не видна мастеру и своего предложения нет)
- * — 404. Заявка порядка «до оферты» (замер, залог, проект — флаг preContractFlows, в v2 не переносится) — сразу в v1, как
- * у чатов. Торг читается, когда своё предложение есть и форма не нужна.
+ * — 404. Торг читается на пути ТЗ, когда своё предложение есть и форма не нужна; у заявки сценария до оферты (флаг
+ * preContractFlows) торга нет — её шаги (залог, замер, проект) приходят в `request.pre` и `myOffer.measurement`.
  */
 async function load(user: CurrentUser, id: string): Promise<{ request: IncomingRequest; negotiation: NegotiationView | null }> {
   let request: IncomingRequest;
@@ -53,10 +54,9 @@ async function load(user: CurrentUser, id: string): Promise<{ request: IncomingR
     if (isAppError(e) && e.code === "NOT_FOUND") notFound();
     throw e;
   }
-  if (request.path !== TZ_PATH) redirect(legacy(`/executor/requests/${encodeURIComponent(id)}`));
   const composing = request.canOffer && (!request.myOffer || request.retryAllowed);
   const offer = request.myOffer;
-  const negotiation = offer && !composing ? await getNegotiation(user, { offerId: offer.id }) : null;
+  const negotiation = offer && !composing && request.path === TZ_PATH ? await getNegotiation(user, { offerId: offer.id }) : null;
   return { request, negotiation };
 }
 
@@ -218,6 +218,7 @@ function Title({ view, device }: { view: RequestViewModel; device: Device }) {
                 {view.lead.published && <span>{view.lead.published}</span>}
               </span>
               {view.lead.direct && <StatusChip tone="accent">{view.lead.direct}</StatusChip>}
+              {view.lead.sizes && <StatusChip tone="neutral">{view.lead.sizes}</StatusChip>}
               {view.lead.invited && <StatusChip tone="accent">{view.lead.invited}</StatusChip>}
             </span>
           }
@@ -234,8 +235,9 @@ function Title({ view, device }: { view: RequestViewModel; device: Device }) {
  * отозвать цену или предложение целиком). Первая карточка — «Сейчас / Дальше», одно главное действие. Покупатель не
  * назван: имя и контакты, адрес и точку модуль отдаёт только после того, как цена принята. Смета — `partyEstimate
  * ("EXECUTOR")` модуля: мастер видит цену, «Гарантия оплаты и клиента (6%)» и «Вы получите»; защиты сделки и суммы к
- * оплате покупателя здесь нет. Неодобренный мастер — экран статуса. Замер, залог и проект (флаг preContractFlows) не
- * переносятся: такая заявка сразу уводит в v1.
+ * оплате покупателя здесь нет. Неодобренный мастер — экран статуса. Заявка сценария до оферты (флаг preContractFlows):
+ * в форме — условия замера, вместо торга — шаг сценария (залог, замер, итоговая цена, проект, ожидание согласия покупателя,
+ * «Сделка не состоялась») и этапы заявки; флаг выключен — этих блоков нет.
  * Телефон — одна колонка, главное действие в доке последним; компьютер — `Split`: слева «Сейчас», торг и заявка, справа
  * деньги (или форма) и своё предложение.
  */
@@ -255,7 +257,11 @@ export default async function MasterRequestPage({ params }: Props) {
   const now = <NowNext now={view.now} {...(view.next ? { next: view.next } : {})} />;
   const secondary = <Secondary view={view} device={device} />;
   const money = view.money && <MasterMoney money={view.money} device={device} />;
-  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} />;
+  const terms = request.path !== TZ_PATH && request.pre ? { terms: request.defaults.measurementTerms, fee: request.defaults.measurementFee } : undefined;
+  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} {...(terms ? { terms } : {})} />;
+  const extras = view.pre && <PreExtras pre={view.pre} device={device} />;
+  const step = view.pre && <PreStep block={view.pre.block} device={device} />;
+  const flow = <PreFlow flow={view.flow} />;
 
   if (device === "desktop") {
     return (
@@ -269,13 +275,15 @@ export default async function MasterRequestPage({ params }: Props) {
                 <Actions view={view} device={device} />
                 {secondary}
               </Stack>
+              {extras}
+              {flow}
               <Request view={view} />
               <History view={view} />
             </Stack>
           }
           aside={
             <Stack gap="section">
-              {form || money}
+              {form || money || step}
               <Conditions view={view} />
             </Stack>
           }
@@ -292,10 +300,13 @@ export default async function MasterRequestPage({ params }: Props) {
         {secondary}
       </Stack>
       {money}
+      {extras}
+      {flow}
       <Conditions view={view} />
       <Request view={view} />
       <History view={view} />
       {form}
+      {step}
       <Actions view={view} device={device} />
     </Stack>
   );

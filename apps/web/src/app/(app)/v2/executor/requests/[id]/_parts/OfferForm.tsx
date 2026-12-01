@@ -1,18 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, Card, HiddenField, MoneyField, Money, Notice, Section, Stack, TextArea, TextField, toast } from "@/kit";
+import { ActionDock, Button, Card, HiddenField, MoneyField, Money, Notice, Section, Select, Stack, TextArea, TextField, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { useActionForm } from "../../../../../_shell/form";
 import { draftKey, useFormDraft } from "../../../../../_shell/form-draft";
 import { sendOfferAction } from "../actions";
 import { formMoney, liveMoney } from "./live-money";
 import { MasterMoney } from "./MasterMoney";
-import { COMMENT_MAX } from "./schema";
+import { COMMENT_MAX, MEASUREMENT_TERMS } from "./schema";
 import { kztToTiyn } from "@/modules/payments/client";
 
 const t = ru.app.masterOffer;
+const pc = ru.app.masterPreContract.offer;
+
+type Terms = (typeof MEASUREMENT_TERMS)[number];
+/** Условия замера по умолчанию — из профиля мастера (сценарии до оферты, флаг preContractFlows). */
+export type OfferTerms = { terms: Terms; fee: number | null };
 
 /** Форма одна на экране: кнопка в доке связана с ней атрибутом `form`. */
 const FORM_ID = "master-offer-form";
@@ -29,7 +35,9 @@ const EMPTY = { price: "", days: "", warranty: "12", comment: "" };
  * в состоянии «ждём ответа покупателя». Введённое (цена, срок, гарантия, комментарий) — черновик в sessionStorage по id
  * заявки: уход и возвращение его не стирают, после отправки он забывается.
  */
-export function OfferForm({ requestId, device }: { requestId: string; device: Device }) {
+export function OfferForm({ requestId, device, terms }: { requestId: string; device: Device; terms?: OfferTerms }) {
+  // Сценарий до оферты: условия замера и плата за выезд (как в форме v1); на пути ТЗ полей нет.
+  const [measure, setMeasure] = useState<{ terms: Terms; fee: string }>({ terms: terms?.terms ?? "FREE", fee: terms?.fee?.toString() ?? "" });
   const router = useRouter();
   const draft = useFormDraft(draftKey("offer", requestId), EMPTY);
   const { values } = draft;
@@ -44,7 +52,7 @@ export function OfferForm({ requestId, device }: { requestId: string; device: De
   const money = formMoney(price);
   const live = liveMoney(price);
   const shown = new Set(Object.keys(form.fieldErrors));
-  const general = form.error && !["price", "days", "warranty", "comment"].some((name) => shown.has(name));
+  const general = form.error && !["price", "days", "warranty", "comment", "terms", "fee"].some((name) => shown.has(name));
   return (
     <>
       <Section title={t.form.title}>
@@ -79,6 +87,28 @@ export function OfferForm({ requestId, device }: { requestId: string; device: De
                 onChange={(e) => draft.set({ warranty: e.target.value })}
                 error={form.fieldErrors.warranty}
               />
+              {terms && (
+                <>
+                  <Select label={pc.terms} name="terms" value={measure.terms} onChange={(e) => setMeasure({ ...measure, terms: e.target.value as Terms })} error={form.fieldErrors.terms}>
+                    {MEASUREMENT_TERMS.map((value) => (
+                      <option key={value} value={value}>
+                        {pc.termsOption[value]}
+                      </option>
+                    ))}
+                  </Select>
+                  {measure.terms === "FEE_IF_NO_DEAL" && (
+                    <TextField
+                      label={pc.fee}
+                      name="fee"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={measure.fee}
+                      onChange={(e) => setMeasure({ ...measure, fee: e.target.value })}
+                      error={form.fieldErrors.fee}
+                    />
+                  )}
+                </>
+              )}
               <TextArea label={t.form.comment} name="comment" value={values.comment} onChange={(e) => draft.set({ comment: e.target.value })} maxLength={COMMENT_MAX} error={form.fieldErrors.comment} />
               {general && (
                 <Notice tone="danger" live>

@@ -176,11 +176,14 @@ describe("заявка мастера: доступ", () => {
     expect(text(out)).toContain(t.gateBack);
   });
 
-  it("заявка порядка «до оферты» (замер, проект — флаг preContractFlows) — сразу в v1", async () => {
+  it("заявка порядка «до оферты» при выключенном флаге preContractFlows — экран v2 без доофертных блоков, в v1 не уводит", async () => {
     const { requestId } = await buyerRequest();
     await db.request.update({ where: { id: requestId }, data: { preContractFlow: "EXECUTOR_MEASURE" } });
     await master();
-    await expect(render(requestId)).rejects.toMatchObject({ digest: expect.stringContaining(`;/executor/requests/${requestId};`) });
+    const out = await render(requestId);
+    expect(out).not.toContain(ru.app.preContractFlow.title);
+    expect(out).not.toContain(ru.app.masterPreContract.offer.terms);
+    expect(primaries(out)).toEqual([t.form.submit]);
   });
 });
 

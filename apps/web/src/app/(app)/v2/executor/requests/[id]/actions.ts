@@ -1,8 +1,29 @@
 "use server";
 
+import type { z } from "zod";
 import { ru } from "@/i18n/ru";
 import { requireUser, type CurrentUser } from "@/modules/identity";
-import { acceptPrice, declineInvitation, getIncomingRequest, getNegotiation, listMyOffers, proposePrice, sendOffer, withdrawOffer, withdrawPrice } from "@/modules/requests";
+import {
+  acceptPrice,
+  completeMeasurement,
+  completeMeasurementSchema,
+  confirmDeposit,
+  declineInvitation,
+  depositRefSchema,
+  getIncomingRequest,
+  getNegotiation,
+  listMyOffers,
+  measurementNoDeal,
+  noDealSchema,
+  proposePrice,
+  scheduleMeasurement,
+  scheduleMeasurementSchema,
+  sendOffer,
+  submitProject,
+  submitProjectSchema,
+  withdrawOffer,
+  withdrawPrice,
+} from "@/modules/requests";
 import { kztToTiyn } from "@/modules/payments";
 import { action } from "@/platform/action";
 import { AppError, isAppError, type ErrorCode } from "@/platform/errors";
@@ -46,8 +67,8 @@ async function sameOffer(user: CurrentUser, input: SendInput): Promise<{ offerId
 }
 
 /**
- * «Отправить предложение»: цена (первое предложение торга), срок, гарантия, комментарий. Условия замера не передаются —
- * модуль берёт их из профиля (сценарии до оферты в v2 не переносятся). Двойное нажатие гасит форма; повтор с теми же
+ * «Отправить предложение»: цена (первое предложение торга), срок, гарантия, комментарий; в сценарии до оферты — условия
+ * замера из формы (без них модуль берёт профиль). Двойное нажатие гасит форма; повтор с теми же
  * условиями после того, как первое дошло (модуль отвечает CONFLICT «уже отправлено»), — тот же ответ, второго предложения
  * нет. Заявка закрылась или скрыта от мастера — NOT_FOUND; мастер не одобрен — FORBIDDEN.
  */
@@ -60,6 +81,8 @@ export const sendOfferAction = action("app.masterOffer.send", sendSchema, async 
       durationDays: input.days,
       warrantyMonths: input.warranty,
       comment: input.comment,
+      // Сценарий до оферты: условия замера из формы; на пути ТЗ их нет — модуль берёт профиль.
+      ...(input.terms ? { measurementTerms: input.terms, measurementFee: input.terms === "FEE_IF_NO_DEAL" ? (input.fee ?? null) : null } : {}),
     });
   } catch (e) {
     if (isAppError(e) && e.code === "CONFLICT") {
@@ -173,3 +196,55 @@ export const declineInvitationAction = action("app.masterOffer.declineInvitation
     );
   }
 });
+
+// ─── Сценарии до оферты (флаг preContractFlows) ──────────────────────────────
+// Те же схемы и функции модуля requests, что у действий v1 (`(legacy)/executor/requests/actions.ts`,
+// `_components/pre-contract/actions.ts`). Флаг, сценарий заявки, свой отклик и шаг проверяет модуль (переход по таблице,
+// условный UPDATE по статусу): повтор и двойное нажатие — отказ модуля, второго эффекта нет. Тексты отказов — экрана
+// мастера: в текстах модуля v1 «заказчик», «договор» и «исполнитель», мастеру их не показываем.
+
+const pc = ru.app.masterPreContract.errors;
+const V1_WORDS = ru.app.masterPreContract.v1Words;
+
+/** Отказ модуля → текст экрана мастера; ошибки у полей остаются у полей. */
+function stepFailure(e: unknown): unknown {
+  if (!isAppError(e)) return e;
+  if (e.code === "FORBIDDEN" && e.message === ru.requests.errors.notApproved) return new AppError(e.code, t.notApproved);
+  if (e.code === "CONFLICT" || e.code === "FORBIDDEN") return new AppError(e.code, pc.changed);
+  if (e.code === "NOT_FOUND") return new AppError(e.code, t.notFound);
+  if (V1_WORDS.test(e.message)) return new AppError(e.code, pc.failed, e.details);
+  return e;
+}
+
+/** Обёртка шага: роль мастера первой строкой, вызов модуля, отказ — текстом экрана. */
+function step<S extends z.ZodType, T>(name: string, schema: S, run: (user: CurrentUser, input: z.output<S>) => Promise<T>) {
+  return action(name, schema, async (input: z.output<S>) => {
+    const user = await requireUser("EXECUTOR");
+    try {
+      return await run(user, input);
+    } catch (e) {
+      throw stepFailure(e);
+    }
+  });
+}
+
+/** Залог за выезд получен (сценарий «Залог за замер»): покупатель отметил взнос — мастер подтверждает. */
+export const confirmDepositAction = step("app.masterPre.confirmDeposit", depositRefSchema, async (user, input) => {
+  await confirmDeposit(user, input);
+});
+
+/** Назначить замер: время выезда (в будущем — проверяет модуль). */
+export const scheduleMeasurementAction = step("app.masterPre.scheduleMeasurement", scheduleMeasurementSchema, (user, input) => scheduleMeasurement(user, input));
+
+/** Итоговая цена после замера и итог для покупателя. */
+export const completeMeasurementAction = step("app.masterPre.completeMeasurement", completeMeasurementSchema, async (user, input) => {
+  await completeMeasurement(user, input);
+});
+
+/** «Сделка не состоялась» после замера: заявка снова открыта другим мастерам; плата за выезд — только запись. */
+export const measurementNoDealAction = step("app.masterPre.noDeal", noDealSchema, async (user, input) => {
+  await measurementNoDeal(user, input);
+});
+
+/** Проект: материалы, расшифровка стоимости, срок и гарантия (итог — сумма строк, сверяет схема модуля). */
+export const submitProjectAction = step("app.masterPre.submitProject", submitProjectSchema, (user, input) => submitProject(user, input));

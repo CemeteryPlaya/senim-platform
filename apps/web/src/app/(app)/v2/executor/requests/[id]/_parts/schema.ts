@@ -41,14 +41,31 @@ export function parsePriceKzt(raw: string): number | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** «Отправить предложение»: цена, срок, гарантия, комментарий. Условий замера нет — путь ТЗ (сценарии до оферты не переносятся). */
-export const sendSchema = z.strictObject({
-  requestId: id,
-  price: priceKzt,
-  days: wholeNumber(DAYS.min, DAYS.max, t.days),
-  warranty: wholeNumber(WARRANTY.min, WARRANTY.max, t.warranty),
-  comment: z.string().trim().max(COMMENT_MAX, t.comment).default(""),
-});
+/** Условия замера в предложении (сценарии до оферты, флаг preContractFlows) — те же значения, что у модуля. */
+export const MEASUREMENT_TERMS = ["FREE", "INCLUDED", "FEE_IF_NO_DEAL"] as const;
+
+const fee = ru.app.masterPreContract.offer.feeRequired;
+
+/**
+ * «Отправить предложение»: цена, срок, гарантия, комментарий. На пути ТЗ условий замера нет; в сценарии до оферты форма
+ * добавляет условия замера (`terms`) и плату за выезд (`fee`, нужна при «плата, если сделка не состоится»). Без условий —
+ * модуль берёт их из профиля мастера.
+ */
+export const sendSchema = z
+  .strictObject({
+    requestId: id,
+    price: priceKzt,
+    days: wholeNumber(DAYS.min, DAYS.max, t.days),
+    warranty: wholeNumber(WARRANTY.min, WARRANTY.max, t.warranty),
+    comment: z.string().trim().max(COMMENT_MAX, t.comment).default(""),
+    terms: z.enum(MEASUREMENT_TERMS).optional(),
+    fee: z
+      .string()
+      .optional()
+      .transform((raw) => (raw === undefined || raw.trim() === "" ? undefined : raw))
+      .pipe(wholeNumber(1, MAX_PRICE_KZT, fee).optional()),
+  })
+  .refine((o) => o.terms !== "FEE_IF_NO_DEAL" || o.fee !== undefined, { message: fee, path: ["fee"] });
 
 /** «Предложить свою цену»: предложение и сумма в тенге. */
 export const proposeSchema = z.strictObject({ offerId: id, amount: priceKzt });

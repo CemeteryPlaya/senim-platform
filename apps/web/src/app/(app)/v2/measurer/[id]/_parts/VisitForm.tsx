@@ -76,31 +76,31 @@ export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: st
     <>
       <Section title={t.formTitle}>
         <Card>
-        <form id={FORM} ref={formRef} method="post" onSubmit={onSubmit} noValidate>
-          <Stack gap="section">
-            <Stack>
-              <LengthField label={t.width} name="widthCm" value={size.width} onChange={(width) => setSize({ ...size, width })} error={err.widthCm} />
-              <LengthField label={t.height} name="heightCm" value={size.height} onChange={(height) => setSize({ ...size, height })} error={err.heightCm} />
-              <LengthField label={t.depth} name="depthCm" value={size.depth} onChange={(depth) => setSize({ ...size, depth })} error={err.depthCm} />
+          <form id={FORM} ref={formRef} method="post" onSubmit={onSubmit} noValidate>
+            <Stack gap="section">
+              <Stack>
+                <LengthField label={t.width} name="widthCm" value={size.width} onChange={(width) => setSize({ ...size, width })} error={err.widthCm} />
+                <LengthField label={t.height} name="heightCm" value={size.height} onChange={(height) => setSize({ ...size, height })} error={err.heightCm} />
+                <LengthField label={t.depth} name="depthCm" value={size.depth} onChange={(depth) => setSize({ ...size, depth })} error={err.depthCm} />
+              </Stack>
+              <TextArea label={t.notes} name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} error={err.notes} />
+              <div className="flex flex-col gap-stack-group">
+                <p className="text-sub font-medium text-ink">{t.photos}</p>
+                <Uploader
+                  items={uploads.items}
+                  max={LIMITS.photos}
+                  accept={PHOTO_ACCEPT}
+                  capture="environment"
+                  label={t.photosAdd}
+                  onAdd={uploads.add}
+                  onRemove={uploads.remove}
+                  onRetry={uploads.retry}
+                  onReject={(_files, reason) => toast.error(reason === "type" ? t.rejectType : t.rejectLimit(LIMITS.photos))}
+                />
+                <SectionError>{err.photoFileIds}</SectionError>
+              </div>
             </Stack>
-            <TextArea label={t.notes} name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} error={err.notes} />
-            <div className="flex flex-col gap-stack-group">
-              <p className="text-sub font-medium text-ink">{t.photos}</p>
-              <Uploader
-                items={uploads.items}
-                max={LIMITS.photos}
-                accept={PHOTO_ACCEPT}
-                capture="environment"
-                label={t.photosAdd}
-                onAdd={uploads.add}
-                onRemove={uploads.remove}
-                onRetry={uploads.retry}
-                onReject={(_files, reason) => toast.error(reason === "type" ? t.rejectType : t.rejectLimit(LIMITS.photos))}
-              />
-              <SectionError>{err.photoFileIds}</SectionError>
-            </div>
-          </Stack>
-        </form>
+          </form>
         </Card>
       </Section>
       <ActionDock>

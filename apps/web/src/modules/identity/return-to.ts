@@ -1,4 +1,3 @@
-
 export const LOGIN_PATH = "/login";
 /** Экран второй ступени входа оператора (код из приложения-аутентификатора). */
 export const MFA_PATH = "/operator/mfa";

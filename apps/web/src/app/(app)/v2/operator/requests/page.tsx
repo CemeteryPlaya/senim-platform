@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { Button, Chips, DataTable, Notice, PageTitle, Stack, StatusChip, TextField, TextLink } from "@/kit";
+import { Button, Chips, DataTable, PageTitle, Stack, StatusChip, TextField } from "@/kit";
 import { listStaleRequests, staleRequestsSchema } from "@/modules/operator";
+import { listAwaitingSiteMeasurer, listRetryCandidates } from "@/modules/requests";
 import { isEnabled } from "@/platform/features";
 import { requireOperator } from "../../../_shell/auth";
-import { legacy, to } from "../../../_shell/paths";
+import { to } from "../../../_shell/paths";
 import { filterChips } from "../_parts/filters";
+import { OfferRetryQueue, SiteMeasurerQueue } from "./_parts/PreContractQueues";
 import { hoursOptions } from "./hours";
 import { requestNumberOf } from "./request-number";
 
@@ -22,8 +24,8 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * Заявки без откликов дольше N часов (по умолчанию сутки): открытые заявки, на которые никто не откликнулся или все отклики
  * отклонены. Фильтр — чипы в адресе (`?hours=`), работает без JavaScript; неверное значение — как по умолчанию. Таблица:
  * заявка, что сделать, режим, заказчик (телефон ссылкой), когда опубликована, сколько ждёт. Раздел из меню: «Назад» не
- * нужно; главной кнопки нет. Сценарии до оферты (замерщик площадки, повторный отклик; флаг `preContractFlows`) в v2 не
- * переносились (этап 6): при включённом флаге — плашка со ссылкой на прежнюю версию раздела.
+ * нужно; главной кнопки нет. Сценарии до оферты (флаг `preContractFlows`): под таблицей — заявки, ждущие замерщика
+ * (назначить), и мастера, которым можно разрешить повторное предложение; флаг выключен — этих разделов нет.
  *
  * Форма «Открыть заявку» (GET `?open=<номер>`, без JavaScript) ведёт на «Файлы заявки» `/v2/operator/requests/<номер>`
  * (дизайн-проект: скрыть или вернуть файл); не номер — ошибка у поля, номера нет — 404 той страницы.
@@ -37,7 +39,12 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
   const raw = params.hours;
   const parsed = staleRequestsSchema.safeParse({ hours: typeof raw === "string" ? raw : undefined });
   const { hours } = parsed.success ? parsed.data : { hours: 24 };
-  const rows = await listStaleRequests(user, { hours });
+  const preContract = isEnabled("preContractFlows");
+  const [rows, site, retries] = await Promise.all([
+    listStaleRequests(user, { hours }),
+    preContract ? listAwaitingSiteMeasurer(user) : Promise.resolve(null),
+    preContract ? listRetryCandidates(user) : Promise.resolve(null),
+  ]);
   const c = t.columns;
 
   return (
@@ -91,12 +98,8 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
           { key: "declined", header: c.declined, numeric: true, cell: (r) => r.declinedOffers },
         ]}
       />
-      {isEnabled("preContractFlows") && (
-        <Notice tone="warn" title={t.preContract.title}>
-          <p>{t.preContract.body}</p>
-          <TextLink href={legacy(to("/operator/requests"))}>{t.preContract.link}</TextLink>
-        </Notice>
-      )}
+      {site && <SiteMeasurerQueue queue={site} />}
+      {retries && <OfferRetryQueue rows={retries} />}
     </Stack>
   );
 }
