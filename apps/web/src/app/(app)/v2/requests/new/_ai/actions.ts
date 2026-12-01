@@ -31,8 +31,9 @@ const assistStep = stepInputSchema.refine((step) => (ASSIST_SCREENS as readonly 
 const applySchema = z.strictObject({ requestId: z.string().min(1).max(64), steps: z.array(assistStep).min(1).max(ASSIST_SCREENS.length) });
 
 /**
- * «Перенести в заявку»: подтверждённые поля — шагами модуля requests (`saveDraftStep`, как v1 по одному шагу), по порядку.
- * Повтор с теми же полями сохраняет те же значения — эффект один. Отказ модуля — словами v2.
+ * «Перенести в заявку»: подтверждённые поля — шагами модуля requests (`saveDraftStep`), по одному и по порядку, как в v1:
+ * каждый шаг — своя запись, общей транзакции нет. Сбой посреди переноса оставляет сохранёнными уже прошедшие шаги; повтор
+ * сохраняет те же значения. Отказ модуля — словами v2.
  */
 export const applyAssistAction = action("app.requests.ai.apply", applySchema, async ({ requestId, steps }) => {
   const user = await requireUser("CLIENT");

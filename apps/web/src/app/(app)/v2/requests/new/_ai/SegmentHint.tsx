@@ -10,7 +10,7 @@ const t = ru.app.requests.wizard.ai.segment;
 export type SegmentHintView = { segment: Segment; reasons: readonly string[] };
 
 /**
- * Подсказка уровня на шаге «Уровень» (флаг `ai`, как `SegmentHint` v1): какой уровень подходит по указанным материалам и
+ * Подсказка уровня на шаге «Уровень» (как `SegmentHint` v1, без флага: не ИИ, а правила вертикали): какой уровень подходит по указанным материалам и
  * размерам; «Почему?» — причины по нажатию (шторка на телефоне, поповер на компьютере). Считается правилами вертикали.
  */
 export function SegmentHint({ hint, device }: { hint: SegmentHintView; device: Device }) {

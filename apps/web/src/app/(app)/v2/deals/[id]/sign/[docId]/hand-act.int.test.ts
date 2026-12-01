@@ -84,5 +84,9 @@ describe("подпись акта мастером от руки", () => {
     expect(after).toContain(t.ecp.section);
     expect(after).toContain(t.steps.ecpSecond);
     expect(after).not.toContain(t.hand.section);
+    // Подпись от руки поставлена — карточка говорит только об ЭЦП.
+    const card2 = plain(await card(f.dealId));
+    expect(card2).toContain(now.body);
+    expect(card2).not.toContain(now.bodyHand);
   });
 });

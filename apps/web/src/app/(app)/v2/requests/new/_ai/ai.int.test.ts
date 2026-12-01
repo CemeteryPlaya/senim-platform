@@ -69,13 +69,12 @@ beforeEach(async () => {
 });
 
 describe("флаг ai выключен", () => {
-  it("на шагах нет «Опишите своими словами», подсказки уровня и иллюстрации; действия отказывают без записи", async () => {
+  it("на шагах нет «Опишите своими словами» и иллюстрации; действия отказывают без записи", async () => {
     const draft = await makeDraft(h.user!);
     await makeRoomPhoto(h.user!, draft);
     for (const device of ["mobile", "desktop"] as const) {
       h.device = device;
       expect(await page({ draft, step: "start" })).not.toContain(a.describe.title);
-      expect(await page({ draft, step: "segment" })).not.toContain(a.segment.title);
       const room = await page({ draft, step: "room" });
       expect(room).toContain(w.room.title);
       expect(room).not.toContain(a.visual.title);
@@ -87,6 +86,21 @@ describe("флаг ai выключен", () => {
     const photo = await db.storedFile.findFirstOrThrow({ where: { requestId: draft } });
     expect(await run(requestVisualizationAction({ requestId: draft, sourceFileId: photo.id, prompt: "" }))).toMatchObject({ ok: false, code: "UNAVAILABLE" });
     expect(await db.visualization.count({ where: { requestId: draft } })).toBe(0);
+  });
+});
+
+describe("подсказка уровня — без флага (правила вертикали, как SegmentHint v1)", () => {
+  it("при выключенном ai видна на шаге «Уровень» по материалам черновика; одна главная; без материалов подсказки нет", async () => {
+    const draft = await makeDraft(h.user!);
+    for (const device of ["mobile", "desktop"] as const) {
+      h.device = device;
+      const html = await page({ draft, step: "segment" });
+      expect(html).toContain(a.segment.title);
+      expect(html).toContain(a.segment.why);
+      expect(primaries(html)).toBe(1);
+    }
+    await db.request.update({ where: { id: draft }, data: { details: {} } });
+    expect(await page({ draft, step: "segment" })).not.toContain(a.segment.title);
   });
 });
 

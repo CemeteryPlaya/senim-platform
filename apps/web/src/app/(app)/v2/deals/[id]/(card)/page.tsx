@@ -177,10 +177,13 @@ type CardInput = {
   device: Device;
 };
 
-/** Действующий акт требует от мастера подпись от руки (флаг executorHandSignsAct — требования из модуля documents). */
+/**
+ * Мастеру ещё нужно подписать действующий акт от руки (флаг executorHandSignsAct — требования из модуля documents): подпись
+ * требуется и её ещё нет. После подписи от руки остаётся ЭЦП — карточка говорит только о ней.
+ */
 function actNeedsHand(documents: CardInput["documents"], actId: string | null): boolean {
-  const act = documents.find((d) => d.id === actId);
-  return act?.parties.find((p) => p.party === "EXECUTOR")?.required.hand ?? false;
+  const mine = documents.find((d) => d.id === actId)?.parties.find((p) => p.party === "EXECUTOR");
+  return mine ? mine.required.hand && mine.hand === null : false;
 }
 
 /** Вид карточки по стороне: таблица «что сейчас», блок денег, другая сторона, ход работ и история — свои у каждой стороны. */

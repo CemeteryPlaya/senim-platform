@@ -63,8 +63,9 @@ function segmentHint(details: Parameters<typeof segmentInputOf>[0]): SegmentHint
  * `like=<работа>` («Хочу похожее») или `executor=<номер>` (профиль мастера) — чужой, несуществующий или свой — 404.
  * Отправленная заявка — на свою карточку. Флаг preContractFlows со сценарием «Онлайн-замер» (путь новой заявки —
  * `newRequestPath` модуля, как в v1): на первом шаге — «как замерить» и обязательные размеры, на шаге фото — обязательное
- * фото стены с рулеткой. Флаг `ai` (как в v1, у черновика): «Опишите своими словами» на первом шаге, подсказка уровня по
- * материалам на шаге «Уровень», иллюстрация на фото помещения на шаге фото (есть сохранённые фото). Флаг
+ * фото стены с рулеткой. Флаг `ai` (как в v1, у черновика): «Опишите своими словами» на первом шаге, иллюстрация на фото
+ * помещения на шаге фото (есть сохранённые фото). Подсказка уровня по материалам на шаге «Уровень» — без флага, как в v1:
+ * её считают правила вертикали, а не ИИ. Флаг
  * `materialsCalculator`: строка о примерной цене в размерах и материалах; вилку по материалам отдаёт `segmentPriceHints`.
  */
 export default async function NewRequestPage({ searchParams }: Props) {
@@ -138,7 +139,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
           initial={draft.segment ?? draft.segmentSuggested ?? draft.target?.segment ?? direct?.segment ?? null}
           options={segmentOptions(prices)}
           priceNote={segmentPriceNote(prices)}
-          hint={ai ? segmentHint(draft.details) : null}
+          hint={segmentHint(draft.details)}
         />
       );
     }

@@ -6,7 +6,7 @@ import { freshPhone, loginV2, open, passOnboarding } from "./support";
 
 /**
  * Возможности Фазы 2 за флагами, выключенными по умолчанию (ADR-009; аналог e2e/13-flags-off.spec.ts для v2, спека
- * 2026-11-30, 5.7): `preContractFlows`, `inspiration`, `materialsCalculator`, `ai`. Экранов нет («Страница не найдена»,
+ * 2026-11-30, 5.7): `preContractFlows`, `inspiration`, `materialsCalculator`, `ai`, `publicShowcase` (API витрины). Экранов нет («Страница не найдена»,
  * 404) — и гостю, и вошедшему; пунктов меню нет; мастер заявки — без помощника ИИ, калькулятора и онлайн-замера.
  * Флаги, включённые по умолчанию (`reviews`, `dealPortfolio`), здесь не проверяются. Данные не меняются, кроме черновика
  * заявки нового покупателя.
@@ -43,6 +43,11 @@ test("гость: экраны за выключенными флагами — 
   await expectNoLinks(page);
 });
 
+test("публичная витрина сделки (publicShowcase) выключена: API отвечает 404", async ({ page }) => {
+  const res = await page.request.get("/api/public/deals/any-public-id");
+  expect(res.status()).toBe(404);
+});
+
 test("покупатель: 404, в меню и профиле нет «Вдохновения»; мастер заявки — без ИИ, калькулятора и онлайн-замера", async ({ page }) => {
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
@@ -61,9 +66,8 @@ test("покупатель: 404, в меню и профиле нет «Вдох
   await button(page, w.next).click();
   await page.waitForURL(/step=segment/);
 
-  // Шаг «Уровень»: ни подсказки уровня (ИИ), ни вилки по материалам.
+  // Шаг «Уровень»: нет вилки по материалам (подсказка уровня — правила вертикали, она без флага, как в v1).
   await expect(page.getByRole("heading", { level: 1, name: w.segment.title })).toBeVisible();
-  await expect(page.getByText(w.ai.segment.title)).toHaveCount(0);
   await expect(page.getByText(/Примерно по материалам/)).toHaveCount(0);
 
   // Шаг 1 с черновиком: помощника «Опишите своими словами» нет; в размерах и материалах нет строки калькулятора и «как замерить».

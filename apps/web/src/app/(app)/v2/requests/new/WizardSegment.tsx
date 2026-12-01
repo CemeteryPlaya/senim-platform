@@ -20,7 +20,7 @@ type Props = {
   options: { value: Segment; label: string; description: string }[];
   /** Откуда вилки цен (по скольким предложениям, по материалам) или `null`. */
   priceNote: string | null;
-  /** Подсказка уровня по материалам и размерам (флаг `ai`) или `null`. */
+  /** Подсказка уровня по материалам и размерам (правила вертикали, без флага) или `null`. */
   hint?: SegmentHintView | null;
 };
 
