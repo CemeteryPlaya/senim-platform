@@ -168,7 +168,6 @@ export const masterPortfolio = {
       notCompleted: "Работу из сделки можно добавить, когда сделка завершена",
       photos: "Выберите хотя бы одно фото",
       photosNotFromDeal: "Выберите фото сдачи работы этой сделки",
-      place: "Укажите город — без улицы, дома и квартиры",
       placeLength: (min: number, max: number) => `Место — от ${min} до ${max} символов`,
     },
   },

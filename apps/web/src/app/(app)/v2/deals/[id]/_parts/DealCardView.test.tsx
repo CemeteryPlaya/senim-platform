@@ -109,7 +109,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
 
   it("завершённая сделка мастера: «Добавить в портфолио» — единственное главное действие; при действии «Сейчас» — ссылкой", () => {
     const pf = ru.app.masterDeal.card.portfolio;
-    const portfolio = { body: pf.body, consent: pf.waitingConsent, add: { label: pf.add, href: "/v2/executor/portfolio/from-deal/d1" }, open: null, note: null };
+    const portfolio = { title: pf.section, body: pf.body, consent: pf.waitingConsent, add: { label: pf.add, href: "/v2/executor/portfolio/from-deal/d1" }, open: null, note: null };
     const done = view({ side: "EXECUTOR", portfolio }, held, { side: "EXECUTOR", next: { action: "done", mine: false } });
     const out = html(<DealCardView view={done} device={device} />);
     expect(out).toContain(`>${pf.section}<`);

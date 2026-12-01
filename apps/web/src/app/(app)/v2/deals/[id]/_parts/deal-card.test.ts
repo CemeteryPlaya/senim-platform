@@ -14,6 +14,7 @@ import {
   masterMoneyView,
   moneyView,
   nowView,
+  buyerPortfolioStep,
   orderRows,
   portfolioStep,
   reportsView,
@@ -834,6 +835,7 @@ describe("portfolioStep: «Фото в портфолио» мастера за�
 
   it("есть фото сдачи, работы нет — «Добавить в портфолио» на экран v2; разрешения ещё нет", () => {
     expect(portfolioStep("d 1", { viewer: "EXECUTOR", consent: false, itemId: null, photos: 2 })).toEqual({
+      title: p.section,
       body: p.body,
       consent: p.waitingConsent,
       add: { label: p.add, href: "/v2/executor/portfolio/from-deal/d%201" },
@@ -844,6 +846,7 @@ describe("portfolioStep: «Фото в портфолио» мастера за�
 
   it("работа уже есть — «Открыть работу», без действия добавить; разрешение дано", () => {
     expect(portfolioStep("d1", { viewer: "EXECUTOR", consent: true, itemId: "w1", photos: 2 })).toEqual({
+      title: p.section,
       body: p.added,
       consent: p.consentOk,
       add: null,
@@ -854,5 +857,26 @@ describe("portfolioStep: «Фото в портфолио» мастера за�
 
   it("фото сдачи нет — объяснение, действия нет", () => {
     expect(portfolioStep("d1", { viewer: "EXECUTOR", consent: false, itemId: null, photos: 0 })).toMatchObject({ add: null, open: null, note: p.noPhotos });
+  });
+});
+
+describe("buyerPortfolioStep: вход покупателя на выбор показа (флаг dealPortfolio)", () => {
+  const b = ru.app.deal.showcase.portfolio;
+
+  it("выбора ещё нет — «Выбрать, что показать» на экран выбора показа", () => {
+    expect(buyerPortfolioStep("d1", { changeable: true, answered: false })).toEqual({
+      title: b.section,
+      body: b.body,
+      consent: null,
+      add: { label: b.action, href: "/v2/deals/d1/showcase" },
+      open: null,
+      note: null,
+    });
+  });
+
+  it("выбор есть, менять нельзя или выбор не прочитан — блока нет", () => {
+    expect(buyerPortfolioStep("d1", { changeable: true, answered: true })).toBeNull();
+    expect(buyerPortfolioStep("d1", { changeable: false, answered: false })).toBeNull();
+    expect(buyerPortfolioStep("d1", null)).toBeNull();
   });
 });

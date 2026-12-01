@@ -230,7 +230,9 @@ describe("карточка сделки покупателя: «что сейч�
     // Завершена без шага: карточки «Сейчас» нет — о ней говорят плашка и сумма.
     expect(h2s(done)).not.toContain(now.done.title);
     expect(plain(done)).toContain(t.status.done);
-    expect(primaries(done)).toEqual([]);
+    // Своего шага нет; при флаге dealPortfolio (включён по умолчанию) главное — вход на выбор показа, пока выбора нет.
+    const ask = { href: `/v2/deals/${f.dealId}/showcase`, label: t.showcase.portfolio.action };
+    expect(primaries(done)).toEqual([ask]);
     expect(plain(done)).toContain(t.card.money.completed.done);
     process.env.FEATURE_REVIEWS = "true";
     resetEnvCache();
@@ -239,7 +241,7 @@ describe("карточка сделки покупателя: «что сейч�
     // Отзыв оставлен: кнопки нет, на карточке — «Ваш отзыв» с оценкой и текстом.
     await leaveReview(client, { dealId: f.dealId, rating: 5, text: "Всё сделали в срок" });
     const reviewed = await card(f.dealId);
-    expect(primaries(reviewed)).toEqual([]);
+    expect(primaries(reviewed)).toEqual([ask]);
     expect(plain(reviewed)).toContain(t.card.review.section);
     expect(plain(reviewed)).toContain(t.card.review.ratingValue(5));
     expect(plain(reviewed)).toContain("Всё сделали в срок");

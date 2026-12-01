@@ -14,7 +14,13 @@ import { freshBrowser, setEnv } from "../../../../../../../test/factories/identi
 import { signInAs } from "../../../../../../../test/factories/session";
 import { fromDealSchema, PLACE_MIN } from "../_parts/work-schema";
 
-const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
+const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop", panel: vi.fn() }));
+// Чтение блока карточки — настоящее, но со счётчиком вызовов: при выключенном флаге карточка его не вызывает.
+vi.mock("@/modules/companies", async (original) => {
+  const real = await original<typeof import("@/modules/companies")>();
+  h.panel.mockImplementation(real.getDealPortfolioPanel);
+  return { ...real, getDealPortfolioPanel: h.panel };
+});
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 vi.mock("next/headers", async () => (await import("../../../../../../../test/factories/identity")).nextHeadersMock);
 vi.mock("next/navigation", async (original) => ({
@@ -27,6 +33,7 @@ const { default: EditWorkPage } = await import("../[id]/page");
 const { default: PortfolioPage } = await import("../page");
 const { default: DealPage } = await import("../../../deals/[id]/(card)/page");
 const { createWorkFromDealAction } = await import("../actions");
+const { saveShowcaseAction } = await import("../../../deals/[id]/showcase/actions");
 
 // «Работа из сделки в портфолио» (флаг dealPortfolio) на новых компонентах. Флаг выключен — шага на карточке сделки нет,
 // экран — «Страница не найдена», действие отказывает; включён — шаг мастеру завершённой сделки, экран открывает черновик
@@ -34,12 +41,14 @@ const { createWorkFromDealAction } = await import("../actions");
 
 const f = ru.app.masterPortfolio.fromDeal;
 const p = ru.app.masterDeal.card.portfolio;
+const b = ru.app.deal.showcase.portfolio;
 const flag = (on: boolean) => setEnv({ FEATURE_DEAL_PORTFOLIO: on ? "true" : "false" });
 
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
   setEnv({ SMS_PROVIDER: "mock", FEATURE_REVIEWS: "false" });
   h.device = "mobile";
+  h.panel.mockClear();
   flag(true);
 });
 
@@ -114,12 +123,22 @@ describe("предел места v2 равен пределу модуля", ()
 describe("флаг dealPortfolio выключен: работы из сделки нет", () => {
   beforeEach(() => flag(false));
 
-  it("карточка завершённой сделки мастера — без «Фото в портфолио» и без ссылки на экран", async () => {
+  it("карточка завершённой сделки мастера — без «Фото в портфолио» и без ссылки на экран; блок модуля не читается", async () => {
     const d = await paidOutDeal();
     const out = await card(d.dealId);
     expect(plain(out)).not.toContain(p.section);
     expect(out).not.toContain("/v2/executor/portfolio/from-deal/");
     expect(primaries(out)).toEqual([]);
+    expect(h.panel).not.toHaveBeenCalled();
+  });
+
+  it("покупатель без выбора показа — входа «Фото в портфолио мастера» нет; выбор фото мастера не уведомляет", async () => {
+    const d = await paidOutDeal();
+    await signedIn(d.client);
+    const out = await card(d.dealId);
+    expect(plain(out)).not.toContain(b.section);
+    expect(await run(saveShowcaseAction({ dealId: d.dealId, photos: true, price: false, address: "NONE", signature: "INITIAL" }))).toMatchObject({ ok: true });
+    expect(await db.notification.count({ where: { userId: d.executor.id, kind: "portfolio.consent_given" } })).toBe(0);
   });
 
   it("экран — «Страница не найдена», и гостю; действие отказывает, работы не появляется; подсказки в портфолио нет", async () => {
@@ -144,6 +163,7 @@ describe("флаг dealPortfolio включён: карточка сделки �
       expect(primaries(out)).toEqual([{ href: `/v2/executor/portfolio/from-deal/${d.dealId}`, label: p.add }]);
       expect(plain(out)).not.toMatch(NOT_MASTER);
     }
+    expect(h.panel).toHaveBeenCalled();
   });
 
   it("работа уже добавлена — «Открыть работу» ссылкой, главного действия нет; покупатель разрешил — так и сказано", async () => {
@@ -170,12 +190,56 @@ describe("флаг dealPortfolio включён: карточка сделки �
     expect(out).not.toContain("/v2/executor/portfolio/from-deal/");
   });
 
-  it("покупателю завершённой сделки блока нет", async () => {
+  it("покупателю завершённой сделки блока мастера нет", async () => {
     const d = await paidOutDeal();
     await signedIn(d.client);
     const out = await card(d.dealId);
-    expect(plain(out)).not.toContain(p.section);
+    expect(plain(out)).not.toContain(p.waitingConsent);
+    expect(plain(out)).not.toContain(p.add);
     expect(out).not.toContain("/v2/executor/portfolio/from-deal/");
+  });
+});
+
+describe("флаг dealPortfolio включён: разрешение покупателя", () => {
+  it("отзывы выключены, выбора нет — «Выбрать, что показать» на экран выбора показа (главное действие); выбор отвечен — входа нет", async () => {
+    const d = await paidOutDeal();
+    await signedIn(d.client);
+    for (const device of ["mobile", "desktop"] as const) {
+      h.device = device;
+      const out = await card(d.dealId);
+      expect(plain(out)).toContain(b.section);
+      expect(primaries(out)).toEqual([{ href: `/v2/deals/${d.dealId}/showcase`, label: b.action }]);
+    }
+    expect(await run(saveShowcaseAction({ dealId: d.dealId, photos: false, price: false, address: "NONE", signature: "INITIAL" }))).toMatchObject({ ok: true });
+    const out = await card(d.dealId);
+    expect(plain(out)).not.toContain(b.section);
+    expect(primaries(out)).toEqual([]);
+    expect(plain(out)).toContain(ru.app.deal.showcase.lineLabel);
+  });
+
+  it("отзывы включены: главное — «Оставить отзыв», вход на выбор показа — ссылкой", async () => {
+    setEnv({ FEATURE_REVIEWS: "true" });
+    const d = await paidOutDeal();
+    await signedIn(d.client);
+    const out = await card(d.dealId);
+    expect(primaries(out)).toEqual([{ href: `/v2/deals/${d.dealId}/review`, label: ru.app.deal.card.now.review.action }]);
+    expect(plain(out)).toContain(b.section);
+    expect(out).toContain(`href="/v2/deals/${d.dealId}/showcase"`);
+  });
+
+  it("«фото: да» на экране выбора — мастер уведомлён (как ConsentForm v1), повтор — без второго; «нет» — уведомление об отзыве", async () => {
+    const d = await paidOutDeal();
+    await signedIn(d.client);
+    const yes = { dealId: d.dealId, photos: true, price: false, address: "NONE", signature: "INITIAL" } as const;
+    expect(await run(saveShowcaseAction(yes))).toMatchObject({ ok: true });
+    expect(await run(saveShowcaseAction(yes))).toMatchObject({ ok: true });
+    const given = await db.notification.findMany({ where: { userId: d.executor.id, kind: "portfolio.consent_given" } });
+    expect(given).toHaveLength(1);
+    expect(given[0]?.link).toBe(`/deals/${d.dealId}`);
+    expect(await db.dealShowcase.findUniqueOrThrow({ where: { dealId: d.dealId } })).toMatchObject({ photos: true, price: false, address: "NONE" });
+    expect(await run(saveShowcaseAction({ ...yes, photos: false }))).toMatchObject({ ok: true });
+    expect(await db.notification.count({ where: { userId: d.executor.id, kind: "portfolio.consent_revoked" } })).toBe(1);
+    expect((await db.dealShowcase.findUniqueOrThrow({ where: { dealId: d.dealId } })).photos).toBe(false);
   });
 });
 

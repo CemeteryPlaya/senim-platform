@@ -92,7 +92,10 @@ export type CardView = {
   actions: { cancelText: string | null; disputeHref: string | null };
   /** Этапы заявки сценария до оферты (флаг preContractFlows, только пока оферта не исполняется); нет — блока нет. */
   flow?: FlowView | null;
-  /** Мастеру завершённой сделки — «Фото в портфолио» (флаг dealPortfolio, `portfolioStep`); иначе блока нет. */
+  /**
+   * Завершённая выплатой сделка при флаге dealPortfolio: мастеру — «Фото в портфолио» (`portfolioStep`), покупателю без
+   * выбора показа — вход на выбор (`buyerPortfolioStep`); иначе блока нет.
+   */
   portfolio?: PortfolioStepView | null;
 };
 
@@ -434,17 +437,18 @@ function ShowcaseRow({ showcase }: { showcase: NonNullable<CardView["showcase"]>
 }
 
 /**
- * «Фото в портфолио» мастера завершённой сделки (блок v1 `DealPortfolioPanel`): пояснение, разрешил ли покупатель показ, и
- * «Добавить в портфолио» — главное действие экрана (у завершённой сделки другого нет): на компьютере внутри карточки, на
- * телефоне — в доке в конце экрана (`action` сюда не передаётся). Работа уже есть — ссылка «Открыть работу».
+ * «Фото в портфолио» завершённой сделки (блок v1 `DealPortfolioPanel`). Мастеру: пояснение, разрешил ли покупатель показ, и
+ * «Добавить в портфолио»; работа уже есть — ссылка «Открыть работу». Покупателю без выбора показа: пояснение и «Выбрать,
+ * что показать». Действие — главное действие экрана, только когда у «Сейчас» своего нет: на компьютере внутри карточки, на
+ * телефоне — в доке в конце экрана (`action` сюда не передаётся); иначе — ссылкой в блоке.
  */
 function Portfolio({ step, action }: { step: PortfolioStepView; action: ReactNode }) {
   return (
-    <Section title={tm.portfolio.section}>
+    <Section title={step.title}>
       <Card>
         <Stack gap="tight">
           {step.body && <p className="text-body text-ink">{step.body}</p>}
-          <p className="text-sub text-muted">{step.consent}</p>
+          {step.consent && <p className="text-sub text-muted">{step.consent}</p>}
           {step.note && <p className="text-sub text-muted">{step.note}</p>}
           {step.open && <TextLink href={step.open.href}>{step.open.label}</TextLink>}
           {action && <div className="pt-2">{action}</div>}

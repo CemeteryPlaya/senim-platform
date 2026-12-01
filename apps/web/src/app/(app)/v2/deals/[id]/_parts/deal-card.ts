@@ -796,13 +796,17 @@ export function showcaseLine(dealId: string, view: { photos: boolean; price: boo
 
 // ─── «Фото в портфолио» (флаг dealPortfolio) ─────────────────────────────────────────────────────────────────────────
 
-/** Блок «Фото в портфолио» завершённой сделки мастера (блок v1 `DealPortfolioPanel`). */
+/** Блок «Фото в портфолио» завершённой сделки (блок v1 `DealPortfolioPanel`): мастеру — работа, покупателю — разрешение. */
 export type PortfolioStepView = {
-  /** Пояснение — пока работы из сделки нет. */
+  title: string;
+  /** Пояснение — пока работы из сделки нет (мастеру) или выбора нет (покупателю). */
   body: string | null;
-  /** Разрешил ли покупатель показ фото. */
-  consent: string;
-  /** «Добавить в портфолио» — есть фото сдачи, работы ещё нет; иначе `null`. */
+  /** Мастеру: разрешил ли покупатель показ фото; покупателю — `null`. */
+  consent: string | null;
+  /**
+   * Действие блока: мастеру «Добавить в портфолио» (есть фото сдачи, работы ещё нет), покупателю «Выбрать, что показать»;
+   * иначе `null`. Главное действие экрана, только когда у «Сейчас» своего нет.
+   */
   add: { label: string; href: string } | null;
   /** «Открыть работу» — работа из сделки уже в портфолио; иначе `null`. */
   open: { label: string; href: string } | null;
@@ -818,10 +822,23 @@ export type PortfolioStepView = {
 export function portfolioStep(dealId: string, panel: DealPortfolioPanel | null): PortfolioStepView | null {
   if (panel === null || panel.viewer !== "EXECUTOR") return null;
   const p = tmd.card.portfolio;
+  const title = p.section;
   const consent = panel.consent ? p.consentOk : p.waitingConsent;
   if (panel.itemId !== null) {
-    return { body: p.added, consent, add: null, open: { label: p.open, href: to(`/executor/portfolio/${encodeURIComponent(panel.itemId)}`) }, note: null };
+    return { title, body: p.added, consent, add: null, open: { label: p.open, href: to(`/executor/portfolio/${encodeURIComponent(panel.itemId)}`) }, note: null };
   }
-  if (panel.photos === 0) return { body: p.body, consent, add: null, open: null, note: p.noPhotos };
-  return { body: p.body, consent, add: { label: p.add, href: to(`/executor/portfolio/from-deal/${encodeURIComponent(dealId)}`) }, open: null, note: null };
+  if (panel.photos === 0) return { title, body: p.body, consent, add: null, open: null, note: p.noPhotos };
+  return { title, body: p.body, consent, add: { label: p.add, href: to(`/executor/portfolio/from-deal/${encodeURIComponent(dealId)}`) }, open: null, note: null };
+}
+
+/**
+ * Покупателю завершённой выплатой сделки, пока он не выбирал, что видно в профиле мастера (флаг dealPortfolio; блок
+ * покупателя v1): вход на экран выбора показа — там «фото: да» и есть разрешение мастеру. Без флага вход — с экрана отзыва;
+ * при выключенных отзывах у покупателя иначе не было бы входа, а мастер ждёт разрешения. Выбор есть — строка «Показ в
+ * профиле мастера: …» с «Изменить» (`showcaseLine`), блока нет.
+ */
+export function buyerPortfolioStep(dealId: string, showcase: { changeable: boolean; answered: boolean } | null): PortfolioStepView | null {
+  if (showcase === null || !showcase.changeable || showcase.answered) return null;
+  const p = ru.app.deal.showcase.portfolio;
+  return { title: p.section, body: p.body, consent: null, add: { label: p.action, href: dealHrefs(dealId).showcase }, open: null, note: null };
 }

@@ -28,6 +28,7 @@ import {
   nowView,
   orderRows,
   reportsView,
+  buyerPortfolioStep,
   portfolioStep,
   reviewRows,
   showcaseLine,
@@ -140,7 +141,10 @@ export default async function DealPage({ params, searchParams }: Props) {
     getDevice(),
   ]);
   const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
-  return <DealCardView view={{ ...view, flow: flowView(flow), portfolio: portfolioStep(deal.id, portfolio) }} device={device} />;
+  // «Фото в портфолио»: мастеру — по ответу модуля (`portfolioOf`), покупателю — пока он не выбирал, что показать.
+  const buyerAsk = side === "CLIENT" && isEnabled("dealPortfolio") && deal.status === "SPLIT_PAYOUT" ? buyerPortfolioStep(deal.id, showcase) : null;
+  const step = side === "EXECUTOR" ? portfolioStep(deal.id, portfolio) : buyerAsk;
+  return <DealCardView view={{ ...view, flow: flowView(flow), portfolio: step }} device={device} />;
 }
 
 /**
