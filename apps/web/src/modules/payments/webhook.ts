@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { notify } from "@/modules/notifications";
 import { lockDealRow, transaction } from "@/platform/db";
 import { logger } from "@/platform/logger";
-import { formatTiyn } from "@/ui/format";
+import { formatTiyn } from "@/features/format/format";
 import { outcomeOf, settleFromProvider, type SettledHook } from "./execute";
 import type { PaymentProviderName, WebhookResponse, WebhookResult } from "./provider";
 import { providerFor, providerKindOf } from "./providers";

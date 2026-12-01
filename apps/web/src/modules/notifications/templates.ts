@@ -1,6 +1,6 @@
 import type { Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { formatDateTime, formatMoney } from "@/ui/format";
+import { formatDateTime, formatMoney } from "@/features/format/format";
 
 /**
  * Шаблоны уведомлений: ключ → заголовок, текст, ссылка; sms — дублировать ли SMS (важные события).

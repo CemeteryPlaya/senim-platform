@@ -6,7 +6,7 @@ import { revealParties, type CurrentUser, type RevealActor, type RevealPurposeNa
 import { db, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
-import { TIME_ZONE } from "@/ui/format";
+import { TIME_ZONE } from "@/features/format/format";
 import { documentNumber } from "./templates/common";
 import { subjectDetails } from "./templates/subject";
 import type { AcceptanceActData, ContractData, ExecutorParty, MoneyStatementData, PdfImage, ReleaseReceiptData } from "./templates/types";

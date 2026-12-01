@@ -6,7 +6,7 @@ import { consentDocument, consentTextSha256, seedIdentityBankConsents, type Curr
 import { confirmManualOperation, kztToTiyn } from "@/modules/payments";
 import { acceptPrice } from "@/modules/requests";
 import { db } from "@/platform/db";
-import { formatTiyn } from "@/ui/format";
+import { formatTiyn } from "@/features/format/format";
 import { DEALS, REVIEWS, type ClientKey, type DealPlan, type DealStep, type ExecutorKey } from "./data";
 import { seedFile, type SeedFileKey } from "./portfolio-files";
 import type { SeedReview, SeedWindow } from "./retime";

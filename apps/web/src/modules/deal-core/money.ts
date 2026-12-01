@@ -13,7 +13,7 @@ import {
 } from "@/modules/payments";
 import type { Tx } from "@/platform/db";
 import { logger } from "@/platform/logger";
-import { formatTiyn } from "@/ui/format";
+import { formatTiyn } from "@/features/format/format";
 import { dealLink, notifyBoth, notifyOperators, SYSTEM_ACTOR } from "./effects";
 import { requests } from "./ports";
 import { canMove, lockDeal, moveDeal, type DealState } from "./state";

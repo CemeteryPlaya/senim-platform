@@ -5,7 +5,7 @@ import { notify } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
 import { isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
-import { formatMoney } from "@/ui/format";
+import { formatMoney } from "@/features/format/format";
 import { auditByUser, links, loadExecutor, preContractFlow, requestTitle, requireClient } from "./access";
 import { flowRules, toleranceRange, wholeKzt, withinTolerance } from "./flows";
 import { costLinesSchema, type SubmitProjectInput } from "./pre-contract-schema";

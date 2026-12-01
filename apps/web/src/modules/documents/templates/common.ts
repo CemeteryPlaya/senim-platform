@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatTiyn } from "@/ui/format";
+import { formatDate, formatDateTime, formatTiyn } from "@/features/format/format";
 
 /**
  * Редакция шаблонов оферты, акта, выписки, расписки и листа подписей — в колонтитуле каждого документа. Правка текста

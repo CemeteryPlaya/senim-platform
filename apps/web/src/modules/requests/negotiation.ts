@@ -8,7 +8,7 @@ import { kztToTiyn, partyEstimate } from "@/modules/payments";
 import { ru } from "@/i18n/ru";
 import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
-import { formatTiyn } from "@/ui/format";
+import { formatTiyn } from "@/features/format/format";
 import { auditByUser, declineOtherOffers, links, loadExecutor, requestTitle } from "./access";
 import { pathOf, TZ_PATH } from "./flows";
 import { negotiationState } from "./negotiation-state";
