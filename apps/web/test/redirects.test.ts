@@ -40,6 +40,9 @@ describe("переадресация /v2 на корневые адреса", ()
     ["/v2?next=%2Fdeals%2F1", "/?next=%2Fdeals%2F1"],
     ["/v2/operator/disputes/7", "/operator/disputes/7"],
     ["/v2/d/abc123/pdf", "/d/abc123/pdf"],
+    // Закодированные «/» и «\» остаются закодированными: Location не становится «//host» (чужой сайт).
+    ["/v2/%2F%2Fexample.com", "/%2F%2Fexample.com"],
+    ["/v2/%5Cexample.com", "/%5Cexample.com"],
   ])("%s → %s, постоянная (308)", async (from, to) => {
     expect(await redirectOf(from)).toEqual({ to, permanent: true });
   });

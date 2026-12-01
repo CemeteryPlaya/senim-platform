@@ -59,6 +59,9 @@ describe("safeNext", () => {
     [undefined, null],
     ["/../login", null],
     ["/deals/../login?x=1", null],
+    // Закодированные точки: браузер раскрывает их в путь «/login» и «/deals/x».
+    ["/%2e%2e/login", null],
+    ["/deals/%2E/x", null],
     ["/login", null],
     ["/login?step=code", null],
     ["/api/files/1", null],

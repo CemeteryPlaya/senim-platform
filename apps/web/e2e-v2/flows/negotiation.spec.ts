@@ -98,7 +98,10 @@ test("мастер в v2 отправляет и отзывает предлож
   const kimMoney = computeDealMoney(kztToTiyn(1_010_000));
   await expect(kimPage.getByRole("main")).toContainText(formatMoney(kimMoney.payoutTiyn));
   await expect(kimPage.getByRole("main")).toContainText(formatMoney(kimMoney.guaranteeTiyn));
-  await expect(kimPage.getByRole("main")).not.toContainText(formatMoney(kimMoney.buyerTotalTiyn));
+  // ADR-015: покупатель платит ровно цену мастера («Цена покупателю X» — та же цена), доплат нет — ни комиссии, ни
+  // строки «Защита сделки».
+  await expect(kimPage.getByRole("main")).not.toContainText(/комисси/i);
+  await expect(kimPage.getByRole("main")).not.toContainText(/защита сделки/i);
   await kimPage.locator("[data-primary-action]").dblclick();
   await expect(heading2(kimPage, mt.now.waiting.title)).toBeVisible({ timeout: 30_000 });
   await expect(kimPage.locator("[data-primary-action]")).toHaveCount(0);

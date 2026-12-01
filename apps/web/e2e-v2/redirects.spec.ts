@@ -27,6 +27,17 @@ test("/v2/ и /v2/help?x=1#how в браузере — корневой адре
   await expect(page.locator("h1")).toHaveCount(1);
 });
 
+for (const path of ["/v2//example.com", "/v2/%2F%2Fexample.com", "/v2/%5Cexample.com"]) {
+  test(`${path} — переадресация остаётся на этом сайте: Location с «/», не с «//»`, async ({ request }) => {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect([301, 307, 308]).toContain(res.status());
+    const location = res.headers().location ?? "";
+    expect(location.startsWith("/"), location).toBe(true);
+    expect(location.startsWith("//"), location).toBe(false);
+    expect(location.startsWith("/\\"), location).toBe(false);
+  });
+}
+
 test("/v2x — не переадресуется: «Страница не найдена»", async ({ request }) => {
   const res = await request.get("/v2x", { maxRedirects: 0 });
   expect(res.status()).toBe(404);
