@@ -5,9 +5,9 @@ import { to } from "./_shell/paths";
 const t = ru.app.shell;
 
 /**
- * «Страница не найдена» нового интерфейса: notFound() из любой страницы под (app) показывает её внутри оболочки v2
- * (файл лежит рядом с корневым layout группы — node_modules/next/dist/docs, not-found.js). Статус 404 и
- * `noindex` ставит Next. Неизвестные адреса v2 приходят сюда из заглушки [...rest]: перенос она показывает только для экранов v1.
+ * «Страница не найдена»: notFound() из любой страницы под (app) показывает её внутри оболочки (файл лежит рядом с
+ * корневым layout группы — node_modules/next/dist/docs, not-found.js). Статус 404 и `noindex` ставит Next. Неизвестные
+ * адреса приходят сюда из `[...missing]/page.tsx`.
  */
 export default function NotFound() {
   return (

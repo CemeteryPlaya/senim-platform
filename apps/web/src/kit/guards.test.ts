@@ -193,7 +193,7 @@ function destructuredRouterPush(code: string): Hit[] {
  * `href={c ? "/a" : "/b"}` (также `??`, `||`), ключ объекта `href: "/…"`, вызовы `redirect("/…")`,
  * `permanentRedirect("/…")`, а также `router.push|replace|prefetch("/…")` и `router?.push(…)`, деструктуризация
  * `const { push } = useRouter()` и объектная форма `href={{ pathname: "/…" }}`. Вызовы без приёмника `router`
- * (`url.replace("/", "")`, `arr.push("/x")`) — обычный код; выражение в `href={…}`, начинающееся с `to(`,
+ * (`url.replace("/old", "")`, `arr.push("/x")`) — обычный код; выражение в `href={…}`, начинающееся с `to(`,
  * пропускается целиком. Разрешены `to(...)`, `#…`, `mailto:`, `tel:`, `https://`.
  */
 export function findHardcodedHref(src: string): Hit[] {
@@ -525,7 +525,7 @@ describe("правило 6: адреса строятся через to()", () =
     expect(findHardcodedHref("<Link href={{pathname: `/deals/${id}`, query: {}}}>")).toHaveLength(1);
     expect(findHardcodedHref('<Link href={{ pathname: to("/deals") }}>')).toHaveLength(0);
     expect(findHardcodedHref('const s = path.replace("/", "-");')).toHaveLength(0);
-    expect(findHardcodedHref('const u = url.replace("/", "");')).toHaveLength(0);
+    expect(findHardcodedHref('const u = url.replace("/old", "");')).toHaveLength(0);
     expect(findHardcodedHref('const u = pathname.replace("/api/", "");')).toHaveLength(0);
     expect(findHardcodedHref('arr.push("/x");')).toHaveLength(0);
     expect(findHardcodedHref('if (path.startsWith("/")) {}')).toHaveLength(0);

@@ -9,7 +9,7 @@ import { ru } from "@/i18n/ru";
  * Коды собираются из исходников: все строки вида «a.b» в выражении после `action:`.
  */
 const ROOT = path.join(__dirname, "..", "src");
-const SKIP = [path.join(ROOT, "generated"), path.join(ROOT, "gen"), path.join(ROOT, "i18n"), path.join(ROOT, "app", "(legacy)")];
+const SKIP = [path.join(ROOT, "generated"), path.join(ROOT, "gen"), path.join(ROOT, "i18n")];
 const ACTION = /\baction:\s*((?:[^,"}\n]|"[^"\n]*")+)/g;
 const CODE = /"([a-z_]+(?:\.[a-z_]+)+)"/g;
 

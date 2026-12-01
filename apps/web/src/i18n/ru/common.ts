@@ -1,10 +1,10 @@
-// Общие тексты интерфейса: оболочка, базовые компоненты (src/ui), витрина.
+// Общие тексты: название продукта, единицы, ошибки и подписи, которые берут экраны, модули и PDF.
 import { brand } from "@/config/brand";
 export const common = {
   brand: brand.name,
   tagline: brand.tagline,
   currency: "₸",
-  /** Формы слова для 1, 2–4 и 5+ (склонение — src/ui/format.ts). */
+  /** Формы слова для 1, 2–4 и 5+ (склонение — src/features/format/format.ts). */
   units: {
     days: ["день", "дня", "дней"],
     months: ["месяц", "месяца", "месяцев"],
