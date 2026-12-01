@@ -51,8 +51,13 @@ function byline(executor: PortfolioCard["executor"]): string {
   return [executor.label, rating, t.reviews(executor.reviewsCount)].filter(Boolean).join(" · ");
 }
 
+/**
+ * Карточка каталога. Работа из сделки на площадке — пометка «Выполнено на …» в строке мастера (как в v1 `WorkCard` и в
+ * ленте «Вдохновения»): отдельного чипа в карточке kit нет, вложенных элементов в ней не бывает.
+ */
 function cardView(card: PortfolioCard): CardView {
-  return { ...workCardView(card), href: to(`/executors/${card.executor.publicNumber}`), byline: byline(card.executor) };
+  const line = [byline(card.executor), card.doneOnPlatform ? ru.companies.inspiration.doneOnPlatform : null].filter(Boolean).join(" · ");
+  return { ...workCardView(card), href: to(`/executors/${card.executor.publicNumber}`), byline: line };
 }
 
 /**

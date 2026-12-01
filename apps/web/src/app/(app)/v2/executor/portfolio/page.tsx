@@ -4,6 +4,7 @@ import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Columns, EmptyState, List, ListRow, PageTitle, Stack, Card } from "@/kit";
 import { countHighlights, HIGHLIGHTS_MAX, listOwnPortfolio } from "@/modules/companies";
 import { getDevice } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { requireMaster } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { REGISTER } from "../_parts/approved";
@@ -55,6 +56,8 @@ export default async function PortfolioPage() {
     </ActionDock>
   );
   const tiles = view.rows.map((row) => <WorkTile key={row.id} row={row} media={view.media} />);
+  // Работа из сделки добавляется с карточки завершённой сделки (флаг dealPortfolio) — подсказка, где эта кнопка.
+  const fromDeals = isEnabled("dealPortfolio") && <p className="text-sub text-muted">{ru.app.masterPortfolio.fromDeal.listHint}</p>;
   return (
     <Stack gap="section">
       {title}
@@ -66,6 +69,7 @@ export default async function PortfolioPage() {
       ) : (
         <Columns count={3}>{tiles}</Columns>
       )}
+      {fromDeals}
       {device === "mobile" && add}
     </Stack>
   );

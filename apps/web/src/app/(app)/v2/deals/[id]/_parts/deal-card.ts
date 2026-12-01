@@ -3,6 +3,7 @@ import type { DealStatus, DocumentKind, DocumentStatus } from "@/generated/prism
 import { formatDate, formatDateTime, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney, type MoneyRow, type MoneyTone } from "@/kit";
+import type { DealPortfolioPanel } from "@/modules/companies";
 import type { BankConsentState, NextStep } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import type { DisputeOutcome } from "../../../_parts/deal-summary";
@@ -791,4 +792,36 @@ export function historyView(
 export function showcaseLine(dealId: string, view: { photos: boolean; price: boolean; address: string; signature: string }): { text: string; href: string } {
   const s = ru.app.deal.showcase;
   return { text: s.line(s.summary.of(view)), href: dealHrefs(dealId).showcase };
+}
+
+// ─── «Фото в портфолио» (флаг dealPortfolio) ─────────────────────────────────────────────────────────────────────────
+
+/** Блок «Фото в портфолио» завершённой сделки мастера (блок v1 `DealPortfolioPanel`). */
+export type PortfolioStepView = {
+  /** Пояснение — пока работы из сделки нет. */
+  body: string | null;
+  /** Разрешил ли покупатель показ фото. */
+  consent: string;
+  /** «Добавить в портфолио» — есть фото сдачи, работы ещё нет; иначе `null`. */
+  add: { label: string; href: string } | null;
+  /** «Открыть работу» — работа из сделки уже в портфолио; иначе `null`. */
+  open: { label: string; href: string } | null;
+  /** Фото сдачи нет — добавить работу из сделки нельзя; иначе `null`. */
+  note: string | null;
+};
+
+/**
+ * «Фото в портфолио» мастера по ответу модуля (`getDealPortfolioPanel`: только исполнителю завершённой сделки, остальным
+ * `null`). Покупателю блока нет: свой выбор показа фото он делает на экране «Показ в профиле мастера» (DealShowcase.photos —
+ * то же поле, что согласие v1).
+ */
+export function portfolioStep(dealId: string, panel: DealPortfolioPanel | null): PortfolioStepView | null {
+  if (panel === null || panel.viewer !== "EXECUTOR") return null;
+  const p = tmd.card.portfolio;
+  const consent = panel.consent ? p.consentOk : p.waitingConsent;
+  if (panel.itemId !== null) {
+    return { body: p.added, consent, add: null, open: { label: p.open, href: to(`/executor/portfolio/${encodeURIComponent(panel.itemId)}`) }, note: null };
+  }
+  if (panel.photos === 0) return { body: p.body, consent, add: null, open: null, note: p.noPhotos };
+  return { body: p.body, consent, add: { label: p.add, href: to(`/executor/portfolio/from-deal/${encodeURIComponent(dealId)}`) }, open: null, note: null };
 }

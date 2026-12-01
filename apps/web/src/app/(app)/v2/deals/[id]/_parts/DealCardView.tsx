@@ -38,7 +38,7 @@ import { DealCoverCaption, DealCoverPhoto } from "../../../_parts/DealCoverPhoto
 import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import type { DealStepsView, DealTone } from "../../../_parts/deal-summary";
-import type { DeliveryView, DocumentRow, MoneyView, NowView, OrderRow, ReportView } from "./deal-card";
+import type { DeliveryView, DocumentRow, MoneyView, NowView, OrderRow, PortfolioStepView, ReportView } from "./deal-card";
 import type { FlowView } from "./flow-view";
 import { dealHelpItems } from "../../_parts/help-items";
 import { DealActions } from "./DealActions";
@@ -92,6 +92,8 @@ export type CardView = {
   actions: { cancelText: string | null; disputeHref: string | null };
   /** Этапы заявки сценария до оферты (флаг preContractFlows, только пока оферта не исполняется); нет — блока нет. */
   flow?: FlowView | null;
+  /** Мастеру завершённой сделки — «Фото в портфолио» (флаг dealPortfolio, `portfolioStep`); иначе блока нет. */
+  portfolio?: PortfolioStepView | null;
 };
 
 /**
@@ -431,6 +433,27 @@ function ShowcaseRow({ showcase }: { showcase: NonNullable<CardView["showcase"]>
   );
 }
 
+/**
+ * «Фото в портфолио» мастера завершённой сделки (блок v1 `DealPortfolioPanel`): пояснение, разрешил ли покупатель показ, и
+ * «Добавить в портфолио» — главное действие экрана (у завершённой сделки другого нет): на компьютере внутри карточки, на
+ * телефоне — в доке в конце экрана (`action` сюда не передаётся). Работа уже есть — ссылка «Открыть работу».
+ */
+function Portfolio({ step, action }: { step: PortfolioStepView; action: ReactNode }) {
+  return (
+    <Section title={tm.portfolio.section}>
+      <Card>
+        <Stack gap="tight">
+          {step.body && <p className="text-body text-ink">{step.body}</p>}
+          <p className="text-sub text-muted">{step.consent}</p>
+          {step.note && <p className="text-sub text-muted">{step.note}</p>}
+          {step.open && <TextLink href={step.open.href}>{step.open.label}</TextLink>}
+          {action && <div className="pt-2">{action}</div>}
+        </Stack>
+      </Card>
+    </Section>
+  );
+}
+
 function History({ view }: { view: CardView }) {
   const h = t.history;
   // Одно событие («Сделка создана») ничего не сообщает — раздел появляется со второго.
@@ -466,6 +489,11 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   const { now } = view;
   const showNow = now.kind !== "done";
   const primary = now.primary && <ButtonLink href={now.primary.href}>{now.primary.label}</ButtonLink>;
+  // «Добавить в портфолио» — главное действие, только когда у «Сейчас» своего нет (завершённая сделка); иначе — ссылкой.
+  const add = view.portfolio?.add ?? null;
+  const addPrimary = !primary && add ? <ButtonLink href={add.href}>{add.label}</ButtonLink> : null;
+  const addInCard = add && (primary ? <TextLink href={add.href}>{add.label}</TextLink> : device === "desktop" ? <ActionDock>{addPrimary}</ActionDock> : null);
+  const portfolio = view.portfolio && <Portfolio step={view.portfolio} action={addInCard} />;
   const link = now.link && (
     <TextLink href={now.link.href} external={now.link.external === true}>
       {now.link.label}
@@ -515,6 +543,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
             <Stack gap="section">
               {cover}
               {nowBlock}
+              {portfolio}
               <Progression steps={view.steps} device={device} />
               {flow}
               {delivery}
@@ -550,6 +579,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
             <Money view={view} device={device} />
           </Stack>
           {nowBlock}
+          {portfolio}
           {delivery}
           {reports}
           <Progression steps={view.steps} device={device} captionOnCover />
@@ -558,6 +588,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
         <>
           {nowBlock}
           <Money view={view} device={device} />
+          {portfolio}
           <Progression steps={view.steps} device={device} />
           {delivery}
           {reports}
@@ -571,7 +602,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
       {view.showcase && <ShowcaseRow showcase={view.showcase} />}
       <History view={view} />
       <Help side={view.side} />
-      {primary && <ActionDock>{primary}</ActionDock>}
+      {(primary || addPrimary) && <ActionDock>{primary || addPrimary}</ActionDock>}
     </Stack>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { needsPosition } from "@/features/deal-view/facts";
 import { ru } from "@/i18n/ru";
-import { dealContacts } from "@/modules/companies";
+import { dealContacts, getDealPortfolioPanel, type DealPortfolioPanel } from "@/modules/companies";
 import { bankConsentState, getDealShowcase, isEndedSigned, type DealView } from "@/modules/deal-core";
 import { readDealDocuments } from "@/modules/documents";
 import type { CurrentUser } from "@/modules/identity";
@@ -28,6 +28,7 @@ import {
   nowView,
   orderRows,
   reportsView,
+  portfolioStep,
   reviewRows,
   showcaseLine,
 } from "../_parts/deal-card";
@@ -89,6 +90,20 @@ async function flowOf(user: CurrentUser, deal: DealView): Promise<FlowProgress |
 }
 
 /**
+ * «Фото в портфолио» (как `DealPortfolioPanel` v1): только при флаге dealPortfolio, только мастеру и только у завершённой
+ * сделки (остальное модуль отвечает `null`). Сбой чтения не роняет карточку: блока нет.
+ */
+async function portfolioOf(user: CurrentUser, deal: DealView, side: DealSide): Promise<DealPortfolioPanel | null> {
+  if (!isEnabled("dealPortfolio") || side !== "EXECUTOR" || deal.status !== "SPLIT_PAYOUT") return null;
+  try {
+    return await getDealPortfolioPanel(user, deal.id);
+  } catch (error) {
+    logger.warn("deal portfolio panel failed", { dealId: deal.id, error });
+    return null;
+  }
+}
+
+/**
  * Карточка сделки стороны в активной роли (главный экран доверия): что сейчас и одно главное действие шага, деньги из
  * журнала, ход сделки, ход работ (отчёты мастера — обеим сторонам), заказ, документы, другая сторона (контакты — после оферты), история; отмена и
  * спор — в меню «Действия». Действие шага ведёт на свой экран (подпись, оплата, отзыв — покупатель; подпись, начало
@@ -101,7 +116,7 @@ export default async function DealPage({ params, searchParams }: Props) {
   const user = await requireV2User(pageHref(`/deals/${encodeURIComponent(id)}`, sp));
   // Сделку уже прочитали ворота (layout.tsx) — то же чтение из `cache`, второго запроса нет.
   const { deal, side } = await partyDealOnce(user, id);
-  const [documents, contacts, bank, place, showcase, flow, device] = await Promise.all([
+  const [documents, contacts, bank, place, showcase, flow, portfolio, device] = await Promise.all([
     readDealDocuments(user, deal.id),
     dealContacts(user, deal.id),
     // Отметки «Передача данных банку» есть только до оплаты. Сбой чтения не роняет карточку: кнопка оплаты остаётся
@@ -121,10 +136,11 @@ export default async function DealPage({ params, searchParams }: Props) {
         })
       : Promise.resolve(null),
     flowOf(user, deal),
+    portfolioOf(user, deal, side),
     getDevice(),
   ]);
   const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
-  return <DealCardView view={{ ...view, flow: flowView(flow) }} device={device} />;
+  return <DealCardView view={{ ...view, flow: flowView(flow), portfolio: portfolioStep(deal.id, portfolio) }} device={device} />;
 }
 
 /**

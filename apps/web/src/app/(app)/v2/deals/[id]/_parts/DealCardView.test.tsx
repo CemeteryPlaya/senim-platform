@@ -107,6 +107,22 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(text(<DealCardView view={view()} device={device} />)).toMatch(/Оплатить 102\s000\s₸/);
   });
 
+  it("завершённая сделка мастера: «Добавить в портфолио» — единственное главное действие; при действии «Сейчас» — ссылкой", () => {
+    const pf = ru.app.masterDeal.card.portfolio;
+    const portfolio = { body: pf.body, consent: pf.waitingConsent, add: { label: pf.add, href: "/v2/executor/portfolio/from-deal/d1" }, open: null, note: null };
+    const done = view({ side: "EXECUTOR", portfolio }, held, { side: "EXECUTOR", next: { action: "done", mine: false } });
+    const out = html(<DealCardView view={done} device={device} />);
+    expect(out).toContain(`>${pf.section}<`);
+    expect(primaries(out)).toEqual([{ href: "/v2/executor/portfolio/from-deal/d1", label: pf.add }]);
+    // Своё главное действие у «Сейчас» есть — «Добавить в портфолио» не спорит с ним: ссылка в блоке.
+    const busy = html(<DealCardView view={view({ portfolio }, held, { next: { action: "pay", mine: true } })} device={device} />);
+    expect(primaries(busy)).toHaveLength(1);
+    expect(primaries(busy)[0]?.href).toBe("/v2/deals/d1/pay");
+    expect(busy).toContain('href="/v2/executor/portfolio/from-deal/d1"');
+    // Блока нет — нет и ссылки.
+    expect(html(<DealCardView view={view({ side: "EXECUTOR" }, held, { side: "EXECUTOR", next: { action: "done", mine: false } })} device={device} />)).not.toContain(pf.section);
+  });
+
   it("ждём мастера — главного действия нет", () => {
     const out = html(<DealCardView view={view({}, held, { next: { action: "waitReady", mine: false } })} device={device} />);
     expect(out).not.toContain("data-primary-action");

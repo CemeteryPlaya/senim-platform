@@ -39,3 +39,21 @@ export const setPublishedSchema = z.strictObject({ id, published: z.boolean() })
 export const deleteWorkSchema = z.strictObject({ id });
 
 export type WorkInput = z.input<typeof createWorkSchema>;
+
+const f = ru.app.masterPortfolio.fromDeal.errors;
+
+/** Работа из сделки: место обязательно (город заявки подставлен), как `fromDealInputSchema` модуля companies. */
+export const PLACE_MIN = 2;
+
+/**
+ * Работа из завершённой сделки (флаг dealPortfolio): итоговые фото сдачи (хотя бы одно), тип, стиль, название, описание,
+ * место (город) и цена «от». Повтор безопасен без ключа: у сделки одна работа (модуль — уникальный dealId).
+ */
+export const fromDealSchema = z.strictObject({
+  ...fields,
+  dealId: id,
+  place: z.string().trim().min(PLACE_MIN, f.placeLength(PLACE_MIN, PLACE_MAX)).max(PLACE_MAX, f.placeLength(PLACE_MIN, PLACE_MAX)),
+  fileIds: z.array(id).min(1, f.photos).max(PHOTOS_MAX, t.photos(PHOTOS_MAX)),
+});
+
+export type FromDealWorkInput = z.input<typeof fromDealSchema>;

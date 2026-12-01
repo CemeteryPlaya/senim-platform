@@ -15,6 +15,7 @@ import {
   moneyView,
   nowView,
   orderRows,
+  portfolioStep,
   reportsView,
   reviewRows,
   type HistoryEvent,
@@ -820,5 +821,38 @@ describe("deliveryView: блок «Сдача работы» — фото и м�
   it("без геолокации — так и сказано; не сдано — блока нет", () => {
     expect(deliveryView({ ...ready, distanceM: null, withinRadius: null })?.place).toBe(t.delivery.noGps);
     expect(deliveryView(null)).toBeNull();
+  });
+});
+
+describe("portfolioStep: «Фото в портфолио» мастера завершённой сделки (флаг dealPortfolio)", () => {
+  const p = ru.app.masterDeal.card.portfolio;
+
+  it("покупателю и без ответа модуля — блока нет", () => {
+    expect(portfolioStep("d1", null)).toBeNull();
+    expect(portfolioStep("d1", { viewer: "CLIENT", consent: true })).toBeNull();
+  });
+
+  it("есть фото сдачи, работы нет — «Добавить в портфолио» на экран v2; разрешения ещё нет", () => {
+    expect(portfolioStep("d 1", { viewer: "EXECUTOR", consent: false, itemId: null, photos: 2 })).toEqual({
+      body: p.body,
+      consent: p.waitingConsent,
+      add: { label: p.add, href: "/v2/executor/portfolio/from-deal/d%201" },
+      open: null,
+      note: null,
+    });
+  });
+
+  it("работа уже есть — «Открыть работу», без действия добавить; разрешение дано", () => {
+    expect(portfolioStep("d1", { viewer: "EXECUTOR", consent: true, itemId: "w1", photos: 2 })).toEqual({
+      body: p.added,
+      consent: p.consentOk,
+      add: null,
+      open: { label: p.open, href: "/v2/executor/portfolio/w1" },
+      note: null,
+    });
+  });
+
+  it("фото сдачи нет — объяснение, действия нет", () => {
+    expect(portfolioStep("d1", { viewer: "EXECUTOR", consent: false, itemId: null, photos: 0 })).toMatchObject({ add: null, open: null, note: p.noPhotos });
   });
 });

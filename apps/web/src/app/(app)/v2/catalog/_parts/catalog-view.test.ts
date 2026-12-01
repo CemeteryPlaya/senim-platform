@@ -102,6 +102,11 @@ describe("catalogView: карточки", () => {
     expect(by(3, 0)).toBe("Исполнитель №1042 · 3 отзыва");
   });
 
+  it("работа из сделки на площадке — «Выполнено на …» в строке мастера (как в v1); обычная работа — без пометки", () => {
+    expect(view(result({ items: [card({ doneOnPlatform: true })] })).cards[0].byline).toBe(`Исполнитель №7 · 4,5 · 3 отзыва · ${ru.companies.inspiration.doneOnPlatform}`);
+    expect(view(result()).cards[0].byline).not.toContain(ru.companies.inspiration.doneOnPlatform);
+  });
+
   it("в карточке только публичные поля: нет id мастера, сегмента, описания", () => {
     const [c] = view(result()).cards;
     expect(Object.keys(c).sort()).toEqual(["byline", "href", "id", "meta", "priceFrom", "title"]);

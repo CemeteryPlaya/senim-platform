@@ -1,6 +1,6 @@
 import { ru } from "@/i18n/ru";
 import { AppError } from "@/platform/errors";
-import { PHOTOS_MAX } from "./work-schema";
+import { PHOTOS_MAX, PLACE_MAX, PLACE_MIN } from "./work-schema";
 
 // Отказы модулей companies и files → тексты и поля v2. Модули говорят словами v1, экран мастера — своими
 // (`ru.app.masterPortfolio`); ошибки о данных — у поля. Неизвестное идёт как есть.
@@ -45,5 +45,27 @@ export function actionFailure(e: unknown): unknown {
       return new AppError(e.code, t.form.errors.failed);
     default:
       return e;
+  }
+}
+
+/**
+ * Отказ модуля при добавлении работы из сделки: ошибки фото и места — у полей словами мастера (v1 говорит «заказчик»
+ * и о районе), «сделка не завершена» — текстом v2; остальное — как у новой работы (`workFailure`).
+ */
+export function fromDealFailure(e: unknown): unknown {
+  if (!(e instanceof AppError)) return e;
+  const d = ru.companies.dealPortfolio.errors;
+  const m = t.fromDeal.errors;
+  switch (e.message) {
+    case d.photosNotFromDeal:
+      return atField(e, "fileIds", m.photosNotFromDeal);
+    case d.noPhotos:
+      return atField(e, "fileIds", m.photos);
+    case d.placeLength(PLACE_MIN, PLACE_MAX):
+      return atField(e, "place", m.placeLength(PLACE_MIN, PLACE_MAX));
+    case d.notCompleted:
+      return new AppError(e.code, m.notCompleted);
+    default:
+      return workFailure(e);
   }
 }

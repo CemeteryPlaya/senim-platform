@@ -2,6 +2,7 @@
 
 import {
   attachPortfolioPhotos,
+  createPortfolioFromDeal,
   createPortfolioItem,
   deletePortfolioItem,
   getOwnPortfolioItem,
@@ -12,8 +13,8 @@ import {
 import { requireUser } from "@/modules/identity";
 import { action } from "@/platform/action";
 import { logger } from "@/platform/logger";
-import { actionFailure, workFailure } from "./_parts/errors";
-import { createWorkSchema, deleteWorkSchema, setPublishedSchema, updateWorkSchema } from "./_parts/work-schema";
+import { actionFailure, fromDealFailure, workFailure } from "./_parts/errors";
+import { createWorkSchema, deleteWorkSchema, fromDealSchema, setPublishedSchema, updateWorkSchema } from "./_parts/work-schema";
 
 // Действия портфолио мастера (v2): схема → `requireUser("EXECUTOR")` первой строкой → модуль companies. Владение работой
 // проверяет модуль: чужая работа — NOT_FOUND, как будто её нет. Названия и описание проходят маску имени и контактов в
@@ -89,5 +90,19 @@ export const deleteWorkAction = action("app.executor.deleteWork", deleteWorkSche
     return { id };
   } catch (e) {
     throw actionFailure(e);
+  }
+});
+
+/**
+ * Работа из завершённой сделки (флаг dealPortfolio, проверяет модуль): итоговые фото сдачи по ссылке, тип, стиль и место.
+ * Сделку, «завершена», «фото этой сделки» и флаг проверяет companies; чужая сделка — NOT_FOUND. Повтор и двойное нажатие
+ * дают ту же работу (`created: false`): у сделки одна работа.
+ */
+export const createWorkFromDealAction = action("app.executor.createWorkFromDeal", fromDealSchema, async (input) => {
+  const user = await requireUser("EXECUTOR");
+  try {
+    return await createPortfolioFromDeal(user, input);
+  } catch (e) {
+    throw fromDealFailure(e);
   }
 });

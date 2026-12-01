@@ -12,6 +12,7 @@ import { readForOwner } from "../_parts/read";
 import { PHOTOS_MAX } from "../_parts/work-schema";
 import { initialValues } from "../_parts/work-view";
 import { WorkActions } from "../_parts/WorkActions";
+import { FromDealNote } from "../_parts/FromDealNote";
 import { WorkForm } from "../_parts/WorkForm";
 
 const t = ru.app.masterPortfolio.form;
@@ -44,6 +45,8 @@ export default async function EditWorkPage({ params }: Props) {
 
   const content = (
     <Stack>
+      {/* Работа из сделки (флаг dealPortfolio при добавлении): пометка, разрешение покупателя и ссылка на сделку — как в v1. */}
+      {item.fromDeal && <FromDealNote dealId={item.fromDeal.dealId} dealNumber={item.fromDeal.dealNumber} consent={item.fromDeal.consent} />}
       <WorkForm
         device={device}
         types={types.map(({ id: typeId, name }) => ({ id: typeId, name }))}
