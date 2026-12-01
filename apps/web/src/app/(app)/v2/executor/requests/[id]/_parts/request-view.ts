@@ -6,7 +6,7 @@ import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } 
 import { to } from "../../../../../_shell/paths";
 import { designView, type DesignView } from "../../../../_parts/design-files";
 import type { FlowView } from "../../../../deals/[id]/_parts/flow-view";
-import { preFlow, preView, siteRows, sizesBadge, type PreView } from "./pre-view";
+import { offerSummary, preFlow, preView, siteRows, sizesBadge, type PreView } from "./pre-view";
 
 // Вид заявки глазами мастера (чистая логика без React и базы): состояние заявки и торга, «Сейчас / Дальше», действия,
 // смета мастера, сводка заявки, своё предложение и история цены. Страница читает модули (`getIncomingRequest`,
@@ -347,6 +347,8 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
     primary: pre.dealHref && pre.block === null ? { kind: "deal", href: pre.dealHref, label: t.actions.openDeal } : null,
     secondary: pre.dealHref && pre.block !== null ? { kind: "link", href: pre.dealHref, label: t.actions.openDeal } : null,
     withdrawOffer: r.myOffer?.status === "SENT" ? { offerId: r.myOffer.id } : null,
+    // Сметы торга нет; цену и условия замера своего предложения называет «Ваше предложение».
+    conditions: r.myOffer ? offerSummary(r.myOffer, base.conditions) : base.conditions,
     money: null,
     history: [],
   };

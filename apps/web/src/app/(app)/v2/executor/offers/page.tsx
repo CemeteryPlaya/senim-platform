@@ -4,6 +4,7 @@ import { ru } from "@/i18n/ru";
 import { Card, Chips, EmptyState, List, ListRow, Money, Narrow, PageTitle, Stack, StatusChip, TextLink } from "@/kit";
 import { listMyOffers } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { pageHref, requireMaster } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { readForMaster, REGISTER } from "../_parts/approved";
@@ -83,7 +84,8 @@ export default async function MyOffersPage({ searchParams }: Props) {
     return <MasterGate status={read.gate} title={t.title} device={device} back={GATE_BACK} />;
   }
 
-  const view = offersView(read.data, typeof params.show === "string" ? params.show : undefined);
+  // Замеры до оферты (плашки, итоговая цена, дата выезда) — только при флаге preContractFlows, как в v1.
+  const view = offersView(read.data, typeof params.show === "string" ? params.show : undefined, new Date(), { measurements: isEnabled("preContractFlows") });
   const title = <PageTitle title={t.title} back={{ href: to("/executor/requests"), label: t.back }} />;
   if (view.empty === "none") {
     return (

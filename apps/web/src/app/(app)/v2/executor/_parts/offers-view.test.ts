@@ -66,3 +66,33 @@ describe("«Мои предложения»", () => {
     expect(offerCard(offer({ status: "ACCEPTED" }), NOW).status?.text).toBe(t.status.chosen);
   });
 });
+
+describe("«Мои предложения»: замер до оферты (флаг preContractFlows)", () => {
+  const pm = ru.app.masterPreContract.offers;
+  const NOW2 = new Date("2026-11-14T10:00:00Z");
+  const scheduledAt = new Date("2026-11-20T10:00:00Z");
+  const chosen = (status: "SCHEDULED" | "DONE", finalPrice: number | null = null) =>
+    offer({ status: "ACCEPTED", measurement: { status, scheduledAt, finalPrice } });
+
+  it("флаг включён: «Замер назначен» с датой выезда; «Замер выполнен» с итоговой ценой вместо цены предложения", () => {
+    const measuring = offerCard(chosen("SCHEDULED"), NOW2, { measurements: true });
+    expect(measuring.status?.text).toBe(pm.measuring);
+    expect(measuring.meta.at(-1)).toContain(pm.measurementAt("").trim());
+    const measured = offerCard(chosen("DONE", 600_000), NOW2, { measurements: true });
+    expect(measured.status?.text).toBe(pm.measured);
+    expect(measured.priceTiyn).toBe(60_000_000n);
+  });
+
+  it("флаг выключен или сделка уже есть — как раньше: «Выбрано» / «Сделка» и цена предложения", () => {
+    const off = offerCard(chosen("DONE", 600_000), NOW2);
+    expect(off.status?.text).not.toBe(pm.measured);
+    expect(off.priceTiyn).toBe(offer().priceTiyn);
+    const deal = offerCard({ ...chosen("DONE", 600_000), dealId: "d1" }, NOW2, { measurements: true });
+    expect(deal.status?.text).toBe(ru.app.masterRequests.offers.status.deal);
+    expect(offersView([chosen("SCHEDULED")], undefined, NOW2, { measurements: true }).cards[0]?.status?.text).toBe(pm.measuring);
+  });
+
+  it("слов «отклик» и «договор» в подписях замера нет", () => {
+    expect([pm.measuring, pm.measured, pm.measurementAt("1 декабря")].join(" ")).not.toMatch(/отклик|договор/i);
+  });
+});

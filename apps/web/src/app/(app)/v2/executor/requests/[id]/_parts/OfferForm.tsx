@@ -36,10 +36,11 @@ const EMPTY = { price: "", days: "", warranty: "12", comment: "" };
  * заявки: уход и возвращение его не стирают, после отправки он забывается.
  */
 export function OfferForm({ requestId, device, terms }: { requestId: string; device: Device; terms?: OfferTerms }) {
-  // Сценарий до оферты: условия замера и плата за выезд (как в форме v1); на пути ТЗ полей нет.
-  const [measure, setMeasure] = useState<{ terms: Terms; fee: string }>({ terms: terms?.terms ?? "FREE", fee: terms?.fee?.toString() ?? "" });
+  // Сценарий до оферты: условия замера и плата за выезд (как в форме v1) — в том же черновике, что цена и комментарий; по
+  // умолчанию — из профиля мастера. На пути ТЗ полей нет.
+  const [empty] = useState<Record<keyof typeof EMPTY | "terms" | "fee", string>>(() => ({ ...EMPTY, terms: terms?.terms ?? "FREE", fee: terms?.fee?.toString() ?? "" }));
   const router = useRouter();
-  const draft = useFormDraft(draftKey("offer", requestId), EMPTY);
+  const draft = useFormDraft(draftKey("offer", requestId), empty);
   const { values } = draft;
   const price = values.price;
   const form = useActionForm(sendOfferAction, {
@@ -89,21 +90,20 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
               />
               {terms && (
                 <>
-                  <Select label={pc.terms} name="terms" value={measure.terms} onChange={(e) => setMeasure({ ...measure, terms: e.target.value as Terms })} error={form.fieldErrors.terms}>
+                  <Select label={pc.terms} name="terms" value={values.terms} onChange={(e) => draft.set({ terms: e.target.value })} error={form.fieldErrors.terms}>
                     {MEASUREMENT_TERMS.map((value) => (
                       <option key={value} value={value}>
                         {pc.termsOption[value]}
                       </option>
                     ))}
                   </Select>
-                  {measure.terms === "FEE_IF_NO_DEAL" && (
-                    <TextField
+                  {values.terms === "FEE_IF_NO_DEAL" && (
+                    <MoneyField
                       label={pc.fee}
                       name="fee"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      value={measure.fee}
-                      onChange={(e) => setMeasure({ ...measure, fee: e.target.value })}
+                      key={`fee-${draft.restored}`}
+                      defaultTiyn={values.fee === "" ? null : kztToTiyn(Number(values.fee))}
+                      onValueChange={(tiyn) => draft.set({ fee: tiyn === null ? "" : (tiyn / 100n).toString() })}
                       error={form.fieldErrors.fee}
                     />
                   )}

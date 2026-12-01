@@ -213,6 +213,7 @@ function stepFailure(e: unknown): unknown {
   if (e.code === "CONFLICT" || e.code === "FORBIDDEN") return new AppError(e.code, pc.changed);
   if (e.code === "NOT_FOUND") return new AppError(e.code, t.notFound);
   if (V1_WORDS.test(e.message)) return new AppError(e.code, pc.failed, e.details);
+  // Уже текст экрана мастера (например, «вне допуска оферты» у поля итога) — как есть.
   return e;
 }
 
@@ -246,5 +247,37 @@ export const measurementNoDealAction = step("app.masterPre.noDeal", noDealSchema
   await measurementNoDeal(user, input);
 });
 
-/** Проект: материалы, расшифровка стоимости, срок и гарантия (итог — сумма строк, сверяет схема модуля). */
-export const submitProjectAction = step("app.masterPre.submitProject", submitProjectSchema, (user, input) => submitProject(user, input));
+/** Шаблон отказа модуля «цена вне допуска» (`ru.requests.pre.errors.outOfTolerance`), разобранный на части вокруг сумм. */
+const OUT_OF_TOLERANCE = (() => {
+  // Метки на месте сумм — символы, которых в тексте нет.
+  const [head = "", rest = ""] = ru.requests.pre.errors.outOfTolerance("\u0000", "\u0001").split("\u0000");
+  const [middle = "", tail = ""] = rest.split("\u0001");
+  return { head, middle, tail };
+})();
+
+/**
+ * Суммы из отказа модуля «цена вне допуска оферты» (его текст — со словом v1 «договор»): `null` — это другой отказ.
+ * Суммы уже отформатированы модулем — переносятся в текст мастера как есть.
+ */
+function toleranceOf(message: string): { min: string; max: string } | null {
+  const { head, middle, tail } = OUT_OF_TOLERANCE;
+  if (!message.startsWith(head) || !message.endsWith(tail)) return null;
+  const body = message.slice(head.length, message.length - tail.length);
+  const at = body.indexOf(middle);
+  return at < 0 ? null : { min: body.slice(0, at), max: body.slice(at + middle.length) };
+}
+
+/**
+ * Проект: материалы, расшифровка стоимости, срок и гарантия (итог — сумма строк, сверяет схема модуля). Итог вне допуска
+ * «оферты до замера» — отказ модуля текстом мастера у поля итога (`totalPrice`), а не общим «Не получилось».
+ */
+export const submitProjectAction = step("app.masterPre.submitProject", submitProjectSchema, async (user, input) => {
+  try {
+    return await submitProject(user, input);
+  } catch (e) {
+    const range = isAppError(e) && e.code === "VALIDATION" ? toleranceOf(e.message) : null;
+    if (!range) throw e;
+    const text = pc.outOfTolerance(range.min, range.max);
+    throw new AppError("VALIDATION", text, { fieldErrors: { totalPrice: [text] } });
+  }
+});

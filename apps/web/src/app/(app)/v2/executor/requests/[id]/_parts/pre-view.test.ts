@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { FLOW_STEPS, flowRules } from "@/modules/requests/client";
 import type { IncomingRequest, PreContractView } from "@/modules/requests";
-import { preFlow, preView, siteRows, sizesBadge } from "./pre-view";
+import { formatMoney } from "@/kit";
+import { offerSummary, preFlow, preView, siteRows, sizesBadge } from "./pre-view";
 
 const t = ru.app.masterPreContract;
 type Offer = NonNullable<IncomingRequest["myOffer"]>;
@@ -101,5 +102,23 @@ describe("доофертные шаги мастера", () => {
     expect(siteRows(site).map((r) => r.label)).toEqual([t.site.sizes, t.site.notes, t.site.measuredAt]);
     expect(preFlow(site)?.items.find((i) => i.state === "current")?.label).toBe(ru.app.preContractFlow.steps.offers);
     expect(preFlow(null)).toBeNull();
+  });
+
+  it("своё предложение (как OfferSummary v1): предварительная цена, итоговая после замера, срок и гарантия, условия замера", () => {
+    const between = [{ label: "Срок", value: "30 дней" }];
+    const rows = offerSummary(offer({ measurement: measurement({ status: "DONE", finalPrice: 600_000 }) }), between);
+    expect(rows.map((r) => r.label)).toEqual([t.summary.price, t.summary.finalPrice, "Срок", t.summary.terms]);
+    expect(rows[0]?.value).toBe(formatMoney(50_000_000n));
+    expect(rows[1]?.value).toBe(formatMoney(60_000_000n));
+    expect(rows[3]?.value).toBe(t.summary.termsValue.FEE_IF_NO_DEAL(formatMoney(1_000_000n)));
+    expect(offerSummary(offer({ measurementTerms: "FREE" }), []).map((r) => r.value)).toEqual([formatMoney(50_000_000n), t.summary.termsValue.FREE]);
+    expect(rows.map((r) => r.value).join(" ")).not.toMatch(/исполнител|заказчик|договор|отклик/i);
+  });
+
+  it("проект «оферты до замера» после оферты: в форме — допуск цены (тенге модуля)", () => {
+    const contractFirst = pre({ flow: "CONTRACT_FIRST", rules: flowRules("CONTRACT_FIRST"), steps: FLOW_STEPS.CONTRACT_FIRST, current: "project", tolerance: { price: 500_000, min: 425_000, max: 575_000 } });
+    const v = preView(input({ status: "CONTRACTING", pre: contractFirst, myOffer: offer({ dealId: "d1" }) }));
+    expect(v?.block).toMatchObject({ kind: "project", project: { kind: "form", tolerance: { min: 425_000, max: 575_000 } } });
+    expect(v?.now.body).toContain(formatMoney(42_500_000n));
   });
 });

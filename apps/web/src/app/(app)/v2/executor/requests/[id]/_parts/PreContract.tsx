@@ -73,11 +73,7 @@ export function PreStep({ block, device }: { block: PreBlock | null; device: Dev
     case "complete":
       return <CompleteForm measurementId={block.measurementId} />;
     case "project":
-      return block.project.kind === "form" ? (
-        <ProjectForm offerId={block.project.offerId} initial={block.project.initial} isNewVersion={block.project.isNewVersion} />
-      ) : (
-        <ProjectCard project={block.project} />
-      );
+      return <ProjectForm offerId={block.project.offerId} initial={block.project.initial} isNewVersion={block.project.isNewVersion} tolerance={block.project.tolerance} />;
   }
 }
 

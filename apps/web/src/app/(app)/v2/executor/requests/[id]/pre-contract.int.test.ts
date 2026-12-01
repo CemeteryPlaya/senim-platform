@@ -31,6 +31,7 @@ vi.mock("next/navigation", async (original) => ({
 const { default: MasterRequestPage } = await import("./page");
 const actions = await import("./actions");
 const { default: OperatorRequestsPage } = await import("../../../operator/requests/page");
+const { default: MyOffersPage } = await import("../../offers/page");
 const operatorActions = await import("../../../operator/requests/actions");
 
 // Доофертные шаги мастера и оператора (флаг preContractFlows) на новых компонентах: каждое действие отправляет через ту же
@@ -211,6 +212,50 @@ describe("экран заявки мастера: залог и «оферта �
     expect(after).toContain(t.now.projectAfterOffer.title);
     expect(primaries(after)).toEqual([t.project.send]);
     expect(after).toContain(`href="/v2/deals/${dealId}"`);
+  });
+});
+
+describe("раунд 1: сводка предложения, «Мои предложения», отказ «вне допуска»", () => {
+  it("на доофертном пути — «Ваше предложение» с предварительной ценой и условиями замера; после замера — итоговая цена", async () => {
+    const m = await makeMeasuring(await makeClient());
+    await asMaster(m.executor);
+    const scheduled = plain(await render(m.requestId));
+    expect(scheduled).toContain(t.summary.price);
+    expect(scheduled).toContain(t.summary.terms);
+    expect(scheduled).toContain(t.summary.termsValue.FEE_IF_NO_DEAL("").split(" ")[0] ?? "");
+    await actions.completeMeasurementAction({ measurementId: m.measurementId, finalPrice: 650_000, result: "" });
+    expect(plain(await render(m.requestId))).toContain(t.summary.finalPrice);
+  });
+
+  it("«Мои предложения»: «Замер назначен» с датой, затем «Замер выполнен»; без флага — «Выбрано»", async () => {
+    const m = await makeMeasuring(await makeClient());
+    await asMaster(m.executor);
+    const myOffers = async () => renderToStaticMarkup(await MyOffersPage({ searchParams: Promise.resolve({}) }));
+    expect(await myOffers()).toContain(t.offers.measuring);
+    await actions.completeMeasurementAction({ measurementId: m.measurementId, finalPrice: 650_000, result: "" });
+    expect(await myOffers()).toContain(t.offers.measured);
+    flag(false);
+    const off = await myOffers();
+    expect(off).not.toContain(t.offers.measured);
+    expect(off).toContain(ru.app.masterRequests.offers.status.chosen);
+  });
+
+  it("проект вне допуска «оферты до замера» — отказ модуля текстом мастера у поля итога, без «договор»; проекта нет", async () => {
+    await withFlow("CONTRACT_FIRST");
+    const client = await makeClient();
+    const chosen = await makeChosen(client);
+    await agreeToContract(client, { requestId: chosen.requestId });
+    await asMaster(chosen.executor);
+    const result = await actions.submitProjectAction(projectInput(chosen.offerId, 700_000));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const field = result.fieldErrors?.totalPrice?.[0] ?? "";
+    expect(field).toBe(result.error);
+    expect(field.startsWith(t.errors.outOfTolerance("", "").split("(")[0] ?? "")).toBe(true);
+    expect(field).not.toMatch(/договор/i);
+    expect(await db.project.count({ where: { offerId: chosen.offerId } })).toBe(0);
+    // В допуске — проект принят.
+    expect((await actions.submitProjectAction(projectInput(chosen.offerId, 520_000))).ok).toBe(true);
   });
 });
 

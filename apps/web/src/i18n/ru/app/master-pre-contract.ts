@@ -22,6 +22,23 @@ export const masterPreContract = {
     notes: preContract.site.notes,
     measuredAt: preContract.site.measuredAt,
   },
+  /** Своё предложение на доофертном пути (как `OfferSummary` v1): предварительная цена, итоговая после замера, условия замера. */
+  summary: {
+    price: "Предварительная цена",
+    finalPrice: requests.measurements.finalPrice,
+    terms: v1.terms,
+    termsValue: {
+      FREE: requests.terms.FREE,
+      INCLUDED: requests.terms.INCLUDED,
+      FEE_IF_NO_DEAL: (fee: string) => `Выезд на замер ${fee}, если сделка не состоится (оплата напрямую вам)`,
+    },
+  },
+  /** «Мои предложения»: выбранное предложение на замере. */
+  offers: {
+    measuring: "Замер назначен",
+    measured: "Замер выполнен",
+    measurementAt: (when: string) => `Замер ${when}`,
+  },
   /** Условия замера в форме предложения. */
   offer: {
     terms: v1.terms,
@@ -112,7 +129,6 @@ export const masterPreContract = {
     version: project.version,
     status: { SUBMITTED: "Ждёт решения покупателя", APPROVED: project.status.APPROVED, CHANGES_REQUESTED: project.status.CHANGES_REQUESTED },
     comment: "Комментарий покупателя",
-    cost: project.costTitle,
     totalRow: project.totalRow,
     durationRow: project.durationTile,
     warrantyRow: project.warrantyTile,

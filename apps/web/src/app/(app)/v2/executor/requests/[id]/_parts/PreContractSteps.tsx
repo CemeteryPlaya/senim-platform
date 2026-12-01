@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type RefObject } from "react";
 import type { z } from "zod";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, Card, ConfirmDialog, Money, MoneyField, Section, Stack, TextArea, TextField, toast } from "@/kit";
+import { ActionDock, Button, Card, ConfirmDialog, formatMoney, Money, MoneyField, Section, Stack, TextArea, TextField, toast } from "@/kit";
+import { kztToTiyn } from "@/modules/payments/client";
 import { completeMeasurementSchema, scheduleMeasurementSchema, submitProjectSchema, sumLines } from "@/modules/requests/client";
 import type { ActionResult } from "@/platform/action";
 import type { Device } from "@/platform/device";
@@ -54,7 +55,7 @@ function useStepForm<S extends z.ZodType, T>(
       setPending(false);
     }
   }
-  return { errors: form.fieldErrors, pending, submit };
+  return { errors: form.fieldErrors, pending, submit, reject: form.reject };
 }
 
 /** «Залог получен»: главное действие шага, с подтверждением (как в v1). */
@@ -181,7 +182,18 @@ const whole = (raw: string): number => (raw.trim() === "" ? Number.NaN : Number(
  * Проект: материалы, строки расшифровки (название, сумма), срок, гарантия; итоговая цена — сумма строк (как в v1). Новая
  * версия после «Внести изменения» начинается с прошлой.
  */
-export function ProjectForm({ offerId, initial, isNewVersion }: { offerId: string; initial: ProjectDraft; isNewVersion: boolean }) {
+export function ProjectForm({
+  offerId,
+  initial,
+  isNewVersion,
+  tolerance,
+}: {
+  offerId: string;
+  initial: ProjectDraft;
+  isNewVersion: boolean;
+  /** Допуск «оферты до замера» (целые тенге); итог вне него — ошибка у итога сразу, как ответил бы модуль. */
+  tolerance: { min: number; max: number } | null;
+}) {
   const [materials, setMaterials] = useState(initial.materials);
   // Ключ строки — для React: строки добавляются и убираются, индекс сдвинулся бы.
   const seq = useRef(initial.costLines.length);
@@ -195,6 +207,10 @@ export function ProjectForm({ offerId, initial, isNewVersion }: { offerId: strin
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const costLines = lines.map((l) => ({ title: l.title, amount: l.amount ?? Number.NaN }));
+    if (tolerance && (total < tolerance.min || total > tolerance.max)) {
+      f.reject({ totalPrice: t.errors.outOfTolerance(formatMoney(kztToTiyn(tolerance.min)), formatMoney(kztToTiyn(tolerance.max))) });
+      return;
+    }
     void f.submit({ offerId, materials, costLines, durationDays: whole(days), warrantyMonths: whole(warranty), totalPrice: total });
   };
   return (

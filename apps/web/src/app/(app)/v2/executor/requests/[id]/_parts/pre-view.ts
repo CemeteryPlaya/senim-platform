@@ -21,7 +21,15 @@ type Project = PreContractView["projects"][number];
 export type ProjectDraft = { materials: string; costLines: { title: string; amount: number }[]; durationDays: number; warrantyMonths: number };
 
 export type ProjectBlock =
-  | { kind: "form"; offerId: string; initial: ProjectDraft; isNewVersion: boolean; changeNote: string | null }
+  | {
+      kind: "form";
+      offerId: string;
+      initial: ProjectDraft;
+      isNewVersion: boolean;
+      changeNote: string | null;
+      /** Допуск цены «оферты до замера» (целые тенге, ±15 % — модуль): итог вне него форма отклоняет сразу у поля. */
+      tolerance: { min: number; max: number } | null;
+    }
   | {
       kind: "view";
       version: string;
@@ -38,7 +46,7 @@ export type PreBlock =
   | { kind: "deposit"; offerId: string }
   | { kind: "schedule"; offerId: string }
   | { kind: "complete"; measurementId: string }
-  | { kind: "project"; project: ProjectBlock };
+  | { kind: "project"; project: Extract<ProjectBlock, { kind: "form" }> };
 
 export type PreView = {
   now: { title: string; body?: string };
@@ -81,7 +89,8 @@ export function projectBlock(pre: PreContractView, offer: MyOffer): ProjectBlock
   const initial: ProjectDraft = latest
     ? { materials: latest.materials, costLines: latest.costLines, durationDays: latest.durationDays, warrantyMonths: latest.warrantyMonths }
     : { materials: "", costLines: [{ title: "", amount: price }], durationDays: offer.durationDays, warrantyMonths: offer.warrantyMonths };
-  return { kind: "form", offerId: offer.id, initial, isNewVersion: latest !== undefined, changeNote: latest?.changeNote ?? null };
+  const tolerance = pre.tolerance ? { min: pre.tolerance.min, max: pre.tolerance.max } : null;
+  return { kind: "form", offerId: offer.id, initial, isNewVersion: latest !== undefined, changeNote: latest?.changeNote ?? null, tolerance };
 }
 
 /** «Сейчас» шага проекта: форма, просьба изменить, отправлен, утверждён. */
@@ -151,6 +160,24 @@ export function preView(r: Pick<IncomingRequest, "path" | "status" | "pre" | "my
     return { ...projectNow(project, false, pre), block: null, shownProject: project.kind === "view" ? project : null, noDeal, dealHref: null };
   }
   return { ...NONE, now: { title: n.offerFirst.title, body: n.offerFirst.body }, next: n.offerFirst.next, noDeal };
+}
+
+type ConditionRow = { label: string; value: string; stacked?: true };
+
+/**
+ * Своё предложение на доофертном пути (как `OfferSummary` v1): предварительная цена и итоговая после замера — до срока и
+ * гарантии, условия замера — после них. `between` — строки срока, гарантии и комментария (`conditionsOf`).
+ */
+export function offerSummary(offer: Pick<MyOffer, "priceTiyn" | "measurementTerms" | "measurementFee" | "measurement">, between: readonly ConditionRow[]): ConditionRow[] {
+  const s = t.summary;
+  const final = offer.measurement?.finalPrice ?? null;
+  const terms = offer.measurementTerms === "FEE_IF_NO_DEAL" ? s.termsValue.FEE_IF_NO_DEAL(money(offer.measurementFee ?? 0)) : s.termsValue[offer.measurementTerms];
+  return [
+    { label: s.price, value: formatMoney(offer.priceTiyn) },
+    ...(final !== null ? [{ label: s.finalPrice, value: money(final) }] : []),
+    ...between,
+    { label: s.terms, value: terms, stacked: true },
+  ];
 }
 
 /** Пометка под заголовком: по чьим размерам считали цену (как `SizesBasis` v1). */
