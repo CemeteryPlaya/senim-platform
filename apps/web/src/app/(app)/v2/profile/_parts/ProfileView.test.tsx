@@ -38,6 +38,18 @@ describe("profileModel", () => {
     expect(profileModel({ ...client, role: "MEASURER", roles: ["MEASURER"] }).sections.map((s) => s.href)).toEqual(["/v2/notifications"]);
   });
 
+  it("разделы вне вкладок («Вдохновение» за флагом) — после «Моих данных», до уведомлений; не передали — строки нет", () => {
+    const more = [{ href: "/v2/inspiration", label: "Вдохновение", icon: "inspiration" }];
+    expect(profileModel(client, undefined, more).sections).toEqual([
+      { label: t.rows.contacts, href: "/v2/profile/contacts" },
+      { label: t.rows.data, href: "/v2/profile/data" },
+      { label: "Вдохновение", href: "/v2/inspiration" },
+      { label: t.rows.notifications, href: "/v2/notifications" },
+      { label: t.rows.help, href: "/v2/help" },
+    ]);
+    expect(profileModel(client).sections.map((s) => s.href)).not.toContain("/v2/inspiration");
+  });
+
   it("роль: только заказчик — «Стать мастером» (регистрация мастера)", () => {
     expect(roleLinks(client)).toEqual([{ label: t.role.becomeMaster, href: "/v2/register/executor" }]);
   });

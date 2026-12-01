@@ -109,12 +109,16 @@ export function masterLinks(executor: CurrentUser["executor"] | undefined): Prof
   return [...links, { label: m.finance, href: to("/executor/finance") }];
 }
 
-/** Что показать на экране профиля: имя как записано, телефон, активная роль, разделы и роли. Чистая функция. */
-export function profileModel(user: ProfileUser, history?: BuyerHistory): ProfileModel {
+/**
+ * Что показать на экране профиля: имя как записано, телефон, активная роль, разделы и роли. `more` — разделы роли вне
+ * вкладок (`moreFor` навигации: «Вдохновение» покупателя за флагом), идут после «Моих данных». Чистая функция.
+ */
+export function profileModel(user: ProfileUser, history?: BuyerHistory, more: readonly ProfileLink[] = []): ProfileModel {
   const sections: ProfileLink[] = [];
   if (isParty(user.role)) {
     sections.push({ label: t.rows.contacts, href: to("/profile/contacts") }, { label: t.rows.data, href: to("/profile/data") });
   }
+  sections.push(...more.map(({ label, href }) => ({ label, href })));
   sections.push({ label: t.rows.notifications, href: to("/notifications") });
   if (!isStaffRole(user.role)) sections.push({ label: t.rows.help, href: to("/help") });
   return {

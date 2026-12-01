@@ -19,6 +19,7 @@ export type NavIcon =
   | "company"
   | "portfolio"
   | "measurements"
+  | "inspiration"
   | "money"
   | "kyc"
   | "consents"
@@ -96,6 +97,8 @@ const R = {
   company: { href: to("/executor/profile"), label: t.company, icon: "company" },
   portfolio: { href: to("/executor/portfolio"), label: t.portfolio, icon: "portfolio" },
   measurements: { href: to("/measurer"), label: t.measurements, icon: "measurements" },
+  /** «Вдохновение» покупателя (Фаза 2): не вкладка — строка экрана «Профиль» (`moreFor`), как пункт «Ещё» меню v1. */
+  inspiration: { href: to("/inspiration"), label: t.inspiration, icon: "inspiration" },
   /** Админка (спека админки): статистика платформы и данные базы web. */
   stats: { href: to("/admin"), label: t.stats, icon: "stats" },
   data: { href: to("/admin/data"), label: t.data, icon: "data" },
@@ -122,9 +125,10 @@ const OP = {
   profile: { href: to("/profile"), label: op.profile, icon: "profile" },
 } as const satisfies Record<string, NavItem>;
 
-/** Вкладки за флагами: «Замеры» замерщика — сценарии до оферты (Фаза 2, по умолчанию выключены). */
+/** Пункты за флагами (Фаза 2, по умолчанию выключены): «Замеры» замерщика — сценарии до оферты, «Вдохновение». */
 const FLAGGED: Readonly<Partial<Record<NavItem["href"], keyof NavFeatures>>> = {
   [R.measurements.href]: "preContractFlows",
+  [R.inspiration.href]: "inspiration",
   [OP.materials.href]: "materialsCalculator",
 };
 
@@ -181,6 +185,15 @@ function roleTabs(user: NavUser): NavItem[] {
       // Администратор: статистика (его дом), данные базы и профиль. Ни «Заказать мебель», ни меню оператора.
       return [R.stats, R.data, R.profile];
   }
+}
+
+/**
+ * Разделы роли вне вкладок (вкладок не больше пяти): строки экрана «Профиль» — то, что в v1 было в «Ещё» меню и чего нет
+ * среди вкладок v2. Покупателю — «Вдохновение» (флаг inspiration); пункты за выключенными флагами не попадают.
+ */
+export function moreFor(role: Role, f: NavFeatures): NavItem[] {
+  const items: NavItem[] = role === "CLIENT" ? [R.inspiration] : [];
+  return items.filter(shownWith(f));
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   Scale,
   ScrollText,
   Settings2,
+  Sparkles,
   ShieldCheck,
   Store,
   TrendingUp,
@@ -43,6 +44,7 @@ export const NAV_ICONS: Record<NavIcon, LucideIcon> = {
   company: Store,
   portfolio: Images,
   measurements: Ruler,
+  inspiration: Sparkles,
   // Разделы оператора (меню слева и шторка «Меню»).
   money: Landmark,
   kyc: IdCard,

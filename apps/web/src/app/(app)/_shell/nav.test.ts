@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeHref, isTabRoot, navFor, operatorItems, visibleAction, type AppNav, type NavFeatures, type NavUser } from "./nav";
+import { activeHref, isTabRoot, moreFor, navFor, operatorItems, visibleAction, type AppNav, type NavFeatures, type NavUser } from "./nav";
 import { NAV_ICONS } from "./nav-icons";
 
 const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false };
@@ -215,6 +215,24 @@ describe("navFor: вкладки по ролям", () => {
         expect(new Set(tabs.map((t) => t.icon)).size).toBe(tabs.length);
       }
     }
+  });
+});
+
+describe("moreFor: разделы вне вкладок (строки профиля)", () => {
+  it("«Вдохновение» — только покупателю и только при включённом флаге inspiration", () => {
+    expect(moreFor("CLIENT", OFF)).toEqual([]);
+    expect(moreFor("CLIENT", { ...OFF, inspiration: true })).toEqual([{ href: "/v2/inspiration", label: "Вдохновение", icon: "inspiration" }]);
+    for (const role of ["EXECUTOR", "OPERATOR", "MEASURER", "ADMIN"] as const) expect(moreFor(role, ON)).toEqual([]);
+  });
+
+  it("во вкладках и шапке «Вдохновения» нет ни при каком флаге (вкладок не больше пяти)", () => {
+    for (const user of [null, client, executor("APPROVED"), measurer, admin]) {
+      for (const f of [OFF, ON]) {
+        const nav = navFor(user, f);
+        expect([...nav.tabs, ...nav.sections].map((t) => t.href)).not.toContain("/v2/inspiration");
+      }
+    }
+    expect(NAV_ICONS.inspiration).toBeDefined();
   });
 });
 
