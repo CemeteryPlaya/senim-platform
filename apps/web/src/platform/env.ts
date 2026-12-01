@@ -214,11 +214,26 @@ function providerChecks({ env, require }: Checks) {
  * prod — пилот с реальными деньгами: моки запрещает mockChecks; freedompay — только staging (ADR-009, OPEN_QUESTIONS №41);
  * без реквизитов организации (подвал, оферта, политика — требования банка) боевой сайт не стартует.
  */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
+
+/**
+ * Адрес боевого сайта: от него строятся robots.txt, sitemap.xml и ссылки `/d/<token>` в письмах. Забытая переменная дала бы
+ * умолчание `http://localhost:3100` — карту сайта с localhost у обходчика и проверяющего банка.
+ */
+function prodAppUrlProblem(appUrl: string): string | null {
+  const url = new URL(appUrl);
+  if (LOCAL_HOSTS.has(url.hostname) || url.hostname.endsWith(".localhost")) return "обязательна при APP_ENV=prod: адрес боевого сайта, не localhost";
+  if (url.protocol !== "https:") return "должен начинаться с https:// при APP_ENV=prod";
+  return null;
+}
+
 function appEnvChecks({ env, appEnvExplicit, issue, missingCompany }: Checks) {
   if (env.NODE_ENV === "production" && !appEnvExplicit) issue("APP_ENV", "обязательна, когда NODE_ENV=production: dev, staging или prod");
   if (env.APP_ENV === "prod") {
     const missing = missingCompany();
     if (missing.length > 0) issue("COMPANY", `не заполнены реквизиты в src/config/company.ts: ${missing.join(", ")}`);
+    const appUrlProblem = prodAppUrlProblem(env.APP_URL);
+    if (appUrlProblem) issue("APP_URL", appUrlProblem);
   }
   if (env.PAYMENT_PROVIDER === "freedompay" && env.APP_ENV !== "staging") {
     issue("PAYMENT_PROVIDER", "freedompay разрешён только при APP_ENV=staging: схема без зачисления на счёт ТОО не подтверждена");

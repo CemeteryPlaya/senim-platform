@@ -9,6 +9,7 @@ const production = {
   NODE_ENV: "production",
   APP_ENV: "prod",
   DATABASE_URL: "postgresql://x",
+  APP_URL: "https://app.example.kz",
   PII_ENCRYPTION_KEY: KEY,
   PII_HASH_KEY: KEY,
   FILE_URL_SECRET: "s",
@@ -162,9 +163,32 @@ describe("env: реквизиты организации (src/config/company.ts)
   });
 });
 
+describe("env: APP_URL при APP_ENV=prod (robots.txt, sitemap.xml, ссылки в письмах)", () => {
+  const withoutAppUrl: Record<string, string> = { ...production };
+  delete withoutAppUrl.APP_URL;
+
+  it("не задан — сервер не стартует и называет переменную (умолчание — localhost)", () => {
+    expect(problems(withoutAppUrl)).toContain("APP_URL: обязательна при APP_ENV=prod: адрес боевого сайта, не localhost");
+  });
+
+  it.each(["http://localhost:3100", "https://localhost", "https://127.0.0.1:8443", "https://[::1]", "https://web.localhost"])("%s — localhost запрещён", (url) => {
+    expect(problems({ ...production, APP_URL: url })).toContain("APP_URL: обязательна при APP_ENV=prod: адрес боевого сайта, не localhost");
+  });
+
+  it("http-адрес — ошибка по APP_URL; https-адрес сайта проходит", () => {
+    expect(problems({ ...production, APP_URL: "http://app.example.kz" })).toContain("APP_URL: должен начинаться с https:// при APP_ENV=prod");
+    expect(problems(production)).toBe("");
+  });
+
+  it("dev и staging — умолчание localhost допустимо", () => {
+    expect(problems({ DATABASE_URL: "postgresql://x" })).toBe("");
+    expect(problems({ ...standProduction, APP_URL: "http://localhost:3110" })).toBe("");
+  });
+});
+
 describe("env: APP_ENV=prod без NODE_ENV=production", () => {
   it("секреты обязательны и при контуре prod", () => {
-    const source = { DATABASE_URL: "postgresql://x", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" };
+    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" };
     for (const key of ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"]) {
       expect(problems(source)).toContain(`${key}: обязательна, когда APP_ENV=prod`);
     }
@@ -212,7 +236,7 @@ describe("env: обязательные переменные выбранных 
   });
 
   it("production без секретов — по строке на каждый, в прежнем порядке", () => {
-    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" })).toEqual(
+    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" })).toEqual(
       ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"].map((k) => `${k}: обязательна, когда NODE_ENV=production`),
     );
   });

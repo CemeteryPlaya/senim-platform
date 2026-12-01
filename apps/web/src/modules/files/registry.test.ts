@@ -11,6 +11,7 @@ const PROD = {
   NODE_ENV: "production",
   APP_ENV: "prod",
   DATABASE_URL: "postgresql://x",
+  APP_URL: "https://app.example.kz",
   PII_ENCRYPTION_KEY: KEY,
   PII_HASH_KEY: KEY,
   FILE_URL_SECRET: "s",
