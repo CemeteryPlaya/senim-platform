@@ -10,7 +10,6 @@ import { consentDocument, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { pageHref, partyDeal, requireV2User } from "../../../../../_shell/auth";
-import { legacy } from "../../../../../_shell/paths";
 import { dealHrefs } from "../../_parts/deal-card";
 import { ConsentStep } from "./_parts/ConsentStep";
 import { SignArea } from "./_parts/SignArea";
@@ -51,8 +50,8 @@ async function masterBank(user: CurrentUser, deal: DealView, kind: string): Prom
  * или смотрящий не его подписант — 404.
  *
  * Покупатель: оферта и акт — от руки, затем ЭЦП. Мастер: оферта — от руки и ЭЦП, перед подписью — согласие для банка
- * (текст с прокруткой и отметка над подписью; без отметки подпись закрыта с объяснением); акт — ЭЦП (подпись мастера акта
- * от руки — только при флаге `executorHandSignsAct`, в v2 не перенесена: такой шаг уходит в v1). Оферта мастером уже
+ * (текст с прокруткой и отметка над подписью; без отметки подпись закрыта с объяснением); акт — ЭЦП, а при флаге
+ * `executorHandSignsAct` (требования подписей — из модуля, `parties[].required`) — сначала от руки, затем ЭЦП. Оферта мастером уже
  * подписана, а согласия нет (Ruling 7) — экран согласия с единственным действием «Дать согласие».
  * «Что вы подписываете» — по стороне: мастеру — его суммы из сметы модуля («Вы получите»), без сумм покупателя.
  * Компьютер — `Split`: слева подпись и кнопка, справа «Что вы подписываете» со ссылкой на документ. Кнопка видна без
@@ -74,8 +73,6 @@ export default async function SignPage({ params, searchParams }: Props) {
   const kind = doc.kind;
   const master = side === "EXECUTOR";
   const raw = signStep(doc);
-  // Подпись акта мастером от руки требуется только при флаге executorHandSignsAct — этот шаг в v2 не перенесён.
-  if (master && kind === "ACCEPTANCE_ACT" && raw === "hand") redirect(legacy(card));
   const bank = await masterBank(user, deal, kind);
   const step = stepView(doc, raw);
   const title = <PageTitle title={!step && bank && !bank.mine ? tm.consentTitle : signTitle(kind, side)} back={{ href: card, label: deal.title }} />;

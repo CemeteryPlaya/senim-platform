@@ -94,6 +94,8 @@ export type NowInput = {
   refundAll: boolean;
   /** Исход решённого спора (последний спор); открыт или не было — `null`. */
   disputeOutcome: DisputeOutcome | null;
+  /** Мастер подписывает акт ещё и от руки (флаг executorHandSignsAct: так требует модуль для этого акта). */
+  actByHand?: boolean;
 };
 
 export type NowView = {
@@ -267,7 +269,8 @@ function masterNow(i: NowInput): NowView {
       return row("ready", { ...n.ready, body }, { label: n.ready.action, href: h.ready }, { label: n.ready.progress, href: h.progress });
     }
     case "signActEcp":
-      return mine && i.actId ? row("sign-act", n.signAct, { label: n.signAct.action, href: h.sign(i.actId) }) : row("unknown", n.unknown);
+      if (!mine || !i.actId) return row("unknown", n.unknown);
+      return row("sign-act", i.actByHand ? { ...n.signAct, body: n.signAct.bodyHand } : n.signAct, { label: n.signAct.action, href: h.sign(i.actId) });
     case "waitAct":
       return row("wait-act", n.waitAct);
     case "waitPayout":

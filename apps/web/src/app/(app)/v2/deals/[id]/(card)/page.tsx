@@ -177,6 +177,12 @@ type CardInput = {
   device: Device;
 };
 
+/** Действующий акт требует от мастера подпись от руки (флаг executorHandSignsAct — требования из модуля documents). */
+function actNeedsHand(documents: CardInput["documents"], actId: string | null): boolean {
+  const act = documents.find((d) => d.id === actId);
+  return act?.parties.find((p) => p.party === "EXECUTOR")?.required.hand ?? false;
+}
+
 /** Вид карточки по стороне: таблица «что сейчас», блок денег, другая сторона, ход работ и история — свои у каждой стороны. */
 function cardView({ deal, side, documents, contacts, bank, place, showcase, all, device }: CardInput): CardView {
   const master = side === "EXECUTOR";
@@ -194,6 +200,7 @@ function cardView({ deal, side, documents, contacts, bank, place, showcase, all,
     next: deal.next,
     contractId: deal.contract?.id ?? null,
     actId: deal.act?.id ?? null,
+    actByHand: master && actNeedsHand(documents, deal.act?.id ?? null),
     payTiyn: master ? 0n : money.amount,
     manual,
     bank,
