@@ -24,7 +24,7 @@ describe("outcomeOf: ответ действия → состояние форм
     expect(outcomeOf(result, here)).toEqual({ kind: "success", data: { id: "1" } });
   });
 
-  it("UNAUTHENTICATED уводит на вход v2 с возвратом на этот экран", () => {
+  it("UNAUTHENTICATED уводит на вход с возвратом на этот экран", () => {
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "Войдите" };
     expect(outcomeOf(result, here)).toEqual({
       kind: "leave",
@@ -32,7 +32,7 @@ describe("outcomeOf: ответ действия → состояние форм
     });
   });
 
-  it("CONSENT_REQUIRED уводит на экран согласия v2 с тем же возвратом", () => {
+  it("CONSENT_REQUIRED уводит на экран согласия с тем же возвратом", () => {
     const result: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "Нужно согласие" };
     expect(outcomeOf(result, here)).toEqual({
       kind: "leave",
@@ -59,12 +59,6 @@ describe("outcomeOf: ответ действия → состояние форм
       kind: "leave",
       href: `/login?next=${encodeURIComponent(next)}`,
     });
-  });
-
-  it("адреса — под префиксом v2, а не v1", () => {
-    const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
-    const out = outcomeOf(result, here);
-    expect(out.kind === "leave" && out.href.startsWith("/login")).toBe(true);
   });
 
   it("уже на экране входа: next не добавляется (нет петли)", () => {

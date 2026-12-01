@@ -153,7 +153,7 @@ describe("уведомления: открытие по нажатию на push
       await GET(new Request("http://localhost/x"), { params: Promise.resolve({ id }) });
     });
 
-  it("отмечает прочитанным и ведёт на экран v2 (ссылка модуля — путь v1); счётчик колокольчика сбрасывается", async () => {
+  it("отмечает прочитанным и ведёт по ссылке модуля; счётчик колокольчика сбрасывается", async () => {
     const me = await makeClient();
     h.user = me;
     const n = await notify(me.id, { link: "/deals/d7" });
@@ -164,18 +164,16 @@ describe("уведомления: открытие по нажатию на push
     expect(await run(n.id)).toBe("/deals/d7");
   });
 
-  it("оператор — в перенесённый раздел v2, замерщик — в свои замеры v2; уведомление прочитано", async () => {
+  it("ссылка модуля — адрес экрана и для сотрудника; ссылка на чужой сайт — список уведомлений; уведомление прочитано", async () => {
     const cases = [
       { role: "OPERATOR", link: "/operator/disputes/d1", target: "/operator/disputes/d1" },
-      // Раздела в v2 нет — ссылка v1, а не заглушка «раздел переносится».
-      { role: "OPERATOR", link: "/deals/d1", target: "/deals/d1" },
-      { role: "MEASURER", link: "/measurer/m1", target: "/measurer/m1" },
+      { role: "CLIENT", link: "//evil.example/x", target: "/notifications" },
     ] as const;
     for (const { role, link, target } of cases) {
-      const staff = await makeClient();
+      const person = await makeClient();
       // Маршруту нужны только id и роль человека: роль подменяем (уведомление принадлежит этому же человеку).
-      h.user = { ...staff, role } as typeof h.user;
-      const n = await notify(staff.id, { link });
+      h.user = { ...person, role } as typeof h.user;
+      const n = await notify(person.id, { link });
       expect(await run(n.id)).toBe(target);
       expect((await db.notification.findUniqueOrThrow({ where: { id: n.id } })).readAt).not.toBeNull();
     }

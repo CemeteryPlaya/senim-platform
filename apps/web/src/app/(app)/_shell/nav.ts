@@ -106,7 +106,7 @@ const R = {
 
 const op = ru.app.operator.nav;
 
-/** Разделы оператора v2: адреса v2 тех же разделов v1 (`/operator/...`); ещё не перенесённые открываются заглушкой. */
+/** Разделы оператора (`/operator/...`). */
 const OP = {
   home: { href: to("/operator"), label: op.home, icon: "home" },
   money: { href: to("/operator/money"), label: op.money, icon: "money" },

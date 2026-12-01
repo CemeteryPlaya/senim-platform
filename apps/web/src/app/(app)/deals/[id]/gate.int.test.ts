@@ -13,9 +13,9 @@ vi.mock("@/platform/device", () => ({ getDevice: async () => "mobile" }));
 vi.mock("next/headers", async () => (await import("../../../../../test/factories/identity")).nextHeadersMock);
 vi.mock("next/navigation", async (importActual) => ({ ...(await importActual<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 
-// Ворота экранов спора, отзыва и истории денег: оператор уходит в v1 — там нет экранов `/deals/<id>/dispute` и
-// `/deals/<id>/review` (404), поэтому на карточку сделки v1; история денег есть и в v1 — на тот же адрес. Отзыв — экран только
-// покупателя: мастер сделки уходит на карточку сделки v2. Спор и история денег общие для сторон — мастер видит свой экран v2.
+// Ворота экранов спора, отзыва и истории денег: оператор уходит на свою карточку сделки `/operator/deals/<id>` (журнал
+// денег и споры — там). Отзыв — экран только покупателя: мастер сделки уходит на карточку сделки. Спор и история денег
+// общие для сторон — мастер видит свой экран.
 
 beforeEach(() => freshBrowser({ "user-agent": "vitest" }));
 
@@ -37,8 +37,8 @@ const SCREENS: [string, Page][] = [
   ["история денег", MoneyHistoryPage as Page],
 ];
 
-// Этап 5: у оператора своя карточка сделки в v2 (журнал денег и споры — на ней), экраны сторон ему не нужны.
-describe.each(SCREENS)("ворота экрана «%s»: оператор — на свою карточку сделки v2", (_name, page) => {
+// У оператора своя карточка сделки (журнал денег и споры — на ней), экраны сторон ему не нужны.
+describe.each(SCREENS)("ворота экрана «%s»: оператор — на свою карточку сделки", (_name, page) => {
   it("оператор", async () => {
     const f = await dealAt("SIGNED");
     await signInAs(await makeOperator());
@@ -52,19 +52,19 @@ async function masterOf(f: Awaited<ReturnType<typeof dealAt>>) {
 }
 
 describe("мастер сделки (активная роль мастера)", () => {
-  it("отзыв — экран покупателя: на карточку сделки v2", async () => {
+  it("отзыв — экран покупателя: на карточку сделки", async () => {
     const f = await dealAt("SIGNED");
     await masterOf(f);
     expect(await where(ReviewPage as Page, f.dealId)).toBe(`/deals/${f.dealId}`);
   });
 
-  it("история денег — свой экран v2", async () => {
+  it("история денег — свой экран", async () => {
     const f = await dealAt("SIGNED");
     await masterOf(f);
     expect(await where(MoneyHistoryPage as Page, f.dealId)).toBe("page");
   });
 
-  it("спор: до оплаты открыть нельзя — карточка сделки v2; после оплаты — форма", async () => {
+  it("спор: до оплаты открыть нельзя — карточка сделки; после оплаты — форма", async () => {
     const early = await dealAt("SIGNED");
     await masterOf(early);
     expect(await where(DisputePage as Page, early.dealId)).toBe(`/deals/${early.dealId}`);
