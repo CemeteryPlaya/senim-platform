@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { KINDS, sampleCompany } from "@/i18n/company-samples.test-utils";
 import { assertNoPlaceholders } from "@/i18n/placeholders";
 import { plainText as rawText, type PdfSpec } from "../pdf/spec";
 import { acceptanceActSpec, gpsLine } from "./acceptance-act";
@@ -80,7 +81,7 @@ const receipt = (over: Partial<ReleaseReceiptData> = {}): ReleaseReceiptData => 
   client: { fullName: "Сапарова Айгерим Болатовна", iin: "900101300123" },
   executor: { legalForm: "IP", legalName: "ИП Нурланов", binIin: "880101300111", signerFullName: null, iban: "KZ86125KZT5004100100" },
   money: MONEY,
-  release: { masterTiyn: 96_000_000n, platformTiyn: 6_000_000n, refundTiyn: 0n },
+  release: { masterTiyn: 94_000_000n, platformTiyn: 6_000_000n, refundTiyn: 0n },
   ...over,
 });
 
@@ -104,6 +105,10 @@ const sheet = (over: Partial<SignatureSheetData> = {}): SignatureSheetData => ({
 
 const FORBIDDEN_FOR_PARTIES = /эскроу|комисси/i;
 
+/** Вид платёжного партнёра: не указан и банк — слова о банке, платёжная организация — счёт платёжного партнёра. */
+const BANK = sampleCompany(0, "bank");
+const PAYMENT_ORG = sampleCompany(0, "payment-organization");
+
 describe("оферта", () => {
   it("раскрывает стороны с ИИН/БИН и показывает деньги сделки терминами ТЗ", () => {
     const text = plainText(contractSpec(contract()));
@@ -120,7 +125,7 @@ describe("оферта", () => {
   });
 
   it("порядок денег: эскроу-счёт банка, платформа деньги не принимает; отмена до начала работ — полный возврат; спор", () => {
-    const text = plainText(contractSpec(contract()));
+    const text = plainText(contractSpec(contract(), BANK));
     expect(text).toContain("резервируются на эскроу-счёте банка");
     expect(text).toContain("не принимает и не хранит денежные средства");
     expect(text).toMatch(/до начала работ Покупатель может отменить сделку: банк возвращает Покупателю всю оплаченную сумму/);
@@ -129,9 +134,27 @@ describe("оферта", () => {
     expect(text).toContain("12 месяцев");
   });
 
+  it("платёжная организация: деньги на счёте платёжного партнёра, слов о банке нет; вид не указан — как банк", () => {
+    const text = plainText(contractSpec(contract(), PAYMENT_ORG));
+    expect(text).toContain("3.2. Деньги Покупателя резервируются на счёте платёжного партнёра.");
+    expect(text).toContain("3.4. После подписания акта приёмки платёжный партнёр по распоряжению перечисляет Мастеру");
+    expect(text).toContain("4.1. Мастер начинает работы после резервирования денег на счёте платёжного партнёра");
+    expect(text).toContain("«Оплачена, деньги под защитой платёжного партнёра»");
+    expect(text).toContain("до начала работ Покупатель может отменить сделку: платёжный партнёр возвращает Покупателю всю оплаченную сумму");
+    expect(text).toContain("7.3. Решение исполняется операциями платёжного партнёра");
+    expect(text).not.toMatch(/банк|эскроу/i);
+    expect(plainText(contractSpec(contract(), sampleCompany(0, null)))).toBe(plainText(contractSpec(contract(), BANK)));
+  });
+
+  it("геометка при сдаче — только если устройство передало место (координаты необязательны)", () => {
+    expect(plainText(contractSpec(contract()))).toContain(
+      "4.3. Мастер сдаёт работу на платформе с фотографиями результата. Если устройство передало место сдачи, платформа сохраняет отметку геолокации сдачи и расстояние до адреса заказа;",
+    );
+  });
+
   it("в колонтитуле — номер, версия и редакция шаблона; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
     const real = contractSpec(contract());
-    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-11-30, ТЗ MVP v1.0");
+    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-01, ТЗ MVP v1.0");
     expect(plainText(real)).not.toMatch(/тестов/i);
     expect(plainText(contractSpec(contract({ provider: "MOCK" })))).toBe(plainText(real));
   });
@@ -162,6 +185,13 @@ describe("акт приёмки (макет стр. 18)", () => {
     expect(gpsLine(null)).toBe("Геолокация при сдаче не передана.");
   });
 
+  it("распоряжение о выплате: деньги в банке или на счёте платёжного партнёра — по виду партнёра", () => {
+    expect(plainText(acceptanceActSpec(act(), BANK))).toContain("даёт распоряжение о выплате денег, зарезервированных в банке:");
+    const org = plainText(acceptanceActSpec(act(), PAYMENT_ORG));
+    expect(org).toContain("даёт распоряжение о выплате денег, зарезервированных на счёте платёжного партнёра:");
+    expect(org).not.toMatch(/банк/i);
+  });
+
   it("собственноручная подпись мастера на акте — только при флаге", () => {
     const sigs = (d: AcceptanceActData) => acceptanceActSpec(d).blocks.find((b) => b.kind === "signatures");
     expect(JSON.stringify(sigs(act()))).toContain("\"caption\":\"ЭЦП — в листе подписей\"");
@@ -171,13 +201,22 @@ describe("акт приёмки (макет стр. 18)", () => {
 
 describe("выписка по деньгам", () => {
   it("таймлайн операций журнала с суммами, статусом и номером; остаток в банке", () => {
-    const text = plainText(moneyStatementSpec(statement()));
+    const text = plainText(moneyStatementSpec(statement(), BANK));
     expect(text).toContain("Деньги покупателя зарезервированы в банке");
     expect(text).toContain("1 000 000 ₸");
     expect(text).toContain("проведено, № П-17");
     expect(text).toContain("Выплачено мастеру");
     expect(text).toContain("ожидает подтверждения банка");
     expect(text).toContain("Остаток денег сделки в банке по проведённым операциям: 1 000 000 ₸.");
+  });
+
+  it("платёжная организация: деньги на счёте платёжного партнёра, слов о банке нет", () => {
+    const text = plainText(moneyStatementSpec(statement(), PAYMENT_ORG));
+    expect(text).toContain("Деньги покупателя хранятся на счёте платёжного партнёра; платформа их не принимает и не хранит.");
+    expect(text).toContain("Деньги покупателя зарезервированы на счёте платёжного партнёра");
+    expect(text).toContain("ожидает подтверждения платёжного партнёра");
+    expect(text).toContain("Остаток денег сделки на счёте платёжного партнёра по проведённым операциям: 1 000 000 ₸.");
+    expect(text).not.toMatch(/банк/i);
   });
 
   it("покупатель и мастер видят выписку: без «эскроу» и «комиссии»; пустой журнал — честная строка", () => {
@@ -201,12 +240,29 @@ describe("расписка на раскрытие (manual)", () => {
 
   it("суммы раскрытия, IBAN мастера и основание — акт с хэшем", () => {
     const text = plainText(releaseReceiptSpec(receipt()));
-    expect(text).toContain("960 000 ₸");
+    expect(text).toContain("940 000 ₸");
     expect(text).toContain("60 000 ₸");
     expect(text).toContain("KZ86125KZT5004100100");
     expect(text).toContain(`акт приёмки № А-0014 к договору № Д-0014/2026 (SHA-256 подписанного файла: ${"cd".repeat(32)})`);
     expect(text).not.toContain("Возврат Покупателю");
-    expect(plainText(releaseReceiptSpec(receipt({ release: { masterTiyn: 48_000_000n, platformTiyn: 3_000_000n, refundTiyn: 51_000_000n }, actNumber: null })))).toContain("Возврат Покупателю (депоненту)");
+    expect(plainText(releaseReceiptSpec(receipt({ release: { masterTiyn: 48_000_000n, platformTiyn: 3_000_000n, refundTiyn: 51_000_000n }, actNumber: null }), BANK))).toContain("Возврат Покупателю (депоненту)");
+  });
+
+  it("банк — эскроу-счёт, депонент и бенефициар; платёжная организация — перечисление со счёта партнёра без слов о банке и эскроу", () => {
+    const bank = plainText(releaseReceiptSpec(receipt(), BANK));
+    expect(bank).toContain("РАСПИСКА НА РАСКРЫТИЕ ЭСКРОУ-СЧЁТА № Р-0014");
+    expect(bank).toContain("(депонент), и ИП Нурланов (индивидуальный предприниматель), ИИН 880101300111 (бенефициар), просим банк раскрыть эскроу-счёт по договору № Д-0014/2026");
+    expect(bank).toContain("Реквизиты платформы — по трёхстороннему договору с банком.");
+
+    const org = releaseReceiptSpec(receipt({ executor: { ...receipt().executor, iban: null }, release: { masterTiyn: 48_000_000n, platformTiyn: 3_000_000n, refundTiyn: 51_000_000n } }), PAYMENT_ORG);
+    const text = plainText(org);
+    expect(org.title).toBe("Расписка на перечисление денег сделки № Р-0014");
+    expect(text).toContain("ИИН 880101300111, просим платёжного партнёра перечислить деньги, зарезервированные по договору № Д-0014/2026 на счёте платёжного партнёра (1 000 000 ₸), так:");
+    expect(text).toContain("Счёт Мастера для выплаты — по данным платёжного партнёра.");
+    expect(text).toContain("Реквизиты платформы — по договору платформы с платёжным партнёром.");
+    expect(text).toContain("не является формой платёжного партнёра.");
+    expect(text).toContain("Возврат Покупателю");
+    expect(text).not.toMatch(/банк|эскроу|депонент|бенефициар|раскрыт/i);
   });
 });
 
@@ -245,8 +301,13 @@ describe("тексты PDF без заглушек и пометок (чек-л�
   /** Строки документа: заголовок, колонтитул, абзацы, ячейки, подписи. */
   const lines = (spec: PdfSpec) => rawText(spec).split("\n");
 
-  it("оферта, акт, выписка, расписка, лист подписей на образцовых данных", () => {
+  it("оферта, акт, выписка, расписка, лист подписей на образцовых данных — при любом виде платёжного партнёра", () => {
+    const byKind = KINDS.flatMap((kind) => {
+      const c = sampleCompany(0, kind);
+      return [contractSpec(contract(), c), acceptanceActSpec(act(), c), moneyStatementSpec(statement(), c), releaseReceiptSpec(receipt(), c), releaseReceiptSpec(receipt({ executor: { ...receipt().executor, iban: null } }), c)];
+    });
     const specs = [
+      ...byKind,
       contractSpec(contract()),
       contractSpec(contract({ executor: { legalForm: "IP", legalName: "ИП Нурланов", binIin: "880101300111", signerFullName: null }, client: { fullName: "Иванов Иван", iin: null } })),
       acceptanceActSpec(act()),

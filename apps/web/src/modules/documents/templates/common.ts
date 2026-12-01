@@ -3,8 +3,9 @@ import { formatDate, formatDateTime, formatTiyn } from "@/features/format/format
 /**
  * Редакция шаблонов оферты, акта, выписки, расписки и листа подписей — в колонтитуле каждого документа. Правка текста
  * шаблона — новая редакция. Проверку текстов юристом организует владелец.
+ * 2026-12-01: слова о месте денег — по виду платёжного партнёра; геометка при сдаче — если устройство передало место.
  */
-export const TEMPLATE_EDITION = "ред. 2026-11-30, ТЗ MVP v1.0";
+export const TEMPLATE_EDITION = "ред. 2026-12-01, ТЗ MVP v1.0";
 
 export const money = formatTiyn;
 export const date = formatDate;

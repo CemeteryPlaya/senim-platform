@@ -8,6 +8,7 @@ import { brand } from "@/config/brand";
 import { company, type Company } from "@/config/company";
 import {
   AUTOMATED,
+  dealMoneyWords,
   filled,
   list,
   NOT_PUBLIC,
@@ -64,8 +65,7 @@ function partnerSentence(c: Company): string {
 
 /** Где лежат деньги до приёмки: у платёжной организации — не «в банке» (спека, раздел 7, «Оплата»). */
 function holdSentence(c: Company): string {
-  const where = c.paymentPartner.kind === "payment-organization" ? "на счёте платёжного партнёра под защитой" : "в банке под защитой";
-  return `Платёжный партнёр держит деньги до приёмки работы: они лежат ${where}, и мастеру они недоступны, пока не подписан акт приёмки.`;
+  return `Платёжный партнёр держит деньги до приёмки работы: они лежат ${dealMoneyWords(c).where} под защитой, и мастеру они недоступны, пока не подписан акт приёмки.`;
 }
 
 /** Куда писать ТОО: почта есть всегда, телефон — если заполнен. */

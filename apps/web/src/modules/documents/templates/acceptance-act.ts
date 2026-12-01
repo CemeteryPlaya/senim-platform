@@ -1,3 +1,5 @@
+import { company, type Company } from "@/config/company";
+import { dealMoneyWords } from "@/i18n/ru/company-words";
 import type { Block, PdfSpec } from "../pdf/spec";
 import { TEMPLATE_EDITION, date, dateTime, money } from "./common";
 import { moneyTable } from "./contract";
@@ -6,7 +8,8 @@ import type { AcceptanceActData } from "./types";
 /*
  * Акт приёмки по макету стр. 18 (ТЗ п. 7): работа, сумма, дата сдачи, фото сдачи и GPS-отметка, подписи.
  * Редакция шаблона — в колонтитуле. Реквизиты сторон (ИИН/БИН) раскрываются
- * только в оферте: в акте стороны названы по имени и через номер оферты.
+ * только в оферте: в акте стороны названы по имени и через номер оферты. Где лежат деньги — по виду платёжного партнёра
+ * (`dealMoneyWords`).
  */
 
 /** «в радиусе 500 м» / «вне радиуса — предупреждение»; без геолокации — честно «не передана». */
@@ -28,7 +31,7 @@ function photosBlock(d: AcceptanceActData): Block[] {
   ];
 }
 
-export function acceptanceActSpec(d: AcceptanceActData): PdfSpec {
+export function acceptanceActSpec(d: AcceptanceActData, c: Company = company): PdfSpec {
   return {
     title: `Акт приёмки № ${d.number}`,
     issuedAt: d.issuedAt,
@@ -54,7 +57,7 @@ export function acceptanceActSpec(d: AcceptanceActData): PdfSpec {
         ],
       },
       { kind: "paragraph", text: `1. Мастер сдал, а Покупатель принял результат работ «${d.dealTitle}» по договору № ${d.contractNumber}.` },
-      { kind: "paragraph", text: "2. Подписывая акт, Покупатель подтверждает, что результат соответствует договору, и даёт распоряжение о выплате денег, зарезервированных в банке:" },
+      { kind: "paragraph", text: `2. Подписывая акт, Покупатель подтверждает, что результат соответствует договору, и даёт распоряжение о выплате денег, зарезервированных ${dealMoneyWords(c).where}:` },
       moneyTable(d.money),
       { kind: "paragraph", text: `3. После подписания акта Мастер получает ${money(d.money.payoutTiyn)} одним платежом; гарантийный срок по разделу 5 договора исчисляется с даты подписания акта.` },
       { kind: "heading", text: "Фото сдачи" },
