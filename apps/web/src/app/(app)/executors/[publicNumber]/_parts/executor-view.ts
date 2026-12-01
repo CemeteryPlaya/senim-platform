@@ -111,7 +111,7 @@ function statsOf(view: PublicExecutorView, stats: ExecutorStats): StatView[] {
     view.reviewsCount > 0
       ? { value: view.ratingAvg.toFixed(1).replace(".", ","), label: ru.app.guest.catalog.reviews(view.reviewsCount) }
       : { value: t.emptyValue, label: ru.app.kit.rating.none, muted: true };
-  const deals: StatView = { value: String(stats.deals), label: t.stats.deals, ...(stats.deals === 0 ? { muted: true as const } : {}) };
+  const deals: StatView = { value: String(stats.deals), label: t.stats.deals(stats.deals), ...(stats.deals === 0 ? { muted: true as const } : {}) };
   const success: StatView =
     stats.successRate === null
       ? { value: t.emptyValue, label: t.stats.successNone, muted: true }

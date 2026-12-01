@@ -85,7 +85,7 @@ describe("executorView: шапка с числами", () => {
   it("рейтинг (число отзывов подписью), сделок, «Успешных 93%»", () => {
     expect(executorView(page()).stats).toEqual([
       { value: "4,8", label: "12 отзывов" },
-      { value: "15", label: t.stats.deals },
+      { value: "15", label: "Сделок" },
       { value: "93%", label: t.stats.success },
     ]);
   });
@@ -96,7 +96,7 @@ describe("executorView: шапка с числами", () => {
     ).stats;
     expect(stats).toEqual([
       { value: t.emptyValue, label: ru.app.kit.rating.none, muted: true },
-      { value: "0", label: t.stats.deals, muted: true },
+      { value: "0", label: "Сделок", muted: true },
       { value: t.emptyValue, label: t.stats.successNone, muted: true },
     ]);
     expect(t.stats.successNone.toLowerCase()).toBe("пока нет завершённых сделок");
@@ -104,7 +104,7 @@ describe("executorView: шапка с числами", () => {
 
   it("сделки идут, но оконченных нет — процента нет", () => {
     const stats = executorView(page({ stats: { deals: 2, ended: 0, successful: 0, successRate: null } })).stats;
-    expect(stats[1]).toEqual({ value: "2", label: t.stats.deals });
+    expect(stats[1]).toEqual({ value: "2", label: "Сделки" });
     expect(stats[2]).toEqual({ value: t.emptyValue, label: t.stats.successNone, muted: true });
   });
 

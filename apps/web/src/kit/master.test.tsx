@@ -37,7 +37,7 @@ describe("Stat и StatRow", () => {
     expect(out).not.toContain("<svg");
   });
 
-  it("inline: числа в одну строку — каждое по своей ширине, последнее забирает остаток", () => {
+  it("inline: числа в одну строку — колонки поровну, не уже самого длинного слова, без основы 8 rem", () => {
     const out = html(
       <StatRow label="Сводка" inline>
         <Stat label="Новые заявки" value="3" />
@@ -45,9 +45,23 @@ describe("Stat и StatRow", () => {
       </StatRow>,
     );
     const box = out.slice(0, out.indexOf(">"));
-    expect(box).toContain(" *:flex-none ");
-    expect(box).toContain(" *:last:flex-1");
+    expect(box).toContain(" *:flex-1");
     expect(box).not.toContain("*:basis-32");
+  });
+
+  it("inline: колонка не уже самого длинного слова подписи — слово не рвётся посреди («завершённы/х сделок»)", () => {
+    const out = html(
+      <StatRow label="Сводка" inline>
+        <Stat label="Пока без отзывов" value="—" compact muted />
+        <Stat label="Пока нет завершённых сделок" value="—" compact muted />
+      </StatRow>,
+    );
+    const box = out.slice(0, out.indexOf(">"));
+    // У Stat свой min-w-0 (сумма в равных долях сжимается); в строке inline его перекрывает min-content каждой колонки.
+    expect(box).toContain(" *:min-w-min ");
+    // Прежняя причина: последняя колонка с нулевой основой и min-w-0 сжималась уже слова, а break-word рвал его посреди.
+    expect(box).not.toContain("*:last:flex-1");
+    expect(box).not.toContain("*:flex-none");
   });
 });
 

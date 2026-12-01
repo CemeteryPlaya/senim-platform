@@ -26,7 +26,7 @@
 |---|---|---|---|
 | `APP_ENV` | явно `prod` (в production-сборке без неё сервер не стартует) | `dev` / `staging` | — |
 | `DATABASE_URL` | база web в РК | Postgres стенда | хостинг |
-| `APP_URL` | адрес боевого домена: от него строятся `sitemap.xml` и ссылки на документы (`/d/<token>`). **Не проверяется при старте**, по умолчанию `http://localhost:3100` | localhost | домен (основатели) |
+| `APP_URL` | адрес боевого домена: от него строятся `sitemap.xml`, строка `Sitemap` в `robots.txt` ([`src/app/robots.ts`](../apps/web/src/app/robots.ts): вне `APP_ENV=prod` сайт закрыт от поисковиков целиком) и ссылки на документы (`/d/<token>`). **Не проверяется при старте**, по умолчанию `http://localhost:3100` | localhost | домен (основатели) |
 | `TRUST_PROXY` | `true` (без IP клиента не работают лимиты входа по IP) | `true` в compose | — |
 | `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` | 32 байта base64, из менеджера секретов | dev-значения в `deploy/compose/dev.vars` | менеджер секретов хостинга |
 | `FILE_URL_SECRET`, `CRON_SECRET` | обязательны | dev-значения | менеджер секретов |

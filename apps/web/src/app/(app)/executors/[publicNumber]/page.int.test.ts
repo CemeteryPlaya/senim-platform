@@ -188,7 +188,7 @@ describe("/executors/[publicNumber]: шапка и разделы", () => {
     expect(header).toContain(">4,5<");
     expect(header).toContain(ru.app.guest.catalog.reviews(2));
     // Две сделки с офертой, обе успешные.
-    expect(header).toContain(`>${t.stats.deals}<`);
+    expect(header).toContain(`>${t.stats.deals(2)}<`);
     expect(header).toMatch(/>2<\/dd>/);
     expect(header).toContain(`>${t.stats.success}<`);
     expect(header).toContain(">100%<");

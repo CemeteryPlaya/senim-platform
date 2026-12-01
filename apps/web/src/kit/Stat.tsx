@@ -31,8 +31,10 @@ export type StatRowProps = {
   /** Имя группы для диктора («Сводка»). */
   label: string;
   /**
-   * Числа в одну строку (сводка мастера на телефоне, без «2 + 1»): каждое — по своей ширине, последнее (обычно сумма,
-   * `compact`) забирает остаток. Переносится только при крупном шрифте. По умолчанию — равные доли с переносом.
+   * Числа в одну строку (сводка мастера на телефоне, без «2 + 1»): колонки делят строку поровну, но каждая не уже самого
+   * длинного слова подписи и значения (`min-w-min` перекрывает `min-w-0` у `Stat`). Подписи переносятся по словам, слово
+   * не рвётся посреди (раньше последняя колонка с нулевой основой сжималась уже слова — «завершённы/х»). Строка
+   * переносится, только когда колонки и так не помещаются (крупный шрифт). По умолчанию — равные доли с переносом.
    */
   inline?: boolean;
   /** Несколько `Stat`. */
@@ -48,7 +50,7 @@ export function StatRow({ label, inline = false, children }: StatRowProps) {
     <div
       role="group"
       aria-label={label}
-      className={cn("flex flex-wrap gap-y-4 overflow-hidden rounded-card bg-surface p-5", inline ? "items-start gap-x-5 *:flex-none *:last:flex-1" : "gap-x-8 *:flex-1 *:basis-32")}
+      className={cn("flex flex-wrap gap-y-4 overflow-hidden rounded-card bg-surface p-5", inline ? "items-start gap-x-5 *:min-w-min *:flex-1" : "gap-x-8 *:flex-1 *:basis-32")}
     >
       {children}
     </div>

@@ -64,7 +64,7 @@ test("страница мастера без входа: числа, тольк�
 
   await open(page, `/executors/${erlan.publicNumber}`);
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(stat(page, g.factsLabel, g.stats.deals)).toHaveText(String(erlan.deals));
+  await expect(stat(page, g.factsLabel, g.stats.deals(erlan.deals))).toHaveText(String(erlan.deals));
   await expect(stat(page, g.factsLabel, g.stats.success)).toHaveText(g.stats.percent(erlan.successRate!));
   await expect(page.getByRole("heading", { level: 2, name: g.dealsTitle })).toBeVisible();
   await expect(page.locator('main li[id^="deal-"]')).toHaveCount(erlan.ended);
