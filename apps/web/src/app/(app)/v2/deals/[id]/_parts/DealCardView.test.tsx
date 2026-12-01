@@ -107,18 +107,22 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(text(<DealCardView view={view()} device={device} />)).toMatch(/Оплатить 102\s000\s₸/);
   });
 
-  it("завершённая сделка мастера: «Добавить в портфолио» — единственное главное действие; при действии «Сейчас» — ссылкой", () => {
+  it("завершённая сделка мастера: «Добавить в портфолио» — ссылкой, главного действия нет; у покупателя — главное, если у «Сейчас» своего нет", () => {
     const pf = ru.app.masterDeal.card.portfolio;
-    const portfolio = { title: pf.section, body: pf.body, consent: pf.waitingConsent, add: { label: pf.add, href: "/v2/executor/portfolio/from-deal/d1" }, open: null, note: null };
+    const portfolio = { title: pf.section, body: pf.body, consent: pf.waitingConsent, add: { label: pf.add, href: "/v2/executor/portfolio/from-deal/d1" }, lead: false, open: null, note: null };
     const done = view({ side: "EXECUTOR", portfolio }, held, { side: "EXECUTOR", next: { action: "done", mine: false } });
     const out = html(<DealCardView view={done} device={device} />);
     expect(out).toContain(`>${pf.section}<`);
-    expect(primaries(out)).toEqual([{ href: "/v2/executor/portfolio/from-deal/d1", label: pf.add }]);
+    expect(primaries(out)).toEqual([]);
+    expect(out).toContain('href="/v2/executor/portfolio/from-deal/d1"');
+    const ask = { ...portfolio, add: { label: ru.app.deal.showcase.portfolio.action, href: "/v2/deals/d1/showcase" }, lead: true };
+    const buyerDone = html(<DealCardView view={view({ portfolio: ask }, held, { next: { action: "done", mine: false } })} device={device} />);
+    expect(primaries(buyerDone)).toEqual([{ href: "/v2/deals/d1/showcase", label: ru.app.deal.showcase.portfolio.action }]);
     // Своё главное действие у «Сейчас» есть — «Добавить в портфолио» не спорит с ним: ссылка в блоке.
-    const busy = html(<DealCardView view={view({ portfolio }, held, { next: { action: "pay", mine: true } })} device={device} />);
+    const busy = html(<DealCardView view={view({ portfolio: ask }, held, { next: { action: "pay", mine: true } })} device={device} />);
     expect(primaries(busy)).toHaveLength(1);
     expect(primaries(busy)[0]?.href).toBe("/v2/deals/d1/pay");
-    expect(busy).toContain('href="/v2/executor/portfolio/from-deal/d1"');
+    expect(busy).toContain('href="/v2/deals/d1/showcase"');
     // Блока нет — нет и ссылки.
     expect(html(<DealCardView view={view({ side: "EXECUTOR" }, held, { side: "EXECUTOR", next: { action: "done", mine: false } })} device={device} />)).not.toContain(pf.section);
   });

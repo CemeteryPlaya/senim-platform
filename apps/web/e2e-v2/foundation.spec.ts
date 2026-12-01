@@ -240,17 +240,9 @@ test.describe("шрифт 200% при 360 px", () => {
 // ───────── 9, 15. Заглушка раздела ─────────
 
 test.describe("заглушка раздела", () => {
-  test("9. /v2/executor/measurements — экран есть только в v1: заглушка со ссылкой на /executor/measurements", async ({ page }) => {
-    // Экран замеров ещё не перенесён в v2, в v1 он есть (_shell/legacy-routes.ts).
-    await page.goto("/v2/executor/measurements");
-    await expect(page.getByRole("heading", { level: 1, name: shell.movingTitle })).toBeVisible();
-    await expect(page.getByRole("link", { name: shell.openOld })).toHaveAttribute("href", "/executor/measurements");
-  });
-
-  test("15a. параметры адреса сохраняются в ссылке", async ({ page }) => {
-    await page.goto("/v2/executor/measurements?tab=money");
-    await expect(page.getByRole("link", { name: shell.openOld })).toHaveAttribute("href", "/executor/measurements?tab=money");
-  });
+  // Тесты 9 и 15a (заглушка «раздел переносится» на /v2/executor/measurements) удалены: экран замеров перенесён в v2
+  // (Task 6 плана prod-readiness; без флага preContractFlows — 404), других адресов только-в-v1 под /v2 не осталось, саму
+  // заглушку удаляет Task 10. 15b — неизвестный адрес не переносится — остаётся.
 
   test("15b. выдуманный адрес (/v2/executor/orders/1, /v2//example.com) — «Страница не найдена», не перенос", async ({ page }) => {
     for (const path of ["/v2/executor/orders/1", "/v2//example.com"]) {

@@ -438,9 +438,9 @@ function ShowcaseRow({ showcase }: { showcase: NonNullable<CardView["showcase"]>
 
 /**
  * «Фото в портфолио» завершённой сделки (блок v1 `DealPortfolioPanel`). Мастеру: пояснение, разрешил ли покупатель показ, и
- * «Добавить в портфолио»; работа уже есть — ссылка «Открыть работу». Покупателю без выбора показа: пояснение и «Выбрать,
- * что показать». Действие — главное действие экрана, только когда у «Сейчас» своего нет: на компьютере внутри карточки, на
- * телефоне — в доке в конце экрана (`action` сюда не передаётся); иначе — ссылкой в блоке.
+ * ссылка «Добавить в портфолио» (второстепенная, как в v1); работа уже есть — ссылка «Открыть работу». Покупателю без
+ * выбора показа: пояснение и «Выбрать, что показать» — главное действие экрана, только когда у «Сейчас» своего нет (на
+ * компьютере внутри карточки, на телефоне — в доке в конце экрана, `action` сюда не передаётся); иначе — ссылкой.
  */
 function Portfolio({ step, action }: { step: PortfolioStepView; action: ReactNode }) {
   return (
@@ -493,10 +493,11 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   const { now } = view;
   const showNow = now.kind !== "done";
   const primary = now.primary && <ButtonLink href={now.primary.href}>{now.primary.label}</ButtonLink>;
-  // «Добавить в портфолио» — главное действие, только когда у «Сейчас» своего нет (завершённая сделка); иначе — ссылкой.
+  // Действие блока «Фото в портфолио»: у покупателя — главное, только когда у «Сейчас» своего нет; у мастера (как в v1) и
+  // при своём действии «Сейчас» — ссылкой в блоке.
   const add = view.portfolio?.add ?? null;
-  const addPrimary = !primary && add ? <ButtonLink href={add.href}>{add.label}</ButtonLink> : null;
-  const addInCard = add && (primary ? <TextLink href={add.href}>{add.label}</TextLink> : device === "desktop" ? <ActionDock>{addPrimary}</ActionDock> : null);
+  const addPrimary = !primary && add && view.portfolio?.lead ? <ButtonLink href={add.href}>{add.label}</ButtonLink> : null;
+  const addInCard = add && (!addPrimary ? <TextLink href={add.href}>{add.label}</TextLink> : device === "desktop" ? <ActionDock>{addPrimary}</ActionDock> : null);
   const portfolio = view.portfolio && <Portfolio step={view.portfolio} action={addInCard} />;
   const link = now.link && (
     <TextLink href={now.link.href} external={now.link.external === true}>

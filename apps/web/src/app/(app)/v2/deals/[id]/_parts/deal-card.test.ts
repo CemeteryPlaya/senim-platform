@@ -839,6 +839,7 @@ describe("portfolioStep: «Фото в портфолио» мастера за�
       body: p.body,
       consent: p.waitingConsent,
       add: { label: p.add, href: "/v2/executor/portfolio/from-deal/d%201" },
+      lead: false,
       open: null,
       note: null,
     });
@@ -850,6 +851,7 @@ describe("portfolioStep: «Фото в портфолио» мастера за�
       body: p.added,
       consent: p.consentOk,
       add: null,
+      lead: false,
       open: { label: p.open, href: "/v2/executor/portfolio/w1" },
       note: null,
     });
@@ -869,6 +871,7 @@ describe("buyerPortfolioStep: вход покупателя на выбор по
       body: b.body,
       consent: null,
       add: { label: b.action, href: "/v2/deals/d1/showcase" },
+      lead: true,
       open: null,
       note: null,
     });

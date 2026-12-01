@@ -808,9 +808,15 @@ export type PortfolioStepView = {
   consent: string | null;
   /**
    * Действие блока: мастеру «Добавить в портфолио» (есть фото сдачи, работы ещё нет), покупателю «Выбрать, что показать»;
-   * иначе `null`. Главное действие экрана, только когда у «Сейчас» своего нет.
+   * иначе `null`.
    */
   add: { label: string; href: string } | null;
+  /**
+   * Может ли действие блока стать главным действием экрана (когда у «Сейчас» своего нет): покупателю — да (мастер ждёт его
+   * разрешения), мастеру — нет: как в v1, вход в портфолио на карточке мастера всегда второстепенный, у завершённой сделки
+   * мастера главного действия нет.
+   */
+  lead: boolean;
   /** «Открыть работу» — работа из сделки уже в портфолио; иначе `null`. */
   open: { label: string; href: string } | null;
   /** Фото сдачи нет — добавить работу из сделки нельзя; иначе `null`. */
@@ -828,10 +834,10 @@ export function portfolioStep(dealId: string, panel: DealPortfolioPanel | null):
   const title = p.section;
   const consent = panel.consent ? p.consentOk : p.waitingConsent;
   if (panel.itemId !== null) {
-    return { title, body: p.added, consent, add: null, open: { label: p.open, href: to(`/executor/portfolio/${encodeURIComponent(panel.itemId)}`) }, note: null };
+    return { title, body: p.added, consent, add: null, lead: false, open: { label: p.open, href: to(`/executor/portfolio/${encodeURIComponent(panel.itemId)}`) }, note: null };
   }
-  if (panel.photos === 0) return { title, body: p.body, consent, add: null, open: null, note: p.noPhotos };
-  return { title, body: p.body, consent, add: { label: p.add, href: to(`/executor/portfolio/from-deal/${encodeURIComponent(dealId)}`) }, open: null, note: null };
+  if (panel.photos === 0) return { title, body: p.body, consent, add: null, lead: false, open: null, note: p.noPhotos };
+  return { title, body: p.body, consent, add: { label: p.add, href: to(`/executor/portfolio/from-deal/${encodeURIComponent(dealId)}`) }, lead: false, open: null, note: null };
 }
 
 /**
@@ -843,5 +849,5 @@ export function portfolioStep(dealId: string, panel: DealPortfolioPanel | null):
 export function buyerPortfolioStep(dealId: string, showcase: { changeable: boolean; answered: boolean } | null): PortfolioStepView | null {
   if (showcase === null || !showcase.changeable || showcase.answered) return null;
   const p = ru.app.deal.showcase.portfolio;
-  return { title: p.section, body: p.body, consent: null, add: { label: p.action, href: dealHrefs(dealId).showcase }, open: null, note: null };
+  return { title: p.section, body: p.body, consent: null, add: { label: p.action, href: dealHrefs(dealId).showcase }, lead: true, open: null, note: null };
 }

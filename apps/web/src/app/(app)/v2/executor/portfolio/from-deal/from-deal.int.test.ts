@@ -153,14 +153,16 @@ describe("флаг dealPortfolio выключен: работы из сделк�
 });
 
 describe("флаг dealPortfolio включён: карточка сделки мастера", () => {
-  it("завершённая сделка с фото сдачи: «Добавить в портфолио» — единственное главное действие, ведёт на экран v2", async () => {
+  it("завершённая сделка с фото сдачи: ссылка «Добавить в портфолио» на экран v2; главного действия нет (как в v1)", async () => {
     const d = await paidOutDeal();
     for (const device of ["mobile", "desktop"] as const) {
       h.device = device;
       const out = await card(d.dealId);
       expect(plain(out)).toContain(p.section);
       expect(plain(out)).toContain(p.waitingConsent);
-      expect(primaries(out)).toEqual([{ href: `/v2/executor/portfolio/from-deal/${d.dealId}`, label: p.add }]);
+      expect(primaries(out)).toEqual([]);
+      expect(out).toContain(`href="/v2/executor/portfolio/from-deal/${d.dealId}"`);
+      expect(plain(out)).toContain(p.add);
       expect(plain(out)).not.toMatch(NOT_MASTER);
     }
     expect(h.panel).toHaveBeenCalled();
