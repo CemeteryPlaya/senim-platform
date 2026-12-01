@@ -15,8 +15,8 @@ describe("страница «Нет связи» для сервис-ворке�
   });
 });
 
-describe("страница «Нет связи» в виде нового интерфейса (?v=2)", () => {
-  const v2 = () => GET(new Request("https://senim.example/offline?v=2")).text();
+describe("страница «Нет связи» в виде интерфейса", () => {
+  const v2 = () => GET().text();
 
   it("цвета ролей v2 для обеих тем: светлая по умолчанию, тёмная по prefers-color-scheme; theme-color парой", async () => {
     const html = await v2();
@@ -36,9 +36,5 @@ describe("страница «Нет связи» в виде нового инт
     for (const text of Object.values(ru.pwa.offline)) expect(html).toContain(text);
     expect(html).toContain('onclick="location.reload()"');
     expect(html).not.toMatch(/<script|<link|src=/);
-  });
-
-  it("без признака — прежний вид (v1 заморожен)", async () => {
-    expect(await GET(new Request("https://senim.example/offline")).text()).toBe(await GET().text());
   });
 });

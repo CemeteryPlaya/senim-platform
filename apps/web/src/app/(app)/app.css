@@ -1,6 +1,6 @@
 /*
- * Стили нового интерфейса (v2). Классы Tailwind собираются только из кода v2 (src/kit и группа (app)):
- * source(none) отключает автопоиск, иначе в сборку v2 попали бы классы v1.
+ * Стили приложения. Классы Tailwind собираются только из src/kit, группы (app) и global-error.tsx: source(none)
+ * отключает автопоиск, и в сборку не попадают строки модулей, тестов и данных.
  */
 @import "tailwindcss" source(none);
 @import "../../kit/tokens.css";
@@ -11,6 +11,7 @@
 
 @source "../../kit";
 @source ".";
+@source "../global-error.tsx";
 
 @layer base {
   html {

@@ -40,14 +40,14 @@ test("новый покупатель: заявка от главной до «�
   await newBuyer(page);
 
   // Пустой список учит, зачем раздел, и предлагает одно действие.
-  await open(page, "/v2/requests");
+  await open(page, "/requests");
   await expect(heading(page, list.title)).toBeVisible();
   await expect(page.getByText(list.emptyTitle)).toBeVisible();
   await expectScreenRules(page);
 
   // С главной — в мастер.
-  await open(page, "/v2");
-  await page.locator('main a[href="/v2/requests/new"]').first().click();
+  await open(page, "/");
+  await page.locator('main a[href="/requests/new"]').first().click();
   await expect(heading(page, w.start.title)).toBeVisible();
   await expect(page.getByText(step(1, 5))).toBeVisible();
   await expectScreenRules(page);
@@ -120,8 +120,8 @@ test("новый покупатель: заявка от главной до «�
   await expectScreenRules(page);
 
   // «Мои заявки»: черновик ведёт обратно в мастер на свой шаг.
-  await open(page, "/v2/requests");
-  const draftRow = page.locator(`a[href="/v2/requests/new?draft=${draftId}"]`);
+  await open(page, "/requests");
+  const draftRow = page.locator(`a[href="/requests/new?draft=${draftId}"]`);
   await expect(draftRow).toContainText(ru.app.requests.state.draft);
   await expect(draftRow).toContainText(list.draftProgress(4, 5));
   await draftRow.click();
@@ -129,31 +129,31 @@ test("новый покупатель: заявка от главной до «�
 
   // Двойная отправка — одна заявка; дальше — её карточка с отметкой «отправлена».
   await button(page, w.submit).dblclick();
-  await page.waitForURL(new RegExp(`/v2/requests/${draftId}\\?sent=1`));
+  await page.waitForURL(new RegExp(`/requests/${draftId}\\?sent=1`));
 
-  await open(page, "/v2/requests");
-  const sent = page.locator(`a[href="/v2/requests/${draftId}"]`);
+  await open(page, "/requests");
+  const sent = page.locator(`a[href="/requests/${draftId}"]`);
   await expect(sent).toHaveCount(1);
   await expect(sent).toContainText(ru.app.requests.state.waiting);
-  await expect(page.locator('a[href^="/v2/requests/new?draft="]')).toHaveCount(0);
+  await expect(page.locator('a[href^="/requests/new?draft="]')).toHaveCount(0);
 });
 
 test("прямая заявка из профиля мастера: «Заявка для: Исполнитель №N» на каждом шаге, отправка одному мастеру", async ({ page }) => {
   await newBuyer(page);
 
-  await open(page, "/v2/catalog");
-  await page.locator('main a[href^="/v2/executors/"]').first().click();
-  await page.waitForURL(/\/v2\/executors\/\d+/);
+  await open(page, "/catalog");
+  await page.locator('main a[href^="/executors/"]').first().click();
+  await page.waitForURL(/\/executors\/\d+/);
   const publicNumber = Number(new URL(page.url()).pathname.split("/").pop());
   await page.getByRole("link", { name: ru.app.guest.executor.action }).click();
-  await page.waitForURL(new RegExp(`/v2/requests/new\\?executor=${publicNumber}`));
+  await page.waitForURL(new RegExp(`/requests/new\\?executor=${publicNumber}`));
 
   const forWhom = w.directFor(ru.common.executorLabel(publicNumber));
   await expect(page.getByText(forWhom)).toBeVisible();
   // «Назад» с первого шага — в профиль этого мастера.
   await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${ru.common.executorLabel(publicNumber)}` })).toHaveAttribute(
     "href",
-    `/v2/executors/${publicNumber}`,
+    `/executors/${publicNumber}`,
   );
   await page.getByText(KITCHEN, { exact: true }).click();
   await button(page, w.next).click();
@@ -170,13 +170,13 @@ test("прямая заявка из профиля мастера: «Заявк
   await page.waitForURL(/step=send/);
   await expect(page.getByText(w.send.footnoteDirect(ru.common.executorLabel(publicNumber)))).toBeVisible();
   await button(page, w.submitDirect).click();
-  await page.waitForURL(/\/v2\/requests\/[^/?]+\?sent=1/);
+  await page.waitForURL(/\/requests\/[^/?]+\?sent=1/);
 });
 
 test("несуществующий номер мастера и чужой черновик — «Страница не найдена»", async ({ page }) => {
   await newBuyer(page);
-  await open(page, "/v2/requests/new?executor=999999999");
+  await open(page, "/requests/new?executor=999999999");
   await expect(heading(page, ru.app.shell.notFoundTitle)).toBeVisible();
-  await open(page, "/v2/requests/new?draft=no-such-draft");
+  await open(page, "/requests/new?draft=no-such-draft");
   await expect(heading(page, ru.app.shell.notFoundTitle)).toBeVisible();
 });

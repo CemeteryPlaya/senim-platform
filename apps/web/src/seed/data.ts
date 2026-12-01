@@ -31,7 +31,7 @@ export const OPERATOR = {
 
 /**
  * Известный секрет TOTP оператора стенда (base32 без «=», 20 байт): сид передаёт его в identity (SeedUsers), вход
- * оператора требует код по нему — e2e считает код по `e2e/totp.ts`. Только для стенда: SeedUsers и сам сид запрещены
+ * оператора требует код по нему — e2e считает код по `e2e-v2/totp.ts`. Только для стенда: SeedUsers и сам сид запрещены
  * при APP_ENV=prod, у боевого оператора секрет свой (подключение приложения).
  */
 export const OPERATOR_TOTP_SECRET = "SENIMSTANDOPERATORTOTPSEED234567";
@@ -48,7 +48,7 @@ export const ADMIN = {
 
 /**
  * Известный секрет TOTP администратора стенда (base32 без «=», 20 байт), свой — не операторский: сид передаёт его в identity
- * (SeedUsers), e2e считает код по `e2e/totp.ts`. Только для стенда, как OPERATOR_TOTP_SECRET.
+ * (SeedUsers), e2e считает код по `e2e-v2/totp.ts`. Только для стенда, как OPERATOR_TOTP_SECRET.
  */
 export const ADMIN_TOTP_SECRET = "SENIMSTANDADMINTOTPSEED234567ABC";
 

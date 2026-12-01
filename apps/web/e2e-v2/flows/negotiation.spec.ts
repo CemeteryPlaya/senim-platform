@@ -11,11 +11,11 @@ import { loginV2, open, passOnboarding } from "../support";
 /**
  * Торг до сделки (набор flows: база e2e пересеяна перед прогоном, данные меняются). Засеянный покупатель (Айгерим, тендер
  * на кухню) на предложении с ценой мастера предлагает свою цену (ошибка у поля, затем «ждём ответа»), отзывает её, а на
- * предложении со встречной ценой мастера принимает её двойным нажатием: одна сделка, переход на /v2/deals/<id>.
+ * предложении со встречной ценой мастера принимает её двойным нажатием: одна сделка, переход на /deals/<id>.
  * Итог на компьютере — в том же сценарии, вторым контекстом с окном компьютера: предложение ведёт в сделку, денег на нём
  * нет, два других предложения заявки закрыты.
  *
- * Сторона мастера — в v2 (`/v2/executor/requests/<id>`), до того как покупатель примет цену: Руслан Ким (мастер того же
+ * Сторона мастера — в v2 (`/executor/requests/<id>`), до того как покупатель примет цену: Руслан Ким (мастер того же
  * уровня без предложения по кухне) отправляет предложение формой с живым расчётом «Вы получите» (двойное нажатие — одно
  * предложение) и отзывает его целиком; Ерлан Жумабаев (его цену покупатель перебил своей) видит цену покупателя и
  * «Вы получите» в подтверждении «Принять», не принимает, а называет свою цену и отзывает её. После сделки по другому
@@ -49,7 +49,7 @@ async function masterState(browser: Browser, baseURL: string | undefined, phone:
   return target;
 }
 
-const masterPath = (requestId: string) => `/v2/executor/requests/${requestId}`;
+const masterPath = (requestId: string) => `/executor/requests/${requestId}`;
 
 /** Экран заявки мастера: один h1, не больше одного главного действия; покупатель не назван, его 2% и «к оплате» не видны. */
 async function openMaster(page: Page, requestId: string): Promise<void> {
@@ -182,7 +182,7 @@ test("мастер в v2 отправляет и отзывает предлож
   const confirm = page.getByRole("dialog", { name: t.acceptConfirm.title(formatMoney(m.priceTiyn)) });
   await expect(confirm).toContainText(formatMoney(m.buyerTotalTiyn));
   await confirm.getByRole("button", { name: t.acceptConfirm.confirm }).dblclick();
-  await page.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await page.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   const dealId = new URL(page.url()).pathname.split("/").at(-1);
 
   // Одна сделка: у заявки в базе ровно она, по встречной цене мастера.
@@ -197,7 +197,7 @@ test("мастер в v2 отправляет и отзывает предлож
   await expect(heading2(screen, t.now.deal.title)).toBeVisible();
   await expect(screen.getByRole("main")).toContainText(t.now.deal.body(formatMoney(m.priceTiyn)));
   await expect(screen.getByRole("main")).not.toContainText(t.money.total);
-  await expect(screen.locator("[data-primary-action]")).toHaveAttribute("href", `/v2/deals/${dealId}`);
+  await expect(screen.locator("[data-primary-action]")).toHaveAttribute("href", `/deals/${dealId}`);
   const declined = after.filter((o) => o.offerStatus === "DECLINED");
   expect(declined).toHaveLength(2);
   for (const offer of declined) {

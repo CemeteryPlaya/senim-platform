@@ -20,8 +20,8 @@ const card = t.card;
 
 /** Адрес сделки из списка по названию заказа. */
 async function dealHref(page: Page, title: string): Promise<string> {
-  await open(page, "/v2/deals?group=active");
-  const href = await page.locator("main a[href^='/v2/deals/']").filter({ hasText: title }).first().getAttribute("href");
+  await open(page, "/deals?group=active");
+  const href = await page.locator("main a[href^='/deals/']").filter({ hasText: title }).first().getAttribute("href");
   if (!href) throw new Error(`Сделка «${title}» не найдена: нужен пересев (E2E_FLOWS=1)`);
   return href;
 }

@@ -93,7 +93,7 @@ import {
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { z } from "zod";
-import { fromBase32, toBase32, totpCode, totpStep } from "../../e2e/totp";
+import { fromBase32, toBase32, totpCode, totpStep } from "../../e2e-v2/totp";
 // Прямой импорт файла, а не index.ts: index тянет next/headers, и подделка (она грузится в setup до vi.mock) закрепила бы настоящий модуль.
 // eslint-disable-next-line no-restricted-imports
 import { TOKEN_SHAPE } from "@/modules/identity/session-cookie";

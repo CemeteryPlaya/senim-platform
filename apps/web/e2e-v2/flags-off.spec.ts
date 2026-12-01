@@ -5,7 +5,7 @@ import { MASTERS } from "./profiles";
 import { freshPhone, loginV2, open, passOnboarding } from "./support";
 
 /**
- * Возможности Фазы 2 за флагами, выключенными по умолчанию (ADR-009; аналог e2e/13-flags-off.spec.ts для v2, спека
+ * Возможности Фазы 2 за флагами, выключенными по умолчанию (ADR-009; аналог прежнего e2e/13-flags-off.spec.ts v1, спека
  * 2026-11-30, 5.7): `preContractFlows`, `inspiration`, `materialsCalculator`, `ai`, `publicShowcase` (API витрины). Экранов нет («Страница не найдена»,
  * 404) — и гостю, и вошедшему; пунктов меню нет; мастер заявки — без помощника ИИ, калькулятора и онлайн-замера.
  * Флаги, включённые по умолчанию (`reviews`, `dealPortfolio`), здесь не проверяются. Данные не меняются, кроме черновика
@@ -17,9 +17,9 @@ const sm = ru.app.buyerPreContract.wizard;
 const KITCHEN = DEFAULT_FURNITURE_TYPES[0].name;
 
 /** Адреса экранов за выключенными флагами. */
-const OFF_PATHS = ["/v2/measurer", "/v2/measurer/1", "/v2/executor/measurements", "/v2/inspiration", "/v2/inspiration/1", "/v2/operator/materials"];
+const OFF_PATHS = ["/measurer", "/measurer/1", "/executor/measurements", "/inspiration", "/inspiration/1", "/operator/materials"];
 /** Ссылки меню и экранов на них. */
-const OFF_LINKS = ["/v2/measurer", "/v2/executor/measurements", "/v2/inspiration", "/v2/operator/materials"];
+const OFF_LINKS = ["/measurer", "/executor/measurements", "/inspiration", "/operator/materials"];
 
 async function expectNotFound(page: Page, path: string) {
   const res = await page.goto(path);
@@ -39,7 +39,7 @@ test.beforeEach(async ({ context }) => {
 
 test("гость: экраны за выключенными флагами — «Страница не найдена» (404), ссылок на них нет", async ({ page }) => {
   for (const path of OFF_PATHS) await expectNotFound(page, path);
-  await open(page, "/v2");
+  await open(page, "/");
   await expectNoLinks(page);
 });
 
@@ -51,15 +51,15 @@ test("публичная витрина сделки (publicShowcase) выклю
 test("покупатель: 404, в меню и профиле нет «Вдохновения»; мастер заявки — без ИИ, калькулятора и онлайн-замера", async ({ page }) => {
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  for (const path of ["/v2/inspiration", "/v2/inspiration/1", "/v2/measurer"]) await expectNotFound(page, path);
-  for (const path of ["/v2", "/v2/profile"]) {
+  for (const path of ["/inspiration", "/inspiration/1", "/measurer"]) await expectNotFound(page, path);
+  for (const path of ["/", "/profile"]) {
     await open(page, path);
     await expectNoLinks(page);
     await expect(page.getByRole("link", { name: ru.app.shell.nav.inspiration })).toHaveCount(0);
   }
 
   // Шаг 1 без черновика: ни «как замерить», ни помощника.
-  await open(page, "/v2/requests/new");
+  await open(page, "/requests/new");
   await expect(page.getByRole("heading", { level: 1, name: w.start.title })).toBeVisible();
   await expect(page.getByText(sm.lead)).toHaveCount(0);
   await page.getByText(KITCHEN, { exact: true }).click();
@@ -72,7 +72,7 @@ test("покупатель: 404, в меню и профиле нет «Вдох
 
   // Шаг 1 с черновиком: помощника «Опишите своими словами» нет; в размерах и материалах нет строки калькулятора и «как замерить».
   const draft = new URL(page.url()).searchParams.get("draft");
-  await open(page, `/v2/requests/new?draft=${draft}&step=start`);
+  await open(page, `/requests/new?draft=${draft}&step=start`);
   await expect(page.getByRole("heading", { level: 1, name: w.start.title })).toBeVisible();
   await expect(page.getByText(w.ai.describe.title)).toHaveCount(0);
   await button(page, w.start.more).click();
@@ -85,8 +85,8 @@ test("покупатель: 404, в меню и профиле нет «Вдох
 test("мастер: «Замеры» — 404, пункта и ссылок нет", async ({ page }) => {
   await loginV2(page, MASTERS.erlan, { role: "executor" });
   await passOnboarding(page);
-  await expectNotFound(page, "/v2/executor/measurements");
-  for (const path of ["/v2", "/v2/profile", "/v2/executor/requests"]) {
+  await expectNotFound(page, "/executor/measurements");
+  for (const path of ["/", "/profile", "/executor/requests"]) {
     await open(page, path);
     await expectNoLinks(page);
   }

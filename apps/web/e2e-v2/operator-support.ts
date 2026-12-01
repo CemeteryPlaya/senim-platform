@@ -1,22 +1,29 @@
 import { expect, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import { ru } from "@/i18n/ru";
-import { scanPdf } from "../e2e/support";
-import { TOTP_PERIOD_S, totpNow } from "../e2e/totp";
+import { TOTP_PERIOD_S, totpNow } from "./totp";
 import { open } from "./support";
 
-// Оператор в сценариях v2: второй шаг входа и подтверждение денег в очереди v2. Отдельно от support.ts: тот импортирует и
+// Оператор в сценариях: второй шаг входа и подтверждение денег в очереди. Отдельно от support.ts: тот импортирует и
 // скрипт снимков вне Playwright Test.
+
+/** Скан банковского документа — настоящий PDF (сервер проверяет формат). */
+async function scanPdf(): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 200]).drawText("TEST BANK DOCUMENT", { x: 20, y: 100, size: 14 });
+  return Buffer.from(await doc.save());
+}
 /**
- * Второй шаг входа оператора и администратора в v2 (`/v2/operator/mfa`, экран общий): код из приложения по секрету стенда
+ * Второй шаг входа оператора и администратора в v2 (`/operator/mfa`, экран общий): код из приложения по секрету стенда
  * (`OPERATOR_TOTP_SECRET` или `ADMIN_TOTP_SECRET`). Один код принимается один раз:
  * если шаг уже занят прошлым входом, ждём следующий (30 с) и вводим заново. Код уходит сам после последней цифры.
  */
 export async function passOperatorTotpV2(page: Page, secret: string): Promise<void> {
   const label = ru.app.operator.mfa.codeLabel;
-  await expect(page).toHaveURL(/\/v2\/operator\/mfa/);
+  await expect(page).toHaveURL(/\/operator\/mfa/);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.getByLabel(label).fill(totpNow(secret));
-    const left = await page.waitForURL((u) => !u.pathname.startsWith("/v2/operator/mfa"), { timeout: 10_000 }).then(
+    const left = await page.waitForURL((u) => !u.pathname.startsWith("/operator/mfa"), { timeout: 10_000 }).then(
       () => true,
       () => false,
     );
@@ -28,12 +35,12 @@ export async function passOperatorTotpV2(page: Page, secret: string): Promise<vo
 }
 
 /**
- * Оператор подтверждает операцию в очереди v2 (`/v2/operator/money`): номер и скан документа банка (дата — сегодня по
+ * Оператор подтверждает операцию в очереди v2 (`/operator/money`): номер и скан документа банка (дата — сегодня по
  * умолчанию), кнопка с тем, что сделал банк. Ждёт объявления итога и ухода карточки из очереди.
  */
 export async function confirmOperationV2(page: Page, o: { type: ManualType; deal: number; docNumber: string; totpSecret?: string }): Promise<void> {
   const q = ru.app.operatorQueues.money;
-  await open(page, "/v2/operator/money");
+  await open(page, "/operator/money");
   const card = page
     .getByRole("listitem")
     .filter({ has: page.getByRole("heading", { name: q.types[o.type], exact: true }) })

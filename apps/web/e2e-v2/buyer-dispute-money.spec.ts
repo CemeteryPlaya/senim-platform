@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Спор и история денег покупателя (`/v2/deals/[id]/dispute`, `/money`) на засеянных людях — только чтение (спор не
+ * Спор и история денег покупателя (`/deals/[id]/dispute`, `/money`) на засеянных людях — только чтение (спор не
  * отправляется; отправку и возврат проверяет сценарий `flows/dispute.spec.ts`): Айгерим (+7 700 000 01 01) — «Шкаф-купе»
  * оплачен, «Прихожая» без оплаты; Данияр (+7 700 000 01 02) — «Детская» со спором; Арман (+7 700 000 03 01) — завершённая
  * «Шкаф-купе» и возвращённая «Прихожая»; Ерболат (+7 700 000 03 05) — «Кабинет», спор решён разделом; Мадина (+7 700 000 01 03)
@@ -56,8 +56,8 @@ const FORBIDDEN = /комисси|эскроу|тестов|демо|платф�
 
 /** Адрес сделки из списка по названию заказа. */
 async function dealHref(page: Page, title: string, group: "active" | "done" = "active"): Promise<string> {
-  await open(page, `/v2/deals?group=${group}`);
-  const href = await page.locator("main a[href^='/v2/deals/']").filter({ hasText: title }).first().getAttribute("href");
+  await open(page, `/deals?group=${group}`);
+  const href = await page.locator("main a[href^='/deals/']").filter({ hasText: title }).first().getAttribute("href");
   if (!href) throw new Error(`Сделка «${title}» не найдена в списке`);
   return href;
 }
@@ -175,7 +175,7 @@ test("чужая сделка: история денег и спор — 404 б�
 test("документ по ссылке: неизвестный токен — 404 гостю", async ({ browser }, info) => {
   const context = await browser.newContext({ ...info.project.use });
   const page = await context.newPage();
-  expect((await page.goto("/v2/d/net-takogo.zzzz.yyyy"))?.status()).toBe(404);
-  expect((await page.goto("/v2/d/net-takogo.zzzz.yyyy/pdf"))?.status()).toBe(404);
+  expect((await page.goto("/d/net-takogo.zzzz.yyyy"))?.status()).toBe(404);
+  expect((await page.goto("/d/net-takogo.zzzz.yyyy/pdf"))?.status()).toBe(404);
   await context.close();
 });

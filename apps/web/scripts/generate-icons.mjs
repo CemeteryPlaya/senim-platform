@@ -1,6 +1,6 @@
 /**
  * Значки приложения для установки на телефон: щит с галочкой, как в шапке и src/app/icon.svg.
- * Цвет — токен --color-primary из src/ui/tokens.css. Запуск: node scripts/generate-icons.mjs
+ * Цвет — brand.colors.primary и onPrimary из src/config/brand.ts. Запуск: node scripts/generate-icons.mjs
  * (результат лежит в git; перезапускать при смене знака или цвета).
  *
  * public/icons/icon-192.png, icon-512.png — обычные (purpose: any), скруглённый квадрат;
@@ -16,10 +16,10 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const tokens = await readFile(path.join(root, "src/ui/tokens.css"), "utf8");
-const primary = tokens.match(/--color-primary:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
-const onPrimary = tokens.match(/--color-on-primary:\s*(#[0-9a-f]{6})\s*;/i)?.[1];
-if (!primary || !onPrimary) throw new Error("В tokens.css нет --color-primary или --color-on-primary");
+const brandSource = await readFile(path.join(root, "src/config/brand.ts"), "utf8");
+const primary = brandSource.match(/\bprimary:\s*"(#[0-9a-f]{6})"/i)?.[1];
+const onPrimary = brandSource.match(/\bonPrimary:\s*"(#[0-9a-f]{6})"/i)?.[1];
+if (!primary || !onPrimary) throw new Error("В src/config/brand.ts нет colors.primary или colors.onPrimary");
 
 /** Знак в сетке 32×32 (как icon.svg); scale — доля размера, которую занимает знак относительно icon.svg. */
 function svg({ rounded, scale }) {

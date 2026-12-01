@@ -35,7 +35,7 @@ async function choose(page: Page, role: "radio" | "checkbox", label: string, che
 async function guestDeal(browser: Browser, info: TestInfo, publicNumber: number, dealId: string, title: string, device = devices["Pixel 7"]): Promise<{ page: Page; deal: Locator; close: () => Promise<void> }> {
   const context = await browser.newContext({ ...device, baseURL: info.project.use.baseURL, locale: "ru-RU", timezoneId: "Asia/Almaty" });
   const page = await context.newPage();
-  await open(page, `/v2/executors/${publicNumber}`);
+  await open(page, `/executors/${publicNumber}`);
   await expect(page.getByRole("heading", { level: 2, name: g.dealsTitle })).toBeVisible();
   const deal = dealOn(page, dealId);
   await expect(deal.getByRole("heading", { level: 3, name: title })).toBeVisible();
@@ -62,7 +62,7 @@ test("покупатель решает, что из сделки видно в 
   const storageState = await seedBuyerState(browser, info.project.use.baseURL, "showcase-flow.json");
   const buyer = await browser.newContext({ ...devices["Pixel 7"], baseURL: info.project.use.baseURL, locale: "ru-RU", timezoneId: "Asia/Almaty", storageState });
   const page = await buyer.newPage();
-  const cardPath = `/v2/deals/${pd.dealId}`;
+  const cardPath = `/deals/${pd.dealId}`;
   await open(page, cardPath);
   await expect(page.locator("h1")).toHaveText(pd.title);
   // До ответа строки показа на карточке нет: тот же выбор — на экране отзыва.

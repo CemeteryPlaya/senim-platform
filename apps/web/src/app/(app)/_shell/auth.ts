@@ -16,7 +16,7 @@ import {
 import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
 import { pendingOnboarding } from "./onboarding";
-import { makePaths, ONBOARDING_SCREENS, safeLocalPath, to } from "./paths";
+import { ONBOARDING_SCREENS, safeLocalPath, to } from "./paths";
 import { recallRole, type ChosenRole } from "./role-cookie";
 import { isDealSide, type DealSide } from "./side";
 
@@ -28,35 +28,25 @@ export type StepUser = Pick<
 
 const SAME_ORIGIN = "http://x";
 
-/** Путь под префиксом `base` целыми сегментами: `/v2`, `/v2/deals`, но не `/v2x`. Пустой префикс — любой путь. */
+/** Путь равен `prefix` или лежит под ним целыми сегментами: `/login`, `/login/x`, но не `/loginx`. */
 function under(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
 /**
- * `safeNext` для префикса `base` ("" или "/v2"): адрес возврата после входа — только путь этого сайта под префиксом v2,
- * иначе `null`. Отклоняются: чужой сайт (`//host`, `/\host`, `https://…`, управляющие символы и `\`, в том числе
- * закодированные — safeReturnTo и safeLocalPath), путь не под префиксом (после разбора `..`), сам экран входа (петля)
- * и `/api/…`. При пустом префиксе (после переключения на этапе 6) годится любой путь сайта, кроме входа и API.
+ * Адрес возврата после входа (параметр `next`): только путь этого сайта, иначе `null`. Отклоняются: чужой сайт
+ * (`//host`, `/\host`, `https://…`, управляющие символы и `\`, в том числе закодированные — safeReturnTo и
+ * safeLocalPath), сегменты `.` и `..`, сам экран входа (петля) и `/api/…`.
  */
-export function makeSafeNext(base: string): (raw: string | undefined) => string | null {
-  const paths = makePaths(base);
-  const login = paths.to("/login");
-  return (raw) => {
-    if (raw === undefined || raw === "" || raw.length > 2000) return null;
-    if (safeReturnTo(raw) === null || safeLocalPath(raw) !== raw) return null;
-    const { pathname } = new URL(raw, SAME_ORIGIN);
-    if (base !== "" && !under(pathname, base)) return null;
-    if (under(pathname, login) || under(pathname, "/api")) return null;
-    return raw;
-  };
+export function safeNext(raw: string | undefined): string | null {
+  if (raw === undefined || raw === "" || raw.length > 2000) return null;
+  if (safeReturnTo(raw) === null || safeLocalPath(raw) !== raw) return null;
+  // Сегменты `.` и `..` (в том числе закодированные): путь, выходящий из себя, — не возврат, а подмена.
+  if (/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(raw.split(/[?#]/, 1)[0] ?? "")) return null;
+  const { pathname } = new URL(raw, SAME_ORIGIN);
+  if (under(pathname, "/login") || under(pathname, "/api")) return null;
+  return raw;
 }
-
-/** Префикс v2 из `to()`: "/v2" сейчас, "" после переключения (to("/") тогда — "/"). */
-const BASE = to("/") === "/" ? "" : to("/");
-
-/** Адрес возврата после входа (параметр `next`): только путь v2 этого сайта, иначе `null`. См. makeSafeNext. */
-export const safeNext = makeSafeNext(BASE);
 
 /**
  * Дом человека после всех первых шагов: заказчик и мастер с одобренным профилем — главная v2 (у каждого своя «что сейчас»),
@@ -107,7 +97,7 @@ export function masterStatusOf(user: Pick<StepUser, "executor">): MasterStatus {
   return user.executor === null ? "none" : MASTER_STATUS[user.executor.status];
 }
 
-/** Адрес шага с возвратом: `/v2/consent?next=%2Fv2%2Fdeals%2F1` или без параметра. */
+/** Адрес шага с возвратом: `/consent?next=%2Fdeals%2F1` или без параметра. */
 export function stepWithNext(screen: string, next: string | null): string {
   return next ? `${to(screen)}?${new URLSearchParams({ next })}` : to(screen);
 }
@@ -117,7 +107,7 @@ export const OPERATOR_MFA_SCREEN = "/operator/mfa";
 
 /**
  * Первый непройденный обязательный шаг после входа или `null`: второй фактор оператора и администратора (экран v2
- * `/v2/operator/mfa`) → согласие на обработку ПДн → ФИО и ИИН → подтверждённая почта. Операторов и прочий персонал
+ * `/operator/mfa`) → согласие на обработку ПДн → ФИО и ИИН → подтверждённая почта. Операторов и прочий персонал
  * согласие, знакомство и почта не касаются (needsConsent, needsIntroduction, needsEmail). `next` переносится на шаг, чтобы
  * после него вернуться; у второго шага без `next` возврат — дом человека (главная оператора, админка).
  */
@@ -166,7 +156,7 @@ function backFrom(returnTo: string): string | null {
  * 2. «Дом» (`homeFor`) не должен требовать роль, которой у человека может не быть: страница, куда ведёт дом, берёт
  *    пользователя с теми ролями, для которых она дом. Регистрация мастера — дом и заказчика без профиля, и мастера, поэтому
  *    `requireV2User(path, "CLIENT", "EXECUTOR")`, а не только `"EXECUTOR"`: иначе заказчик ушёл бы в дом, а дом — снова в дом.
- * 3. Роль, которой нет, ведёт в дом — значит, сам дом (`/v2`, раздел оператора и т. д.) не вызывает requireV2User с ролью,
+ * 3. Роль, которой нет, ведёт в дом — значит, сам дом (`/`, раздел оператора и т. д.) не вызывает requireV2User с ролью,
  *    которой нет у тех, кого туда ведёт homeFor.
  */
 export async function requireV2User(returnTo: string, ...roles: Role[]): Promise<CurrentUser> {
@@ -228,7 +218,7 @@ export async function requireBuyer(next: string): Promise<CurrentUser> {
 /**
  * Сделка для экрана покупателя. Модуль отвечает NOT_FOUND и на чужую сделку, и на несуществующую; если человек — сторона
  * этой сделки в другой своей роли (ADR-004), — на экран переключения роли v2 с возвратом на сделку
- * (`switchRoleTo(<роль>, /v2/deals/<id>)`; смысл `loadOrSwitchRole` из v1). Иначе — `notFound()`.
+ * (`switchRoleTo(<роль>, /deals/<id>)`; смысл `loadOrSwitchRole` из v1). Иначе — `notFound()`.
  * `back` — куда вернуться после переключения (адрес экрана, с которого пришли: подпись, спор, история денег); только путь
  * v2 этого сайта (`safeNext`), иначе и по умолчанию — карточка сделки.
  * Прочие ошибки модуля пробрасываются. Права проверяет модуль, не эта функция.
@@ -274,7 +264,7 @@ export async function requireMaster(next: string): Promise<{ user: CurrentUser; 
 }
 
 /**
- * Ворота экранов оператора v2 (`/v2/operator/...`): вошедший оператор с пройденным вторым шагом входа. Всё, что делает
+ * Ворота экранов оператора v2 (`/operator/...`): вошедший оператор с пройденным вторым шагом входа. Всё, что делает
  * `requireV2User(next, "OPERATOR")`: гость — на вход с возвратом, второй шаг не пройден — на экран кода с возвратом,
  * другая роль — в свой дом (роль оператора не переключается — её не выдают вместе с другими). `next` — адрес этой страницы
  * v2 (с параметрами). Граница экрана, а не прав: модуль operator и действия проверяют роль сами (`requireUser("OPERATOR")`).
@@ -284,8 +274,8 @@ export async function requireOperator(next: string): Promise<CurrentUser> {
 }
 
 /**
- * Ворота экранов администратора v2 (`/v2/admin/...`): вошедший администратор с пройденным вторым шагом входа. Как
- * requireOperator: гость — на вход с возвратом, второй шаг не пройден — на экран кода (`/v2/operator/mfa`) с возвратом,
+ * Ворота экранов администратора v2 (`/admin/...`): вошедший администратор с пройденным вторым шагом входа. Как
+ * requireOperator: гость — на вход с возвратом, второй шаг не пройден — на экран кода (`/operator/mfa`) с возвратом,
  * другая роль (и оператор) — в свой дом. Граница экрана, а не прав: модуль admin и действия проверяют роль сами
  * (`requireUser("ADMIN")`).
  */
@@ -295,7 +285,7 @@ export async function requireAdmin(next: string): Promise<CurrentUser> {
 
 /**
  * Сделка для экрана, общего для сторон, в активной роли человека. `user` — из `requireV2User(<адрес страницы>)` без ролей:
- * - оператор — на свою карточку сделки v2 (`/v2/operator/deals/<id>`; `operatorTo` — другой адрес, путь этого сайта): общие
+ * - оператор — на свою карточку сделки v2 (`/operator/deals/<id>`; `operatorTo` — другой адрес, путь этого сайта): общие
  *   экраны сторон (подпись, спор, история денег) оператору не нужны — всё на его карточке;
  * - сторона сделки в активной роли — вид сделки из модуля и сторона (`deal.viewer`);
  * - сторона в другой своей выданной роли (ADR-004) — переключение роли с возвратом на `here` (адрес этого экрана v2:

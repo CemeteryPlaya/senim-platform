@@ -16,7 +16,7 @@ describe("«Страница не найдена» v2", () => {
   it("ровно одно главное действие — ссылка на главную v2", () => {
     expect(count(out, "data-primary-action")).toBe(1);
     const primary = out.match(/<a [^>]*data-primary-action[^>]*>([^<]*)<\/a>/);
-    expect(primary?.[0]).toContain('href="/v2"');
+    expect(primary?.[0]).toContain('href="/"');
     expect(primary?.[1]).toBe(t.notFoundAction);
   });
 

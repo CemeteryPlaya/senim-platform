@@ -31,7 +31,7 @@ test("профиль покупателя: сводка заказов, исто
   const counts = await buyerCounts(SEED_BUYER.phone);
   const pd = await seedProfileDeal(SEED_BUYER.phone);
 
-  await open(page, "/v2/profile");
+  await open(page, "/profile");
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(stat(page, h.statsLabel, h.stats.orders)).toHaveText(String(counts.orders));
   await expect(stat(page, h.statsLabel, h.stats.deals)).toHaveText(String(counts.deals));
@@ -39,8 +39,8 @@ test("профиль покупателя: сводка заказов, исто
   expect(counts.successful).toBeGreaterThan(0);
 
   await expect(page.getByRole("heading", { level: 2, name: h.title })).toBeVisible();
-  await expect(page.locator('main a[href^="/v2/deals/"], main a[href^="/v2/requests/"]')).toHaveCount(counts.orders);
-  const done = page.locator(`main a[href="/v2/deals/${pd.dealId}"]`);
+  await expect(page.locator('main a[href^="/deals/"], main a[href^="/requests/"]')).toHaveCount(counts.orders);
+  const done = page.locator(`main a[href="/deals/${pd.dealId}"]`);
   await expect(done).toContainText(pd.title);
   await expect(done).toContainText(h.status.success);
   await expect(page.getByRole("main")).not.toContainText(/комисси|эскроу|платформ/i);
@@ -52,7 +52,7 @@ test("профиль покупателя: сводка заказов, исто
   await expect(answer).toBeVisible();
 
   await done.click();
-  await page.waitForURL(new RegExp(`/v2/deals/${pd.dealId}$`));
+  await page.waitForURL(new RegExp(`/deals/${pd.dealId}$`));
   await expect(page.locator("h1")).toHaveText(pd.title);
   await context.close();
 });
@@ -62,7 +62,7 @@ test("страница мастера без входа: числа, тольк�
   const erlan = await masterNumbers(await publicNumberOf(MASTERS.erlan));
   expect(erlan.successRate).not.toBeNull();
 
-  await open(page, `/v2/executors/${erlan.publicNumber}`);
+  await open(page, `/executors/${erlan.publicNumber}`);
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(stat(page, g.factsLabel, g.stats.deals)).toHaveText(String(erlan.deals));
   await expect(stat(page, g.factsLabel, g.stats.success)).toHaveText(g.stats.percent(erlan.successRate!));
@@ -74,13 +74,13 @@ test("страница мастера без входа: числа, тольк�
 
   // Сделки есть, оконченных нет — процента нет, подпись говорит почему.
   const fresh = await masterWithoutEnded();
-  await open(page, `/v2/executors/${fresh.publicNumber}`);
+  await open(page, `/executors/${fresh.publicNumber}`);
   await expect(stat(page, g.factsLabel, g.stats.successNone)).toHaveText(g.emptyValue);
   await expect(page.getByText(g.dealsEmpty, { exact: true })).toBeVisible();
 
   // Общий список мастеров: у карточки — сделки и доля успешных.
-  await open(page, "/v2/executors");
+  await open(page, "/executors");
   await expect(page.locator("h1")).toHaveText(list.title);
-  const card = page.locator("main article").filter({ has: page.locator(`a[href="/v2/executors/${erlan.publicNumber}"]`) });
+  const card = page.locator("main article").filter({ has: page.locator(`a[href="/executors/${erlan.publicNumber}"]`) });
   await expect(card).toContainText(list.statsLine(erlan.deals, erlan.successRate));
 });

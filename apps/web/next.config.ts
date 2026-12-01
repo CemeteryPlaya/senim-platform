@@ -50,6 +50,16 @@ const nextConfig: NextConfig = {
     .map((host) => host.trim())
     .filter(Boolean),
   poweredByHeader: false,
+  // Новый интерфейс жил под /v2 до переключения (этап 6): старые закладки и ссылки из уже отправленных уведомлений ведут
+  // на тот же экран по корневому адресу, строка запроса сохраняется (якорь браузер переносит сам). 308 — постоянная.
+  // Правило целыми сегментами: /v2x не трогается; API (/api/v2/...) лежит под /api и под правило не попадает
+  // (test/redirects.test.ts). Корень — отдельным правилом: `/:path*` без сегментов дал бы пустой адрес вместо «/».
+  async redirects() {
+    return [
+      { source: "/v2", destination: "/", permanent: true },
+      { source: "/v2/:path+", destination: "/:path+", permanent: true },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

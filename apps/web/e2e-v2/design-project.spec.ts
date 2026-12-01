@@ -53,7 +53,7 @@ test("дизайн-проект: покупатель прикладывает P
   // 1. Покупатель: заявка с дизайн-проектом.
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  await open(page, "/v2/requests/new");
+  await open(page, "/requests/new");
   await page.getByText(KITCHEN, { exact: true }).click();
   await button(page, w.next).click();
   await page.waitForURL(/step=segment/);
@@ -77,23 +77,23 @@ test("дизайн-проект: покупатель прикладывает P
   await button(page, w.next).click();
   await page.waitForURL(/step=send/);
   await button(page, w.submit).click();
-  await page.waitForURL(new RegExp(`/v2/requests/${requestId}\\?sent=1`));
+  await page.waitForURL(new RegExp(`/requests/${requestId}\\?sent=1`));
   const number = await requestNumber(requestId!);
 
   // 2. Мастер сегмента видит проект во входящей заявке.
   const master = await pageAs(browser, info);
   await loginV2(master, MASTER);
-  await open(master, `/v2/executor/requests/${requestId}`);
+  await open(master, `/executor/requests/${requestId}`);
   await expect(master.getByRole("link", { name: PDF_LABEL })).toBeVisible();
 
   // 3. Оператор: «Открыть заявку» на «Заявках без откликов» → «Файлы заявки №N» → «Скрыть».
   const operator = await pageAs(browser, info);
   await loginV2(operator, OPERATOR.phone);
   await passOperatorTotpV2(operator, OPERATOR_TOTP_SECRET);
-  await open(operator, "/v2/operator/requests");
+  await open(operator, "/operator/requests");
   await operator.getByLabel(files.open.number).fill(String(number));
   await button(operator, files.open.submit).click();
-  await operator.waitForURL(new RegExp(`/v2/operator/requests/${number}$`));
+  await operator.waitForURL(new RegExp(`/operator/requests/${number}$`));
   await expect(operator.getByRole("heading", { level: 1, name: files.title(number) })).toBeVisible();
   await expect(operator.getByRole("link", { name: files.pdf(1) })).toBeVisible();
   // Экран оператора: не шире окна (таблица прокручивается внутри своей области), главной кнопки нет.
@@ -105,12 +105,12 @@ test("дизайн-проект: покупатель прикладывает P
   await expect(operator.getByText(files.hidden, { exact: true })).toBeVisible();
 
   // 4. Мастер файла больше не видит; покупатель видит его с пометкой.
-  await open(master, `/v2/executor/requests/${requestId}`);
+  await open(master, `/executor/requests/${requestId}`);
   await expect(master.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(master.getByRole("link", { name: PDF_LABEL })).toHaveCount(0);
   await expect(master.getByText(ru.app.masterOffer.request.design.title)).toHaveCount(0);
 
-  await open(page, `/v2/requests/${requestId}`);
+  await open(page, `/requests/${requestId}`);
   await expect(page.getByRole("link", { name: PDF_LABEL })).toBeVisible();
   await expect(page.getByText(d.hidden, { exact: true })).toBeVisible();
 

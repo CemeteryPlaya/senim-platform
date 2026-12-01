@@ -54,9 +54,9 @@ describe("Notice", () => {
 
 describe("HiddenField", () => {
   it("скрытый input с именем и значением", () => {
-    const tag = inputTag(html(<HiddenField name="next" value="/v2/deals" />), "next");
+    const tag = inputTag(html(<HiddenField name="next" value="/deals" />), "next");
     expect(tag).toContain('type="hidden"');
-    expect(tag).toContain('value="/v2/deals"');
+    expect(tag).toContain('value="/deals"');
   });
 });
 
@@ -116,8 +116,8 @@ describe("PhoneField", () => {
 
 describe("Chips", () => {
   const items = [
-    { href: "/v2/masters", label: "Все", active: false },
-    { href: "/v2/masters?c=kitchen", label: "Кухни", active: true },
+    { href: "/masters", label: "Все", active: false },
+    { href: "/masters?c=kitchen", label: "Кухни", active: true },
   ];
   const out = html(<Chips items={items} label="Категории" />);
 
@@ -125,7 +125,7 @@ describe("Chips", () => {
     expect(out).toContain('<nav aria-label="Категории"');
     expect(count(out, "aria-current")).toBe(1);
     expect(out).toMatch(/<a [^>]*aria-current="true"[^>]*>Кухни<\/a>/);
-    expect(out).toMatch(/<a [^>]*href="\/v2\/masters"[^>]*>Все<\/a>/);
+    expect(out).toMatch(/<a [^>]*href="\/masters"[^>]*>Все<\/a>/);
   });
 
   it("телефон: 48 px, лента прокручивается и выходит за поля экрана; компьютер: 36 px и перенос", () => {
@@ -148,7 +148,7 @@ describe("Chips", () => {
 });
 
 describe("Pagination", () => {
-  const hrefFor = (n: number) => `/v2/masters?page=${n}`;
+  const hrefFor = (n: number) => `/masters?page=${n}`;
 
   it("одна страница и меньше — ничего", () => {
     expect(html(<Pagination page={1} pageCount={1} hrefFor={hrefFor} label="Страницы" />)).toBe("");
@@ -158,8 +158,8 @@ describe("Pagination", () => {
   it("страница 2 из 5: ссылки на 1 и 3 и текст", () => {
     const el = <Pagination page={2} pageCount={5} hrefFor={hrefFor} label="Страницы" />;
     const out = html(el);
-    expect(out).toContain('href="/v2/masters?page=1"');
-    expect(out).toContain('href="/v2/masters?page=3"');
+    expect(out).toContain('href="/masters?page=1"');
+    expect(out).toContain('href="/masters?page=3"');
     expect(out).toContain('aria-label="Страницы"');
     expect(text(el)).toContain("Страница 2 из 5");
     expect(count(out, "<a ")).toBe(2);
@@ -182,11 +182,11 @@ describe("Pagination", () => {
     expect(count(first, "<a ")).toBe(1);
     expect(first).not.toContain("Назад");
     expect(first).not.toContain("<span");
-    expect(first).toContain('href="/v2/masters?page=2"');
+    expect(first).toContain('href="/masters?page=2"');
     const last = html(<Pagination page={3} pageCount={3} hrefFor={hrefFor} label="Страницы" />);
     expect(count(last, "<a ")).toBe(1);
     expect(last).not.toContain("Вперёд");
-    expect(last).toContain('href="/v2/masters?page=2"');
+    expect(last).toContain('href="/masters?page=2"');
   });
 
   it("компьютер: компактная группа по центру, тихие кнопки 36 px; телефон: кнопки 48 px, серые, делят строку", () => {
@@ -224,7 +224,7 @@ describe("Rating", () => {
 
 describe("WorkCard", () => {
   it("media=slot без фото: нет <img, заглушка 4/3 с заливкой photo-fallback (photo-frame) на месте, шеврона нет", () => {
-    const out = html(<WorkCard href="/v2/masters/1" title="Кухня" meta="Алматы" media="slot" />);
+    const out = html(<WorkCard href="/masters/1" title="Кухня" meta="Алматы" media="slot" />);
     expect(out).not.toContain("<img");
     expect(hasClass(out, "aspect-4/3")).toBe(true);
     expect(hasClass(out, "photo-frame")).toBe(true);
@@ -234,8 +234,8 @@ describe("WorkCard", () => {
 
   it("media=none (по умолчанию): нет области фото и <img даже при photo; на телефоне шеврон 20 px, скрытый от диктора", () => {
     for (const out of [
-      html(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" photo={{ src: "/f/1.jpg", alt: "Кухня" }} />),
-      html(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" media="none" />),
+      html(<WorkCard href="/x" title="Кухня" meta="Алматы" photo={{ src: "/f/1.jpg", alt: "Кухня" }} />),
+      html(<WorkCard href="/x" title="Кухня" meta="Алматы" media="none" />),
     ]) {
       expect(out).not.toContain("<img");
       expect(out).not.toContain("aspect-");
@@ -244,36 +244,36 @@ describe("WorkCard", () => {
   });
 
   it("строки: заголовок, meta, byline muted 15 px, цена «от» с весом 500 прижата к низу", () => {
-    const out = html(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" byline="Мастер № 1042 · 48 сделок" priceFrom={85000000n} />);
+    const out = html(<WorkCard href="/x" title="Кухня" meta="Алматы" byline="Мастер № 1042 · 48 сделок" priceFrom={85000000n} />);
     // Телефон: «meta · byline» одной строкой (разделитель виден только там); компьютер: отдельные строки.
     expect(out).toMatch(/<span class="desktop:block">Алматы<\/span><span aria-hidden="true" class="desktop:hidden"> · <\/span><span class="desktop:block">Мастер № 1042 · 48 сделок<\/span>/);
-    expect(text(<WorkCard href="/v2/x" title="К" meta="Алматы" byline="Мастер" />)).toContain("Алматы · Мастер");
+    expect(text(<WorkCard href="/x" title="К" meta="Алматы" byline="Мастер" />)).toContain("Алматы · Мастер");
     const price = /<p class="([^"]*)">от/.exec(out)?.[1] ?? "";
     for (const cls of ["desktop:mt-auto", "font-medium", "text-body", "shrink-0"]) expect(hasClass(`class="${price}"`, cls), cls).toBe(true);
     // Строка с текстом и ценой: на телефоне в ряд (цена справа), на компьютере растворяется — цена внизу колонки.
     expect(hasClass(out, "mobile:flex")).toBe(true);
     expect(hasClass(out, "desktop:contents")).toBe(true);
     expect(hasClass(out, "mobile:py-3")).toBe(true);
-    expect(hasClass(html(<WorkCard href="/v2/x" title="К" meta="М" media="slot" />), "mobile:py-3")).toBe(false);
+    expect(hasClass(html(<WorkCard href="/x" title="К" meta="М" media="slot" />), "mobile:py-3")).toBe(false);
     expect(hasClass(out, "tabular-nums")).toBe(true);
     expect(hasClass(out, "h-full")).toBe(true);
-    expect(html(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" />)).not.toContain("1042");
+    expect(html(<WorkCard href="/x" title="Кухня" meta="Алматы" />)).not.toContain("1042");
   });
 
   it("с фото (media=slot) — img с alt; заголовок, строка meta, цена «от»", () => {
-    const el = <WorkCard href="/v2/masters/1" title="Кухня" meta="Алматы" media="slot" priceFrom={122400000n} photo={{ src: "/f/1.jpg", alt: "Кухня с островом" }} />;
+    const el = <WorkCard href="/masters/1" title="Кухня" meta="Алматы" media="slot" priceFrom={122400000n} photo={{ src: "/f/1.jpg", alt: "Кухня с островом" }} />;
     const out = html(el);
     expect(out).toContain('src="/f/1.jpg"');
     expect(out).toContain('alt="Кухня с островом"');
-    expect(out).toContain('href="/v2/masters/1"');
+    expect(out).toContain('href="/masters/1"');
     expect(text(el)).toContain(`от ${formatMoney(122400000n)}`);
     expect(out).toMatch(/<h3[^>]*><a [^>]*>Кухня<\/a><\/h3>/);
-    expect(html(<WorkCard href="/v2/x" title="Кухня" meta="М" headingLevel={2} />)).toMatch(/<h2[^>]*><a [^>]*>Кухня<\/a><\/h2>/);
-    expect(html(<WorkCard href="/v2/x" title="Кухня" meta="М" headingLevel={2} />)).not.toContain("<h3");
+    expect(html(<WorkCard href="/x" title="Кухня" meta="М" headingLevel={2} />)).toMatch(/<h2[^>]*><a [^>]*>Кухня<\/a><\/h2>/);
+    expect(html(<WorkCard href="/x" title="Кухня" meta="М" headingLevel={2} />)).not.toContain("<h3");
   });
 
   it("кликабельна вся карточка: одна ссылка растянута на карточку, вложенных интерактивных нет", () => {
-    const out = html(<WorkCard href="/v2/masters/1" title="Кухня" meta="Алматы" priceFrom={1000n} />);
+    const out = html(<WorkCard href="/masters/1" title="Кухня" meta="Алматы" priceFrom={1000n} />);
     expect(count(out, "<a ")).toBe(1);
     expect(count(out, "<button")).toBe(0);
     expect(hasClass(out, "after:absolute")).toBe(true);
@@ -283,7 +283,7 @@ describe("WorkCard", () => {
   });
 
   it("без цены строки «от» нет", () => {
-    expect(text(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" />)).not.toContain("от");
+    expect(text(<WorkCard href="/x" title="Кухня" meta="Алматы" />)).not.toContain("от");
   });
 });
 
@@ -366,8 +366,8 @@ describe("FilterList", () => {
     <FilterList
       title="Тип мебели"
       items={[
-        { href: "/v2/catalog", label: "Все", active: false },
-        { href: "/v2/catalog?type=kitchen", label: "Кухни", active: true },
+        { href: "/catalog", label: "Все", active: false },
+        { href: "/catalog?type=kitchen", label: "Кухни", active: true },
       ]}
     />,
   );
@@ -401,10 +401,10 @@ describe("Columns", () => {
 });
 
 describe("TextLink", () => {
-  const out = html(<TextLink href="/v2/login?role=executor">Я мастер</TextLink>);
+  const out = html(<TextLink href="/login?role=executor">Я мастер</TextLink>);
 
   it("ссылка с текстом и шевроном 16 px, скрытым от диктора", () => {
-    expect(out).toMatch(/<a [^>]*href="\/v2\/login\?role=executor"[^>]*>Я мастер<svg/);
+    expect(out).toMatch(/<a [^>]*href="\/login\?role=executor"[^>]*>Я мастер<svg/);
     expect(out).toMatch(/<svg[^>]*class="[^"]*size-4[^"]*"[^>]*aria-hidden="true"/);
   });
 
@@ -444,7 +444,7 @@ describe("ListRow: шеврон", () => {
   const row = (chevron?: boolean) =>
     html(
       <List>
-        <ListRow label="Деньги" href="/v2/about#money" chevron={chevron} />
+        <ListRow label="Деньги" href="/about#money" chevron={chevron} />
       </List>,
     );
 
@@ -453,7 +453,7 @@ describe("ListRow: шеврон", () => {
     expect(row(true)).toContain("lucide-chevron-right");
     const none = row(false);
     expect(none).not.toContain("lucide-chevron-right");
-    expect(none).toContain('href="/v2/about#money"');
+    expect(none).toContain('href="/about#money"');
   });
 });
 
@@ -471,7 +471,7 @@ describe("WorkCard без href", () => {
   });
 
   it("с href всё это есть", () => {
-    const linked = html(<WorkCard href="/v2/x" title="Кухня" meta="Алматы" />);
+    const linked = html(<WorkCard href="/x" title="Кухня" meta="Алматы" />);
     expect(linked).toContain("<a ");
     expect(linked).toContain("lucide-chevron-right");
     expect(hasClass(linked, "pressable")).toBe(true);
@@ -488,7 +488,7 @@ describe("ListRow: цвета и stacked", () => {
   });
 
   it("строка без значения (ссылка): подпись ink", () => {
-    expect(row({ label: "О сервисе", href: "/v2/about" })).toMatch(/<span class="[^"]*text-ink[^"]*">О сервисе<\/span>/);
+    expect(row({ label: "О сервисе", href: "/about" })).toMatch(/<span class="[^"]*text-ink[^"]*">О сервисе<\/span>/);
   });
 
   it("stacked: подпись text-sub muted над значением text-body ink, значение переносится", () => {

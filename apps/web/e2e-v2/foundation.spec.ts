@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { seedBuyerState } from "./offers";
 
 /**
- * Каркас нового интерфейса (/v2): версия по заголовкам, оболочки, тема, накладки kit, заглушка раздела.
+ * Каркас интерфейса: версия по заголовкам, оболочки, тема, накладки kit, неизвестный адрес.
  * Данные не меняются. Подписи — только из ru. Проект mobile — Pixel 7, desktop — Desktop Chrome.
  */
 
@@ -11,7 +11,7 @@ const shell = ru.app.shell;
 const showcase = ru.app.kit.showcase;
 const overlays = showcase.overlays;
 const NAV = shell.navLabel;
-const UI_KIT = "/v2/ui-kit";
+const UI_KIT = "/ui-kit";
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
 
@@ -51,7 +51,7 @@ test.describe("оболочка телефона", () => {
   test.skip(({ isMobile }) => !isMobile, "только проект mobile");
 
   test("1. навигация внизу экрана, верхней шапки нет", async ({ page }) => {
-    await page.goto("/v2");
+    await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-device", "mobile");
     const nav = page.getByRole("navigation", { name: NAV });
     await expect(nav).toBeVisible();
@@ -70,7 +70,7 @@ test.describe("оболочка компьютера", () => {
   test.skip(({ isMobile }) => isMobile, "только проект desktop");
 
   test("2. шапка сверху, нижней панели нет", async ({ page }) => {
-    await page.goto("/v2");
+    await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-device", "desktop");
     const header = page.locator("[data-top-bar]");
     await expect(header).toBeVisible();
@@ -85,7 +85,7 @@ test.describe("оболочка компьютера", () => {
     test.use({ viewport: { width: 480, height: 800 } });
 
     test("3. 480×800: по-прежнему компьютерная версия с шапкой сверху", async ({ page }) => {
-      await page.goto("/v2");
+      await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("data-device", "desktop");
       const header = page.locator("[data-top-bar]");
       await expect(header).toBeVisible();
@@ -118,14 +118,14 @@ test.describe("тема", () => {
 
   test("4a. кука theme=dark: data-theme и тёмный фон из токена", async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "theme", value: "dark", url: baseURL }]);
-    await page.goto("/v2");
+    await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expectDarkCanvas(page);
   });
 
   test("4b. кука с чужим значением: атрибута нет, страница отвечает 200", async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "theme", value: "<script>", url: baseURL }]);
-    const response = await page.goto("/v2");
+    const response = await page.goto("/");
     expect(response?.status()).toBe(200);
     await expect(page.locator("html")).not.toHaveAttribute("data-theme");
   });
@@ -134,7 +134,7 @@ test.describe("тема", () => {
     test.use({ colorScheme: "dark" });
 
     test("4c. без куки фон тоже тёмный из токена", async ({ page }) => {
-      await page.goto("/v2");
+      await page.goto("/");
       await expect(page.locator("html")).not.toHaveAttribute("data-theme");
       await expectDarkCanvas(page);
     });
@@ -218,7 +218,7 @@ test.describe("шрифт 200% при 360 px", () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
   test("8. нет горизонтальной прокрутки, подписи вкладок не обрезаны", async ({ page }) => {
-    await page.goto("/v2");
+    await page.goto("/");
     await page.addStyleTag({ content: "html{font-size:200%}" });
     // Стиль действительно применился: 200% от 16 px. Иначе проверки ниже прошли бы и без увеличения шрифта.
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
@@ -237,40 +237,37 @@ test.describe("шрифт 200% при 360 px", () => {
   });
 });
 
-// ───────── 9, 15. Заглушка раздела ─────────
+// ───────── 15. Неизвестный адрес ─────────
 
-test.describe("заглушка раздела", () => {
-  // Тесты 9 и 15a (заглушка «раздел переносится» на /v2/executor/measurements) удалены: экран замеров перенесён в v2
-  // (Task 6 плана prod-readiness; без флага preContractFlows — 404), других адресов только-в-v1 под /v2 не осталось, саму
-  // заглушку удаляет Task 10. 15b — неизвестный адрес не переносится — остаётся.
-
-  test("15b. выдуманный адрес (/v2/executor/orders/1, /v2//example.com) — «Страница не найдена», не перенос", async ({ page }) => {
-    for (const path of ["/v2/executor/orders/1", "/v2//example.com"]) {
+test.describe("неизвестный адрес", () => {
+  // Заглушки «раздел переносится» больше нет (этап 6: старый интерфейс удалён): любой адрес без страницы — 404.
+  test("15b. выдуманный адрес (/executor/orders/1, //example.com) — «Страница не найдена» внутри оболочки", async ({ page }) => {
+    for (const path of ["/executor/orders/1", "//example.com"]) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(404);
       await expect(page.getByRole("heading", { level: 1, name: shell.notFoundTitle }), path).toBeVisible();
-      await expect(page.getByText(shell.movingTitle), path).toHaveCount(0);
-      await expect(page.getByRole("link", { name: shell.openOld }), path).toHaveCount(0);
+      await expect(page.locator("html[data-device]"), path).toHaveCount(1);
     }
   });
 
-  // Сегмент с закодированными «//» и «\»: что бы ни сделал сервер (404, переадресация или заглушка), ссылка заглушки,
-  // если она есть, не уводит на другой сайт.
-  for (const path of ["/v2/%2F%2Fexample.com", "/v2/%5Cexample.com"]) {
-    test(`15c. ${path}: ссылка заглушки остаётся на этом сайте`, async ({ page }) => {
+  // Сегмент с закодированными «//» и «\»: что бы ни сделал сервер (404 или переадресация), ссылки страницы не уводят на
+  // другой сайт.
+  for (const path of ["/%2F%2Fexample.com", "/%5Cexample.com"]) {
+    test(`15c. ${path}: без ошибки сервера, ссылки остаются на этом сайте`, async ({ page }) => {
       const response = await page.goto(path);
       expect(response?.status()).toBeLessThan(500);
-      const links = page.getByRole("link", { name: shell.openOld });
-      for (const href of await links.evaluateAll((all) => all.map((a) => a.getAttribute("href") ?? ""))) {
+      const hrefs = await page.locator("main a[href]").evaluateAll((all) => all.map((el) => el.getAttribute("href") ?? ""));
+      for (const href of hrefs) {
+        if (/^(mailto|tel):/.test(href)) continue;
         expect(new URL(href, page.url()).host, href).toBe(new URL(page.url()).host);
       }
     });
   }
 });
 
-// ───────── 17. Страница не найдена в v2 ─────────
+// ───────── 17. Страница не найдена ─────────
 
-test("17. notFound() под /v2: русская страница «не найдена» внутри оболочки v2, статус 404", async ({ page }) => {
+test("17. notFound(): русская страница «не найдена» внутри оболочки, статус 404", async ({ page }) => {
   // Настоящий notFound() из страницы под (app): витрина вызывает его при ?missing=1 (только в dev).
   const response = await page.goto(`${UI_KIT}?missing=1`);
   expect(response?.status()).toBe(404);
@@ -280,20 +277,20 @@ test("17. notFound() под /v2: русская страница «не найд
   await expect(page.getByText(shell.notFoundBody)).toBeVisible();
   const primary = page.locator("[data-primary-action]");
   await expect(primary).toHaveCount(1);
-  await expect(primary).toHaveAttribute("href", "/v2");
+  await expect(primary).toHaveAttribute("href", "/");
   await expect(primary).toHaveText(shell.notFoundAction);
   await expect(page.getByText("This page could not be found")).toHaveCount(0);
 });
 
 // ───────── 10, 11. Главное действие и заголовок ─────────
 
-test("10. на /v2 ровно одно главное действие", async ({ page }) => {
-  await page.goto("/v2");
+test("10. на / ровно одно главное действие", async ({ page }) => {
+  await page.goto("/");
   await expect(page.locator("[data-primary-action]")).toHaveCount(1);
 });
 
-test("11. на /v2 и /v2/ui-kit ровно один <h1>", async ({ page }) => {
-  for (const path of ["/v2", UI_KIT]) {
+test("11. на / и /ui-kit ровно один <h1>", async ({ page }) => {
+  for (const path of ["/", UI_KIT]) {
     await page.goto(path);
     await expect(page.locator("h1"), path).toHaveCount(1);
   }
@@ -410,17 +407,15 @@ test.describe("ThemeSwitch", () => {
   });
 });
 
-// ───────── 14. Неизвестный адрес v1 ─────────
+// ───────── 14. Неизвестный адрес в корне ─────────
 
-test("14. неизвестный адрес: 404 внутри оболочки v1", async ({ page }) => {
+test("14. неизвестный адрес: 404 внутри оболочки (корневой layout группы (app)), меню на месте", async ({ page }) => {
   const response = await page.goto("/no-such-page-xyz");
   expect(response?.status()).toBe(404);
-  await expect(page.getByRole("heading", { level: 1, name: ru.common.errors.notFound })).toBeVisible();
-  // Оболочка v1 не ставит data-device; шапка и меню на месте.
-  await expect(page.locator("html")).not.toHaveAttribute("data-device");
+  await expect(page.getByRole("heading", { level: 1, name: shell.notFoundTitle })).toBeVisible();
+  await expect(page.locator("html[data-device]")).toHaveCount(1);
   await expect(page.getByRole("main")).toBeVisible();
-  // Навигация v1 видна по своему имени (ru.common.shell.navLabel), а не по общему тегу <header>.
-  await expect(page.getByRole("navigation", { name: ru.common.shell.navLabel }).first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: NAV }).first()).toBeVisible();
 });
 
 // ───────── 16. Поповер (компьютер) ─────────
@@ -503,7 +498,7 @@ test.describe("ActionDock на телефоне", () => {
     stateFile = await signedIn(browser, info.project.use.baseURL);
   });
   test.use({ storageState: async ({}, provide) => provide(stateFile || undefined) });
-  const DOCK_PAGE = "/v2/ui-kit/dock";
+  const DOCK_PAGE = "/ui-kit/dock";
   const dockText = showcase.dockPage;
 
   /** Прокрутка: 0 — начало, 1 — самый низ. */
@@ -638,7 +633,7 @@ test.describe("оболочка телефона: док не ломает ра�
     test.use({ storageState: async ({}, provide) => provide(stateFile || undefined) });
 
     test("20а. профиль мастера (длинный экран с доком): док прилипает над панелью, содержимое не перекрыто", async ({ page }) => {
-      await page.goto("/v2/executors/5");
+      await page.goto("/executors/5");
       await expect(page.locator("[data-site-footer]"), "вошедший без подвала").toHaveCount(0);
       const dock = page.locator("[data-action-dock]");
       const bar = page.locator("[data-tab-bar]");
@@ -658,7 +653,7 @@ test.describe("оболочка телефона: док не ломает ра�
     });
   });
 
-  for (const path of ["/v2", "/v2/catalog", "/v2/about", "/v2/deals/1"]) {
+  for (const path of ["/", "/catalog", "/about", "/deals/1"]) {
     test(`20б. ${path}: страница не шире окна, main не сжат, main — колонка только при доке, нет лишней прокрутки`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -687,7 +682,7 @@ test.describe("оболочка телефона: док не ломает ра�
   }
 
   test("20в. каталог: лента чипов прокручивается вбок, страница — нет", async ({ page }) => {
-    await page.goto("/v2/catalog");
+    await page.goto("/catalog");
     const rail = page.locator("main nav ul").first();
     await expect(rail).toBeVisible();
     const sizes = await rail.evaluate((el) => ({ scroll: el.scrollWidth, client: el.getBoundingClientRect().width }));

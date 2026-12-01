@@ -4,7 +4,7 @@ import { isPushServiceUrl, pushSubscriptionSchema } from "./push";
 describe("адрес подписки — только push-сервисы браузеров (защита от SSRF)", () => {
   it.each([
     "https://fcm.googleapis.com/fcm/send/abc",
-    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://updates.push.services.mozilla.com/wpush/abc",
     "https://web.push.apple.com/QGx",
     "https://wns2-par02p.notify.windows.com/w/?token=abc",
   ])("принимает %s", (url) => expect(isPushServiceUrl(url)).toBe(true));

@@ -1,0 +1,108 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import type { RequestStatus } from "@/generated/prisma/enums";
+import { ru } from "@/i18n/ru";
+import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
+import { getDevice } from "@/platform/device";
+import { isAppError } from "@/platform/errors";
+import { pageHref, requireBuyer } from "../../_shell/auth";
+import { designView } from "../../_parts/design-files";
+import { requestState, withChoosable } from "../../_parts/request-state";
+import { detailRows, draftHref, invitationRows, nowView, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
+import { buyerPreView, withPre } from "./_parts/pre-view";
+import { RequestCardView, type CardView } from "./_parts/RequestCardView";
+
+export const metadata: Metadata = { title: ru.app.requestCard.metaTitle };
+
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+const one = (value: string | string[] | undefined): string | undefined => (typeof value === "string" ? value : undefined);
+
+/** Чужая и несуществующая заявка — NOT_FOUND модуля — это 404; прочие ошибки идут дальше. */
+async function orNotFound<T>(promise: Promise<T>): Promise<T> {
+  try {
+    return await promise;
+  } catch (e) {
+    if (isAppError(e) && e.code === "NOT_FOUND") notFound();
+    throw e;
+  }
+}
+
+/** Отмена разрешена, когда её разрешает таблица переходов заявки для заказчика. */
+const cancellable = (status: RequestStatus): boolean =>
+  REQUEST_TRANSITIONS.some((rule) => rule.action === "cancel" && rule.who.includes("CLIENT") && (rule.from as readonly RequestStatus[]).includes(status));
+
+/**
+ * Карточка заявки покупателя: что сейчас, предложения мастеров (сортировка в адресе `?sort=`), что в заявке, отмена в меню.
+ * Мастер — «Исполнитель №N», как отдаёт модуль. Выбрать мастера можно на экране предложения (торг и «Принять цену»);
+ * здесь — переход к нему. Черновик ведёт в мастер заявки. Сценарий до оферты (флаг preContractFlows): этапы заявки, шаг
+ * сценария (залог, замер, проект, согласие на оферту) и его действие — `buyerPreView`; выбрать мастера — на экране
+ * предложения («Выбрать и перейти к замеру»). Флаг выключен — этих блоков нет.
+ */
+export default async function RequestCardPage({ params, searchParams }: Props) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const user = await requireBuyer(pageHref(`/requests/${encodeURIComponent(id)}`, sp));
+  const request = await orNotFound(getClientRequest(user, id));
+  if (request.status === "DRAFT") redirect(draftHref(id));
+
+  const sort = parseSort(one(sp.sort));
+  // Фото помещения и мастер прямой заявки приходят от модуля вместе с «черновиком» (то же чтение своей заявки); действующие
+  // цены и состояние предложений — лёгким чтением `myOfferStates` (цена торга или сделки, а не первая цена отклика).
+  const [offers, own, states, invitations] = await Promise.all([
+    orNotFound(listOffers(user, { requestId: id, sort })),
+    orNotFound(getDraft(user, id)),
+    orNotFound(myOfferStates(user, { requestId: id })),
+    orNotFound(listInvitations(user, id)),
+  ]);
+  const device = await getDevice();
+
+  // Сценарий до оферты (флаг preContractFlows; без флага модуль `pre` не отдаёт): торга нет, предложение действует, пока
+  // его можно выбрать — отправлено и заявка открыта.
+  const pre = buyerPreView(request);
+  const live = withChoosable(states, request.status, pre !== null);
+  const stateOf = new Map(live.map((s) => [s.offerId, s]));
+  const inputs: OfferInput[] = offers.map((o) => {
+    const st = stateOf.get(o.id);
+    return { ...o, live: st?.live ?? false, priceTiyn: st?.priceTiyn ?? o.priceTiyn, withDeal: (st?.deal ?? null) !== null };
+  });
+  // Одно состояние заявки на всех экранах: «Пришло N предложений» — только действующие (торг по ним идёт).
+  const state = requestState({ status: request.status, offers: live });
+  const notice = sentNotice(one(sp.sent) === "1", request.status, request.mode, state.liveOffers);
+  const withoutSent = Object.fromEntries(Object.entries(sp).filter(([key]) => key !== "sent"));
+  const base = nowView({
+    id,
+    mode: request.mode,
+    path: request.path,
+    state,
+    dealId: request.deal?.id ?? null,
+    chosenOfferId: request.chosen?.id ?? null,
+  });
+  const now = withPre(base, pre);
+  const view: CardView = {
+    id,
+    title: request.title,
+    number: request.number,
+    sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
+    now,
+    invitations: invitationRows(invitations),
+    offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
+    details: [
+      ...detailRows({
+        style: request.style,
+        segment: request.segment,
+        details: request.details,
+        city: request.city,
+        wishes: request.wishes,
+        directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
+      }),
+      ...(pre?.siteRows ?? []),
+    ],
+    photos: photoView(own.photos),
+    // Свой дизайн-проект: покупатель-загрузчик видит и скрытые оператором файлы — с пометкой.
+    design: designView(request.design, ru.app.requests.wizard.room.design),
+    cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT" } : null,
+    pre,
+  };
+  return <RequestCardView view={view} device={device} />;
+}

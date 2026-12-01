@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, BrowserContextOptions } from "@playwright/test";
 import { Client } from "pg";
-import { offerState } from "../src/app/(app)/v2/requests/[id]/offers/[offerId]/_parts/offer-view";
+import { offerState } from "../src/app/(app)/requests/[id]/offers/[offerId]/_parts/offer-view";
 import { assertSafeDatabase } from "./safe-database";
 import { loginV2, passOnboarding } from "./support";
 
@@ -112,10 +112,10 @@ export async function seedOffer(kind: OfferKind, also: (o: BuyerOffer) => boolea
   return found;
 }
 
-export const offerPath = (o: Pick<BuyerOffer, "requestId" | "offerId">): string => `/v2/requests/${o.requestId}/offers/${o.offerId}`;
+export const offerPath = (o: Pick<BuyerOffer, "requestId" | "offerId">): string => `/requests/${o.requestId}/offers/${o.offerId}`;
 
 /**
- * Вход засеянным покупателем через identity (`/v2/login`, код с экрана) — один раз на файл сценариев: состояние входа
+ * Вход засеянным покупателем через identity (`/login`, код с экрана) — один раз на файл сценариев: состояние входа
  * (cookie) сохраняется во временной папке ОС и подключается к контекстам (`storageState`). У стенда лимит кодов на номер;
  * при «Слишком много запросов кода» сценарий падает (повторять вход бессмысленно — лимиты сбрасывает стенд).
  */

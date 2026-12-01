@@ -170,7 +170,7 @@ describe("landing.css: контраст белого текста на фото"
 
   it("переход фото в фон — ниже текста: нижнее поле первого экрана больше полосы растворения", () => {
     expect(css).toMatch(/@utility hero-fade \{[\s\S]*height: 4rem;[\s\S]*var\(--role-canvas\)/);
-    const hero = readFileSync(path.join(__dirname, "../app/(app)/v2/_home/GuestLanding.tsx"), "utf8");
+    const hero = readFileSync(path.join(__dirname, "../app/(app)/_home/GuestLanding.tsx"), "utf8");
     expect(hero).toContain("pb-28"); // 7rem > 4rem
   });
 
@@ -189,7 +189,7 @@ describe("landing.css: контраст белого текста на фото"
     expect(read("Sheet.tsx")).toContain("Drawer.Portal");
     expect(read("../app/(app)/_shell/AvatarMenu.tsx")).toContain("DropdownMenu.Portal");
     // Переопределение — только у [data-top-bar] на странице с [data-hero]; [data-hero] ставит только лендинг гостя.
-    const home = read("../app/(app)/v2/_home/GuestLanding.tsx");
+    const home = read("../app/(app)/_home/GuestLanding.tsx");
     expect(home).toContain("data-hero");
     const bars = [...css.matchAll(/([^{}]*)\[data-top-bar\]/g)].map((m) => (m[1] ?? "").trim());
     expect(bars.length).toBeGreaterThan(0);

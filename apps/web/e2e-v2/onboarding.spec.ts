@@ -33,14 +33,14 @@ const primary = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
 /** Вход новым номером с шага номера: код с экрана → «Войти». Заканчивается на экране согласия. */
-async function signInNewcomer(page: Page, path = "/v2/login?step=phone") {
+async function signInNewcomer(page: Page, path = "/login?step=phone") {
   await open(page, path);
   await page.getByLabel(login.phone.label).fill(freshPhone().typed);
   await primary(page, login.phone.submit).click();
   const code = await readShownCode(page);
   await page.getByLabel(login.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await page.waitForURL(/\/v2\/consent/);
+  await page.waitForURL(/\/consent/);
   await page.waitForLoadState("networkidle");
 }
 
@@ -69,13 +69,13 @@ test("новый номер: согласие → знакомство → по�
   await expect(
     page.getByRole("checkbox", { name: consent.agree }),
   ).toHaveAttribute("aria-invalid", "true");
-  await expect(page).toHaveURL(/\/v2\/consent$/);
+  await expect(page).toHaveURL(/\/consent$/);
 
   // С отметкой — знакомство: «Шаг 2 из 3» (место в постоянной последовательности согласие → знакомство → почта).
   await page.getByText(consent.agree, { exact: true }).click();
   await primary(page, consent.submit).click();
   await expect(heading(page, welcome.title)).toBeVisible();
-  await expect(page).toHaveURL(/\/v2\/welcome$/);
+  await expect(page).toHaveURL(/\/welcome$/);
   await expect(page.getByText(ru.app.onboarding.step(2, 3))).toBeVisible();
   await expectScreenRules(page);
 
@@ -108,43 +108,43 @@ test("новый номер: согласие → знакомство → по�
   // Верный ИИН — следующий шаг (почта; пока заглушка раздела). Вернуться на знакомство нельзя: шаг пройден.
   await page.getByLabel(welcome.iin).fill(freshIin());
   await primary(page, welcome.submit).click();
-  await expect(page).toHaveURL(/\/v2\/email$/);
-  await open(page, "/v2/welcome");
-  await expect(page).toHaveURL(/\/v2\/email$/);
-  await open(page, "/v2/consent");
-  await expect(page).toHaveURL(/\/v2\/email$/);
+  await expect(page).toHaveURL(/\/email$/);
+  await open(page, "/welcome");
+  await expect(page).toHaveURL(/\/email$/);
+  await open(page, "/consent");
+  await expect(page).toHaveURL(/\/email$/);
 });
 
 test("next проходит через все шаги; после согласия страница знакомства ведёт дальше, а не по кругу", async ({
   page,
 }) => {
-  const next = "/v2/about";
+  const next = "/about";
   await signInNewcomer(
     page,
-    `/v2/login?${new URLSearchParams({ step: "phone", next })}`,
+    `/login?${new URLSearchParams({ step: "phone", next })}`,
   );
   await expect(page).toHaveURL(
-    new RegExp(`/v2/consent\\?next=${encodeURIComponent(next)}$`),
+    new RegExp(`/consent\\?next=${encodeURIComponent(next)}$`),
   );
 
   await page.getByText(consent.agree, { exact: true }).click();
   await primary(page, consent.submit).click();
   await expect(page).toHaveURL(
-    new RegExp(`/v2/welcome\\?next=${encodeURIComponent(next)}$`),
+    new RegExp(`/welcome\\?next=${encodeURIComponent(next)}$`),
   );
 
   // Знакомство до согласия не открыть — а после согласия оно открыто, согласие же ведёт на него.
-  await open(page, `/v2/consent?next=${encodeURIComponent(next)}`);
+  await open(page, `/consent?next=${encodeURIComponent(next)}`);
   await expect(page).toHaveURL(
-    new RegExp(`/v2/welcome\\?next=${encodeURIComponent(next)}$`),
+    new RegExp(`/welcome\\?next=${encodeURIComponent(next)}$`),
   );
 });
 
 test("гость на шагах — на вход; на шагах сосредоточенная оболочка, «Выйти» в шапке ведёт на вход", async ({ page }) => {
-  await open(page, "/v2/consent");
-  await expect(page).toHaveURL(/\/v2\/login$/);
-  await open(page, "/v2/welcome");
-  await expect(page).toHaveURL(/\/v2\/login$/);
+  await open(page, "/consent");
+  await expect(page).toHaveURL(/\/login$/);
+  await open(page, "/welcome");
+  await expect(page).toHaveURL(/\/login$/);
 
   await signInNewcomer(page);
   // Нет ни вкладок, ни разделов, ни «Назад»; «Выйти» одна, в шапке; в доке только «Продолжить».
@@ -157,7 +157,7 @@ test("гость на шагах — на вход; на шагах сосред
   await expect(page.getByRole("banner").getByText(ru.common.brand, { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: shell.logout, exact: true }).click();
-  await expect(page).toHaveURL(/\/v2\/login$/);
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test("телефон: на первом экране согласия видны заголовок, начало текста, отметка и кнопка; док не перекрывает отметку", async ({ page }, info) => {
@@ -215,7 +215,7 @@ test("ИИН уже указан в другом аккаунте — ошибк
   await expect(page.getByRole("link", { name: welcome.errors.supportLink })).toHaveAttribute("href", /^mailto:.+@.+/);
   await expect(page.getByLabel(welcome.iin)).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel(welcome.fullName)).toHaveValue("Другой Человек");
-  await expect(page).toHaveURL(/\/v2\/welcome$/);
+  await expect(page).toHaveURL(/\/welcome$/);
 });
 
 /**
@@ -257,7 +257,7 @@ test("знакомство — последний шаг (почта уже по
 
   // Шаг почты пропускается (подтверждена) — дом идущего к профилю мастера, анкета (выбор «Я мастер» живёт до её
   // отправки). Оболочка уже обычная: раньше оставалась сосредоточенная шапка (название и «Выйти») без меню до перезагрузки.
-  await page.waitForURL((url) => url.pathname === "/v2/register/executor");
+  await page.waitForURL((url) => url.pathname === "/register/executor");
   await expect(page.getByRole("navigation", { name: shell.navLabel })).toBeVisible();
   if (info.project.name === "mobile") {
     await expect(page.locator("[data-focus-bar]")).toHaveCount(0);
@@ -280,14 +280,14 @@ test("вошедший с непройденными шагами не заст�
     return { path: url.pathname, next: url.searchParams.get("next") };
   };
 
-  await open(page, "/v2");
+  await open(page, "/");
   await expect(heading(page, welcome.title)).toBeVisible();
-  expect(where()).toEqual({ path: "/v2/welcome", next: "/v2" });
+  expect(where()).toEqual({ path: "/welcome", next: "/" });
 
-  const catalog = "/v2/catalog?type=kitchen";
+  const catalog = "/catalog?type=kitchen";
   await open(page, catalog);
   await expect(heading(page, welcome.title)).toBeVisible();
-  expect(where()).toEqual({ path: "/v2/welcome", next: catalog });
+  expect(where()).toEqual({ path: "/welcome", next: catalog });
 
   // Пройдя шаги, человек возвращается в каталог с тем же фильтром.
   await passOnboarding(page);
@@ -300,7 +300,7 @@ test("прошедший онбординг: обычная оболочка —
 }, info) => {
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  await expect(page).toHaveURL(/\/v2$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("navigation", { name: shell.navLabel })).toBeVisible();
   if (info.project.name === "mobile") {
     await expect(page.locator("[data-tab-bar]")).toBeVisible();
@@ -311,7 +311,7 @@ test("прошедший онбординг: обычная оболочка —
   await expect(page.getByRole("button", { name: shell.logout, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: shell.profileMenu }).click();
   await page.getByRole("menuitem", { name: shell.logout }).click();
-  await expect(page).toHaveURL(/\/v2\/login$/);
+  await expect(page).toHaveURL(/\/login$/);
   // Экран входа: «Войти» в шапке компьютера нет (человек уже на входе).
   await expect(heading(page, login.role.title)).toBeVisible();
   await expect(page.locator("[data-top-bar]").getByRole("link", { name: shell.nav.login, exact: true })).toHaveCount(0);
@@ -320,7 +320,7 @@ test("прошедший онбординг: обычная оболочка —
 test("согласие на маленьком экране 320×568: отметка видна и не перекрыта кнопкой в доке", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await loginV2(page, freshPhone().typed);
-  await expect(page).toHaveURL(/\/v2\/consent/);
+  await expect(page).toHaveURL(/\/consent/);
   const agree = page.getByText(ru.app.onboarding.consent.agree, { exact: true });
   await agree.scrollIntoViewIfNeeded();
   await expect(agree).toBeVisible();

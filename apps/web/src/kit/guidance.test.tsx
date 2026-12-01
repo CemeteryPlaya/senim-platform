@@ -20,7 +20,7 @@ describe("FirstSteps", () => {
       <FirstSteps
         steps={[
           { label: "Первый", done: true },
-          { label: "Второй", done: false, href: "/v2/next" },
+          { label: "Второй", done: false, href: "/next" },
         ]}
       />,
     );
@@ -28,7 +28,7 @@ describe("FirstSteps", () => {
     expect(out).toContain('aria-valuenow="1"');
     expect(out).toContain('aria-valuemax="2"');
     expect(out).toContain("Первый");
-    expect(out).toContain('href="/v2/next"');
+    expect(out).toContain('href="/next"');
   });
 
   it("выполненный шаг помечен для диктора, невыполненный нет", () => {
@@ -73,13 +73,13 @@ describe("заголовки блоков", () => {
     const out = html(
       <FirstSteps
         steps={[
-          { label: "Готов", done: true, href: "/v2/done" },
-          { label: "Нет", done: false, href: "/v2/todo" },
+          { label: "Готов", done: true, href: "/done" },
+          { label: "Нет", done: false, href: "/todo" },
         ]}
       />,
     );
-    expect(out).not.toContain("/v2/done");
-    expect(out).toContain('href="/v2/todo"');
+    expect(out).not.toContain("/done");
+    expect(out).toContain('href="/todo"');
   });
 });
 
@@ -101,13 +101,13 @@ describe("HelpBlock", () => {
     const out = html(
       <HelpBlock
         items={[
-          { question: "Где деньги?", href: "/v2/help/money" },
-          { question: "Что со спором?", href: "/v2/help/dispute" },
+          { question: "Где деньги?", href: "/help/money" },
+          { question: "Что со спором?", href: "/help/dispute" },
         ]}
         supportEmail="a@b.kz"
       />,
     );
-    expect(out).toContain('href="/v2/help/money"');
+    expect(out).toContain('href="/help/money"');
     expect(out.indexOf("Где деньги?")).toBeLessThan(out.indexOf("Что со спором?"));
     expect(out.indexOf("Что со спором?")).toBeLessThan(out.indexOf("mailto:a@b.kz"));
   });
@@ -142,9 +142,9 @@ describe("WizardHeader", () => {
 
   it("«Назад» — видимая ссылка, когда задана; тот же BackLink, что у PageTitle", () => {
     expect(html(<WizardHeader step={1} total={3} title="Т" />)).not.toMatch(/<a\s/);
-    const back = { href: "/v2/prev", label: "Заявка" };
+    const back = { href: "/prev", label: "Заявка" };
     const out = html(<WizardHeader step={2} total={3} title="Т" back={back} />);
-    expect(out).toContain('href="/v2/prev"');
+    expect(out).toContain('href="/prev"');
     expect(out).toContain(html(<BackLink {...back} />));
     expect(out).not.toContain("text-accent");
   });
@@ -161,9 +161,9 @@ describe("EmptyState", () => {
   });
 
   it("с действием — одна главная ссылка-кнопка", () => {
-    const out = html(<EmptyState title="Пусто" body="Текст" action={{ href: "/v2/requests/new", label: "Создать" }} />);
+    const out = html(<EmptyState title="Пусто" body="Текст" action={{ href: "/requests/new", label: "Создать" }} />);
     expect(count(out, "data-primary-action")).toBe(1);
-    expect(out).toContain('href="/v2/requests/new"');
+    expect(out).toContain('href="/requests/new"');
     expect(out).toContain("Создать");
   });
 });

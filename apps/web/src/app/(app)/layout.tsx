@@ -14,7 +14,6 @@ import { DesktopShell } from "./_shell/DesktopShell";
 import { MobileShell } from "./_shell/MobileShell";
 import { navFor } from "./_shell/nav";
 import { pendingOnboarding } from "./_shell/onboarding";
-import { OperatorMoving } from "./_shell/OperatorMoving";
 import { PwaSetup } from "./_shell/PwaSetup";
 import { becomingMaster } from "./_shell/role-choice";
 import { recallRole } from "./_shell/role-cookie";
@@ -26,9 +25,6 @@ export const metadata: Metadata = {
   applicationName: ru.common.brand,
   // Установка на iPhone: название под значком и светлая строка состояния (как в v1).
   appleWebApp: { capable: true, title: ru.common.brand, statusBarStyle: "default" },
-  // Временные страницы v2 (заглушки, витрина) не индексируются, пока основной интерфейс — v1.
-  // Убрать при переключении на этапе 6.
-  robots: { index: false, follow: false },
 };
 
 /**
@@ -73,8 +69,7 @@ async function hasBuyerDeals(user: CurrentUser): Promise<boolean> {
 }
 
 /**
- * Корневой layout нового интерфейса (v2, адреса под /v2). Свой документ, отдельный от v1 (группа (legacy)):
- * переход между ними — полная загрузка страницы.
+ * Корневой layout приложения: все страницы (обработчики /api и /offline рисуют ответ сами).
  *
  * Тема: кука `theme` читается на сервере, поэтому страница приходит сразу в нужной теме, без мигания.
  * «Авто» — без data-theme: тёмную включает prefers-color-scheme в tokens.css.
@@ -95,10 +90,6 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   // Счётчик уведомлений — один запрос на запрос страницы, только вошедшему с пройденными первыми шагами (в
   // сосредоточенной оболочке колокольчика нет, у гостя — тоже). Сбой чтения счётчика не должен ронять всю оболочку.
   const unread = user && !nav.focus ? await unreadOf(user.id) : null;
-  // Разделы оператора переносятся по частям (этап 5): на ещё не перенесённых адресах оператору вместо страницы v2 —
-  // заглушка со ссылкой на тот же адрес в v1 (список готовых — _shell/operator-sections.ts). Это только интерфейс, а не
-  // граница доступа: страница всё равно выполняется на сервере, и права проверяют она сама и действия сервера.
-  const content = user?.role === "OPERATOR" ? <OperatorMoving>{children}</OperatorMoving> : children;
 
   return (
     <html
@@ -114,11 +105,11 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <body>
         {device === "mobile" ? (
           <MobileShell nav={nav} unread={unread} unavailable={unavailable}>
-            {content}
+            {children}
           </MobileShell>
         ) : (
           <DesktopShell nav={nav} user={user} theme={theme} unread={unread ?? 0} unavailable={unavailable}>
-            {content}
+            {children}
           </DesktopShell>
         )}
         <Toaster device={device} />

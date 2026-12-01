@@ -37,7 +37,7 @@ describe("error.tsx группы (app)", () => {
   it("одно главное действие — «Повторить»; ссылка на главную v2 — вторая", () => {
     expect(count(out, "data-primary-action")).toBe(1);
     expect(out).toMatch(new RegExp(`<button [^>]*data-primary-action[^>]*>(?:<span[^>]*>)?${t.errorRetry}`));
-    expect(out).toMatch(new RegExp(`<a [^>]*href="/v2"[^>]*>${t.errorHome}</a>`));
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/"[^>]*>${t.errorHome}</a>`));
   });
 
   it("«Повторить» вызывает retry", () => {

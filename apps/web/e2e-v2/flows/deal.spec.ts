@@ -1,21 +1,38 @@
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { ru } from "@/i18n/ru";
 import sharp from "sharp";
 import { formatDays } from "@/features/format/format";
-import { loginAs, P, phone as phoneContext, POINT } from "../../e2e/support";
-import { OPERATOR_TOTP_SECRET } from "@/seed/data";
-import { confirmOperationV2 } from "../operator-support";
+import { EXECUTORS, OPERATOR, OPERATOR_TOTP_SECRET } from "@/seed/data";
+import { confirmOperationV2, passOperatorTotpV2 } from "../operator-support";
 import { seedBuyerState } from "../offers";
 import { assertSafeDatabase } from "../safe-database";
-import { open } from "../support";
+import { loginV2, open } from "../support";
+
+/** Точка адреса заявки сида «Прихожая» (src/seed/data.ts, ADDR): мастер сдаёт работу у неё. */
+const SYGANAK_12 = { latitude: 51.128207, longitude: 71.430411 } as const;
+
+/**
+ * Отдельный мобильный браузер участника (Pixel 7): свои cookie, своё место для GPS. Опции проекта (baseURL, язык, часовой
+ * пояс) в созданный вручную контекст не переходят — передаём сами.
+ */
+function phoneContext(browser: Browser, info: TestInfo, geo?: { latitude: number; longitude: number }): Promise<BrowserContext> {
+  const { baseURL, locale, timezoneId } = info.project.use;
+  return browser.newContext({
+    ...devices["Pixel 7"],
+    baseURL,
+    locale,
+    timezoneId,
+    ...(geo ? { geolocation: { ...geo, accuracy: 20 }, permissions: ["geolocation"] } : {}),
+  });
+}
 
 /**
  * Полная сделка в v2 — обе стороны работают в новом интерфейсе (набор flows: база e2e пересеяна перед прогоном, данные
  * меняются). Засеянная Айгерим и «Прихожая» (оферта не подписана, мастер — Ерлан, провайдер оплаты стенда — manual):
  * покупатель в v2 подписывает оферту (от руки ФИО и ЭЦП мок-провайдера, двойные нажатия); мастер в v2 подписывает оферту —
  * без отметки согласия для банка подпись закрыта, с ней — от руки и ЭЦП; покупатель в v2 даёт согласие и оплачивает
- * (двойное нажатие — одна операция HOLD), оператор в v1 подтверждает поступление; мастер в v2 начинает работу
+ * (двойное нажатие — одна операция HOLD), оператор подтверждает поступление в очереди; мастер в v2 начинает работу
  * (подтверждение, двойное нажатие — один переход), добавляет отчёт о ходе работ (покупатель видит его на карточке), сдаёт
  * работу с фото — сначала без разрешения на геолокацию (честный отказ, сдача не начата), затем у адреса с отметкой места —
  * и подписывает акт ЭЦП; покупатель в v2 принимает мебель подписью акта, оператор подтверждает раскрытие и выплаты — сделка
@@ -23,7 +40,7 @@ import { open } from "../support";
  *
  * Сделка сида одна на пересев, поэтому сценарий идёт только в проекте flows-mobile (в flows-desktop — явный пропуск):
  * от порядка проектов он не зависит. Покупатель входит через identity один раз (состояние во временной папке ОС); мастер
- * и оператор — входом v1 (код с экрана; у оператора ещё код из приложения по секрету сида). Геолокацию мастера задаёт контекст
+ * и оператор — обычным входом (`loginV2`: код с экрана; у оператора ещё код из приложения по секрету сида). Геолокацию мастера задаёт контекст
  * Playwright: `geolocation` и `permissions: ["geolocation"]` (у адреса «Прихожей»); второй контекст мастера — без разрешения.
  */
 
@@ -139,7 +156,7 @@ async function signEcpV2(page: Page, toast: string): Promise<void> {
   await page.locator("[data-primary-action]").click();
   await expect(page.getByRole("img", { name: t.sign.ecp.qrAlt })).toBeVisible();
   await page.locator("[data-primary-action]").dblclick();
-  await page.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await page.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(page.getByText(toast, { exact: true })).toBeVisible();
 }
 
@@ -149,17 +166,18 @@ test("полная сделка покупателя в v2: оферта → о�
   const baseURL = info.project.use.baseURL;
   const storageState = await seedBuyerState(browser, baseURL, "deal-flow.json");
   const buyerCtx = await browser.newContext({ ...devices["Pixel 7"], baseURL, locale: "ru-RU", timezoneId: "Asia/Almaty", storageState });
-  const masterCtx = await phoneContext(browser, info, POINT.syganak12); // мастер сдаёт работу у адреса «Прихожей»
+  const masterCtx = await phoneContext(browser, info, SYGANAK_12); // мастер сдаёт работу у адреса «Прихожей»
   const operatorCtx = await phoneContext(browser, info);
   const buyer = await buyerCtx.newPage();
   const master = await masterCtx.newPage();
   const operator = await operatorCtx.newPage();
-  await loginAs(master, P.erlan);
-  await loginAs(operator, P.dinara);
+  await loginV2(master, EXECUTORS.erlan.person.phone);
+  await loginV2(operator, OPERATOR.phone);
+  await passOperatorTotpV2(operator, OPERATOR_TOTP_SECRET);
 
   // ── 1. Покупатель: карточка сделки → «Подписать оферту» → подпись от руки и ЭЦП ──
-  await open(buyer, "/v2/deals?group=active");
-  const dealPath = await buyer.locator("main a[href^='/v2/deals/']").filter({ hasText: DEAL_TITLE }).first().getAttribute("href");
+  await open(buyer, "/deals?group=active");
+  const dealPath = await buyer.locator("main a[href^='/deals/']").filter({ hasText: DEAL_TITLE }).first().getAttribute("href");
   if (!dealPath) throw new Error(`Сделка «${DEAL_TITLE}» не найдена: нужен пересев (E2E_FLOWS=1)`);
   const dealId = dealPath.split("/").at(-1) ?? "";
   await expectNow(buyer, dealPath, [now.signOffer.title]);
@@ -217,7 +235,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await expect(agree).toBeChecked();
   await expect(pay).toBeEnabled();
   await pay.dblclick();
-  await buyer.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await buyer.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(buyer.getByText(new RegExp(`^(${t.pay.manual.done}|${t.pay.done.PENDING}|${t.pay.done.SUCCEEDED})$`)).first()).toBeVisible();
   expect((await facts(dealId)).holds).toBe(1);
   // Повторно на экран оплаты не попасть: он уводит на карточку («ждём подтверждения»).
@@ -225,7 +243,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await expect(buyer).toHaveURL(new RegExp(`${dealPath}$`));
   await expect(buyer.locator("[data-primary-action]").filter({ hasText: /^Оплатить/ })).toHaveCount(0);
 
-  // ── 4. Оператор в v1 (manual): деньги поступили в банк ──
+  // ── 4. Оператор (manual): деньги поступили в банк ──
   if ((await facts(dealId)).holdPending) {
     await confirmOperationV2(operator, { type: "HOLD", deal: dealNumber, docNumber: "E2E-V2-HOLD", totpSecret: OPERATOR_TOTP_SECRET });
   }
@@ -240,7 +258,7 @@ test("полная сделка покупателя в v2: оферта → о�
   const confirm = master.getByRole("dialog", { name: ms.start.confirm.title });
   await expect(confirm).toContainText(ms.start.confirm.body(formatDays(await dealDays(dealId))));
   await confirm.getByRole("button", { name: ms.start.confirm.confirm }).dblclick();
-  await master.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await master.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(master.getByText(ms.start.started, { exact: true })).toBeVisible();
   await expect(nowHeading(master, [mnow.ready.title])).toBeVisible();
   expect((await facts(dealId)).events["deal.started"]).toBe(1);
@@ -250,7 +268,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await master.waitForURL(/\/progress$/);
   await master.getByLabel(ms.progress.textLabel).fill("Собрал корпус, ставлю фасады");
   await master.locator("[data-primary-action]").dblclick();
-  await master.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await master.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(master.getByText(ms.progress.sent, { exact: true })).toBeVisible();
   await open(buyer, dealPath);
   await expect(buyer.getByRole("heading", { level: 2, name: t.card.reports.section })).toBeVisible();
@@ -259,7 +277,7 @@ test("полная сделка покупателя в v2: оферта → о�
   // Без разрешения на геолокацию: «Отметить место сдачи» — честный отказ, место не отмечено (сдачу здесь не отправляем).
   const noGeoCtx = await phoneContext(browser, info);
   const noGeo = await noGeoCtx.newPage();
-  await loginAs(noGeo, P.erlan);
+  await loginV2(noGeo, EXECUTORS.erlan.person.phone);
   await open(noGeo, `${dealPath}/ready`);
   await noGeo.getByRole("button", { name: ms.ready.place.mark }).click();
   const refused = [ms.ready.place.denied, ms.ready.place.timeout, ms.ready.place.unavailable];
@@ -278,7 +296,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await master.getByRole("button", { name: ms.ready.place.mark }).click();
   await expect(master.getByRole("status").filter({ hasText: ms.ready.place.located })).toBeVisible({ timeout: 30_000 });
   await master.locator("[data-primary-action]").dblclick();
-  await master.waitForURL(/\/v2\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  await master.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(master.getByText(ms.ready.done, { exact: true })).toBeVisible();
   expect((await facts(dealId)).events["deal.ready"]).toBe(1);
 

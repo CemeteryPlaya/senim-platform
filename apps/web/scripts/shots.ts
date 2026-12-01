@@ -1,26 +1,26 @@
-// Снимки страниц нового интерфейса.
+// Снимки страниц интерфейса.
 //
-//   npx tsx scripts/shots.ts v2 v2/ui-kit v2/catalog [--out <папка>] [--as <телефон> [--role client|executor]]
+//   npx tsx scripts/shots.ts "" ui-kit catalog [--out <папка>] [--as <телефон> [--role client|executor]]
 //
-// --as <телефон>: перед съёмкой войти этим номером через /v2/login (код берётся из плашки на экране) и снимать пути вошедшим.
+// --as <телефон>: перед съёмкой войти этим номером через /login (код берётся из плашки на экране) и снимать пути вошедшим.
 // Номер новый — скрипт сам проходит онбординг (согласие, знакомство с новым ИИН, дальше шаги, которые есть в
 // e2e-v2/support.ts passOnboarding); роль по умолчанию — покупатель, `--role executor` — мастер (роль выбирается только на
 // первом шаге входа и для уже известного номера ничего не меняет). Номер должен быть новым для identity стенда: берите
 // случайный (+7 7XX …), повтор кода раньше минуты стенд отвергает. Состояние входа (cookie) лежит во временной папке ОС на
 // время запуска и удаляется в конце; в репозиторий и в папку снимков не попадает. Без --as — как раньше, гостем.
 //
-// Путей сколько угодно (v2/catalog — заглушка раздела из меню гостя: на ней видно выделение текущего раздела).
+// Путей сколько угодно (catalog — раздел из меню гостя: на нём видно выделение текущего раздела).
 // Для каждого пути: компьютер — <имя>-desktop-{light,dark}.png (страница целиком); телефон —
 // <имя>-mobile-{light,dark}.png (страница целиком) и <имя>-mobile-{light,dark}-fold.png (только первый экран).
 // Файлы — в test-results/shots/ (или в --out).
 //
-// Пути пишите БЕЗ ведущего «/» (v2, v2/ui-kit). Корень сайта снимается аргументом "" или «/» (последнее — только с MSYS_NO_PATHCONV=1). Git Bash на Windows переписывает
-// аргумент вида /v2 в C:/Program Files/Git/v2; скрипт в этом случае падает с подсказкой. Запуск с «/v2» возможен
-// только с MSYS_NO_PATHCONV=1.
+// Пути пишите БЕЗ ведущего «/» (ui-kit, deals/1). Корень сайта снимается аргументом "" или «/» (последнее — только с
+// MSYS_NO_PATHCONV=1). Git Bash на Windows переписывает аргумент вида /ui-kit в C:/Program Files/Git/ui-kit; скрипт в этом
+// случае падает с подсказкой.
 //
 // Сервер скрипт не поднимает: dev-сервер должен слушать http://localhost:3110 (другой адрес — переменная SHOTS_BASE). Именно localhost, не 127.0.0.1:
 // dev-сервер Next не отдаёт HMR-сокет чужому источнику, страница не гидратируется и формы входа не работают.
-// Имя файла: «/» → «root», /v2 → v2, /v2/ui-kit → v2_ui-kit.
+// Имя файла: «/» → «root», /ui-kit → ui-kit, /deals/1 → deals_1.
 // Тема задаётся кукой `theme`; системная тема браузера остаётся светлой, поэтому непринятая кука видна сразу:
 // после загрузки проверяется data-theme на <html>. Анимации выключены (reducedMotion), индикатор Next скрыт.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -31,10 +31,10 @@ import { loginV2, passOnboarding, type LoginRole } from "../e2e-v2/support";
 
 const BASE = (process.env.SHOTS_BASE ?? "http://localhost:3110").replace(/\/+$/, "");
 /** Витрина — единственная страница, где главных действий может быть много. */
-const SHOWCASE = "/v2/ui-kit";
-const USAGE = "Запуск: npx tsx scripts/shots.ts v2 v2/ui-kit v2/catalog [--out <папка>] [--as <телефон> [--role client|executor]]";
+const SHOWCASE = "/ui-kit";
+const USAGE = "Запуск: npx tsx scripts/shots.ts \"\" ui-kit catalog [--out <папка>] [--as <телефон> [--role client|executor]]";
 /** Шаги онбординга: если после входа адрес остался на них, пути за входом отправят обратно на шаг. */
-const ONBOARDING_PATHS = ["/v2/consent", "/v2/welcome", "/v2/email"];
+const ONBOARDING_PATHS = ["/consent", "/welcome", "/email"];
 /**
  * Выше этой высоты (CSS px) окно для полного снимка не растягивается: огромное окно Chromium рисует медленно и может
  * упереться в предел текстуры. Тогда — штатный fullPage с предупреждением (прилипшая панель может застыть посередине).
@@ -52,18 +52,18 @@ const THEMES: readonly Theme[] = ["light", "dark"];
 
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 
-/** Путь с ведущим «/», без завершающего «/»; корень — «/». Адрес Windows (Git Bash переписал «/v2») — ошибка. */
+/** Путь с ведущим «/», без завершающего «/»; корень — «/». Адрес Windows (Git Bash переписал путь) — ошибка. */
 function normalizeRoute(arg: string): string {
   if (/^[A-Za-z]:[\\/]/.test(arg) || arg.includes("Program Files")) {
     throw new Error(
-      `Git Bash переписал путь («${arg}»); запускайте без ведущего "/" (v2/ui-kit) или с MSYS_NO_PATHCONV=1.\n${USAGE}`,
+      `Git Bash переписал путь («${arg}»); запускайте без ведущего "/" (ui-kit) или с MSYS_NO_PATHCONV=1.\n${USAGE}`,
     );
   }
   const clean = arg.replace(/^\/+/, "").replace(/\/+$/, "");
   return `/${clean}`;
 }
 
-/** Имя файла по пути: «/» → «root», «/» между сегментами → «_» (/v2/ui-kit → v2_ui-kit). */
+/** Имя файла по пути: «/» → «root», «/» между сегментами → «_» (/deals/1 → deals_1). */
 function fileStem(route: string): string {
   const clean = route.replace(/^\/+|\/+$/g, "").replace(/[^\w./-]+/g, "_");
   return clean === "" ? "root" : clean.replace(/\//g, "_");
@@ -98,7 +98,7 @@ function parseArgs(argv: string[]): Args {
 
 async function ensureServer(): Promise<void> {
   try {
-    await fetch(`${BASE}/v2`, { signal: AbortSignal.timeout(15_000) });
+    await fetch(`${BASE}/`, { signal: AbortSignal.timeout(15_000) });
   } catch {
     throw new Error(`Сервер не отвечает на ${BASE}. Поднимите dev-сервер или задайте адрес в SHOTS_BASE.`);
   }
@@ -159,13 +159,9 @@ async function main(): Promise<void> {
           await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
           await settle(page);
           const pathname = new URL(page.url()).pathname;
-          if (pathname === "/v2" || pathname.startsWith("/v2/")) {
-            const applied = await page.evaluate(() => document.documentElement.dataset.theme);
-            if (applied !== theme) {
-              throw new Error(`${route} (${viewport}): ждали data-theme="${theme}", на странице "${applied ?? "нет"}". Кука темы не принята.`);
-            }
-          } else {
-            say(`Предупреждение: для ${route} тема не применяется (адрес старого интерфейса), проверка темы пропущена.`);
+          const applied = await page.evaluate(() => document.documentElement.dataset.theme);
+          if (applied !== theme) {
+            throw new Error(`${route} (${viewport}): ждали data-theme="${theme}", на странице "${applied ?? "нет"}". Кука темы не принята.`);
           }
           const primary = await page.locator("[data-primary-action]").count();
           if (primary > 1 && pathname.replace(/\/+$/, "") !== SHOWCASE) {

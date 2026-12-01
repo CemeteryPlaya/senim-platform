@@ -72,29 +72,29 @@ beforeEach(() => {
 
 describe("requireBuyer", () => {
   it("заказчик — страница открывается, возвращается пользователь", async () => {
-    expect((await requireBuyer("/v2/deals/d1")).id).toBe("u1");
+    expect((await requireBuyer("/deals/d1")).id).toBe("u1");
   });
 
   it("гость — на вход v2 с возвратом на страницу", async () => {
     h.user = null;
-    expect(await outcome(requireBuyer("/v2/deals/d1"))).toBe(`/v2/login?next=${encodeURIComponent("/v2/deals/d1")}`);
+    expect(await outcome(requireBuyer("/deals/d1"))).toBe(`/login?next=${encodeURIComponent("/deals/d1")}`);
   });
 
   it("мастер, у которого есть и роль заказчика, — на переключение роли с возвратом", async () => {
     h.user = person({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"], executor: { status: "APPROVED" } });
-    const to = await outcome(requireBuyer("/v2/deals/d1"));
-    expect(to).toMatch(/^\/v2\/switch-role\?/);
+    const to = await outcome(requireBuyer("/deals/d1"));
+    expect(to).toMatch(/^\/switch-role\?/);
     expect(new URLSearchParams(to?.split("?")[1]).get("to")).toBe("CLIENT");
   });
 
   it("мастер без роли заказчика — в свой дом (главная мастера), без петли", async () => {
     h.user = person({ role: "EXECUTOR", roles: ["EXECUTOR"], executor: { status: "APPROVED" } });
-    expect(await outcome(requireBuyer("/v2/deals/d1"))).toBe("/v2");
+    expect(await outcome(requireBuyer("/deals/d1"))).toBe("/");
   });
 
   it("не пройден шаг — на шаг с возвратом", async () => {
     h.user = person({ consents: [] });
-    expect(await outcome(requireBuyer("/v2/deals/d1"))).toBe(`/v2/consent?next=${encodeURIComponent("/v2/deals/d1")}`);
+    expect(await outcome(requireBuyer("/deals/d1"))).toBe(`/consent?next=${encodeURIComponent("/deals/d1")}`);
   });
 });
 
@@ -115,8 +115,8 @@ describe("dealOrSwitch", () => {
     h.viewError = notFoundError();
     h.party = "EXECUTOR";
     const to = await outcome(dealOrSwitch(person({ roles: ["CLIENT", "EXECUTOR"] }), "d1"));
-    expect(to).toBe(`/v2/switch-role?to=EXECUTOR&returnTo=${encodeURIComponent("/v2/deals/d1")}`);
-    expect(to).toBe(switchRoleTo("EXECUTOR", "/v2/deals/d1"));
+    expect(to).toBe(`/switch-role?to=EXECUTOR&returnTo=${encodeURIComponent("/deals/d1")}`);
+    expect(to).toBe(switchRoleTo("EXECUTOR", "/deals/d1"));
   });
 
   it("сторона в роли, которой у человека нет в выданных, — 404, а не переключение", async () => {
@@ -129,7 +129,7 @@ describe("dealOrSwitch", () => {
     h.viewError = notFoundError();
     h.party = "EXECUTOR";
     const to = await outcome(dealOrSwitch(person({ roles: ["CLIENT", "EXECUTOR"] }), "a/b?c"));
-    expect(new URLSearchParams(to?.split("?")[1]).get("returnTo")).toBe("/v2/deals/a%2Fb%3Fc");
+    expect(new URLSearchParams(to?.split("?")[1]).get("returnTo")).toBe("/deals/a%2Fb%3Fc");
   });
 
   it("другие ошибки модуля не маскируются под 404", async () => {
@@ -142,7 +142,7 @@ describe("dealOrSwitch", () => {
 
 describe("switchRoleTo", () => {
   it("экран переключения v2 с параметрами to и returnTo; чужой возврат отбрасывается", () => {
-    expect(switchRoleTo("CLIENT", "/v2/profile")).toBe("/v2/switch-role?to=CLIENT&returnTo=%2Fv2%2Fprofile");
-    expect(switchRoleTo("EXECUTOR", "//evil.example")).toBe("/v2/switch-role?to=EXECUTOR");
+    expect(switchRoleTo("CLIENT", "/profile")).toBe("/switch-role?to=CLIENT&returnTo=%2Fprofile");
+    expect(switchRoleTo("EXECUTOR", "//evil.example")).toBe("/switch-role?to=EXECUTOR");
   });
 });

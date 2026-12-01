@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ErrorDetailSchema } from "@/gen/senim/common/v1/error_pb";
 import { ConsentKind, KycStatus, LegalForm, RevealPurpose, RevocationStatus, Role, SigningSide } from "@/gen/senim/identity/v1/identity_pb";
 import { testBin, testIin } from "@/seed/kz-id";
-import { totpNow } from "../../e2e/totp";
+import { totpNow } from "../../e2e-v2/totp";
 import { FakeIdentity, FAKE_OTP_CODE, fakeRevocationDue } from "./identity";
 
 type TimestampInit = MessageInitShape<typeof TimestampSchema>;

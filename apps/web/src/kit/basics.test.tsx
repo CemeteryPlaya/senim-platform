@@ -184,8 +184,8 @@ describe("Button", () => {
   });
 
   it("ButtonLink — ссылка с теми же метками", () => {
-    const out = html(<ButtonLink href="/v2/deals">Сделки</ButtonLink>);
-    expect(out).toMatch(/<a[^>]+href="\/v2\/deals"/);
+    const out = html(<ButtonLink href="/deals">Сделки</ButtonLink>);
+    expect(out).toMatch(/<a[^>]+href="\/deals"/);
     expect(out).toContain("data-primary-action");
     expect(html(<ButtonLink href="/x" variant="quiet">Ок</ButtonLink>)).not.toContain("data-primary-action");
   });
@@ -392,18 +392,18 @@ describe("Money", () => {
 
 describe("BackLink", () => {
   it("шеврон, название родителя, 15 px, цвет muted; диктор слышит «Назад»", () => {
-    const out = html(<BackLink href="/v2/deals" label="Сделки" />);
+    const out = html(<BackLink href="/deals" label="Сделки" />);
     const a = out.match(/<a [^>]*>/)?.[0] ?? "";
-    expect(a).toContain('href="/v2/deals"');
+    expect(a).toContain('href="/deals"');
     for (const cls of ["text-sub", "text-muted"]) expect(hasClass(a, cls), cls).toBe(true);
     expect(a).not.toMatch(/text-accent|text-body/);
     expect(out).toContain("lucide-chevron-left");
-    expect(text(<BackLink href="/v2/deals" label="Сделки" />)).toBe("Назад: Сделки");
+    expect(text(<BackLink href="/deals" label="Сделки" />)).toBe("Назад: Сделки");
     expect(out).toMatch(/<span class="sr-only">Назад: <\/span>/);
   });
 
   it("цель касания: база 48 px, на компьютере 36 px вариантом desktop:", () => {
-    const a = html(<BackLink href="/v2/deals" label="Сделки" />).match(/<a [^>]*>/)?.[0] ?? "";
+    const a = html(<BackLink href="/deals" label="Сделки" />).match(/<a [^>]*>/)?.[0] ?? "";
     expect(hasClass(a, "min-h-control")).toBe(true);
     expect(hasClass(a, "desktop:min-h-control-sm")).toBe(true);
     expect(hasClass(a, "min-h-control-sm")).toBe(false);
@@ -412,9 +412,9 @@ describe("BackLink", () => {
 
 describe("PageTitle", () => {
   it("один h1 и видимая ссылка «назад» — BackLink", () => {
-    const back = { href: "/v2/deals", label: "Сделки" };
+    const back = { href: "/deals", label: "Сделки" };
     const out = html(<PageTitle title="Сделка" back={back} />);
-    expect(out).toMatch(/<a[^>]+href="\/v2\/deals"/);
+    expect(out).toMatch(/<a[^>]+href="\/deals"/);
     expect(out.match(/<h1/g)?.length).toBe(1);
     expect(text(<PageTitle title="Сделка" back={back} />)).toContain("Сделки");
     expect(out).toContain(html(<BackLink {...back} />));
@@ -600,8 +600,8 @@ describe("Остальное", () => {
   it("ListRow при крупном шрифте: поля 16 px в px; значение переносится целиком на строку ниже, строка с одним шевроном — нет", () => {
     const out = html(
       <List>
-        <ListRow label="Телефон" value="+7 700 000 02 01" href="/v2/x" />
-        <ListRow label="Где мои деньги?" href="/v2/help" />
+        <ListRow label="Телефон" value="+7 700 000 02 01" href="/x" />
+        <ListRow label="Где мои деньги?" href="/help" />
       </List>,
     );
     const [withValue, onlyChevron] = out.match(/<a [^>]*>/g) ?? [];
@@ -615,11 +615,11 @@ describe("Остальное", () => {
     const out = html(
       <List>
         <ListRow label="Срок" value="3 дня" />
-        <ListRow label="Адрес" href="/v2/address" />
+        <ListRow label="Адрес" href="/address" />
       </List>,
     );
     expect(out.match(/<li/g)?.length).toBe(2);
-    expect(out).toMatch(/<a[^>]+href="\/v2\/address"/);
+    expect(out).toMatch(/<a[^>]+href="\/address"/);
     expect(out).toContain("hover:bg-canvas");
     expect(out).toContain("active:bg-fill-strong");
     expect(hasClass(out, "pressable")).toBe(false);
@@ -633,7 +633,7 @@ describe("PageTitle: перенос строк", () => {
   });
 
   it("trailing — в строке h1 справа; при нехватке места уходит под заголовок (flex-wrap), слово не рвётся (без min-w-0)", () => {
-    const out = html(<PageTitle title="Кухня" back={{ href: "/v2/deals", label: "Сделки" }} trailing={<span>КНОПКА</span>} />);
+    const out = html(<PageTitle title="Кухня" back={{ href: "/deals", label: "Сделки" }} trailing={<span>КНОПКА</span>} />);
     const row = out.slice(out.lastIndexOf("<div", out.indexOf("<h1")), out.indexOf("КНОПКА"));
     expect(row).toContain("flex-wrap");
     expect(out.indexOf("КНОПКА")).toBeGreaterThan(out.indexOf("</h1>"));

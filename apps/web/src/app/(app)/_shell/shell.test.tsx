@@ -18,7 +18,6 @@ vi.mock("./theme-actions", () => ({ setTheme: vi.fn(async () => ({ ok: true, dat
 const { DesktopShell } = await import("./DesktopShell");
 const { MobileShell } = await import("./MobileShell");
 const { ThemeSwitch } = await import("./ThemeSwitch");
-const { MovingPlaceholder } = await import("./Moving");
 const { navFor } = await import("./nav");
 
 const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false };
@@ -54,7 +53,7 @@ describe("MobileShell", () => {
     const m = html(<MobileShell nav={clientNav}>x</MobileShell>);
     expect(m).toMatch(/<nav[^>]+aria-label="Основное меню"/);
     expect(count(m, "<a ")).toBeGreaterThanOrEqual(5);
-    for (const href of ["/v2", "/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile"]) {
+    for (const href of ["/", "/requests", "/deals", "/chats", "/profile"]) {
       expect(m).toContain(`href="${href}"`);
     }
   });
@@ -98,20 +97,20 @@ describe("MobileShell", () => {
   });
 
   it("активная вкладка — aria-current=page и цвет ink, остальные — muted", () => {
-    nav.pathname = "/v2/deals/42";
+    nav.pathname = "/deals/42";
     const m = html(<MobileShell nav={clientNav}>x</MobileShell>);
     const current = anchors(m).filter((a) => a.includes('aria-current="page"'));
     expect(current).toHaveLength(1);
-    expect(current[0]).toContain('href="/v2/deals"');
+    expect(current[0]).toContain('href="/deals"');
     expect(hasClass(current[0], "text-ink")).toBe(true);
-    const home = anchors(m).find((a) => a.includes('href="/v2"'));
+    const home = anchors(m).find((a) => a.includes('href="/"'));
     expect(home).toBeDefined();
     // На стекле вторичный текст — glass-secondary (обычный muted на стекле над тёмным фото ниже 4,5:1).
     expect(hasClass(home ?? "", "text-glass-secondary")).toBe(true);
   });
 
   it("активная вкладка — линза: подложка fill-strong за иконкой и подписью (не толщина штриха), скрыта от диктора", () => {
-    nav.pathname = "/v2/deals/42";
+    nav.pathname = "/deals/42";
     const m = html(<MobileShell nav={clientNav}>x</MobileShell>);
     const links = m.match(/<a [^>]*>[\s\S]*?<\/a>/g)?.filter((a) => a.includes("data-tab-label")) ?? [];
     const withLens = links.filter((a) => a.includes("data-nav-lens"));
@@ -126,21 +125,21 @@ describe("MobileShell", () => {
 
   it("«Сделки» — значок документа с отметкой, а не рукопожатие", () => {
     const m = html(<MobileShell nav={clientNav}>x</MobileShell>);
-    const deals = anchors(m).find((a) => a.includes('href="/v2/deals"')) ?? "";
+    const deals = anchors(m).find((a) => a.includes('href="/deals"')) ?? "";
     expect(m).not.toContain("lucide-handshake");
-    expect(m.slice(m.indexOf('href="/v2/deals"'), m.indexOf('href="/v2/deals"') + 800)).toMatch(/lucide-file-check/);
+    expect(m.slice(m.indexOf('href="/deals"'), m.indexOf('href="/deals"') + 800)).toMatch(/lucide-file-check/);
     expect(deals).toBeTruthy();
   });
 
   it("гость на главной: «Главная» — текущая вкладка (ink, 600), остальные glass-secondary (500)", () => {
-    // Причина пустого выделения на первых снимках: у гостя не было вкладки, совпадающей с /v2 (и с /v2/ui-kit).
-    nav.pathname = "/v2";
+    // Причина пустого выделения на первых снимках: у гостя не было вкладки, совпадающей с / (и с /ui-kit).
+    nav.pathname = "/";
     const m = html(<MobileShell nav={guestNav}>x</MobileShell>);
     const links = m.match(/<a [^>]*>[\s\S]*?<\/a>/g)?.filter((a) => a.includes("data-tab-label")) ?? [];
     expect(links).toHaveLength(4);
     const current = links.filter((a) => a.includes('aria-current="page"'));
     expect(current).toHaveLength(1);
-    expect(current[0]).toContain('href="/v2"');
+    expect(current[0]).toContain('href="/"');
     expect(hasClass(current[0], "text-ink")).toBe(true);
     expect(hasClass(tagWith(current[0], "data-tab-label"), "font-semibold")).toBe(true);
     for (const other of links.filter((a) => !a.includes('aria-current="page"'))) {
@@ -155,7 +154,7 @@ describe("MobileShell", () => {
     const hrefs = anchors(m.slice(m.indexOf("data-tab-bar")))
       .filter((a) => !a.includes('href="#content"'))
       .map((a) => /href="([^"]+)"/.exec(a)?.[1]);
-    expect(hrefs).toEqual(["/v2", "/v2/catalog", "/v2/about", "/v2/login"]);
+    expect(hrefs).toEqual(["/", "/catalog", "/about", "/login"]);
   });
 
   it("содержимое — колонка до 560 px по центру", () => {
@@ -189,7 +188,7 @@ describe("DesktopShell", () => {
         x
       </DesktopShell>,
     );
-    expect(d).toContain('href="/v2/requests/new"');
+    expect(d).toContain('href="/requests/new"');
     expect(d).not.toContain("data-primary-action"); // кнопка шапки — secondary: главное действие принадлежит экрану
   });
 
@@ -206,7 +205,7 @@ describe("DesktopShell", () => {
     const inner = d.slice(d.indexOf("data-top-bar")).match(/<div [^>]*>/)?.[0] ?? "";
     for (const cls of ["min-h-header", "max-w-content"]) expect(hasClass(inner, cls), cls).toBe(true);
     expect(d).toMatch(/<nav[^>]+aria-label="Основное меню"/);
-    for (const href of ["/v2", "/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile"]) expect(d).toContain(`href="${href}"`);
+    for (const href of ["/", "/requests", "/deals", "/chats", "/profile"]) expect(d).toContain(`href="${href}"`);
   });
 
   it("название продукта ведёт на главную, колокольчик — на уведомления, аватар открывает меню", () => {
@@ -217,11 +216,11 @@ describe("DesktopShell", () => {
     );
     expect(d).toContain(`>${ru.common.brand}</a>`);
     // Название продукта у вошедшего — лендинг (как до входа), «Главная» в меню — его дом.
-    expect(d).toMatch(new RegExp(`<a [^>]*href="/v2/landing"[^>]*>${ru.common.brand}</a>`));
-    expect(d).toMatch(/<nav[\s\S]*href="\/v2"/);
+    expect(d).toMatch(new RegExp(`<a [^>]*href="/landing"[^>]*>${ru.common.brand}</a>`));
+    expect(d).toMatch(/<nav[\s\S]*href="\/"/);
     const g = html(<DesktopShell nav={guestNav} user={null}>x</DesktopShell>);
-    expect(g).toMatch(new RegExp(`<a [^>]*href="/v2"[^>]*>${ru.common.brand}</a>`));
-    const bell = tagWith(d, 'href="/v2/notifications"');
+    expect(g).toMatch(new RegExp(`<a [^>]*href="/"[^>]*>${ru.common.brand}</a>`));
+    const bell = tagWith(d, 'href="/notifications"');
     expect(bell).toContain(`aria-label="${ru.app.shell.notifications}"`);
     const avatar = tagWith(d, `aria-label="${ru.app.shell.profileMenu}"`);
     expect(avatar).toContain('aria-haspopup="menu"');
@@ -245,38 +244,38 @@ describe("DesktopShell", () => {
       </DesktopShell>,
     );
     const navBlock = d.match(/<nav[\s\S]*?<\/nav>/)?.[0] ?? "";
-    expect(anchors(navBlock).map((a) => /href="([^"]+)"/.exec(a)?.[1])).toEqual(["/v2/catalog", "/v2/about"]);
-    expect(navBlock).not.toContain("/v2/login");
-    const login = tagWith(d, 'href="/v2/login"');
-    expect(d.indexOf('href="/v2/login"')).toBeGreaterThan(d.indexOf("</nav>"));
+    expect(anchors(navBlock).map((a) => /href="([^"]+)"/.exec(a)?.[1])).toEqual(["/catalog", "/about"]);
+    expect(navBlock).not.toContain("/login");
+    const login = tagWith(d, 'href="/login"');
+    expect(d.indexOf('href="/login"')).toBeGreaterThan(d.indexOf("</nav>"));
     expect(login).not.toContain("data-primary-action");
     // Тихая (без заливки): заливка-капсула в шапке — только линза раздела.
     expect(hasClass(login, "bg-transparent")).toBe(true);
     expect(hasClass(login, "bg-fill")).toBe(false);
-    expect(d.slice(d.indexOf('href="/v2/login"'))).toMatch(/^[^>]*>\s*<svg[^>]*lucide-log-in/);
+    expect(d.slice(d.indexOf('href="/login"'))).toMatch(/^[^>]*>\s*<svg[^>]*lucide-log-in/);
     expect(d).toContain(`>${ru.app.shell.nav.login}</a>`);
-    expect(d).not.toContain("/v2/notifications");
+    expect(d).not.toContain("/notifications");
     expect(d).not.toContain(ru.app.shell.profileMenu);
   });
 
   it("гость на экранах входа: «Войти» в шапке компьютера нет, на телефоне вкладка «Войти» активна", () => {
-    for (const path of ["/v2/login", "/v2/login?step=phone"]) {
+    for (const path of ["/login", "/login?step=phone"]) {
       nav.pathname = path.split("?")[0];
       const d = html(
         <DesktopShell nav={guestNav} user={null}>
           x
         </DesktopShell>,
       );
-      expect(d).not.toContain('href="/v2/login"');
-      expect(d).toContain('href="/v2/catalog"');
+      expect(d).not.toContain('href="/login"');
+      expect(d).toContain('href="/catalog"');
     }
-    nav.pathname = "/v2/login";
+    nav.pathname = "/login";
     const m = html(<MobileShell nav={guestNav}>x</MobileShell>);
-    expect(tagWith(m, 'href="/v2/login"')).toContain('aria-current="page"');
+    expect(tagWith(m, 'href="/login"')).toContain('aria-current="page"');
   });
 
   it("текущий раздел в шапке — с линзой (подложка за подписью), остальные без неё", () => {
-    nav.pathname = "/v2/catalog/3";
+    nav.pathname = "/catalog/3";
     const d = html(
       <DesktopShell nav={guestNav} user={null}>
         x
@@ -294,14 +293,14 @@ describe("DesktopShell", () => {
         x
       </DesktopShell>,
     );
-    const order = tagWith(d, 'href="/v2/requests/new"');
+    const order = tagWith(d, 'href="/requests/new"');
     for (const cls of ["bg-transparent", "text-ink"]) expect(hasClass(order, cls), cls).toBe(true);
     expect(hasClass(order, "bg-fill")).toBe(false);
-    expect(d.slice(d.indexOf('href="/v2/requests/new"'))).toMatch(/^[^>]*>\s*<svg[^>]*lucide-plus/);
+    expect(d.slice(d.indexOf('href="/requests/new"'))).toMatch(/^[^>]*>\s*<svg[^>]*lucide-plus/);
   });
 
   it("гость: текущий раздел — ink и вес 600, остальные — muted и 500", () => {
-    nav.pathname = "/v2/catalog/3";
+    nav.pathname = "/catalog/3";
     const d = html(
       <DesktopShell nav={guestNav} user={null}>
         x
@@ -332,7 +331,7 @@ describe("DesktopShell", () => {
   });
 
   it("активный раздел — aria-current=page", () => {
-    nav.pathname = "/v2/requests/7";
+    nav.pathname = "/requests/7";
     const d = html(
       <DesktopShell nav={clientNav} user={client}>
         x
@@ -340,7 +339,7 @@ describe("DesktopShell", () => {
     );
     const current = anchors(d).filter((a) => a.includes('aria-current="page"'));
     expect(current).toHaveLength(1);
-    expect(current[0]).toContain('href="/v2/requests"');
+    expect(current[0]).toContain('href="/requests"');
   });
 });
 
@@ -423,16 +422,6 @@ describe("ThemeSwitch", () => {
   });
 });
 
-describe("MovingPlaceholder", () => {
-  it("заглушка: один заголовок и ссылка на тот же адрес в v1", () => {
-    const out = html(<MovingPlaceholder href="/deals/1?tab=2" />);
-    expect(count(out, "<h1")).toBe(1);
-    expect(out).toContain(ru.app.shell.movingTitle);
-    expect(out).toContain(ru.app.shell.movingBody);
-    expect(out).toMatch(/<a [^>]*href="\/deals\/1\?tab=2"[^>]*>[\s\S]*Открыть раздел/);
-  });
-});
-
 describe("сосредоточенная оболочка (первые шаги после входа)", () => {
   const brand = ru.common.brand;
 
@@ -441,7 +430,7 @@ describe("сосредоточенная оболочка (первые шаги
     expect(m).toContain("data-focus-bar");
     // Название — текст, а не ссылка на главную: со шага уходить некуда.
     expect(m).toContain(brand);
-    expect(m).not.toContain('href="/v2"');
+    expect(m).not.toContain('href="/"');
     expect(m).toContain(ru.app.shell.logout);
     // Отступ выреза — у шапки (safe-bar), main под ней верх не добавляет (safe-block только у обычной оболочки).
     expect(hasClass(tagWith(m, "data-focus-bar"), "safe-bar")).toBe(true);
@@ -451,7 +440,7 @@ describe("сосредоточенная оболочка (первые шаги
     expect(m).not.toContain("data-tab-bar");
     expect(m).not.toContain("data-has-tabs");
     expect(m).not.toMatch(/<nav/);
-    for (const href of ["/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile"]) expect(m).not.toContain(`href="${href}"`);
+    for (const href of ["/requests", "/deals", "/chats", "/profile"]) expect(m).not.toContain(`href="${href}"`);
   });
 
   it("компьютер: шапка с названием слева и «Выйти» справа вторичной кнопкой; ни разделов, ни «Заказать мебель», ни колокольчика, ни аватара", () => {
@@ -461,7 +450,7 @@ describe("сосредоточенная оболочка (первые шаги
       </DesktopShell>,
     );
     expect(d).toContain(brand);
-    expect(d).not.toContain('href="/v2"');
+    expect(d).not.toContain('href="/"');
     const logoutClass = new RegExp(`<button[^>]*class="([^"]*)"[^>]*>(?:<span[^>]*>)?${ru.app.shell.logout}`).exec(d)?.[1] ?? "";
     expect(hasClass(`class="${logoutClass}"`, "bg-fill")).toBe(true);
     expect(d).not.toMatch(/<nav/);
@@ -483,7 +472,7 @@ describe("сосредоточенная оболочка (первые шаги
       </DesktopShell>,
     );
     expect(c).toMatch(/<nav/);
-    expect(c).toMatch(new RegExp(`<a [^>]*href="/v2/landing"[^>]*>${brand}</a>`));
+    expect(c).toMatch(new RegExp(`<a [^>]*href="/landing"[^>]*>${brand}</a>`));
     expect(c).toContain(ru.app.shell.order);
     expect(c).toContain(ru.app.shell.profileMenu);
     expect(c).not.toContain(ru.app.shell.logout);
@@ -497,9 +486,9 @@ describe("колокольчик: компьютер", () => {
         x
       </DesktopShell>,
     );
-    const bell = tagWith(d, 'href="/v2/notifications"');
+    const bell = tagWith(d, 'href="/notifications"');
     expect(bell).toContain(`aria-label="${ru.app.shell.notifications}, 3 непрочитанных"`);
-    const link = d.match(/<a [^>]*href="\/v2\/notifications"[\s\S]*?<\/a>/)?.[0] ?? "";
+    const link = d.match(/<a [^>]*href="\/notifications"[\s\S]*?<\/a>/)?.[0] ?? "";
     expect(link).toMatch(/<span aria-hidden="true"[^>]*>3<\/span>/);
   });
 
@@ -509,8 +498,8 @@ describe("колокольчик: компьютер", () => {
         x
       </DesktopShell>,
     );
-    expect(tagWith(none, 'href="/v2/notifications"')).toContain(`aria-label="${ru.app.shell.notifications}"`);
-    expect(none.match(/<a [^>]*href="\/v2\/notifications"[\s\S]*?<\/a>/)?.[0]).not.toMatch(/<span aria-hidden="true"/);
+    expect(tagWith(none, 'href="/notifications"')).toContain(`aria-label="${ru.app.shell.notifications}"`);
+    expect(none.match(/<a [^>]*href="\/notifications"[\s\S]*?<\/a>/)?.[0]).not.toMatch(/<span aria-hidden="true"/);
     const many = html(
       <DesktopShell nav={clientNav} user={client} unread={250}>
         x
@@ -530,33 +519,33 @@ describe("TitleBell: колокольчик в строке заголовка �
   /** Строка заголовка: от `<h1` до конца шапки экрана. */
   const titleRow = (m: string) => m.slice(m.indexOf("<h1"), m.indexOf("</header>"));
 
-  it.each(["/v2", "/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile"])("%s: колокольчик справа от h1, отдельной строки нет", (path) => {
+  it.each(["/", "/requests", "/deals", "/chats", "/profile"])("%s: колокольчик справа от h1, отдельной строки нет", (path) => {
     nav.pathname = path;
     const m = html(<MobileShell nav={clientNav} unread={2}>{page}</MobileShell>);
     const row = titleRow(m);
-    expect(row).toContain('href="/v2/notifications"');
+    expect(row).toContain('href="/notifications"');
     expect(row).toContain(`${ru.app.shell.notifications}, 2 непрочитанных`);
-    expect(count(m, 'href="/v2/notifications"')).toBe(1);
+    expect(count(m, 'href="/notifications"')).toBe(1);
     // Колокольчик — внутри шапки экрана, после заголовка, а не строкой над ним.
-    expect(m.indexOf('href="/v2/notifications"')).toBeGreaterThan(m.indexOf("<h1"));
+    expect(m.indexOf('href="/notifications"')).toBeGreaterThan(m.indexOf("<h1"));
   });
 
-  it.each(["/v2/deals/7", "/v2/requests/new", "/v2/profile/data", "/v2/notifications", null])("%s: на вложенном экране и без адреса колокольчика нет", (path) => {
+  it.each(["/deals/7", "/requests/new", "/profile/data", "/notifications", null])("%s: на вложенном экране и без адреса колокольчика нет", (path) => {
     nav.pathname = path;
-    expect(html(<MobileShell nav={clientNav} unread={2}>{page}</MobileShell>)).not.toContain('href="/v2/notifications"');
+    expect(html(<MobileShell nav={clientNav} unread={2}>{page}</MobileShell>)).not.toContain('href="/notifications"');
   });
 
   it("гость и сосредоточенная оболочка: колокольчика нет", () => {
-    nav.pathname = "/v2";
-    expect(html(<MobileShell nav={guestNav}>{page}</MobileShell>)).not.toContain('href="/v2/notifications"');
-    expect(html(<MobileShell nav={guestNav} unread={0}>{page}</MobileShell>)).not.toContain('href="/v2/notifications"');
-    expect(html(<MobileShell nav={focusNav} unread={0}>{page}</MobileShell>)).not.toContain('href="/v2/notifications"');
-    expect(html(<MobileShell nav={clientNav}>{page}</MobileShell>)).not.toContain('href="/v2/notifications"');
+    nav.pathname = "/";
+    expect(html(<MobileShell nav={guestNav}>{page}</MobileShell>)).not.toContain('href="/notifications"');
+    expect(html(<MobileShell nav={guestNav} unread={0}>{page}</MobileShell>)).not.toContain('href="/notifications"');
+    expect(html(<MobileShell nav={focusNav} unread={0}>{page}</MobileShell>)).not.toContain('href="/notifications"');
+    expect(html(<MobileShell nav={clientNav}>{page}</MobileShell>)).not.toContain('href="/notifications"');
   });
 
   it("колокольчик — круглая кнопка 48 px без стекла: на телефоне строка заголовка в покое не плавает, в шапке компьютера шапка уже стекло", () => {
-    nav.pathname = "/v2";
-    const bell = tagWith(html(<MobileShell nav={clientNav} unread={2}>{page}</MobileShell>), 'href="/v2/notifications"');
+    nav.pathname = "/";
+    const bell = tagWith(html(<MobileShell nav={clientNav} unread={2}>{page}</MobileShell>), 'href="/notifications"');
     for (const cls of ["rounded-full", "size-control", "hover:bg-fill"]) expect(hasClass(bell, cls), cls).toBe(true);
     expect(hasClass(bell, "glass-regular")).toBe(false);
     const d = html(
@@ -564,15 +553,15 @@ describe("TitleBell: колокольчик в строке заголовка �
         x
       </DesktopShell>,
     );
-    const deskBell = tagWith(d, 'href="/v2/notifications"');
+    const deskBell = tagWith(d, 'href="/notifications"');
     expect(hasClass(deskBell, "glass-regular")).toBe(false);
     expect(hasClass(deskBell, "hover:bg-fill")).toBe(true);
   });
 
   it("без непрочитанных колокольчик есть, бейджа нет", () => {
-    nav.pathname = "/v2";
+    nav.pathname = "/";
     const m = html(<MobileShell nav={clientNav} unread={0}>{page}</MobileShell>);
-    expect(m).toContain('href="/v2/notifications"');
+    expect(m).toContain('href="/notifications"');
     expect(m).not.toMatch(/<span aria-hidden="true"[^>]*>0<\/span>/);
   });
 });

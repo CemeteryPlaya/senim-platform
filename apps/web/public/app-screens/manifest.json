@@ -6,7 +6,7 @@
     {
       "key": "request-new",
       "file": "request-new.webp",
-      "route": "/v2/requests/new",
+      "route": "/requests/new",
       "width": 600,
       "height": 1298,
       "size": 42018,
@@ -15,7 +15,7 @@
     {
       "key": "request-offers",
       "file": "request-offers.webp",
-      "route": "/v2/requests/[id]",
+      "route": "/requests/[id]",
       "width": 600,
       "height": 1298,
       "size": 35272,
@@ -24,7 +24,7 @@
     {
       "key": "deal-money",
       "file": "deal-money.webp",
-      "route": "/v2/deals/[id]",
+      "route": "/deals/[id]",
       "width": 600,
       "height": 1298,
       "size": 43446,

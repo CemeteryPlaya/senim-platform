@@ -1,6 +1,6 @@
 /**
  * Сторожа цельности нового интерфейса (v2): статические проверки текста исходников в `src/kit/**` и
- * `src/app/(app)/**`. Старый интерфейс (`src/ui/**`, `src/app/(legacy)/**`) сюда не входит и не сканируется.
+ * `src/app/(app)/**`. Старого интерфейса (v1) больше нет (этап 6); правило 4 сверяет, что он не вернулся.
  *
  * У каждого правила — функция-детектор (текст → найденные места), самопроверка (нарушение ловится, чистая строка нет)
  * и обход дерева. Сообщение об ошибке называет файл и строку.
@@ -50,7 +50,7 @@ function collect(roots: string[], withTests = false): SourceFile[] {
 const KIT_AND_APP = collect(["kit", "app/(app)"]);
 const APP_ONLY = collect(["app/(app)"]);
 const KIT_ONLY = collect(["kit"]);
-/** Весь src, кроме kit (для правила 10): v1, модули, платформа и v2. */
+/** Весь src, кроме kit (для правила 10): модули, платформа и экраны. */
 const OUTSIDE_KIT = collect(readdirSync(SRC).filter((name) => name !== "kit"));
 /** То же вместе с тестами (правило 11: тесты тоже берут kit из `@/kit`, кроме test-utils). */
 const OUTSIDE_KIT_WITH_TESTS = collect(
@@ -171,17 +171,6 @@ export function findArbitraryValue(src: string): Hit[] {
   ].sort((a, b) => a.line - b.line);
 }
 
-/**
- * 4. Запрещённые импорты (import, import(), require): `@/ui…`, `@/app/(legacy)…`, относительные пути в старый
- * `ui` (`../ui`, `../../ui/x`) и любой относительный путь с `(legacy)`.
- */
-export function findLegacyImport(src: string): Hit[] {
-  return matchLines(
-    stripComments(src),
-    /["'`](?:@\/ui(?:\/[^"'`]*)?|@\/app\/\(legacy\)[^"'`]*|(?:\.\.\/)+ui(?:\/[^"'`]*)?|(?:\.{1,2}\/)+[^"'`]*\(legacy\)[^"'`]*)["'`]/,
-  );
-}
-
 /** 5. Сырые интерактивные теги вместо компонентов `@/kit`. */
 export function findRawControl(src: string): Hit[] {
   return matchLines(stripComments(src), /<(?:button|input|select|textarea)(?![\w-])/);
@@ -200,18 +189,18 @@ function destructuredRouterPush(code: string): Hit[] {
 }
 
 /**
- * 6. Адрес-литерал вместо to()/legacy(): `href="/…"`, `href={"/…"}`, `` href={`/…`} ``, ветка условия
+ * 6. Адрес-литерал вместо to(): `href="/…"`, `href={"/…"}`, `` href={`/…`} ``, ветка условия
  * `href={c ? "/a" : "/b"}` (также `??`, `||`), ключ объекта `href: "/…"`, вызовы `redirect("/…")`,
  * `permanentRedirect("/…")`, а также `router.push|replace|prefetch("/…")` и `router?.push(…)`, деструктуризация
  * `const { push } = useRouter()` и объектная форма `href={{ pathname: "/…" }}`. Вызовы без приёмника `router`
- * (`url.replace("/v2", "")`, `arr.push("/x")`) — обычный код; выражение в `href={…}`, начинающееся с `to(` или
- * `legacy(`, пропускается целиком. Разрешены `to(...)`, `legacy(...)`, `#…`, `mailto:`, `tel:`, `https://`.
+ * (`url.replace("/", "")`, `arr.push("/x")`) — обычный код; выражение в `href={…}`, начинающееся с `to(`,
+ * пропускается целиком. Разрешены `to(...)`, `#…`, `mailto:`, `tel:`, `https://`.
  */
 export function findHardcodedHref(src: string): Hit[] {
   const code = stripComments(src);
   return [
     ...matchLines(code, /\bhref\s*=\s*(?:\{\s*)?["'`]\//),
-    ...matchLines(code, /\bhref\s*=\s*\{(?!\s*(?:to|legacy)\()[^}\n]*(?:\?\??|:|\|\|)\s*["'`]\//),
+    ...matchLines(code, /\bhref\s*=\s*\{(?!\s*to\()[^}\n]*(?:\?\??|:|\|\|)\s*["'`]\//),
     ...matchLines(code, /\bhref\s*:\s*["'`]\//),
     ...matchLines(code, /\b(?:redirect|permanentRedirect)\s*\(\s*["'`]\//),
     ...matchLines(code, /\brouter\s*\??\.\s*(?:push|replace|prefetch)\s*\(\s*["'`]\//),
@@ -460,26 +449,11 @@ describe("правило 3: нет произвольных значений Tai
   });
 });
 
-describe("правило 4: нет импортов старого интерфейса", () => {
-  it("самопроверка", () => {
-    expect(findLegacyImport('import { X } from "@/ui/Button";')).toHaveLength(1);
-    expect(findLegacyImport('import { X } from "@/ui";')).toHaveLength(1);
-    expect(findLegacyImport('import { X } from "@/app/(legacy)/deals/page";')).toHaveLength(1);
-    expect(findLegacyImport('import { X } from "../../(legacy)/x";')).toHaveLength(1);
-    expect(findLegacyImport('const m = await import("@/ui/Modal");')).toHaveLength(1);
-    expect(findLegacyImport('import { cn } from "@/kit/cn";')).toHaveLength(0);
-    expect(findLegacyImport('import { ru } from "@/i18n/ru";')).toHaveLength(0);
-    expect(findLegacyImport('import { x } from "@/uikit/a";')).toHaveLength(0);
-    expect(findLegacyImport('import { X } from "../ui/Button";')).toHaveLength(1);
-    expect(findLegacyImport('import { X } from "../../ui";')).toHaveLength(1);
-    expect(findLegacyImport('const m = require("@/ui/Modal");')).toHaveLength(1);
-    expect(findLegacyImport('const m = await import("@/ui");')).toHaveLength(1);
-    expect(findLegacyImport('import { X } from "../kit/ui-parts";')).toHaveLength(0);
-    expect(findLegacyImport('import { X } from "./cn";')).toHaveLength(0);
-    expect(findLegacyImport("// import x from '@/ui/Button'")).toHaveLength(0);
-  });
-  it("kit и (app) не импортируют @/ui и @/app/(legacy)", () => {
-    expectClean("Правило 4: v2 не зависит от v1.", scan(KIT_AND_APP, findLegacyImport));
+describe("правило 4: старого интерфейса нет (этап 6)", () => {
+  it("в src/app одна группа маршрутов — (app), папки src/ui нет", () => {
+    const groups = readdirSync(path.join(SRC, "app")).filter((name) => /^\(.+\)$/.test(name));
+    expect(groups).toEqual(["(app)"]);
+    expect(readdirSync(SRC)).not.toContain("ui");
   });
 });
 
@@ -499,7 +473,7 @@ describe("правило 5: в экранах нет сырых элементо
   });
 });
 
-describe("правило 6: адреса строятся через to() и legacy()", () => {
+describe("правило 6: адреса строятся через to()", () => {
   it("самопроверка", () => {
     expect(findHardcodedHref('<Link href="/deals">')).toHaveLength(1);
     expect(findHardcodedHref("<Link href='/deals'>")).toHaveLength(1);
@@ -508,7 +482,6 @@ describe("правило 6: адреса строятся через to() и leg
     expect(findHardcodedHref("<Link href={`/deals/${id}`}>")).toHaveLength(1);
     expect(findHardcodedHref('<Link href = "/deals">')).toHaveLength(1);
     expect(findHardcodedHref('<Link href={to("/deals")}>')).toHaveLength(0);
-    expect(findHardcodedHref("<Link href={legacy(path)}>")).toHaveLength(0);
     expect(findHardcodedHref('<a href="#main">')).toHaveLength(0);
     expect(findHardcodedHref('<a href="mailto:a@b.kz">')).toHaveLength(0);
     expect(findHardcodedHref('<a href="tel:+77000000000">')).toHaveLength(0);
@@ -551,20 +524,18 @@ describe("правило 6: адреса строятся через to() и leg
     expect(findHardcodedHref('<Link href={{ pathname: "/deals" }}>')).toHaveLength(1);
     expect(findHardcodedHref("<Link href={{pathname: `/deals/${id}`, query: {}}}>")).toHaveLength(1);
     expect(findHardcodedHref('<Link href={{ pathname: to("/deals") }}>')).toHaveLength(0);
-    expect(findHardcodedHref('<Link href={ok ? to("/a") : legacy(p)}>')).toHaveLength(0);
     expect(findHardcodedHref('const s = path.replace("/", "-");')).toHaveLength(0);
-    expect(findHardcodedHref('const u = url.replace("/v2", "");')).toHaveLength(0);
+    expect(findHardcodedHref('const u = url.replace("/", "");')).toHaveLength(0);
     expect(findHardcodedHref('const u = pathname.replace("/api/", "");')).toHaveLength(0);
     expect(findHardcodedHref('arr.push("/x");')).toHaveLength(0);
     expect(findHardcodedHref('if (path.startsWith("/")) {}')).toHaveLength(0);
     expect(findHardcodedHref('<Link href={to(c ? "/a" : "/b")}>')).toHaveLength(0);
     expect(findHardcodedHref('<Link href={to("/a", { q: "/x" })}>')).toHaveLength(0);
-    expect(findHardcodedHref('<Link href={ legacy(c ? "/a" : "/b") }>')).toHaveLength(0);
     expect(findHardcodedHref('redirect("/x"); // redirect("/y")')).toHaveLength(1);
   });
   it("в src/app/(app) (.ts и .tsx) нет адресов-литералов", () => {
     expectClean(
-      "Правило 6: адрес — to(...) или legacy(...); push/replace/prefetch из useRouter не деструктурируйте — пишите router.push(to(...)).",
+      "Правило 6: адрес — to(...); push/replace/prefetch из useRouter не деструктурируйте — пишите router.push(to(...)).",
       scan(APP_ONLY, findHardcodedHref, ["_shell/paths.ts"]),
     );
   });

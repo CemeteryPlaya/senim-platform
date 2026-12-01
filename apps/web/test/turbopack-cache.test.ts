@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dirSizeBytes, TURBOPACK_CACHE_LIMIT_BYTES, trimTurbopackDevCache } from "../e2e/turbopack-cache";
+import { dirSizeBytes, TURBOPACK_CACHE_LIMIT_BYTES, trimTurbopackDevCache } from "../e2e-v2/turbopack-cache";
 
 let distDir: string;
 beforeEach(async () => {

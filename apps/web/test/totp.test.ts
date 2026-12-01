@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { fromBase32, toBase32, totpCode, totpNow, totpStep } from "../e2e/totp";
+import { fromBase32, toBase32, totpCode, totpNow, totpStep } from "../e2e-v2/totp";
 
 // Векторы RFC 6238 (приложение B, SHA1, секрет "12345678901234567890"): последние шесть цифр восьмизначных кодов.
 const SECRET = Buffer.from("12345678901234567890", "ascii");
 
-describe("e2e/totp — RFC 6238", () => {
+describe("e2e-v2/totp — RFC 6238", () => {
   it.each([
     [59, "287082"],
     [1111111109, "081804"],

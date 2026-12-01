@@ -67,7 +67,7 @@ async function outcome(p: Promise<unknown>): Promise<string | null> {
   }
 }
 
-const HERE = "/v2/chats";
+const HERE = "/chats";
 const notFoundError = () => new AppError("NOT_FOUND", "нет такой сделки");
 
 // Дом замерщика зависит от флага preContractFlows (env()), а env() требует строку подключения к базе — в модульном тесте её нет.
@@ -114,27 +114,27 @@ describe("requireParty: сторона сделки в активной роли
 
   it("гость — на вход с возвратом; не пройден шаг — на шаг", async () => {
     h.user = null;
-    expect(await outcome(requireParty(HERE))).toBe(`/v2/login?next=${encodeURIComponent(HERE)}`);
+    expect(await outcome(requireParty(HERE))).toBe(`/login?next=${encodeURIComponent(HERE)}`);
     h.user = master(approved, ["EXECUTOR"]);
     (h.user as { consents: unknown[] }).consents = [];
-    expect(await outcome(requireParty(HERE))).toBe(`/v2/consent?next=${encodeURIComponent(HERE)}`);
+    expect(await outcome(requireParty(HERE))).toBe(`/consent?next=${encodeURIComponent(HERE)}`);
   });
 
   it("оператор и замерщик — в свой дом, не на сторону (замерщик без флага preContractFlows — в профиль)", async () => {
     h.user = operator();
-    expect(await outcome(requireParty(HERE))).toBe("/v2/operator");
+    expect(await outcome(requireParty(HERE))).toBe("/operator");
     h.user = person({ role: "MEASURER", roles: ["MEASURER"] });
-    expect(await outcome(requireParty(HERE))).toBe("/v2/profile");
+    expect(await outcome(requireParty(HERE))).toBe("/profile");
     vi.stubEnv("FEATURE_PRE_CONTRACT_FLOWS", "true");
     resetEnvCache();
-    expect(await outcome(requireParty(HERE))).toBe("/v2/measurer");
+    expect(await outcome(requireParty(HERE))).toBe("/measurer");
     vi.stubEnv("FEATURE_PRE_CONTRACT_FLOWS", "false");
     resetEnvCache();
   });
 });
 
 describe("requireMaster: активная роль мастера и статус профиля", () => {
-  const PAGE = "/v2/executor/requests";
+  const PAGE = "/executor/requests";
 
   it.each([
     ["APPROVED", "approved"],
@@ -158,23 +158,23 @@ describe("requireMaster: активная роль мастера и стату�
   });
 
   it("покупатель без роли мастера — его дом; выбравший «Я мастер» — регистрация мастера, она берёт обе роли (без петли)", async () => {
-    expect(await outcome(requireMaster(PAGE))).toBe("/v2");
+    expect(await outcome(requireMaster(PAGE))).toBe("/");
     h.chosen = "EXECUTOR";
-    expect(await outcome(requireMaster(PAGE))).toBe("/v2/register/executor");
-    expect((await requireV2User("/v2/register/executor", "CLIENT", "EXECUTOR")).id).toBe("u1");
+    expect(await outcome(requireMaster(PAGE))).toBe("/register/executor");
+    expect((await requireV2User("/register/executor", "CLIENT", "EXECUTOR")).id).toBe("u1");
   });
 
   it("гость — на вход с возвратом; оператор — в свой раздел", async () => {
     h.user = null;
-    expect(await outcome(requireMaster(PAGE))).toBe(`/v2/login?next=${encodeURIComponent(PAGE)}`);
+    expect(await outcome(requireMaster(PAGE))).toBe(`/login?next=${encodeURIComponent(PAGE)}`);
     h.user = operator();
-    expect(await outcome(requireMaster(PAGE))).toBe("/v2/operator");
+    expect(await outcome(requireMaster(PAGE))).toBe("/operator");
   });
 
   it("дом неодобренного мастера не требует одобрения: регистрация пускает мастера в любом статусе", async () => {
     for (const status of ["PENDING", "REJECTED"] as const) {
       h.user = master({ id: "e1", publicNumber: 1, status });
-      expect((await requireV2User("/v2/register/executor", "CLIENT", "EXECUTOR")).id).toBe("u1");
+      expect((await requireV2User("/register/executor", "CLIENT", "EXECUTOR")).id).toBe("u1");
     }
   });
 });
@@ -197,37 +197,37 @@ describe("partyDeal: сделка для стороны в её активной
   it("человек — мастер этой сделки, а активен как покупатель: переключение на мастера с возвратом на сделку v2", async () => {
     h.viewError = notFoundError();
     h.party = "EXECUTOR";
-    expect(await outcome(partyDeal(person({ roles: ["CLIENT", "EXECUTOR"], executor: approved }), "d1"))).toBe(switchRoleTo("EXECUTOR", "/v2/deals/d1"));
+    expect(await outcome(partyDeal(person({ roles: ["CLIENT", "EXECUTOR"], executor: approved }), "d1"))).toBe(switchRoleTo("EXECUTOR", "/deals/d1"));
   });
 
   it("адрес возврата `here`: после переключения роли — на исходный экран (подпись, спор, история денег)", async () => {
     const both = person({ roles: ["CLIENT", "EXECUTOR"], executor: approved });
     h.party = "EXECUTOR";
-    for (const here of ["/v2/deals/d1/sign/c1", "/v2/deals/d1/dispute", "/v2/deals/d1/money?x=1"]) {
+    for (const here of ["/deals/d1/sign/c1", "/deals/d1/dispute", "/deals/d1/money?x=1"]) {
       h.viewError = notFoundError();
       expect(await outcome(partyDeal(both, "d1", { here }))).toBe(switchRoleTo("EXECUTOR", here));
     }
   });
 
-  it("чужой и не-v2 адрес возврата отбрасывается — возврат на карточку сделки", async () => {
+  it("чужой адрес возврата и выход из пути (`..`) отбрасываются — возврат на карточку сделки", async () => {
     const both = person({ roles: ["CLIENT", "EXECUTOR"], executor: approved });
     h.party = "EXECUTOR";
-    for (const here of ["//evil.example/x", "https://evil.example/v2", "/deals/d1/money", "/v2/../admin", "/v2/login", ""]) {
+    for (const here of ["//evil.example/x", "https://evil.example/", "/../admin", "/deals/%2e%2e/admin", "/login", ""]) {
       h.viewError = notFoundError();
-      expect(await outcome(partyDeal(both, "d1", { here })), here).toBe(switchRoleTo("EXECUTOR", "/v2/deals/d1"));
+      expect(await outcome(partyDeal(both, "d1", { here })), here).toBe(switchRoleTo("EXECUTOR", "/deals/d1"));
     }
   });
 
   it("с `here` своя сделка открывается как обычно, чужая — 404", async () => {
-    expect((await partyDeal(person(), "d1", { here: "/v2/deals/d1/money" })).side).toBe("CLIENT");
+    expect((await partyDeal(person(), "d1", { here: "/deals/d1/money" })).side).toBe("CLIENT");
     h.viewError = notFoundError();
-    expect(await outcome(partyDeal(person(), "d1", { here: "/v2/deals/d1/money" }))).toBe("NOT_FOUND");
+    expect(await outcome(partyDeal(person(), "d1", { here: "/deals/d1/money" }))).toBe("NOT_FOUND");
   });
 
   it("человек — покупатель этой сделки, а активен как мастер: переключение на покупателя", async () => {
     h.viewError = notFoundError();
     h.party = "CLIENT";
-    expect(await outcome(partyDeal(master(approved, ["CLIENT", "EXECUTOR"]), "d1"))).toBe(switchRoleTo("CLIENT", "/v2/deals/d1"));
+    expect(await outcome(partyDeal(master(approved, ["CLIENT", "EXECUTOR"]), "d1"))).toBe(switchRoleTo("CLIENT", "/deals/d1"));
   });
 
   it("чужая и несуществующая сделка — 404 (у мастера и у покупателя), без переключения", async () => {
@@ -238,8 +238,8 @@ describe("partyDeal: сделка для стороны в её активной
   });
 
   it("оператор — на свою карточку сделки v2 (или на указанный адрес), модуль не читается", async () => {
-    expect(await outcome(partyDeal(operator(), "d1"))).toBe("/v2/operator/deals/d1");
-    expect(await outcome(partyDeal(operator(), "a/b"))).toBe("/v2/operator/deals/a%2Fb");
+    expect(await outcome(partyDeal(operator(), "d1"))).toBe("/operator/deals/d1");
+    expect(await outcome(partyDeal(operator(), "a/b"))).toBe("/operator/deals/a%2Fb");
     expect(await outcome(partyDeal(operator(), "d1", { operatorTo: "/deals/d1/money" }))).toBe("/deals/d1/money");
     expect(await outcome(partyDeal(operator(), "d1", { operatorTo: "//evil.example" }))).toBe("/");
     expect(h.viewCalls).toBe(0);

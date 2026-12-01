@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
 import { AppError } from "@/platform/errors";
-import { totpNow } from "../../../e2e/totp";
+import { totpNow } from "../../../e2e-v2/totp";
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { makeAdmin, makeClient, makeOperator } from "../../../test/factories";

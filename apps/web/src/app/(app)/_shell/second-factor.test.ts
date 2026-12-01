@@ -22,7 +22,7 @@ function state() {
 }
 
 function environment(): SubmitEnv {
-  return { here: () => ({ pathname: "/v2/operator/money", search: "" }), leave: vi.fn<(href: string) => void>(), onPageShow: () => () => undefined };
+  return { here: () => ({ pathname: "/operator/money", search: "" }), leave: vi.fn<(href: string) => void>(), onPageShow: () => () => undefined };
 }
 
 const STEP_UP = "Подтвердите действие кодом из приложения";
@@ -93,7 +93,7 @@ describe("протокол второго фактора в форме v2 (runSu
     } finally {
       vi.useRealTimers();
     }
-    expect(env.leave).toHaveBeenCalledWith(`/v2/login?next=${encodeURIComponent("/v2/operator/money")}`);
+    expect(env.leave).toHaveBeenCalledWith(`/login?next=${encodeURIComponent("/operator/money")}`);
     expect(action).not.toHaveBeenCalled();
     expect(s.busy.current).toBe(true);
   });

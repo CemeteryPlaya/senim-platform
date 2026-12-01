@@ -111,7 +111,7 @@ test("цена принята: «Открыть сделку» ведёт в с�
   const deal = await seedOffer("deal");
   await openOffer(page, deal);
   await expect(page.locator("[data-primary-action]")).toHaveText(t.actions.openDeal);
-  await expect(page.locator("[data-primary-action]")).toHaveAttribute("href", `/v2/deals/${deal.dealId}`);
+  await expect(page.locator("[data-primary-action]")).toHaveAttribute("href", `/deals/${deal.dealId}`);
   await expect(page.getByRole("main")).not.toContainText(t.money.total);
 
   // Отклонённое предложение тендера (с историей торга), а не отклик сценария до договора — у того раундов нет.

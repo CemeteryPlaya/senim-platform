@@ -5,7 +5,7 @@ import { env } from "@/platform/env";
 
 /**
  * IP и User-Agent запроса для лимитов входа в identity и списка сессий — так же, как у входа v1
- * (`(legacy)/_components/auth/client-info.ts`, его v2 импортировать не может). Правило IP одно — `clientIpFrom` в audit
+ * (прежний `_components/auth/client-info.ts` v1). Правило IP одно — `clientIpFrom` в audit
  * (доверенный прокси, правый адрес x-forwarded-for): лимиты входа и журнал аудита видят один адрес. В `src/platform` эта
  * обёртка не переезжает: платформа не зависит от модулей.
  */

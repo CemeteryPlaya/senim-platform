@@ -182,7 +182,7 @@ describe("сторож: на стекле шапки — только ink и gla
   const read = (rel: string) => readFileSync(path.join(__dirname, rel), "utf8");
 
   it("закреплённая шапка переписки (короткая, как у iOS): на стекле — «Назад» в варианте onGlass и имя цветом ink", () => {
-    const page = read("../app/(app)/v2/chats/[offerId]/page.tsx");
+    const page = read("../app/(app)/chats/[offerId]/page.tsx");
     const start = page.indexOf("data-chat-bar");
     const bar = page.slice(start, page.indexOf("</div>", start));
     expect(start).toBeGreaterThan(0);

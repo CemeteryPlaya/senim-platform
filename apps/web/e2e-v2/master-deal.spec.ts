@@ -59,11 +59,11 @@ async function expectScreenRules(page: Page, primaries: { max: number }) {
 }
 
 /** Карточки сделок в списке. */
-const dealLinks = (page: Page) => page.locator('main a[href^="/v2/deals/"]');
+const dealLinks = (page: Page) => page.locator('main a[href^="/deals/"]');
 
 test("«Сделки» мастера: только его сделки, плашки и деньги словами мастера — «вы получите», без сумм и слов покупателя", async ({ browser }, info) => {
   const page = await pageOf(browser, info);
-  await open(page, "/v2/deals");
+  await open(page, "/deals");
   await expect(page.locator("h1")).toHaveText(d.list.title);
   await expect(dealLinks(page).first()).toBeVisible();
   await expect(page.locator("main")).toContainText(/вы получите|вы получили|банк переводит вам|Оплата вам приостановлена/);
@@ -78,32 +78,32 @@ test("«Сделки» мастера: только его сделки, пла�
 
 test("карточка сделки в работе: одно главное действие шага мастера, блок денег мастера, «Покупатель», «Назад: Сделки»", async ({ browser }, info) => {
   const page = await pageOf(browser, info);
-  await open(page, "/v2/deals");
+  await open(page, "/deals");
   const kitchen = dealLinks(page).filter({ hasText: /Кухня/ }).first();
   test.skip((await kitchen.count()) === 0, "нужен пересев: кухня Ерлана в работе не найдена");
   await kitchen.click();
-  await page.waitForURL(/\/v2\/deals\/[^/?]+$/);
+  await page.waitForURL(/\/deals\/[^/?]+$/);
   await page.waitForLoadState("networkidle");
   await expectScreenRules(page, { max: 1 });
-  await expect(page.getByRole("link", { name: new RegExp(d.card.back) }).first()).toHaveAttribute("href", "/v2/deals");
+  await expect(page.getByRole("link", { name: new RegExp(d.card.back) }).first()).toHaveAttribute("href", "/deals");
   const primary = page.locator("[data-primary-action]");
-  if ((await primary.count()) === 1) await expect(primary).toHaveAttribute("href", /\/v2\/deals\/[^/]+\/(ready|start|sign\/[^/]+)$/);
+  if ((await primary.count()) === 1) await expect(primary).toHaveAttribute("href", /\/deals\/[^/]+\/(ready|start|sign\/[^/]+)$/);
   // Строки карточки — цена и гарантия; итог «Вы получите» — главная сумма блока (строкой — в истории денег).
   await expect(page.getByText(md.card.money.guarantee).first()).toBeVisible();
   await expect(page.getByText(md.card.money.youGetAfter, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: md.card.buyer.section, exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: md.card.buyer.write })).toHaveAttribute("href", /^\/v2\/chats\//);
+  await expect(page.getByRole("link", { name: md.card.buyer.write })).toHaveAttribute("href", /^\/chats\//);
   await expect(page.getByRole("heading", { level: 2, name: d.card.steps.section, exact: true })).toBeVisible();
   await page.context().close();
 });
 
 test("завершённые сделки мастера открываются без главного действия; деньги — без сумм покупателя", async ({ browser }, info) => {
   const page = await pageOf(browser, info);
-  await open(page, "/v2/deals?group=done");
+  await open(page, "/deals?group=done");
   const first = dealLinks(page).first();
   test.skip((await first.count()) === 0, "нужен пересев: у Ерлана нет завершённых сделок");
   await first.click();
-  await page.waitForURL(/\/v2\/deals\/[^/?]+$/);
+  await page.waitForURL(/\/deals\/[^/?]+$/);
   await page.waitForLoadState("networkidle");
   await expectScreenRules(page, { max: 0 });
   // Заголовок «Деньги» — только для диктора: блок с суммой сам себя называет.
@@ -113,30 +113,30 @@ test("завершённые сделки мастера открываются 
 
 test("чаты мастера: список → диалог с «Покупатель», ссылка «к чему относится», поле «Сообщение покупателю»; без главного действия", async ({ browser }, info) => {
   const page = await pageOf(browser, info);
-  await open(page, "/v2/chats");
+  await open(page, "/chats");
   await expect(page.locator("h1")).toHaveText(ru.app.chat.list.title);
-  const link = page.locator('main a[href^="/v2/chats/"]').first();
+  const link = page.locator('main a[href^="/chats/"]').first();
   test.skip((await link.count()) === 0, "нужен пересев: у Ерлана нет переписки");
   await expect(page.getByRole("navigation", { name: md.chat.list.label })).toBeVisible();
   await link.click();
-  await page.waitForURL(/\/v2\/chats\/[^/?]+$/);
+  await page.waitForURL(/\/chats\/[^/?]+$/);
   await page.waitForLoadState("networkidle");
   await expect(page.locator("h1")).toHaveText(md.chat.counterpart);
   await expectScreenRules(page, { max: 0 });
-  await expect(page.locator("main a[href^='/v2/deals/'], main a[href^='/v2/executor/requests/']").first()).toBeVisible();
+  await expect(page.locator("main a[href^='/deals/'], main a[href^='/executor/requests/']").first()).toBeVisible();
   await expect(page.getByRole("log", { name: md.chat.room.log })).toBeVisible();
   const composer = page.getByLabel(md.chat.room.composerLabel);
   if ((await composer.count()) > 0) await expect(composer).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(ru.app.chat.room.back) }).first()).toHaveAttribute("href", "/v2/chats");
+  await expect(page.getByRole("link", { name: new RegExp(ru.app.chat.room.back) }).first()).toHaveAttribute("href", "/chats");
   await page.context().close();
 });
 
 test("плашка карточки — словами мастера (один из текстов `ru.app.master.deal.status`)", async ({ browser }, info) => {
   const page = await pageOf(browser, info);
-  await open(page, "/v2/deals");
+  await open(page, "/deals");
   const href = await dealLinks(page).first().getAttribute("href");
   test.skip(href === null, "нужен пересев: у Ерлана нет сделок");
-  await open(page, href ?? "/v2/deals");
+  await open(page, href ?? "/deals");
   const texts = Object.values(m.status);
   const header = await page.locator("main").first().innerText();
   expect(texts.some((text) => header.includes(text))).toBe(true);

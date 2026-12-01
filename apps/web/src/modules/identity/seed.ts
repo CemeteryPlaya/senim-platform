@@ -51,7 +51,7 @@ export type SeedConsentProof = { version: string; textSha256: string };
  * засеянным (seeded), телефон настоящего человека — отказ всей пачки. ФИО, ИИН, e-mail, сторона и согласие на ПДн — в
  * identity: договор, подпись ЭЦП и выплата берут их оттуда (RevealPartyDetails, VerifySignerIin), а экран согласия не
  * показывается тому, у кого засеяно согласие текущей редакции. `totpSecretBase32` — известный секрет TOTP оператора
- * стенда (base32 без «=», 16–64 байт): вход оператора требует код по нему (e2e — `e2e/totp.ts`).
+ * стенда (base32 без «=», 16–64 байт): вход оператора требует код по нему (e2e — `e2e-v2/totp.ts`).
  */
 export type SeedPerson = {
   phone: string;
@@ -85,7 +85,7 @@ const seedParty = (p: SeedPartyInput) => ({
   kycRejectReason: p.kyc?.rejectReason ?? "",
 });
 
-const STAND_HINT = "запустите стенд v2 (npm run v2:up) и задайте V2_ENABLED и MESH_* (пример — apps/web/e2e/v2.vars.example)";
+const STAND_HINT = "запустите стенд v2 (npm run v2:up) и задайте V2_ENABLED и MESH_* (пример — apps/web/e2e-v2/v2.vars.example)";
 
 /** Вызов identity из сида: недоступный сервис — ошибка с подсказкой, отказ — с кодом identity. Тексты — для разработчика, не для экрана. */
 async function seedCall<T>(method: string, call: () => Promise<T>): Promise<T> {

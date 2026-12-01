@@ -3,7 +3,7 @@ import { testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 
 /**
- * Общее для сценариев и скрипта снимков нового интерфейса (/v2): новые номера и ИИН, открытие страницы после гидратации,
+ * Общее для сценариев и скрипта снимков интерфейса: новые номера и ИИН, открытие страницы после гидратации,
  * чтение кода входа с экрана. Модуль не использует expect: его импортирует и scripts/shots.ts (вне Playwright Test).
  * Подписи — только из ru.
  */
@@ -64,20 +64,20 @@ export async function readShownCode(page: Page, shownCode: (code: string) => str
 
 export type LoginRole = "client" | "executor";
 
-const ONBOARDING_STEPS = ["/v2/consent", "/v2/welcome", "/v2/email"] as const;
+const ONBOARDING_STEPS = ["/consent", "/welcome", "/email"] as const;
 const WIZARD_STEP_MS = 30_000;
 
 const primary = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 /**
- * Вход по номеру через `/v2/login`: роль → номер → код с экрана → «Войти». Роль выбирается только на первом шаге
+ * Вход по номеру через `/login`: роль → номер → код с экрана → «Войти». Роль выбирается только на первом шаге
  * (по умолчанию «Я покупатель»; у уже заведённого человека выбор ничего не меняет). Возвращается, когда адрес ушёл с экрана
  * входа: новый номер — на первый шаг онбординга, известный — туда, где он остановился. `phone` — в любом виде, который
  * принимает поле («+7 777 123 45 67» или «7771234567»).
  */
 export async function loginV2(page: Page, phone: string, options: { role?: LoginRole; next?: string } = {}): Promise<void> {
   const t = login;
-  await open(page, options.next ? `/v2/login?${new URLSearchParams({ next: options.next })}` : "/v2/login");
+  await open(page, options.next ? `/login?${new URLSearchParams({ next: options.next })}` : "/login");
   if (options.role === "executor") await page.getByText(t.role.executor, { exact: true }).click();
   // Нажатие до гидратации теряется (шаг роли — клиентский): повторяем, пока не откроется шаг телефона.
   await expect(async () => {
@@ -89,7 +89,7 @@ export async function loginV2(page: Page, phone: string, options: { role?: Login
   const code = await readShownCode(page);
   await page.getByLabel(t.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await page.waitForURL((url) => !url.pathname.startsWith("/v2/login"), { timeout: WIZARD_STEP_MS });
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: WIZARD_STEP_MS });
   await page.waitForLoadState("networkidle");
 }
 
@@ -109,21 +109,21 @@ export async function passOnboarding(page: Page, options: { fullName?: string; i
 
   for (let guard = 0; guard < ONBOARDING_STEPS.length + 1; guard += 1) {
     const here = pathOf();
-    if (here === "/v2/consent") {
+    if (here === "/consent") {
       await page.getByText(consent.agree, { exact: true }).click();
       await primary(page, consent.submit).click();
-      await page.waitForURL((url) => !url.pathname.startsWith("/v2/consent"), { timeout: WIZARD_STEP_MS });
-    } else if (here === "/v2/welcome") {
+      await page.waitForURL((url) => !url.pathname.startsWith("/consent"), { timeout: WIZARD_STEP_MS });
+    } else if (here === "/welcome") {
       await page.getByLabel(welcome.fullName).fill(options.fullName ?? "Сапаров Ерлан");
       await page.getByLabel(welcome.iin).fill(options.iin ?? freshIin());
       await primary(page, welcome.submit).click();
-      await page.waitForURL((url) => !url.pathname.startsWith("/v2/welcome"), { timeout: WIZARD_STEP_MS });
-    } else if (here === "/v2/email") {
+      await page.waitForURL((url) => !url.pathname.startsWith("/welcome"), { timeout: WIZARD_STEP_MS });
+    } else if (here === "/email") {
       await page.getByLabel(email.address.label).fill(options.email ?? freshEmail());
       await primary(page, email.address.submit).click();
       await page.getByLabel(email.code.label).fill(await readShownCode(page, email.code.shownCode));
       // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-      await page.waitForURL((url) => !url.pathname.startsWith("/v2/email"), { timeout: WIZARD_STEP_MS });
+      await page.waitForURL((url) => !url.pathname.startsWith("/email"), { timeout: WIZARD_STEP_MS });
     } else {
       return;
     }

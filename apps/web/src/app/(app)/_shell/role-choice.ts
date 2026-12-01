@@ -8,7 +8,7 @@ import type { ChosenRole } from "./role-cookie";
 
 /**
  * Человек идёт к профилю мастера: выбрал «Я мастер», активна роль заказчика и профиля мастера ещё нет. Пока это так,
- * `/v2` ведёт на анкету мастера, а оболочка показывает вкладки неодобренного мастера без «Заказать мебель».
+ * `/` ведёт на анкету мастера, а оболочка показывает вкладки неодобренного мастера без «Заказать мебель».
  */
 export function becomingMaster(user: Pick<StepUser, "role" | "executor">, chosen: ChosenRole | null): boolean {
   return chosen === "EXECUTOR" && user.role === "CLIENT" && user.executor === null;

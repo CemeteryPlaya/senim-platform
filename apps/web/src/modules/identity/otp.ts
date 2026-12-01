@@ -41,7 +41,7 @@ export async function requestOtp(input: { phone: string; ip: string | null }): P
   return { phone, expiresAt: timestampDate(res.expiresAt), shownCode: shownCodeOf(res.shownCode) };
 }
 
-/** Кто вошёл: этого хватает, чтобы выбрать экран после входа (homePathFor). */
+/** Кто вошёл: этого хватает, чтобы выбрать экран после входа (homeFor в оболочке). */
 export type OtpVerified = {
   userId: string;
   role: Role;

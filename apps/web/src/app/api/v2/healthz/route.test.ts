@@ -8,7 +8,7 @@ vi.mock("@/platform/rpc", async (orig) => ({ ...(await orig<typeof import("@/pla
 
 import { GET } from "./route";
 
-describe("GET /api/v2/healthz", () => {
+describe("GET /api/healthz", () => {
   const saved = { ...process.env };
   const set = (extra: Record<string, string>) => {
     process.env = { ...saved, DATABASE_URL: "postgresql://x", ...extra };

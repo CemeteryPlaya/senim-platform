@@ -48,7 +48,6 @@ export {
 export { projectPerson, projectUser } from "./projection";
 export { authorize, can, type ActionOn, type Resource } from "./rbac";
 export { CONSENT_PATH, EXECUTOR_REGISTRATION_PATH, LOGIN_PATH, MFA_PATH, consentHref, loginHref, mfaHref, safeReturnTo } from "./return-to";
-export { homePathFor } from "./home-path";
 export { consentDocument, consentTextSha256, needsConsent, type ConsentKindName, type GrantedConsent } from "./consent-text";
 export {
   CONSENT_VERSION_CHANGED,

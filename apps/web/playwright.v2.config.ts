@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
-import { baseUse, webServer } from "./e2e/web-server";
+import { baseUse, webServer } from "./e2e-v2/web-server";
 
-// Новый интерфейс (/v2): те же сервер, порт и стенд, что у v1 (e2e/web-server.ts).
+// Сценарии интерфейса: сервер, порт и стенд — e2e-v2/web-server.ts.
 // Два набора проектов:
 //  - mobile / desktop — сценарии каркаса, гостя, входа и онбординга (e2e-v2/*.spec.ts): данные не пересеваются, номера новые;
 //  - flows-mobile / flows-desktop — сценарии, меняющие данные (e2e-v2/flows/*.spec.ts): перед ними один раз за прогон

@@ -3,7 +3,7 @@ import { company as liveCompany, type Company } from "@/config/company";
 import { ru } from "@/i18n/ru";
 import { cn } from "@/kit";
 import type { Device } from "@/platform/device";
-import { ABOUT_ANCHORS } from "../v2/about/anchors";
+import { ABOUT_ANCHORS } from "../about/anchors";
 import { PAYMENT_MARKS, shownMarks, type PaymentMark, type PaymentMarks } from "./payment-marks";
 import { to } from "./paths";
 

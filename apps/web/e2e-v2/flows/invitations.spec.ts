@@ -29,7 +29,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 
 /** Новый покупатель публикует заказ-тендер «Комфорта» на кухню; возвращает id заказа (адрес карточки после отправки). */
 async function publishTender(page: Page): Promise<string> {
-  await open(page, "/v2/requests/new");
+  await open(page, "/requests/new");
   await page.getByText(KITCHEN, { exact: true }).click();
   await button(page, w.next).click();
   await page.waitForURL(/step=segment/);
@@ -42,7 +42,7 @@ async function publishTender(page: Page): Promise<string> {
   await button(page, w.next).click();
   await page.waitForURL(/step=send/);
   await button(page, w.submit).click();
-  await page.waitForURL(/\/v2\/requests\/[^/?]+\?sent=1/);
+  await page.waitForURL(/\/requests\/[^/?]+\?sent=1/);
   const id = new URL(page.url()).pathname.split("/").at(-1);
   if (!id) throw new Error("Нет id заказа в адресе карточки");
   return id;
@@ -56,9 +56,9 @@ function contextOf(browser: Browser, info: TestInfo, storageState: string): Prom
 
 /** Карточка заказа покупателя: строка приглашённого мастера с его статусом. */
 async function expectInvitation(page: Page, requestId: string, publicNumber: number, status: string): Promise<void> {
-  await open(page, `/v2/requests/${requestId}`);
+  await open(page, `/requests/${requestId}`);
   await expect(page.getByRole("heading", { level: 2, name: card.invitations.section })).toBeVisible();
-  const row = page.locator(`main a[href="/v2/executors/${publicNumber}"]`);
+  const row = page.locator(`main a[href="/executors/${publicNumber}"]`);
   await expect(row).toContainText(ru.common.executorLabel(publicNumber));
   await expect(row).toContainText(status);
 }
@@ -72,22 +72,22 @@ test("покупатель приглашает мастеров к заказу
   await passOnboarding(page);
   const requestId = await publishTender(page);
   const number = await requestNumberOf(requestId);
-  await open(page, `/v2/requests/${requestId}`);
+  await open(page, `/requests/${requestId}`);
   await page.getByRole("link", { name: card.now.executors, exact: true }).click();
-  await page.waitForURL(new RegExp(`/v2/executors\\?request=${requestId}$`));
+  await page.waitForURL(new RegExp(`/executors\\?request=${requestId}$`));
   await expect(page.locator("h1")).toHaveText(guest.executors.title);
   await expect(page.getByText(guest.executors.forRequest(number), { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(guest.executors.backToRequest) }).first()).toHaveAttribute("href", `/v2/requests/${requestId}`);
+  await expect(page.getByRole("link", { name: new RegExp(guest.executors.backToRequest) }).first()).toHaveAttribute("href", `/requests/${requestId}`);
 
   // Мастер другой ценовой группы: кнопки нет, строка о группе.
-  await open(page, `/v2/executors/${timurNo}?request=${requestId}`);
+  await open(page, `/executors/${timurNo}?request=${requestId}`);
   await expect(page.getByText(invite.otherSegment, { exact: true })).toBeVisible();
   await expect(button(page, invite.action(number))).toHaveCount(0);
 
   // Мастер своей группы — из списка: «Пригласить к заказу №N», после — «Приглашение отправлено».
-  await open(page, `/v2/executors?request=${requestId}`);
-  await page.locator(`main a[href="/v2/executors/${kimNo}?request=${requestId}"]`).click();
-  await page.waitForURL(new RegExp(`/v2/executors/${kimNo}\\?request=`));
+  await open(page, `/executors?request=${requestId}`);
+  await page.locator(`main a[href="/executors/${kimNo}?request=${requestId}"]`).click();
+  await page.waitForURL(new RegExp(`/executors/${kimNo}\\?request=`));
   await page.waitForLoadState("networkidle");
   await button(page, invite.action(number)).dblclick();
   await expect(page.getByText(invite.sent(number), { exact: true })).toBeVisible();
@@ -98,9 +98,9 @@ test("покупатель приглашает мастеров к заказу
   // ── Мастер Ким: «Вас пригласили» в «Заявках» и на заявке; отказ с причиной.
   const kim = await contextOf(browser, info, await personState(browser, info.project.use.baseURL, MASTERS.kim, `invitations-${info.project.name}-kim.json`));
   const kimPage = await kim.newPage();
-  await open(kimPage, "/v2/executor/requests");
-  await expect(kimPage.locator(`main a[href="/v2/executor/requests/${requestId}"]`)).toContainText(ru.app.masterRequests.incoming.card.invited);
-  await open(kimPage, `/v2/executor/requests/${requestId}`);
+  await open(kimPage, "/executor/requests");
+  await expect(kimPage.locator(`main a[href="/executor/requests/${requestId}"]`)).toContainText(ru.app.masterRequests.incoming.card.invited);
+  await open(kimPage, `/executor/requests/${requestId}`);
   await expect(kimPage.getByRole("main").getByText(mt.invited, { exact: true })).toBeVisible();
   await expect(kimPage.getByRole("main")).not.toContainText(/Достык|заказчик|отклик|комисси|эскроу/i);
   await button(kimPage, mt.decline.action).click();
@@ -118,11 +118,11 @@ test("покупатель приглашает мастеров к заказу
   // Покупатель видит причину; на странице мастера — «Мастер отказался…», кнопки нет.
   await expectInvitation(page, requestId, kimNo, card.invitations.declined(REASON));
   expect((await invitationsOf(requestId)).get(kimNo)).toEqual({ status: "DECLINED", reason: REASON });
-  await open(page, `/v2/executors/${kimNo}?request=${requestId}`);
+  await open(page, `/executors/${kimNo}?request=${requestId}`);
   await expect(page.getByText(invite.declined(number), { exact: true })).toBeVisible();
 
   // ── Второй мастер (Ерлан) — со страницы мастера без заказа в адресе: выбор заказа в шторке или окне.
-  await open(page, `/v2/executors/${erlanNo}`);
+  await open(page, `/executors/${erlanNo}`);
   await button(page, invite.pick).click();
   const sheet = page.getByRole("dialog", { name: invite.sheet.title });
   await expect(sheet.getByText(invite.sheet.option(number, KITCHEN), { exact: true })).toBeVisible();
@@ -134,7 +134,7 @@ test("покупатель приглашает мастеров к заказу
   // ── Мастер Ерлан: приглашение → своё предложение (цена и срок) → приглашение «Прислал предложение».
   const erlan = await contextOf(browser, info, await personState(browser, info.project.use.baseURL, MASTERS.erlan, `invitations-${info.project.name}-erlan.json`));
   const erlanPage = await erlan.newPage();
-  await open(erlanPage, `/v2/executor/requests/${requestId}`);
+  await open(erlanPage, `/executor/requests/${requestId}`);
   await expect(erlanPage.getByRole("main").getByText(mt.invited, { exact: true })).toBeVisible();
   await erlanPage.getByLabel(mt.form.price).fill("950 000");
   await erlanPage.getByLabel(mt.form.days).fill("30");
@@ -145,5 +145,5 @@ test("покупатель приглашает мастеров к заказу
   await expectInvitation(page, requestId, erlanNo, card.invitations.status.OFFERED);
   expect((await invitationsOf(requestId)).get(erlanNo)?.status).toBe("OFFERED");
   // Предложение Ерлана — и среди предложений заказа.
-  await expect(page.locator(`main a[href*="/v2/requests/${requestId}/offers/"]`)).toHaveCount(1);
+  await expect(page.locator(`main a[href*="/requests/${requestId}/offers/"]`)).toHaveCount(1);
 });

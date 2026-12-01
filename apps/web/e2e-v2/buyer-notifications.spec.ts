@@ -6,7 +6,7 @@ import { assertSafeDatabase } from "./safe-database";
 import { freshPhone, loginV2, open, passOnboarding } from "./support";
 
 /**
- * Уведомления покупателя (/v2/notifications). Новый покупатель (свой номер: лимит кодов засеянных номеров не тратится);
+ * Уведомления покупателя (/notifications). Новый покупатель (свой номер: лимит кодов засеянных номеров не тратится);
  * уведомления ему кладёт сценарий прямо в базу e2e (только «senim_v2web_*»). Проверяется: пустой экран и блок push,
  * список с непрочитанным, переход по уведомлению ведёт на экран v2 и уменьшает счётчик на колокольчике, «Прочитать все»
  * обнуляет его. Подписи — из ru; один `<h1>`, главного действия на экране нет.
@@ -51,7 +51,7 @@ test("пустой экран; список с непрочитанным; пе�
   await passOnboarding(page);
 
   // Пусто: обучающий экран, «Прочитать все» нет, блок push (если сервер выдал ключ) — с честным состоянием.
-  await open(page, "/v2/notifications");
+  await open(page, "/notifications");
   await expect(page.getByRole("heading", { level: 1, name: t.title })).toBeVisible();
   await expect(page.getByText(t.emptyTitle)).toBeVisible();
   await expect(page.getByRole("button", { name: t.markAll })).toHaveCount(0);
@@ -70,10 +70,10 @@ test("пустой экран; список с непрочитанным; пе�
   ]);
 
   // Колокольчик на главной (корневой экран вкладки): три непрочитанных.
-  await open(page, "/v2");
+  await open(page, "/");
   await expect(bell(page, 3)).toBeVisible();
 
-  await open(page, "/v2/notifications");
+  await open(page, "/notifications");
   await expect(page.getByText(`Сообщение ${run}`)).toBeVisible();
   await expect(page.getByText(`${t.unread}: `)).toHaveCount(3);
   await expectScreenRules(page);
@@ -93,25 +93,25 @@ test("пустой экран; список с непрочитанным; пе�
 
   // Переход по уведомлению: на экран v2 (диалог), уведомление прочитано, счётчик меньше.
   await page.getByRole("button", { name: new RegExp(`Сообщение ${run}`) }).click();
-  await page.waitForURL(/\/v2\/chats\/e2e-offer$/);
-  await open(page, "/v2");
+  await page.waitForURL(/\/chats\/e2e-offer$/);
+  await open(page, "/");
   await expect(bell(page, 2)).toBeVisible();
 
   // Прочитанное — заголовок обычного веса.
-  await open(page, "/v2/notifications");
+  await open(page, "/notifications");
   const readTitle = page.getByRole("button", { name: new RegExp(`Сообщение ${run}`) }).locator("span", { hasText: `Сообщение ${run}` }).last();
   expect(await readTitle.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
 
-  // Вторая — сделка: ведёт под /v2/deals/.
-  await open(page, "/v2/notifications");
+  // Вторая — сделка: ведёт под /deals/.
+  await open(page, "/notifications");
   await page.getByRole("button", { name: new RegExp(`Сделка ${run}`) }).click();
-  await page.waitForURL(/\/v2\/deals\/e2e-deal$/);
+  await page.waitForURL(/\/deals\/e2e-deal$/);
 
   // «Прочитать все»: непрочитанных нет, кнопка исчезла, колокольчик без числа.
-  await open(page, "/v2/notifications");
+  await open(page, "/notifications");
   await page.getByRole("button", { name: t.markAll }).click();
   await expect(page.getByRole("button", { name: t.markAll })).toHaveCount(0);
   await expect(page.getByText(`${t.unread}: `)).toHaveCount(0);
-  await open(page, "/v2");
+  await open(page, "/");
   await expect(bell(page, 0)).toBeVisible();
 });

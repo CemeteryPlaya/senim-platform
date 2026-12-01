@@ -26,7 +26,7 @@ describe("logout", () => {
     expect(h.endSession).toHaveBeenCalledTimes(1);
     expect(h.forgetRole).toHaveBeenCalledTimes(1);
     expect(isRedirectError(thrown)).toBe(true);
-    expect((thrown as { digest: string }).digest).toContain(";/v2/login;");
+    expect((thrown as { digest: string }).digest).toContain(";/login;");
   });
 
   it("identity недоступен — ошибка «сервис недоступен», без перехода", async () => {
@@ -52,7 +52,7 @@ describe("logoutEverywhere", () => {
     expect(h.signOutEverywhere).toHaveBeenCalledTimes(1);
     expect(h.endSession).not.toHaveBeenCalled();
     expect(h.forgetRole).toHaveBeenCalledTimes(1);
-    expect((thrown as { digest: string }).digest).toContain(";/v2/login;");
+    expect((thrown as { digest: string }).digest).toContain(";/login;");
   });
 
   it("identity недоступен — ошибка, роль не забывается, перехода нет", async () => {

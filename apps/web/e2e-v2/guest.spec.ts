@@ -20,12 +20,12 @@ async function expectScreenRules(page: Page) {
 test("гость: главная, каталог с фильтром, работа, профиль мастера, назад, «О сервисе»", async ({ page }) => {
   const menu = page.getByRole("navigation", { name: shell.navLabel });
 
-  await page.goto("/v2");
+  await page.goto("/");
   await expectScreenRules(page);
 
   // Каталог — из меню.
   await menu.getByRole("link", { name: shell.nav.masters }).click();
-  await expect(page).toHaveURL(/\/v2\/catalog$/);
+  await expect(page).toHaveURL(/\/catalog$/);
   await expect(page.getByRole("heading", { level: 1, name: catalog.title })).toBeVisible();
   await expectScreenRules(page);
 
@@ -37,7 +37,7 @@ test("гость: главная, каталог с фильтром, работ
   let typeName: string | undefined;
   for (const name of typeNames) {
     await typeNav.getByRole("link", { name, exact: true }).click();
-    await expect(page).toHaveURL(/\/v2\/catalog\?.*type=/);
+    await expect(page).toHaveURL(/\/catalog\?.*type=/);
     await expect(typeNav.locator('[aria-current="true"]')).toContainText(name);
     if ((await page.getByRole("article").count()) > 0) {
       typeName = name;
@@ -51,34 +51,34 @@ test("гость: главная, каталог с фильтром, работ
 
   // Работа -> профиль мастера.
   await page.getByRole("article").first().getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/v2\/executors\/\d+$/);
+  await expect(page).toHaveURL(/\/executors\/\d+$/);
   await expect(page.getByRole("heading", { level: 2, name: executor.aboutTitle })).toBeVisible();
   await expectScreenRules(page);
   await expect(page.getByRole("link", { name: executor.action })).toHaveCount(1);
-  await expect(page.getByRole("link", { name: executor.action })).toHaveAttribute("href", /\/v2\/requests\/new\?executor=\d+$/);
+  await expect(page.getByRole("link", { name: executor.action })).toHaveAttribute("href", /\/requests\/new\?executor=\d+$/);
 
   // «Назад» со страницы мастера — в общий список мастеров (спека 2026-11-17, 3.1); браузерный «Назад» оттуда — снова к мастеру,
   // затем в каталог с фильтром по типу на месте.
   await page.getByRole("link", { name: `${ru.app.kit.back}: ${executor.backLabel}` }).click();
-  await expect(page).toHaveURL(/\/v2\/executors$/);
+  await expect(page).toHaveURL(/\/executors$/);
   await expect(page.getByRole("heading", { level: 1, name: ru.app.guest.executors.title })).toBeVisible();
   await expectScreenRules(page);
   await page.goBack();
-  await expect(page).toHaveURL(/\/v2\/executors\/\d+$/);
+  await expect(page).toHaveURL(/\/executors\/\d+$/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/v2\/catalog\?.*type=/);
+  await expect(page).toHaveURL(/\/catalog\?.*type=/);
   await expect(typeNav.getByRole("link", { name: typeName ?? "", exact: true })).toHaveAttribute("aria-current", "true");
   await expectScreenRules(page);
 
   // «О сервисе».
   await menu.getByRole("link", { name: shell.nav.about }).click();
-  await expect(page).toHaveURL(/\/v2\/about$/);
+  await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole("heading", { level: 1, name: ru.app.guest.about.title })).toBeVisible();
   await expectScreenRules(page);
 });
 
 test("профиль мастера: неизвестный номер — страница «не найдена»", async ({ page }) => {
-  await page.goto("/v2/executors/999999999");
+  await page.goto("/executors/999999999");
   await expect(page.getByRole("heading", { level: 1, name: shell.notFoundTitle })).toBeVisible();
   await expectScreenRules(page);
 });

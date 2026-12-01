@@ -12,7 +12,7 @@ const source = (file: string) => readFileSync(path.join(__dirname, file), "utf8"
 
 describe("на стекле — только ink и glass-secondary (вариант onGlass)", () => {
   it("PageTitle onGlass: «Назад» и пояснение — glass-secondary, ни muted, ни accent", () => {
-    const out = html(<PageTitle title="Исполнитель №8" back={{ href: "/v2/chats", label: "Чаты" }} lead="Сделка" onGlass />);
+    const out = html(<PageTitle title="Исполнитель №8" back={{ href: "/chats", label: "Чаты" }} lead="Сделка" onGlass />);
     expect(out).not.toMatch(/\btext-(?:muted|accent)\b/);
     expect(hasClass(out, "text-glass-secondary")).toBe(true);
     expect(text(<PageTitle title="Т" back={{ href: "/x", label: "Чаты" }} onGlass />)).toContain("Чаты");
@@ -36,7 +36,7 @@ describe("на стекле — только ink и glass-secondary (вариа�
 
 describe("меню, поповеры, тосты, шторка", () => {
   it("Menu: «…» — круг 48 px без стекла на обоих устройствах (строка заголовка в покое не плавает); список компьютера — glass-thick из кнопки", () => {
-    const items = [{ label: "История денег", href: "/v2/money" }];
+    const items = [{ label: "История денег", href: "/money" }];
     for (const device of ["mobile", "desktop"] as const) {
       const out = html(<Menu label="Действия" items={items} device={device} />);
       for (const cls of ["rounded-full", "size-control", "hover:bg-fill"]) expect(hasClass(out, cls), `${device} ${cls}`).toBe(true);
@@ -118,7 +118,7 @@ describe("ListRow: миниатюра или монограмма слева, в
   it("с leading — строка 56 px, разделитель от начала текста (какой бы ширины ни была монограмма или миниатюра)", () => {
     const out = html(
       <List>
-        <ListRow label="Кухня" detail="Шаг 2 из 5" value="21 окт" href="/v2/deals/1" leading={<Monogram name="Исполнитель №8" size="md" />} />
+        <ListRow label="Кухня" detail="Шаг 2 из 5" value="21 окт" href="/deals/1" leading={<Monogram name="Исполнитель №8" size="md" />} />
       </List>,
     );
     expect(hasClass(out, "min-h-14")).toBe(true);

@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Сделки покупателя (`/v2/deals`, `/v2/deals/[id]`) на засеянных людях — только чтение (отмена — интеграционным тестом,
+ * Сделки покупателя (`/deals`, `/deals/[id]`) на засеянных людях — только чтение (отмена — интеграционным тестом,
  * пересев не включается): Айгерим (+7 700 000 01 01) — оферта не подписана, «Шкаф-купе» оплачен, «Кухня» в работе;
  * Данияр (+7 700 000 01 02) — «Детская» со спором; Мадина (+7 700 000 01 03) — «Стеллаж»: оферта подписана, а согласия
  * мастера для банка в сиде нет (оплата закрыта); Арман (+7 700 000 03 01) — завершённая и возвращённая; Ерболат
@@ -56,8 +56,8 @@ const FORBIDDEN = /комисси|эскроу|тестов|демо|платф�
 
 /** Адрес сделки из списка по названию заказа. */
 async function dealHref(page: Page, title: string, group: "active" | "done" = "active"): Promise<string> {
-  await open(page, `/v2/deals?group=${group}`);
-  const href = await page.locator("main a[href^='/v2/deals/']").filter({ hasText: title }).first().getAttribute("href");
+  await open(page, `/deals?group=${group}`);
+  const href = await page.locator("main a[href^='/deals/']").filter({ hasText: title }).first().getAttribute("href");
   if (!href) throw new Error(`Сделка «${title}» не найдена в списке`);
   return href;
 }
@@ -82,23 +82,23 @@ test.beforeEach(() => {
 
 test("список: группы «Идут» и «Завершены», карточки-ссылки, плашка называет шаг, без запретных слов", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "aigerim");
-  await open(page, "/v2/deals");
+  await open(page, "/deals");
   await expect(page.locator("h1")).toHaveText(t.list.title);
   await expect(page.getByRole("link", { name: t.list.groups.active(3) })).toBeVisible();
-  await expect(page.locator("main a[href^='/v2/deals/']")).toHaveCount(3);
+  await expect(page.locator("main a[href^='/deals/']")).toHaveCount(3);
   await expect(page.locator("main")).toContainText(t.status.signOffer);
   await expect(page.locator("main")).toContainText(t.line.inBank);
   await expect(page.locator("[data-primary-action]")).toHaveCount(0);
   await expect(page.locator("main")).not.toContainText(FORBIDDEN);
   // «Помощи» в списке нет: те же вопросы — внутри каждой сделки. Обычный ход («Деньги под защитой») без плашки.
-  await expect(page.locator("main a[href='/v2/help#money']")).toHaveCount(0);
+  await expect(page.locator("main a[href='/help#money']")).toHaveCount(0);
   await expect(page.locator("main")).not.toContainText(t.status.protected);
 
   const arman = await pageOf(browser, info, "arman");
-  await open(arman, "/v2/deals");
+  await open(arman, "/deals");
   // Идущих нет — сразу «Завершены»: завершённая и возвращённая; возврат — «вернулись вам», а не «покупателю».
   await expect(arman.getByRole("link", { name: t.list.groups.done(2) })).toHaveAttribute("aria-current", "true");
-  await expect(arman.locator("main a[href^='/v2/deals/']")).toHaveCount(2);
+  await expect(arman.locator("main a[href^='/deals/']")).toHaveCount(2);
   await expect(arman.locator("main")).toContainText(t.line.refundDone);
   await expect(arman.locator("main")).not.toContainText(/покупател/);
   await page.context().close();
@@ -120,7 +120,7 @@ test("оплата закрыта до согласия мастера для б
   const page = await pageOf(browser, info, "madina");
   // В сиде на шаге оплаты одна сделка — «Стеллаж», и согласия мастера у неё нет; кнопку «Оплатить N ₸» при согласиях
   // обеих сторон проверяет интеграционный тест.
-  await open(page, "/v2/deals");
+  await open(page, "/deals");
   await expect(page.locator("main")).toContainText(t.status.waitMasterBank);
   await expect(page.locator("main")).not.toContainText(t.status.pay);
   await open(page, await dealHref(page, "Стеллаж"));

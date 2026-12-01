@@ -20,7 +20,7 @@ export type BuyerHistoryRow = {
   executorLabel: string | null;
   priceTiyn: bigint | null;
   state: BuyerHistoryState;
-  /** v1-путь: сделка или заявка (на экране его переводит v2Href). */
+  /** Адрес экрана: сделка или заявка. */
   href: string;
   at: Date;
 };

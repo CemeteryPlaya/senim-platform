@@ -15,7 +15,7 @@ const t = ru.app.operatorDisputes;
 const d = t.decision;
 
 async function openDispute(page: Page, dealNumber: number): Promise<void> {
-  await open(page, "/v2/operator/disputes");
+  await open(page, "/operator/disputes");
   await page.getByRole("link", { name: new RegExp(`^${t.deal(dealNumber)}:`) }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: t.card.title(dealNumber) })).toBeVisible();
 }

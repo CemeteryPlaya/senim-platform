@@ -5,11 +5,11 @@ import { IIN_MASK } from "@/kit/mask-logic";
 import { freshIin, freshPhone, loginV2, open, passOnboarding } from "./support";
 
 /**
- * Регистрация мастера в новом интерфейсе (`/v2/register/executor`): гость видит, что нужно, и входит с возвратом; новый
+ * Регистрация мастера в новом интерфейсе (`/register/executor`): гость видит, что нужно, и входит с возвратом; новый
  * человек, выбравший «Я мастер», после первых шагов попадает в анкету по шагам; ТОО вводит БИН и ИИН директора — они не
  * попадают ни в адрес, ни в хранилище вкладки и на экране показаны последними 4 цифрами; перезагрузка не теряет остальное;
  * отправка ведёт на экран «на проверке». Номера и ИИН каждый раз новые (identity стенда помнит их между прогонами).
- * Путь «Я мастер» не показывает главную покупателя: до отправки анкеты `/v2` ведёт на анкету — и у нового номера, и у
+ * Путь «Я мастер» не показывает главную покупателя: до отправки анкеты `/` ведёт на анкету — и у нового номера, и у
  * засеянного покупателя без профиля мастера (Айгерим, +7 700 000 01 01: её данные сценарий не меняет — выходит из анкеты
  * кнопкой «Сначала заказать мебель»). Подписи — только из ru.
  */
@@ -17,7 +17,7 @@ import { freshIin, freshPhone, loginV2, open, passOnboarding } from "./support";
 const t = ru.app.masterRegister;
 const shell = ru.app.shell;
 const howTo = ru.app.masterRequests.howTo;
-const PATH = "/v2/register/executor";
+const PATH = "/register/executor";
 const SEED_BUYER = "+7 700 000 01 01";
 
 /** Новый номер стенда вида «+7 700 000 9X XX» (засеянные люди — 00…04 XX). */
@@ -76,7 +76,7 @@ test("гость: что нужно и вход мастером с возвра
   await expectScreenRules(page);
   for (const step of t.guest.steps) await expect(page.getByText(step)).toBeVisible();
   const action = page.getByRole("link", { name: t.guest.action });
-  await expect(action).toHaveAttribute("href", `/v2/login?role=executor&next=${encodeURIComponent(PATH)}`);
+  await expect(action).toHaveAttribute("href", `/login?role=executor&next=${encodeURIComponent(PATH)}`);
 });
 
 test("новый мастер (ТОО): анкета по шагам, номера только 4 цифрами, перезагрузка, отправка → на проверке", async ({ page }) => {
@@ -152,7 +152,7 @@ test("новый мастер (ТОО): анкета по шагам, номер
   // Документы ещё не поданы — «Загрузить документы» единственное главное действие.
   const documents = page.locator("[data-primary-action]");
   await expect(documents).toHaveText(t.status.pending.documents);
-  await expect(documents).toHaveAttribute("href", "/v2/executor/profile/kyc");
+  await expect(documents).toHaveAttribute("href", "/executor/profile/kyc");
   await expectScreenRules(page);
   expect(await page.content()).not.toContain(bin);
   expect(await tabStorage(page)).not.toContain("ТОО «Ағаш»");
@@ -169,7 +169,7 @@ test("новый номер, «Я мастер»: главной покупат�
   await expectMasterFirstStep(page);
 
   // Главная до отправки анкеты ведёт обратно на анкету.
-  await open(page, "/v2");
+  await open(page, "/");
   await expectMasterFirstStep(page);
 
   // Самозанятый: наименование — ФИО из знакомства, номера вводить не нужно.
@@ -194,7 +194,7 @@ test("новый номер, «Я мастер»: главной покупат�
   await expect(page.getByRole("link", { name: shell.order, exact: true })).toHaveCount(0);
 
   // И после отправки главная — не покупателя.
-  await open(page, "/v2");
+  await open(page, "/");
   await expect(heading(page, t.status.title)).toBeVisible();
 });
 
@@ -203,16 +203,16 @@ test("засеянный покупатель без профиля мастер
 }) => {
   await loginV2(page, SEED_BUYER, { role: "executor" });
   await expectMasterFirstStep(page);
-  await open(page, "/v2");
+  await open(page, "/");
   await expectMasterFirstStep(page);
 
   // Передумал: выбор забыт — главная покупателя с его разделами («Заявки» в меню), и она остаётся после перезагрузки.
   // «Заказать мебель» здесь не проверяем: на телефоне у Айгерим главное действие — подписать оферту.
   await page.getByRole("button", { name: t.orderFirst, exact: true }).click();
-  await page.waitForURL((url) => url.pathname === "/v2");
-  const requestsTab = page.getByRole("navigation", { name: shell.navLabel }).locator('a[href="/v2/requests"]');
+  await page.waitForURL((url) => url.pathname === "/");
+  const requestsTab = page.getByRole("navigation", { name: shell.navLabel }).locator('a[href="/requests"]');
   await expect(requestsTab).toBeVisible();
-  await open(page, "/v2");
-  await expect(page).toHaveURL(/\/v2$/);
+  await open(page, "/");
+  await expect(page).toHaveURL(/\/$/);
   await expect(requestsTab).toBeVisible();
 });

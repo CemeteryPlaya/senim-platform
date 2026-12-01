@@ -69,7 +69,7 @@ describe("демо-режима нет", () => {
 
   it("нет страниц демо-входа, показа банку и демо-настроек оператора", () => {
     for (const route of ["demo", "bank-demo", path.join("operator", "demo")]) {
-      expect(existsSync(path.join(SRC, "app", "(legacy)", route)), route).toBe(false);
+      expect(existsSync(path.join(SRC, "app", "(app)", route)), route).toBe(false);
     }
     expect(existsSync(path.join(SRC, "demo")), "папка сида — src/seed").toBe(false);
   });

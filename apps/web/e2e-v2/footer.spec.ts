@@ -37,7 +37,7 @@ test.describe("подвал: iPhone, 360 px, шрифт 200 %", () => {
   test.use({ userAgent: devices["iPhone 13"].userAgent, viewport: { width: 360, height: 740 } });
 
   for (const scheme of SCHEMES) {
-    for (const path of ["/v2", "/v2/about"]) {
+    for (const path of ["/", "/about"]) {
       test(`${scheme} ${path}: подвал целиком в конце прокрутки, не шире экрана, над панелью вкладок и доком`, async ({ page }, info) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(path);
@@ -45,7 +45,7 @@ test.describe("подвал: iPhone, 360 px, шрифт 200 %", () => {
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
         const footer = page.locator("[data-site-footer]");
         await expect(footer).toHaveCount(1);
-        if (path === "/v2/about") {
+        if (path === "/about") {
           await page.locator("#services").scrollIntoViewIfNeeded();
           await page.screenshot({ path: info.outputPath(`services-iphone-360-200-${scheme}.png`) });
         }
@@ -107,7 +107,7 @@ test.describe("подвал: гостевой экран с доком (теле
     page.evaluate((f) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * f), fraction);
 
   // Витрина дока (длинная страница) и профиль мастера — экраны гостя с доком главного действия.
-  for (const path of ["/v2/ui-kit/dock", "/v2/executors/5"]) {
+  for (const path of ["/ui-kit/dock", "/executors/5"]) {
     test(`${path}: в начале док над панелью с зазором 8 px; в конце док отпущен над подвалом, подвал ничем не перекрыт`, async ({ page }) => {
       await page.goto(path);
       const dock = page.locator("[data-action-dock]");
@@ -140,7 +140,7 @@ test.describe("подвал: компьютер", () => {
   test.skip(({ isMobile }) => isMobile, "только проект desktop");
 
   for (const scheme of SCHEMES) {
-    for (const path of ["/v2", "/v2/offer"]) {
+    for (const path of ["/", "/offer"]) {
       test(`${scheme} ${path}: подвал под содержимым, ссылки строкой, знаки справа от названия`, async ({ page }, info) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(path);
@@ -156,7 +156,7 @@ test.describe("подвал: компьютер", () => {
   }
 
   test("каждая ссылка подвала открывает страницу (не 404/500); «Услуги и цены» — раздел на «О сервисе»", async ({ page }) => {
-    await page.goto("/v2");
+    await page.goto("/");
     const footer = page.locator("[data-site-footer]");
     const hrefs = await footer.locator("a[href^='/']").evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
     expect(hrefs.length).toBeGreaterThanOrEqual(5);
@@ -165,7 +165,7 @@ test.describe("подвал: компьютер", () => {
       expect(res.status(), href).toBe(200);
     }
     await footer.getByRole("link", { name: f.services }).click();
-    await expect(page).toHaveURL(/\/v2\/about#services$/);
+    await expect(page).toHaveURL(/\/about#services$/);
     await expect(page.getByRole("heading", { level: 2, name: ru.app.guest.about.services.title })).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("services-desktop-light.png") });
   });

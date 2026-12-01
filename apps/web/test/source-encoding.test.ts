@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * Исходники — только UTF-8. Типичная порча: файл прочитан как Windows-1251 и записан обратно в UTF-8
  * (например, PowerShell 5.1 `Get-Content` без `-Encoding`). Тогда «Классы» превращается в «РљР»Р°СЃСЃС‹»,
- * а тире «—» — в «вЂ”». Тест ищет такие пары во всех текстовых файлах src/ и e2e/.
+ * а тире «—» — в «вЂ”». Тест ищет такие пары во всех текстовых файлах src/ и e2e-v2/.
  *
  * Шаблон собран из кодов символов, чтобы этот файл сам под него не попадал:
  * «Р» (U+0420) + символ U+0450–U+045F — так выглядят байты D0 B0–BF кириллицы в 1251;
@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 const MOJIBAKE = new RegExp("\\u0420[\\u0450-\\u045f]|\\u0432\\u0402");
 
 const ROOT = path.join(__dirname, "..");
-const DIRS = ["src", "e2e"].map((d) => path.join(ROOT, d));
+const DIRS = ["src", "e2e-v2"].map((d) => path.join(ROOT, d));
 const SKIP = new Set([path.join(ROOT, "src", "generated")]);
 const TEXT = /\.(ts|tsx|mts|js|mjs|css|json|md)$/;
 
@@ -35,7 +35,7 @@ describe("кодировка исходников", () => {
     expect(MOJIBAKE.test("Классы — целиком. Роль, Рынок, Работы, «Рядом»")).toBe(false);
   });
 
-  it("в src/ и e2e/ нет испорченной кириллицы", () => {
+  it("в src/ и e2e-v2/ нет испорченной кириллицы", () => {
     const offenders = DIRS.flatMap(textFiles).flatMap((file) =>
       readFileSync(file, "utf8")
         .split("\n")

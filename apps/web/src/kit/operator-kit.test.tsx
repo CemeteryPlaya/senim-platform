@@ -61,7 +61,7 @@ describe("DataTable", () => {
   });
 
   it("ссылка в ячейке — на линии текста соседей (без высоты 48 px у самой ссылки), касание 48 px — псевдоэлементом", () => {
-    const linked: DataTableColumn<Row>[] = [{ ...COLUMNS[0]!, cell: (row) => <TextLink href={`/v2/operator/deals/${row.id}`}>{row.title}</TextLink> }, ...COLUMNS.slice(1)];
+    const linked: DataTableColumn<Row>[] = [{ ...COLUMNS[0]!, cell: (row) => <TextLink href={`/operator/deals/${row.id}`}>{row.title}</TextLink> }, ...COLUMNS.slice(1)];
     const out = table({ columns: linked });
     const head = out.match(/<th scope="row"[^>]*>/)?.[0] ?? "";
     // В разметке «&» класса записан как «&amp;».

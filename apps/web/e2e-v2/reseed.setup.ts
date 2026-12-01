@@ -4,7 +4,7 @@ import { test as setup } from "@playwright/test";
 import { assertSafeDatabase } from "./safe-database";
 
 /**
- * Пересев базы e2e для набора `flows` (сценарии, меняющие данные): миграции и свежие данные стенда, как в e2e/global-setup.ts
+ * Пересев базы e2e для набора `flows` (сценарии, меняющие данные): миграции и свежие данные стенда, как прежний e2e/global-setup.ts v1
  * (v1). Здесь проверка строже — только база нового интерфейса (assertSafeDatabase, safe-database.ts). Адрес —
  * E2E_DATABASE_URL, он же база dev-сервера e2e. Пересев стирает всё, что набрано руками на этой базе.
  *

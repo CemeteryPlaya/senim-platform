@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Экраны подписи (`/v2/deals/<id>/sign/<docId>`) и оплаты (`/v2/deals/<id>/pay`) на засеянных людях — только чтение:
+ * Экраны подписи (`/deals/<id>/sign/<docId>`) и оплаты (`/deals/<id>/pay`) на засеянных людях — только чтение:
  * ничего не подписывается и не оплачивается (это — сценарий flows/deal.spec.ts с пересевом). Айгерим (+7 700 000 01 01) —
  * «Прихожая»: оферта не подписана; Данияр (+7 700 000 01 02) — «Гардеробная»: работа сдана у адреса, акт ждёт подписи
  * покупателя; Мадина (+7 700 000 01 03) — «Стеллаж»: оферта заключена, ждёт оплаты. Предупреждение о расстоянии (GPS) —
@@ -50,8 +50,8 @@ const RESEED = "сид изменён прогоном flows — нужен пе
 
 /** Адрес сделки из списка «Идут» по названию заказа. */
 async function dealHref(page: Page, title: string): Promise<string> {
-  await open(page, "/v2/deals?group=active");
-  const href = await page.locator("main a[href^='/v2/deals/']").filter({ hasText: title }).first().getAttribute("href");
+  await open(page, "/deals?group=active");
+  const href = await page.locator("main a[href^='/deals/']").filter({ hasText: title }).first().getAttribute("href");
   if (!href) throw new Error(`Сделка «${title}» не найдена в списке: ${RESEED}`);
   return href;
 }
@@ -137,7 +137,7 @@ test("оплата: смета без доплат с пояснением, «Г
   // Сид «Стеллажа»: мастер согласие банку не дал, Мадина — тоже. Экран говорит, чего ждём, ведёт в переписку с мастером;
   // главное действие — своё согласие заранее (текст в области с прокруткой, отметка); оплаты нет.
   await expect(page.getByRole("heading", { level: 2, name: pay.waitMaster.title }), RESEED).toBeVisible();
-  await expect(page.getByRole("link", { name: pay.waitMaster.chat })).toHaveAttribute("href", /^\/v2\/chats\/[^/]+$/);
+  await expect(page.getByRole("link", { name: pay.waitMaster.chat })).toHaveAttribute("href", /^\/chats\/[^/]+$/);
   await expect(page.getByRole("region", { name: pay.consent.textLabel })).toBeVisible();
   await expect(page.getByText(ru.app.onboarding.consent.edition(ru.consent.documents.BANK_TRANSFER.version))).toBeVisible();
   await expect(page.getByRole("checkbox", { name: pay.consent.agree })).not.toBeChecked();

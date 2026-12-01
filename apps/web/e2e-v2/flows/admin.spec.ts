@@ -12,7 +12,7 @@ import { loginV2, open } from "../support";
  * FurnitureType: поиск, карточка, правка названия с тостом и строкой аудита `admin.record.updated`, затем название
  * возвращается (справочник нужен другим сценариям). Карточка ExecutorProfile засеянного мастера — без ИИН, IBAN, их
  * последних цифр и имён скрытых полей ни в тексте, ни в разметке страницы. Оператор (с 2FA) в админку не попадает: любой
- * её адрес уводит его в его дом `/v2/operator`.
+ * её адрес уводит его в его дом `/operator`.
  * Только flows-desktop: админка — экран компьютера, правка одна на пересев.
  */
 
@@ -33,7 +33,7 @@ function seedIbanOf(key: keyof typeof EXECUTORS): string {
 
 /** Таблица модели с поиском: адрес из «Данных», затем поиск формой (как человек). */
 async function searchTable(page: Page, model: string, q: string): Promise<void> {
-  await open(page, "/v2/admin/data");
+  await open(page, "/admin/data");
   await page.getByRole("link", { name: model, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: model })).toBeVisible();
   await page.getByRole("searchbox", { name: a.data.search }).fill(q);
@@ -69,7 +69,7 @@ test("администратор: вход с кодом из приложени
   // ── 1. Вход: номер → код с экрана → код из приложения → дом администратора, статистика ──
   await loginV2(page, ADMIN.phone);
   await passOperatorTotpV2(page, ADMIN_TOTP_SECRET);
-  await expect(page).toHaveURL(/\/v2\/admin$/);
+  await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole("heading", { level: 1, name: a.stats.title })).toBeVisible();
   await expect(page.getByText(a.stats.money.income, { exact: true })).toBeVisible();
 
@@ -89,7 +89,7 @@ test("администратор: вход с кодом из приложени
   const audit = page.getByRole("row").filter({ hasText: "admin.record.updated" });
   await searchTable(page, "AuditEvent", id);
   const before = await audit.count();
-  await open(page, `/v2/admin/data/FurnitureType/${encodeURIComponent(id)}`);
+  await open(page, `/admin/data/FurnitureType/${encodeURIComponent(id)}`);
   await rename(page, `${original} (e2e ${Date.now()})`);
 
   // Аудит правки: новая строка admin.record.updated по этой записи.
@@ -97,7 +97,7 @@ test("администратор: вход с кодом из приложени
   await expect(audit).toHaveCount(before + 1);
 
   // Название — обратно (справочник читают другие сценарии); вторая правка — вторая строка аудита.
-  await open(page, `/v2/admin/data/FurnitureType/${encodeURIComponent(id)}`);
+  await open(page, `/admin/data/FurnitureType/${encodeURIComponent(id)}`);
   await rename(page, original);
   await searchTable(page, "AuditEvent", id);
   await expect(audit).toHaveCount(before + 2);
@@ -117,16 +117,16 @@ test("администратор: вход с кодом из приложени
   expect(html).not.toMatch(/KZ\d{2}000DEMO/);
 });
 
-test("оператор (с кодом из приложения) в админку не попадает: адреса админки уводят его в /v2/operator", async ({ page }, info) => {
+test("оператор (с кодом из приложения) в админку не попадает: адреса админки уводят его в /operator", async ({ page }, info) => {
   test.skip(info.project.name !== "flows-desktop", DESKTOP_ONLY);
   test.setTimeout(120_000);
   await loginV2(page, OPERATOR.phone);
   await passOperatorTotpV2(page, OPERATOR_TOTP_SECRET);
-  for (const path of ["/v2/admin", "/v2/admin/data", "/v2/admin/data/FurnitureType", "/v2/admin/data/User"]) {
+  for (const path of ["/admin", "/admin/data", "/admin/data/FurnitureType", "/admin/data/User"]) {
     await open(page, path);
     // Страница админки (requireAdmin) уводит не-администратора в его дом до чтения данных: адрес — дом оператора,
     // ни экрана, ни данных админки ни в тексте, ни в разметке.
-    await expect(page, path).toHaveURL((u) => u.pathname === "/v2/operator");
+    await expect(page, path).toHaveURL((u) => u.pathname === "/operator");
     const title = page.getByRole("heading", { level: 1 });
     await expect(title).toHaveCount(1);
     await expect(title).not.toHaveText(new RegExp(`^(${a.stats.title}|${a.data.title}|FurnitureType|User)$`));

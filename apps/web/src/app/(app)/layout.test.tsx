@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   shell: { user: null as ShellUser | null, unavailable: false },
   unread: 4 as number | Error,
   unreadCalls: [] as string[],
-  pathname: "/v2/deals/7",
+  pathname: "/deals/7",
   search: "tab=docs",
   chosen: null as "CLIENT" | "EXECUTOR" | null,
   deals: [] as { myRole: "CLIENT" | "EXECUTOR" | null }[] | Error,
@@ -109,7 +109,7 @@ beforeEach(() => {
   h.shell = { user: null, unavailable: false };
   h.unread = 4;
   h.unreadCalls = [];
-  h.pathname = "/v2/deals/7";
+  h.pathname = "/deals/7";
   h.chosen = null;
   h.deals = [];
   h.dealCalls = 0;
@@ -159,8 +159,8 @@ describe("корневой layout v2", () => {
     h.chosen = "EXECUTOR";
     const out = await render();
     expect(out).not.toContain(ru.app.shell.order);
-    expect(out).toContain('href="/v2/register/executor"');
-    expect(out).not.toContain('href="/v2/requests"');
+    expect(out).toContain('href="/register/executor"');
+    expect(out).not.toContain('href="/requests"');
   });
 
   it("идущий к профилю мастера: «Сделки» в оболочке только при сделках заказчика; запрос — только ему", async () => {
@@ -171,19 +171,19 @@ describe("корневой layout v2", () => {
     expect(h.dealCalls).toBe(0);
 
     h.chosen = "EXECUTOR";
-    expect(await render()).toContain('href="/v2/deals"');
+    expect(await render()).toContain('href="/deals"');
     expect(h.dealCalls).toBe(1);
 
     h.deals = [];
-    expect(await render()).not.toContain('href="/v2/deals"');
+    expect(await render()).not.toContain('href="/deals"');
 
     h.deals = [{ myRole: "EXECUTOR" }];
-    expect(await render()).not.toContain('href="/v2/deals"');
+    expect(await render()).not.toContain('href="/deals"');
 
     h.deals = new Error("база недоступна");
     const out = await render();
     expect(out).toContain("page-body");
-    expect(out).not.toContain('href="/v2/deals"');
+    expect(out).not.toContain('href="/deals"');
   });
 
   it("гость: обычная оболочка, сосредоточенной нет", async () => {
@@ -214,15 +214,6 @@ describe("корневой layout v2", () => {
     expect(await render()).toContain(ru.common.errors.unavailable);
   });
 
-  it("оператор: на ещё не перенесённом адресе — заглушка со ссылкой на тот же адрес в v1", async () => {
-    h.device = "desktop";
-    h.shell = { user: done("OPERATOR", { consents: [], emailVerified: false, mfa: { required: true, verifiedAt: new Date() } }), unavailable: false };
-    const out = await render();
-    expect(out).not.toContain("page-body");
-    expect(out).toContain(ru.app.shell.movingTitle);
-    expect(out).toContain('href="/deals/7?tab=docs"');
-    expect(out).toContain("data-top-bar");
-  });
 });
 
 describe("оболочка оператора", () => {
@@ -231,44 +222,43 @@ describe("оболочка оператора", () => {
 
   it("компьютер: меню слева по группам, разделов в шапке нет; готовый экран — сама страница", async () => {
     h.device = "desktop";
-    h.pathname = "/v2/operator";
+    h.pathname = "/operator";
     h.shell = { user: operator(), unavailable: false };
     const out = await render();
     expect(out).toContain("page-body");
-    expect(out).not.toContain(ru.app.shell.movingTitle);
     expect(out).toContain(`aria-label="${ru.app.operator.navLabel}"`);
     expect(out).not.toContain(`aria-label="${ru.app.shell.navLabel}"`);
     for (const group of Object.values(ru.app.operator.groups)) expect(out).toContain(`>${group}</p>`);
     // Главная подсвечена; название продукта ведёт на главную оператора; колокольчик и аватар — в шапке.
-    expect(out).toMatch(/<a aria-current="page"[^>]*href="\/v2\/operator"/);
-    expect(out).toMatch(/<a [^>]*href="\/v2\/operator"[^>]*>[^<]*<\/a>/);
-    expect(out).toContain('href="/v2/notifications"');
+    expect(out).toMatch(/<a aria-current="page"[^>]*href="\/operator"/);
+    expect(out).toMatch(/<a [^>]*href="\/operator"[^>]*>[^<]*<\/a>/);
+    expect(out).toContain('href="/notifications"');
     expect(out).toContain("grid-cols-sidebar");
     expect(out).toContain("max-w-operator");
     expect(out).not.toContain("data-tab-bar");
   });
 
   it("телефон: без вкладок — шапка с названием, колокольчиком и «Меню» (шторка)", async () => {
-    h.pathname = "/v2/operator";
+    h.pathname = "/operator";
     h.shell = { user: operator(), unavailable: false };
     const out = await render();
     expect(out).toContain("data-operator-bar");
     expect(out).toContain(`${ru.app.operator.menu}</span></span></button>`);
     expect(out).toContain('aria-haspopup="dialog"');
-    expect(out).toContain('href="/v2/notifications"');
+    expect(out).toContain('href="/notifications"');
     expect(out).not.toContain("data-tab-bar");
     expect(out).toContain("page-body");
   });
 
   it.each(["mobile", "desktop"] as const)("%s: второй шаг входа не пройден — сосредоточенная оболочка без меню и колокольчика", async (device) => {
     h.device = device;
-    h.pathname = "/v2/operator/mfa";
+    h.pathname = "/operator/mfa";
     h.shell = { user: operator(null), unavailable: false };
     const out = await render();
     expect(out).toContain("page-body");
     expect(out).not.toContain(ru.app.operator.navLabel);
     expect(out).not.toContain("data-operator-bar");
-    expect(out).not.toContain('href="/v2/notifications"');
+    expect(out).not.toContain('href="/notifications"');
     expect(out).toContain(`>${ru.app.shell.logout}</span></button>`);
     expect(h.unreadCalls).toHaveLength(0);
   });
@@ -285,37 +275,37 @@ describe("счётчик уведомлений", () => {
 
   it("телефон: на корневом экране вкладки — колокольчик в строке заголовка, на вложенном — нет", async () => {
     h.shell = { user: done("CLIENT"), unavailable: false };
-    h.pathname = "/v2/deals";
+    h.pathname = "/deals";
     expect(await render()).toContain(`${ru.app.shell.notifications}, 4 непрочитанных`);
-    h.pathname = "/v2/deals/7";
-    expect(await render()).not.toContain('href="/v2/notifications"');
+    h.pathname = "/deals/7";
+    expect(await render()).not.toContain('href="/notifications"');
   });
 
   it.each(["mobile", "desktop"] as const)("%s: гостю и в сосредоточенной оболочке колокольчика нет и запроса нет", async (device) => {
     h.device = device;
-    h.pathname = "/v2";
+    h.pathname = "/";
     h.shell = { user: null, unavailable: false };
-    expect(await render()).not.toContain("/v2/notifications");
+    expect(await render()).not.toContain("/notifications");
     h.shell = { user: done("CLIENT", { consents: [], fullName: null, iinLast4: null, emailVerified: false }), unavailable: false };
-    expect(await render()).not.toContain("/v2/notifications");
+    expect(await render()).not.toContain("/notifications");
     expect(h.unreadCalls).toEqual([]);
   });
 
   it.each(["mobile", "desktop"] as const)("%s: сбой чтения счётчика не роняет оболочку — колокольчик без числа", async (device) => {
     h.device = device;
-    h.pathname = "/v2";
+    h.pathname = "/";
     h.shell = { user: done("CLIENT"), unavailable: false };
     h.unread = new Error("база недоступна");
     const out = await render();
     expect(out).toContain("page-body");
-    expect(out).toContain('href="/v2/notifications"');
+    expect(out).toContain('href="/notifications"');
     expect(out).not.toContain("непрочитанных");
   });
 });
 
 describe("metadata", () => {
-  it("временные страницы v2 не индексируются (до переключения на этапе 6)", () => {
-    expect(metadata.robots).toEqual({ index: false, follow: false });
+  it("страницы индексируются: запрета robots нет (после переключения на этапе 6; оферта и политика — в sitemap)", () => {
+    expect(metadata.robots).toBeUndefined();
   });
 });
 

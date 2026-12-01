@@ -16,7 +16,7 @@ import {
   type SubmitState,
 } from "./form";
 
-const here = { pathname: "/v2/masters/7", search: "?tab=works" };
+const here = { pathname: "/masters/7", search: "?tab=works" };
 
 describe("outcomeOf: ответ действия → состояние формы", () => {
   it("успех отдаёт данные", () => {
@@ -28,7 +28,7 @@ describe("outcomeOf: ответ действия → состояние форм
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "Войдите" };
     expect(outcomeOf(result, here)).toEqual({
       kind: "leave",
-      href: `/v2/login?next=${encodeURIComponent("/v2/masters/7?tab=works")}`,
+      href: `/login?next=${encodeURIComponent("/masters/7?tab=works")}`,
     });
   });
 
@@ -36,45 +36,45 @@ describe("outcomeOf: ответ действия → состояние форм
     const result: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "Нужно согласие" };
     expect(outcomeOf(result, here)).toEqual({
       kind: "leave",
-      href: `/v2/consent?next=${encodeURIComponent("/v2/masters/7?tab=works")}`,
+      href: `/consent?next=${encodeURIComponent("/masters/7?tab=works")}`,
     });
   });
 
   it("CONSENT_REQUIRED со знакомства: возврат — next знакомства, а не он сам (next в next не вкладывается)", () => {
     const result: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "x" };
-    const next = "/v2/deals/1";
-    expect(outcomeOf(result, { pathname: "/v2/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
+    const next = "/deals/1";
+    expect(outcomeOf(result, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
-      href: `/v2/consent?next=${encodeURIComponent(next)}`,
+      href: `/consent?next=${encodeURIComponent(next)}`,
     });
     // Без next — без параметра; чужой next отбрасывается; то же с экрана почты.
-    expect(outcomeOf(result, { pathname: "/v2/welcome", search: "" })).toEqual({ kind: "leave", href: "/v2/consent" });
-    expect(outcomeOf(result, { pathname: "/v2/email", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/v2/consent" });
-    expect(outcomeOf(result, { pathname: "/v2/email", search: `?next=${encodeURIComponent(next)}` })).toEqual({
+    expect(outcomeOf(result, { pathname: "/welcome", search: "" })).toEqual({ kind: "leave", href: "/consent" });
+    expect(outcomeOf(result, { pathname: "/email", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/consent" });
+    expect(outcomeOf(result, { pathname: "/email", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
-      href: `/v2/consent?next=${encodeURIComponent(next)}`,
+      href: `/consent?next=${encodeURIComponent(next)}`,
     });
     const unauth: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
-    expect(outcomeOf(unauth, { pathname: "/v2/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
+    expect(outcomeOf(unauth, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
-      href: `/v2/login?next=${encodeURIComponent(next)}`,
+      href: `/login?next=${encodeURIComponent(next)}`,
     });
   });
 
   it("адреса — под префиксом v2, а не v1", () => {
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
     const out = outcomeOf(result, here);
-    expect(out.kind === "leave" && out.href.startsWith("/v2/login")).toBe(true);
+    expect(out.kind === "leave" && out.href.startsWith("/login")).toBe(true);
   });
 
   it("уже на экране входа: next не добавляется (нет петли)", () => {
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
-    expect(outcomeOf(result, { pathname: "/v2/login", search: "?next=%2Fv2%2Fdeals" })).toEqual({ kind: "leave", href: "/v2/login" });
+    expect(outcomeOf(result, { pathname: "/login", search: "?next=%2Fdeals" })).toEqual({ kind: "leave", href: "/login" });
   });
 
   it("возврат с чужим адресом отбрасывается (без next)", () => {
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
-    expect(outcomeOf(result, { pathname: "//evil.example", search: "" })).toEqual({ kind: "leave", href: "/v2/login" });
+    expect(outcomeOf(result, { pathname: "//evil.example", search: "" })).toEqual({ kind: "leave", href: "/login" });
   });
 
   it("прочие ошибки остаются на экране: текст и первое сообщение по каждому полю", () => {
@@ -101,8 +101,8 @@ describe("formDataToInput", () => {
   it("поля формы → простой объект", () => {
     const data = new FormData();
     data.set("phone", "+77001234567");
-    data.set("next", "/v2");
-    expect(formDataToInput(data)).toEqual({ phone: "+77001234567", next: "/v2" });
+    data.set("next", "/");
+    expect(formDataToInput(data)).toEqual({ phone: "+77001234567", next: "/" });
   });
 
   it("пустое поле файла (File размером 0 — файл не выбран) не передаётся; выбранный файл — передаётся", () => {
@@ -174,7 +174,7 @@ describe("runSubmit: отправка формы useActionForm", () => {
     const { env: e } = environment();
     const action = vi.fn(unauthenticated);
     await runSubmit(action, {}, set, e, new FormData());
-    expect(e.leave).toHaveBeenCalledWith(`/v2/login?next=${encodeURIComponent("/v2/masters/7?tab=works")}`);
+    expect(e.leave).toHaveBeenCalledWith(`/login?next=${encodeURIComponent("/masters/7?tab=works")}`);
     expect(s).toMatchObject({ pending: true, error: null });
     expect(s.busy.current).toBe(true);
     await runSubmit(action, {}, set, e, new FormData());
@@ -197,7 +197,7 @@ describe("runSubmit: отправка формы useActionForm", () => {
   it("возврат из bfcache (pageshow persisted) — форма свободна сразу; pageshow без persisted — нет", async () => {
     const { s, set } = state();
     const { env: e, pageshow, listeners } = environment();
-    await runSubmit(async (): Promise<ActionResult<never>> => redirect("/v2"), {}, set, e, new FormData());
+    await runSubmit(async (): Promise<ActionResult<never>> => redirect("/"), {}, set, e, new FormData());
     pageshow(false);
     expect(s.busy.current).toBe(true);
     pageshow(true);
@@ -215,7 +215,7 @@ describe("runSubmit: отправка формы useActionForm", () => {
 
   it("действие сделало redirect(): ошибки нет, форма остаётся занятой, повтор не вызывает действие", async () => {
     const { s, set } = state();
-    const action = vi.fn(async (): Promise<ActionResult<never>> => redirect("/v2/consent"));
+    const action = vi.fn(async (): Promise<ActionResult<never>> => redirect("/consent"));
     await runSubmit(action, {}, set, env, new FormData());
     expect(s.error).toBeNull();
     expect(s.pending).toBe(true);

@@ -9,7 +9,7 @@ describe("standGate", () => {
     expect(standGate("/deals", null, { password: undefined })).toBe("pass");
   });
 
-  it.each(["/", "/v2", "/operator", "/login", "/api/files/x", "/api/ai/visualizations"])("закрывает %s без пароля", (path) => {
+  it.each(["/", "/", "/operator", "/login", "/api/files/x", "/api/ai/visualizations"])("закрывает %s без пароля", (path) => {
     expect(standGate(path, null, closed)).toBe("challenge");
   });
 

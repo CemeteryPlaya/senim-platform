@@ -88,8 +88,8 @@ describe("Timeline", () => {
   });
 
   it("ссылка в строке: внутренняя — с шевроном; внешняя — в новой вкладке со значком и скрытым пояснением; без ссылки её нет", () => {
-    const inner = html(<Timeline items={[{ title: "Оплата", time: "t", link: { label: "Открыть документ", href: "/v2/help" } }]} />);
-    expect(inner).toMatch(/<a [^>]*href="\/v2\/help"[^>]*>Открыть документ<svg/);
+    const inner = html(<Timeline items={[{ title: "Оплата", time: "t", link: { label: "Открыть документ", href: "/help" } }]} />);
+    expect(inner).toMatch(/<a [^>]*href="\/help"[^>]*>Открыть документ<svg/);
     expect(inner).toContain("lucide-chevron-right");
     expect(inner).not.toContain("_blank");
     const outer = html(<Timeline items={[{ title: "Оплата", time: "t", link: { label: "Открыть документ", href: "/api/documents/d1/pdf", external: true } }]} />);
@@ -139,7 +139,7 @@ describe("Badge", () => {
 
 describe("Menu", () => {
   const items = [
-    { label: "История денег", href: "/v2/money" },
+    { label: "История денег", href: "/money" },
     { label: "Открыть спор", tone: "danger", onSelect: () => {} },
   ] as const;
 
@@ -216,10 +216,10 @@ describe("MoneyPanel", () => {
     expect(bare).not.toContain("<a");
     expect(bare).not.toContain("<dl");
     const full = html(
-      <MoneyPanel tone="awaiting" title="t" amount={1n} note="Выплата после приёмки" action={{ label: "История денег", href: "/v2/money" }} device="mobile" />,
+      <MoneyPanel tone="awaiting" title="t" amount={1n} note="Выплата после приёмки" action={{ label: "История денег", href: "/money" }} device="mobile" />,
     );
     expect(full).toContain("Выплата после приёмки");
-    expect(full).toContain('href="/v2/money"');
+    expect(full).toContain('href="/money"');
   });
 
   it("пояснение примечания — «Что это?» в конце примечания; без примечания его нет", () => {
@@ -337,7 +337,7 @@ describe("Uploader: разметка", () => {
   });
 
   it("превью: фото с alt по имени; без адреса — заглушка line", () => {
-    const out = html(<Uploader items={[{ id: "1", name: "Кухня.jpg", state: "done", previewUrl: "/landing/kitchen.jpg" }]} onAdd={noop} onRemove={noop} max={5} />);
+    const out = html(<Uploader items={[{ id: "1", name: "Кухня.jpg", state: "done", previewUrl: "/img/kitchen.svg" }]} onAdd={noop} onRemove={noop} max={5} />);
     expect(out).toContain('alt="Кухня.jpg"');
     expect(hasClass(out, "bg-line")).toBe(true);
     expect(html(<Uploader items={[{ id: "1", name: "a.jpg", state: "done" }]} onAdd={noop} onRemove={noop} max={5} />)).not.toContain("<img");
@@ -395,7 +395,7 @@ describe("Chat: разметка", () => {
   const messages = [
     { id: "s", kind: "system", text: "Контакты скрыты до заключения оферты", time: "10:02" },
     { id: "1", mine: true, text: "Здравствуйте", time: "10:05" },
-    { id: "2", mine: false, text: "Добрый день", time: "10:12", attachments: [{ id: "f", url: "/v2/files/f", name: "Стена.jpg", previewUrl: "/v2/files/f/preview" }] },
+    { id: "2", mine: false, text: "Добрый день", time: "10:12", attachments: [{ id: "f", url: "/files/f", name: "Стена.jpg", previewUrl: "/files/f/preview" }] },
   ] as const;
 
   it("лента — role=log, aria-live=polite, с именем", () => {
@@ -431,14 +431,14 @@ describe("Chat: разметка", () => {
     expect(out).toContain("10:12");
     expect(hasClass(out, "text-small")).toBe(true);
     expect(out).toContain('aria-label="Стена.jpg"');
-    expect(out).toContain('src="/v2/files/f/preview"');
-    expect(out).toContain('href="/v2/files/f"');
+    expect(out).toContain('src="/files/f/preview"');
+    expect(out).toContain('href="/files/f"');
     expect(out).toContain(`${ru.app.kit.chat.mine}: `);
     expect(out).toContain(`${ru.app.kit.chat.theirs}: `);
   });
 
   it("вложение без превью — заглушка line, без картинки", () => {
-    const out = html(<Chat messages={[{ id: "1", text: "", time: "10:00", attachments: [{ id: "f", url: "/v2/files/f", name: "Стена.jpg" }] }]} />);
+    const out = html(<Chat messages={[{ id: "1", text: "", time: "10:00", attachments: [{ id: "f", url: "/files/f", name: "Стена.jpg" }] }]} />);
     expect(out).not.toContain("<img");
     expect(hasClass(out, "bg-line")).toBe(true);
     expect(out).toContain('aria-label="Стена.jpg"');

@@ -80,11 +80,11 @@ describe("SiteFooter: ссылки", () => {
     expect(nav).toContain(`aria-label="${f.navLabel}"`);
     const links = [...nav.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
     expect(links).toEqual([
-      ["/v2/about", f.about],
-      ["/v2/about#services", f.services],
-      ["/v2/help", f.help],
-      ["/v2/offer", f.offer],
-      ["/v2/privacy", f.privacy],
+      ["/about", f.about],
+      ["/about#services", f.services],
+      ["/help", f.help],
+      ["/offer", f.offer],
+      ["/privacy", f.privacy],
     ]);
     for (const tag of out.match(/<a [^>]*>/g) ?? []) expect(hasClass(tag, "min-h-control"), tag).toBe(true);
   });
@@ -102,9 +102,9 @@ describe("SiteFooter: ссылки", () => {
 
   it("ссылки подвала ведут на существующие страницы v2", () => {
     const out = html(<SiteFooter device="desktop" company={filled} year={YEAR} />);
-    for (const href of hrefs(out).filter((h) => h.startsWith("/v2/"))) {
-      const page = href.replace(/#.*$/, "").replace(/^\/v2\//, "");
-      expect(existsSync(path.join(process.cwd(), "src/app/(app)/v2", page, "page.tsx")), href).toBe(true);
+    for (const href of hrefs(out).filter((h) => h.startsWith("/"))) {
+      const page = href.replace(/#.*$/, "").replace(/^\//, "");
+      expect(existsSync(path.join(process.cwd(), "src/app/(app)/", page, "page.tsx")), href).toBe(true);
     }
   });
 });

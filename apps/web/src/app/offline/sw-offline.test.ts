@@ -52,16 +52,13 @@ function offlineWorker() {
   return { navigate, install };
 }
 
-describe("public/sw.js: офлайн-страница по интерфейсу", () => {
-  it("при установке кэшируются обе страницы: прежняя и в виде v2", async () => {
-    expect(await offlineWorker().install()).toEqual(["/offline", "/offline?v=2"]);
+describe("public/sw.js: офлайн-страница", () => {
+  it("при установке кэшируется одна страница", async () => {
+    expect(await offlineWorker().install()).toEqual(["/offline"]);
   });
 
-  it("переход в /v2 без сети — страница v2; прежние адреса — прежняя", async () => {
+  it("любой переход без сети — эта страница", async () => {
     const sw = offlineWorker();
-    expect(await sw.navigate("/v2")).toBe("/offline?v=2");
-    expect(await sw.navigate("/v2/deals/d1")).toBe("/offline?v=2");
-    expect(await sw.navigate("/deals/d1")).toBe("/offline");
-    expect(await sw.navigate("/v2x")).toBe("/offline");
+    for (const url of ["/", "/deals/d1", "/operator/money?tab=1"]) expect(await sw.navigate(url)).toBe("/offline");
   });
 });

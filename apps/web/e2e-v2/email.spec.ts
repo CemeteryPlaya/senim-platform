@@ -57,7 +57,7 @@ test("новый покупатель: почта с ошибками у пол�
   await toEmailStep(page);
 
   // Шаг 3 из 3, сосредоточенная оболочка, в доке одна кнопка.
-  await expect(page).toHaveURL(/\/v2\/email$/);
+  await expect(page).toHaveURL(/\/email$/);
   await expect(page.getByText(ru.app.onboarding.step(3, 3))).toBeVisible();
   await expectScreenRules(page);
   await expect(page.getByRole("navigation", { name: shell.navLabel })).toHaveCount(0);
@@ -83,7 +83,7 @@ test("новый покупатель: почта с ошибками у пол�
   await field.fill(email);
   await primary(page, t.address.submit).click();
   await expect(heading(page, t.code.title)).toBeVisible();
-  await expect(page).toHaveURL(/\/v2\/email\?step=code$/);
+  await expect(page).toHaveURL(/\/email\?step=code$/);
   expect(page.url()).not.toContain("example.com");
   await expect(page.getByText(t.code.sentTo(email))).toBeVisible();
   await expect(page.getByLabel(t.code.label)).toBeFocused();
@@ -109,18 +109,18 @@ test("новый покупатель: почта с ошибками у пол�
   // Верный код — главная; выбор роли забыт; шаг почты пройден и больше не открывается.
   await page.getByLabel(t.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await expect(page).toHaveURL(/\/v2$/);
+  await expect(page).toHaveURL(/\/$/);
   await expectScreenRules(page);
   expect((await page.context().cookies()).map((c) => c.name)).not.toContain("senim_login_role");
-  await open(page, "/v2/email");
-  await expect(page).toHaveURL(/\/v2$/);
+  await open(page, "/email");
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("новый мастер: после почты — регистрация мастера", async ({ page }) => {
   await loginV2(page, freshPhone().typed, { role: "executor" });
   await toEmailStep(page);
   await confirmEmail(page);
-  await expect(page).toHaveURL(/\/v2\/register\/executor$/);
+  await expect(page).toHaveURL(/\/register\/executor$/);
 });
 
 test("двойной клик «Получить код» — один запрос и один код; перезагрузка шага кода — шаг адреса; повторный запрос не тупик и подтверждает почту", async ({
@@ -146,7 +146,7 @@ test("двойной клик «Получить код» — один запр�
   await page.reload();
   await page.waitForLoadState("networkidle");
   await expect(heading(page, t.address.title)).toBeVisible();
-  await expect(page).toHaveURL(/\/v2\/email$/);
+  await expect(page).toHaveURL(/\/email$/);
   await expect(page.getByLabel(t.address.label)).toHaveValue("");
 
   // Повторный запрос на тот же адрес — не тупик и не ошибка «слишком часто», какой бы ни была пауза identity: снова шаг кода.
@@ -160,7 +160,7 @@ test("двойной клик «Получить код» — один запр�
   if (issued === 0) await expect(page.getByText(t.code.alreadySent)).toBeVisible();
   await page.getByLabel(t.code.label).fill(valid);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await expect(page).toHaveURL(/\/v2$/);
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("код на A → перезагрузка → B: подтверждается ровно показанный адрес — код от A на экране B не подтверждает ни A, ни B", async ({ page }) => {
@@ -187,7 +187,7 @@ test("код на A → перезагрузка → B: подтверждает
     await page.getByLabel(t.code.label).fill(codeForFirst);
     // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
     await expect(page.getByLabel(t.code.label)).toHaveAttribute("aria-invalid", "true");
-    await expect(page).not.toHaveURL(/\/v2$/);
+    await expect(page).not.toHaveURL(/\/$/);
   } else {
     await expect(page.getByLabel(t.address.label)).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText(t.code.sentTo(second))).toHaveCount(0);
@@ -195,7 +195,7 @@ test("код на A → перезагрузка → B: подтверждает
   }
 
   // Ни A, ни B не подтверждены: шаг почты по-прежнему открывается.
-  await open(page, "/v2/email");
+  await open(page, "/email");
   await expect(heading(page, t.address.title)).toBeVisible();
 });
 
@@ -210,12 +210,12 @@ test("существующий человек без почты: после вх
   await loginV2(page, phone);
   await toEmailStep(page);
   await primary(page, shell.logout).click();
-  await expect(page).toHaveURL(/\/v2\/login$/);
+  await expect(page).toHaveURL(/\/login$/);
 
   await page.waitForTimeout(Math.max(0, firstCodeAt + 62_000 - Date.now()));
-  const next = "/v2/about";
+  const next = "/about";
   await loginV2(page, phone, { next });
-  await expect(page).toHaveURL(new RegExp(`/v2/email\\?next=${encodeURIComponent(next)}$`));
+  await expect(page).toHaveURL(new RegExp(`/email\\?next=${encodeURIComponent(next)}$`));
   await expect(page.getByText(ru.app.onboarding.step(3, 3))).toBeVisible();
 
   await confirmEmail(page);

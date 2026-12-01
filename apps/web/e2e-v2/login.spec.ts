@@ -59,7 +59,7 @@ test.beforeEach(async ({ context }) => {
 
 test("новый номер: роль → номер → код → согласие; вошедшего вход перенаправляет", async ({ page }) => {
   const phone = freshPhone();
-  await open(page, "/v2/login");
+  await open(page, "/login");
   await expect(heading(page, t.role.title)).toBeVisible();
   // На входе счётчика шагов нет (он только в анкете после входа).
   await expect(page.getByText(/Шаг \d из|Анкета: шаг/)).toHaveCount(0);
@@ -72,27 +72,27 @@ test("новый номер: роль → номер → код → соглас
 
   await page.getByText(t.role.executor, { exact: true }).click();
   await primary(page, t.role.submit).click();
-  await expect(page).toHaveURL(/\/v2\/login\?step=phone$/);
+  await expect(page).toHaveURL(/\/login\?step=phone$/);
   await expect(page.getByLabel(t.phone.label)).toBeFocused();
   await expectScreenRules(page);
 
   await signInFromPhoneStep(page, phone.typed);
-  await expect(page).toHaveURL(/\/v2\/consent$/);
+  await expect(page).toHaveURL(/\/consent$/);
   await expectSignedIn(page);
   // Номер и код не попадали в адрес ни на одном шаге.
   expect(page.url()).not.toContain(phone.digits);
 
   // Вошедший на экране входа — сразу на следующий шаг.
-  await open(page, "/v2/login");
-  await expect(page).toHaveURL(/\/v2\/consent$/);
+  await open(page, "/login");
+  await expect(page).toHaveURL(/\/consent$/);
 });
 
 test("неверный код: ошибка у поля; «Назад» возвращает к номеру, номер сохранён", async ({ page }) => {
   const phone = freshPhone();
-  await open(page, "/v2/login");
+  await open(page, "/login");
   // «Уже регистрировались? Войти по номеру» — кнопка: действие забывает прежний выбор роли и ведёт на шаг номера.
   await page.getByRole("button", { name: t.role.haveAccount }).click();
-  await expect(page).toHaveURL(/\/v2\/login\?step=phone$/);
+  await expect(page).toHaveURL(/\/login\?step=phone$/);
 
   const code = await requestCode(page, phone.typed);
   const field = page.getByLabel(t.code.label);
@@ -109,7 +109,7 @@ test("неверный код: ошибка у поля; «Назад» возв
   // Ссылки «Изменить номер» нет: к номеру ведёт «Назад» (её подпись — название шага номера).
   await page.getByRole("link", { name: new RegExp(t.code.backLabel) }).click();
   await expect(heading(page, t.phone.title)).toBeVisible();
-  await expect(page).toHaveURL(/\/v2\/login\?step=phone$/);
+  await expect(page).toHaveURL(/\/login\?step=phone$/);
   // В поле — номер без приставки «+7» (она стоит в поле отдельно): «700 123 45 67».
   await expect(page.getByLabel(t.phone.label)).toHaveValue(phone.typed.replace(/^\+7 /, ""));
   expect(page.url()).not.toContain(phone.digits);
@@ -121,31 +121,31 @@ test("неверный код: ошибка у поля; «Назад» возв
 });
 
 test("перезагрузка шага кода без отправленного кода — шаг номера", async ({ page }) => {
-  await open(page, "/v2/login?step=code");
+  await open(page, "/login?step=code");
   await expect(heading(page, t.phone.title)).toBeVisible();
-  await expect(page).toHaveURL(/\/v2\/login\?step=phone$/);
+  await expect(page).toHaveURL(/\/login\?step=phone$/);
 });
 
 test("next на адрес v2 переносится через вход на первый шаг; чужой next отбрасывается", async ({ page, context }) => {
-  const next = "/v2/about";
-  await open(page, `/v2/login?${new URLSearchParams({ next })}`);
+  const next = "/about";
+  await open(page, `/login?${new URLSearchParams({ next })}`);
   await primary(page, t.role.submit).click();
-  await expect(page).toHaveURL(at(`/v2/login?${new URLSearchParams({ step: "phone", next })}`));
+  await expect(page).toHaveURL(at(`/login?${new URLSearchParams({ step: "phone", next })}`));
   await signInFromPhoneStep(page, freshPhone().typed);
-  await expect(page).toHaveURL(at(`/v2/consent?${new URLSearchParams({ next })}`));
+  await expect(page).toHaveURL(at(`/consent?${new URLSearchParams({ next })}`));
 
   // Вошедший с безопасным next — тоже туда (через первый обязательный шаг).
-  await open(page, `/v2/login?${new URLSearchParams({ next })}`);
-  await expect(page).toHaveURL(at(`/v2/consent?${new URLSearchParams({ next })}`));
+  await open(page, `/login?${new URLSearchParams({ next })}`);
+  await expect(page).toHaveURL(at(`/consent?${new URLSearchParams({ next })}`));
 
   await context.clearCookies();
-  await open(page, `/v2/login?${new URLSearchParams({ step: "phone", next: "https://evil.example/v2" })}`);
+  await open(page, `/login?${new URLSearchParams({ step: "phone", next: "https://evil.example/" })}`);
   await signInFromPhoneStep(page, freshPhone().typed);
-  await expect(page).toHaveURL(/\/v2\/consent$/);
+  await expect(page).toHaveURL(/\/consent$/);
 });
 
 test("выбор запоминается: вернувшись к первому шагу, видишь «Я мастер»", async ({ page }) => {
-  await open(page, "/v2/login");
+  await open(page, "/login");
   await page.getByText(t.role.executor, { exact: true }).click();
   await primary(page, t.role.submit).click();
   await expect(heading(page, t.phone.title)).toBeVisible();
@@ -153,17 +153,17 @@ test("выбор запоминается: вернувшись к первом�
   await expect(heading(page, t.role.title)).toBeVisible();
   await expect(page.getByRole("radio", { name: t.role.executor })).toBeChecked();
   // Новая загрузка страницы — выбор из cookie.
-  await open(page, "/v2/login");
+  await open(page, "/login");
   await expect(page.getByRole("radio", { name: t.role.executor })).toBeChecked();
 });
 
 test("выход ведёт на вход v2", async ({ page }) => {
-  await open(page, "/v2/login?step=phone");
+  await open(page, "/login?step=phone");
   await signInFromPhoneStep(page, freshPhone().typed);
   await expectSignedIn(page);
 
   await page.getByRole("button", { name: shell.logout, exact: true }).click();
-  await expect(page).toHaveURL(/\/v2\/login$/);
+  await expect(page).toHaveURL(/\/login$/);
   await expect(heading(page, t.role.title)).toBeVisible();
 });
 
@@ -171,7 +171,7 @@ test("перезагрузка на шаге кода: шаг номера, по
   page,
 }) => {
   const phone = freshPhone();
-  await open(page, "/v2/login?step=phone");
+  await open(page, "/login?step=phone");
   const code = await requestCode(page, phone.typed);
 
   await page.reload();
@@ -188,15 +188,15 @@ test("перезагрузка на шаге кода: шаг номера, по
   const valid = alreadySent ? code : await readShownCode(page);
   await page.getByLabel(t.code.label).fill(valid);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await expect(page).toHaveURL(/\/v2\/consent$/);
+  await expect(page).toHaveURL(/\/consent$/);
 });
 
 test("экраны входа: в шапке компьютера нет «Войти», на телефоне вкладка «Войти» активна; на главной кнопка есть", async ({ page }) => {
-  await open(page, "/v2/login");
+  await open(page, "/login");
   const desktop = (await page.locator("html").getAttribute("data-device")) === "desktop";
   if (desktop) {
     await expect(page.locator("[data-top-bar]").getByRole("link", { name: shell.nav.login, exact: true })).toHaveCount(0);
-    await open(page, "/v2");
+    await open(page, "/");
     await expect(page.locator("[data-top-bar]").getByRole("link", { name: shell.nav.login, exact: true })).toBeVisible();
   } else {
     await expect(page.locator("[data-tab-bar]").getByRole("link", { name: shell.nav.login, exact: true })).toHaveAttribute("aria-current", "page");

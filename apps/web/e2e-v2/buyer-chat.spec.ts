@@ -10,7 +10,7 @@ import { freshPhone, loginV2, open, passOnboarding } from "./support";
 
 
 /**
- * Чаты покупателя (/v2/chats, /v2/chats/<id>) глазами засеянного покупателя Айгерим: список → диалог → сообщение; маска
+ * Чаты покупателя (/chats, /chats/<id>) глазами засеянного покупателя Айгерим: список → диалог → сообщение; маска
  * телефона и ссылки до оферты; двойная отправка — одно сообщение; прокрутка длинной переписки (открытие у последнего
  * сообщения, окно не «прыгает», новое сообщение, телефон — прокручивается страница, компьютер — лента); поле растёт до
  * пяти строк; опрос подтягивает сообщение мастера без перезагрузки и молчит на скрытой вкладке.
@@ -50,8 +50,8 @@ const send = (page: Page) => page.getByRole("button", { name: kit.send, exact: t
 
 /** Первый диалог списка (самый свежий) и его адрес. */
 async function firstDialog(page: Page): Promise<string> {
-  await open(page, "/v2/chats");
-  const link = page.locator('main a[href^="/v2/chats/"]').first();
+  await open(page, "/chats");
+  const link = page.locator('main a[href^="/chats/"]').first();
   await expect(link).toBeVisible();
   const href = await link.getAttribute("href");
   if (!href) throw new Error("в списке нет диалога");
@@ -77,7 +77,7 @@ const MASK = ru.companies.chat.maskPlaceholder;
 const LONG = "Столешницу предлагаю компакт-плиту двенадцать миллиметров: она тоньше и прочнее обычной, а фасады можно сделать в эмали любого цвета.";
 
 test("список → диалог: собеседник, «Назад: Чаты», системная строка, один h1, без главного действия", async ({ page }) => {
-  await open(page, "/v2/chats");
+  await open(page, "/chats");
   await expect(page.getByRole("heading", { level: 1, name: t.list.title })).toBeVisible();
   await expectScreenRules(page);
   const main = await page.getByRole("main").innerText();
@@ -305,7 +305,7 @@ test("опрос молчит на скрытой вкладке и возобн
 
 test("чужой и несуществующий диалог — 404 одинаково", async ({ page }) => {
   for (const id of ["no-such-offer", "cmx0000000000000000000000"]) {
-    const response = await page.goto(`/v2/chats/${id}`);
+    const response = await page.goto(`/chats/${id}`);
     expect(response?.status()).toBe(404);
   }
 });
@@ -314,7 +314,7 @@ test("пустой список: новый человек видит обуча
   await context.clearCookies();
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  await open(page, "/v2/chats");
+  await open(page, "/chats");
   await expect(page.getByText(t.list.emptyTitle)).toBeVisible();
   await expectScreenRules(page);
 });

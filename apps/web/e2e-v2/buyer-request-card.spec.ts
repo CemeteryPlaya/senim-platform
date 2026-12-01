@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Карточка заявки покупателя (`/v2/requests/[id]`) на засеянных людях: Айгерим (+7 700 000 01 01) — заявка с тремя
+ * Карточка заявки покупателя (`/requests/[id]`) на засеянных людях: Айгерим (+7 700 000 01 01) — заявка с тремя
  * предложениями; Данияр (+7 700 000 01 02) — прямая заявка без предложений, чужая для Мадины (+7 700 000 01 03).
  * Сценарий ничего не меняет в данных (отмена — интеграционным тестом, пересев не включается). Порядок мастеров зависит
  * от сида: у заявки с тремя предложениями дешевле всех мастер №4, быстрее всех — №2.
@@ -49,15 +49,15 @@ async function pageOf(browser: Browser, info: TestInfo, person: Person): Promise
 }
 
 async function openRequestWithOffers(page: Page, count: number): Promise<void> {
-  await open(page, "/v2/requests");
+  await open(page, "/requests");
   // Строка списка: короткая плашка «Выберите мастера» и число предложений рядом («3 предложения»).
   await page
-    .locator("main a[href^='/v2/requests/']")
+    .locator("main a[href^='/requests/']")
     .filter({ hasText: ru.app.requests.state.chooseShort })
     .filter({ hasText: ru.app.requests.list.offers(count) })
     .first()
     .click();
-  await page.waitForURL(/\/v2\/requests\/[^/?]+$/);
+  await page.waitForURL(/\/requests\/[^/?]+$/);
   await page.waitForLoadState("networkidle");
 }
 
@@ -102,7 +102,7 @@ test("заявка с тремя предложениями: «Исполнит�
 
   // Предложение открывается ссылкой на свой экран v2.
   await page.getByRole("link", { name: /Исполнитель №2/ }).click();
-  await page.waitForURL(/\/v2\/requests\/[^/]+\/offers\/[^/]+/);
+  await page.waitForURL(/\/requests\/[^/]+\/offers\/[^/]+/);
   await page.context().close();
 });
 
@@ -137,9 +137,9 @@ test("меню «Действия»: подтверждение отмены о�
 
 test("прямая заявка без предложений: обучающий экран без кнопки, «Заявка для: Исполнитель №N»", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "daniyar");
-  await open(page, "/v2/requests");
-  await page.locator("main a[href^='/v2/requests/']").filter({ hasText: list.direct }).first().click();
-  await page.waitForURL(/\/v2\/requests\/[^/?]+$/);
+  await open(page, "/requests");
+  await page.locator("main a[href^='/requests/']").filter({ hasText: list.direct }).first().click();
+  await page.waitForURL(/\/requests\/[^/?]+$/);
   await expect(page.getByRole("heading", { level: 2, name: t.now.waitingDirect.title })).toBeVisible();
   // Пустой карточки-заглушки нет: что предложение придёт и что пришлём уведомление, говорит «Сейчас / Дальше».
   await expect(page.getByText(t.now.waitingDirect.next)).toBeVisible();
@@ -150,14 +150,14 @@ test("прямая заявка без предложений: обучающи�
 
 test("чужая и несуществующая заявка — 404", async ({ browser }, info) => {
   const owner = await pageOf(browser, info, "daniyar");
-  await open(owner, "/v2/requests");
-  // Первая ссылка-заявка, не «Заказать мебель» (/v2/requests/new).
-  const foreign = await owner.locator("main a[href^='/v2/requests/']:not([href^='/v2/requests/new'])").first().getAttribute("href");
+  await open(owner, "/requests");
+  // Первая ссылка-заявка, не «Заказать мебель» (/requests/new).
+  const foreign = await owner.locator("main a[href^='/requests/']:not([href^='/requests/new'])").first().getAttribute("href");
   expect(foreign).toBeTruthy();
   await owner.context().close();
 
   const page = await pageOf(browser, info, "madina");
-  for (const href of [foreign ?? "", "/v2/requests/net-takoj-zayavki"]) {
+  for (const href of [foreign ?? "", "/requests/net-takoj-zayavki"]) {
     const response = await page.goto(href);
     expect(response?.status(), href).toBe(404);
   }

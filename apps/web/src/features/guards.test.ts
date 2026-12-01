@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// src/features — чистая логика, общая для v1 и v2: без экранов, без src/ui, без React-разметки и директив,
+// src/features — чистая логика, общая для экранов и модулей: без экранов, без React-разметки и директив,
 // без серверного кода в клиентском бандле.
 
 const ROOT = __dirname;
@@ -22,10 +22,7 @@ export function usesOf(text: string): Use[] {
 }
 
 const FORBIDDEN: RegExp[] = [
-  /^@\/ui(\/|$)/,
   /^@\/app(\/|$)/,
-  /\(legacy\)/,
-  /^(\.\.?\/)+(.*\/)?ui(\/|$)/,
   /^(\.\.?\/)+(.*\/)?app(\/|$)/,
   /^react-dom(\/|$)/,
 ];
@@ -72,16 +69,10 @@ describe("src/features — нейтральная чистая логика", ()
 
 describe("сторож ловит нарушения (самопроверка)", () => {
   const bad = [
-    `import { a } from "@/ui";`,
-    `import { a } from '@/ui/format';`,
     `import { a } from "@/app/(app)/x";`,
-    `import { a } from "./(legacy)/x";`,
-    `import { a } from "../ui/format";`,
     `import { a } from "../../../app/x";`,
     `export { a } from "../app/x";`,
-    `import "@/ui/tokens.css";`,
-    `const m = await import("@/ui");`,
-    `const m = require('../ui/x');`,
+    `const m = require('../app/x');`,
     `import { a } from "react-dom";`,
     `import { db } from "@/platform/db";`,
     `import { a } from '@/modules/payments';`,

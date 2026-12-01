@@ -33,15 +33,15 @@ describe("navFor: вкладки по ролям", () => {
   it("гость, телефон: Главная · Мастера · О сервисе · Войти", () => {
     const nav = navFor(null, OFF);
     expect(labels(nav)).toEqual(["Главная", "Мастера", "О сервисе", "Войти"]);
-    expect(hrefs(nav)).toEqual(["/v2", "/v2/catalog", "/v2/about", "/v2/login"]);
+    expect(hrefs(nav)).toEqual(["/", "/catalog", "/about", "/login"]);
     expect(nav.guest).toBe(true);
   });
 
   it("гость, шапка компьютера: разделы Мастера · О сервисе, «Войти» — действие справа, не раздел", () => {
     const nav = navFor(null, OFF);
     expect(nav.sections.map((s) => s.label)).toEqual(["Мастера", "О сервисе"]);
-    expect(nav.sections.map((s) => s.href)).toEqual(["/v2/catalog", "/v2/about"]);
-    expect(nav.action).toEqual({ href: "/v2/login", label: "Войти" });
+    expect(nav.sections.map((s) => s.href)).toEqual(["/catalog", "/about"]);
+    expect(nav.action).toEqual({ href: "/login", label: "Войти" });
   });
 
   it("подписи вкладок — одно-два слова", () => {
@@ -54,25 +54,25 @@ describe("navFor: вкладки по ролям", () => {
   it("покупатель: Главная · Заявки · Сделки · Чат · Профиль; в шапке те же разделы и «Заказать мебель»", () => {
     const nav = navFor(client, OFF);
     expect(labels(nav)).toEqual(["Главная", "Заявки", "Сделки", "Чат", "Профиль"]);
-    expect(hrefs(nav)).toEqual(["/v2", "/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile"]);
+    expect(hrefs(nav)).toEqual(["/", "/requests", "/deals", "/chats", "/profile"]);
     expect(nav.sections).toEqual(nav.tabs);
-    expect(nav.action).toEqual({ href: "/v2/requests/new", label: "Заказать мебель" });
+    expect(nav.action).toEqual({ href: "/requests/new", label: "Заказать мебель" });
     expect(nav.guest).toBe(false);
   });
 
   it("покупатель, идущий к профилю мастера: «Главная» — анкета мастера · Профиль, без «Заказать мебель» и «Компании»", () => {
     const nav = navFor({ ...client, becomingMaster: true }, OFF);
     expect(labels(nav)).toEqual(["Главная", "Профиль"]);
-    expect(hrefs(nav)).toEqual(["/v2/register/executor", "/v2/profile"]);
+    expect(hrefs(nav)).toEqual(["/register/executor", "/profile"]);
     expect(nav.sections).toEqual(nav.tabs);
     expect(nav.action).toBeUndefined();
-    expect(activeHref(nav.tabs, "/v2/register/executor")).toBe("/v2/register/executor");
+    expect(activeHref(nav.tabs, "/register/executor")).toBe("/register/executor");
   });
 
   it("идущий к профилю мастера со своими сделками: Главная · Сделки · Профиль (путь к сделкам не теряется)", () => {
     const nav = navFor({ ...client, becomingMaster: true, hasBuyerDeals: true }, OFF);
     expect(labels(nav)).toEqual(["Главная", "Сделки", "Профиль"]);
-    expect(hrefs(nav)).toEqual(["/v2/register/executor", "/v2/deals", "/v2/profile"]);
+    expect(hrefs(nav)).toEqual(["/register/executor", "/deals", "/profile"]);
     expect(nav.action).toBeUndefined();
   });
 
@@ -83,13 +83,13 @@ describe("navFor: вкладки по ролям", () => {
 
   it("признак «идёт к профилю мастера» ложный — у покупателя всё как раньше", () => {
     expect(navFor({ ...client, becomingMaster: false }, OFF)).toEqual(navFor(client, OFF));
-    expect(navFor({ ...client, becomingMaster: false }, OFF).action).toEqual({ href: "/v2/requests/new", label: "Заказать мебель" });
+    expect(navFor({ ...client, becomingMaster: false }, OFF).action).toEqual({ href: "/requests/new", label: "Заказать мебель" });
   });
 
   it("мастер (одобрен): Главная · Заявки · Сделки · Чат · Профиль (финансы и компания — из профиля и главной)", () => {
     const nav = navFor(executor("APPROVED"), OFF);
     expect(labels(nav)).toEqual(["Главная", "Заявки", "Сделки", "Чат", "Профиль"]);
-    expect(hrefs(nav)).toEqual(["/v2", "/v2/executor/requests", "/v2/deals", "/v2/chats", "/v2/profile"]);
+    expect(hrefs(nav)).toEqual(["/", "/executor/requests", "/deals", "/chats", "/profile"]);
     expect(nav.sections).toEqual(nav.tabs);
     expect(nav.action).toBeUndefined();
     expect(nav.guest).toBe(false);
@@ -98,30 +98,30 @@ describe("navFor: вкладки по ролям", () => {
   it.each(["PENDING", "REJECTED"] as const)("мастер (%s): Главная (статус проверки) · Компания · Профиль", (status) => {
     const nav = navFor(executor(status), OFF);
     expect(labels(nav)).toEqual(["Главная", "Компания", "Профиль"]);
-    expect(hrefs(nav)).toEqual(["/v2/register/executor", "/v2/executor/profile", "/v2/profile"]);
+    expect(hrefs(nav)).toEqual(["/register/executor", "/executor/profile", "/profile"]);
     expect(nav.sections).toEqual(nav.tabs);
     expect(nav.action).toBeUndefined();
   });
 
   it("мастер без профиля исполнителя — как на проверке", () => {
-    expect(hrefs(navFor({ role: "EXECUTOR", executor: null }, OFF))).toEqual(["/v2/register/executor", "/v2/executor/profile", "/v2/profile"]);
+    expect(hrefs(navFor({ role: "EXECUTOR", executor: null }, OFF))).toEqual(["/register/executor", "/executor/profile", "/profile"]);
   });
 
   it("вкладки мастера: активная — по адресу; корневые экраны — сами вкладки", () => {
     const tabs = navFor(executor("APPROVED"), OFF).tabs;
-    expect(activeHref(tabs, "/v2")).toBe("/v2");
-    expect(activeHref(tabs, "/v2/executor/requests/r1")).toBe("/v2/executor/requests");
-    expect(activeHref(tabs, "/v2/deals/d1/sign/c1")).toBe("/v2/deals");
-    expect(activeHref(tabs, "/v2/executor/finance")).toBeUndefined();
-    expect(isTabRoot(tabs, "/v2/executor/requests")).toBe(true);
-    expect(isTabRoot(tabs, "/v2/executor/requests/r1")).toBe(false);
+    expect(activeHref(tabs, "/")).toBe("/");
+    expect(activeHref(tabs, "/executor/requests/r1")).toBe("/executor/requests");
+    expect(activeHref(tabs, "/deals/d1/sign/c1")).toBe("/deals");
+    expect(activeHref(tabs, "/executor/finance")).toBeUndefined();
+    expect(isTabRoot(tabs, "/executor/requests")).toBe(true);
+    expect(isTabRoot(tabs, "/executor/requests/r1")).toBe(false);
   });
 
   it("мастер до одобрения: «Главная» — регистрация, она же активна на экранах регистрации", () => {
     const tabs = navFor(executor("PENDING"), OFF).tabs;
-    expect(activeHref(tabs, "/v2/register/executor")).toBe("/v2/register/executor");
-    expect(isTabRoot(tabs, "/v2/register/executor")).toBe(true);
-    expect(activeHref(tabs, "/v2")).toBeUndefined();
+    expect(activeHref(tabs, "/register/executor")).toBe("/register/executor");
+    expect(isTabRoot(tabs, "/register/executor")).toBe(true);
+    expect(activeHref(tabs, "/")).toBeUndefined();
   });
 
   it("оператор: вкладок и разделов шапки нет — меню слева по группам, главная сверху, профиль снизу", () => {
@@ -132,15 +132,15 @@ describe("navFor: вкладки по ролям", () => {
     expect(nav.guest).toBe(false);
     const menu = nav.operator;
     if (!menu) throw new Error("нет меню оператора");
-    expect(menu.home).toMatchObject({ href: "/v2/operator", label: "Главная" });
-    expect(menu.profile).toMatchObject({ href: "/v2/profile", label: "Профиль" });
+    expect(menu.home).toMatchObject({ href: "/operator", label: "Главная" });
+    expect(menu.profile).toMatchObject({ href: "/profile", label: "Профиль" });
     expect(menu.groups.map((g) => [g.label, g.items.map((i) => i.href)])).toEqual([
       [
         "Очереди",
-        ["/v2/operator/money", "/v2/operator/kyc", "/v2/operator/consents", "/v2/operator/executors", "/v2/operator/disputes", "/v2/operator/requests"],
+        ["/operator/money", "/operator/kyc", "/operator/consents", "/operator/executors", "/operator/disputes", "/operator/requests"],
       ],
-      ["Сделки и отчёты", ["/v2/operator/deals", "/v2/operator/income", "/v2/operator/report", "/v2/operator/audit"]],
-      ["Справочники и настройки", ["/v2/operator/furniture-types", "/v2/operator/materials", "/v2/operator/settings"]],
+      ["Сделки и отчёты", ["/operator/deals", "/operator/income", "/operator/report", "/operator/audit"]],
+      ["Справочники и настройки", ["/operator/furniture-types", "/operator/materials", "/operator/settings"]],
     ]);
     // 15 пунктов, как в v1 без прежней страницы показа; адреса и значки не повторяются, у каждого значка есть компонент.
     const items = operatorItems(menu);
@@ -155,9 +155,9 @@ describe("navFor: вкладки по ролям", () => {
       const menu = navFor(operator, f).operator;
       return menu ? operatorItems(menu).map((i) => i.href) : [];
     };
-    expect(hrefsOf(ON)).toContain("/v2/operator/materials");
-    expect(hrefsOf(OFF)).not.toContain("/v2/operator/materials");
-    expect(navFor(operator, OFF).operator?.groups.at(-1)?.items.map((i) => i.href)).toEqual(["/v2/operator/furniture-types", "/v2/operator/settings"]);
+    expect(hrefsOf(ON)).toContain("/operator/materials");
+    expect(hrefsOf(OFF)).not.toContain("/operator/materials");
+    expect(navFor(operator, OFF).operator?.groups.at(-1)?.items.map((i) => i.href)).toEqual(["/operator/furniture-types", "/operator/settings"]);
   });
 
   it("оператор на втором шаге входа — сосредоточенная оболочка без меню", () => {
@@ -169,25 +169,25 @@ describe("navFor: вкладки по ролям", () => {
     if (!menu) throw new Error("нет меню оператора");
     const items = operatorItems(menu);
     const exact = [menu.home.href];
-    expect(activeHref(items, "/v2/operator", exact)).toBe("/v2/operator");
-    expect(activeHref(items, "/v2/operator/money", exact)).toBe("/v2/operator/money");
-    expect(activeHref(items, "/v2/operator/executors/7", exact)).toBe("/v2/operator/executors");
-    expect(activeHref(items, "/v2/operator/mfa", exact)).toBeUndefined();
-    expect(activeHref(items, "/v2/profile", exact)).toBe("/v2/profile");
+    expect(activeHref(items, "/operator", exact)).toBe("/operator");
+    expect(activeHref(items, "/operator/money", exact)).toBe("/operator/money");
+    expect(activeHref(items, "/operator/executors/7", exact)).toBe("/operator/executors");
+    expect(activeHref(items, "/operator/mfa", exact)).toBeUndefined();
+    expect(activeHref(items, "/profile", exact)).toBe("/profile");
   });
 
   it("замерщик: «Замеры» только при включённом флаге сценариев до оферты; «Чата» нет — диалогов у замерщика нет", () => {
     expect(labels(navFor(measurer, ON))).toEqual(["Замеры", "Профиль"]);
-    expect(hrefs(navFor(measurer, ON))).toEqual(["/v2/measurer", "/v2/profile"]);
+    expect(hrefs(navFor(measurer, ON))).toEqual(["/measurer", "/profile"]);
     expect(labels(navFor(measurer, OFF))).toEqual(["Профиль"]);
-    expect(hrefs(navFor(measurer, OFF))).toEqual(["/v2/profile"]);
+    expect(hrefs(navFor(measurer, OFF))).toEqual(["/profile"]);
   });
 
   it("администратор: Статистика · Данные · Профиль; в шапке те же разделы, без «Заказать мебель» и без меню оператора", () => {
     for (const f of [OFF, ON]) {
       const nav = navFor(admin, f);
       expect(labels(nav)).toEqual(["Статистика", "Данные", "Профиль"]);
-      expect(hrefs(nav)).toEqual(["/v2/admin", "/v2/admin/data", "/v2/profile"]);
+      expect(hrefs(nav)).toEqual(["/admin", "/admin/data", "/profile"]);
       expect(nav.tabs.map((t) => t.icon)).toEqual(["stats", "data", "profile"]);
       expect(nav.sections).toEqual(nav.tabs);
       expect(nav.action).toBeUndefined();
@@ -198,11 +198,11 @@ describe("navFor: вкладки по ролям", () => {
 
   it("администратор: «Статистика» подсвечена на главной админки, «Данные» — на таблицах и карточках", () => {
     const { tabs } = navFor(admin, OFF);
-    expect(activeHref(tabs, "/v2/admin")).toBe("/v2/admin");
-    expect(activeHref(tabs, "/v2/admin/data")).toBe("/v2/admin/data");
-    expect(activeHref(tabs, "/v2/admin/data/User/u1")).toBe("/v2/admin/data");
-    expect(isTabRoot(tabs, "/v2/admin/data")).toBe(true);
-    expect(isTabRoot(tabs, "/v2/admin/data/User")).toBe(false);
+    expect(activeHref(tabs, "/admin")).toBe("/admin");
+    expect(activeHref(tabs, "/admin/data")).toBe("/admin/data");
+    expect(activeHref(tabs, "/admin/data/User/u1")).toBe("/admin/data");
+    expect(isTabRoot(tabs, "/admin/data")).toBe(true);
+    expect(isTabRoot(tabs, "/admin/data/User")).toBe(false);
   });
 
   it("ни в одной роли больше пяти вкладок, у каждой вкладки своя иконка и адрес", () => {
@@ -221,7 +221,7 @@ describe("navFor: вкладки по ролям", () => {
 describe("moreFor: разделы вне вкладок (строки профиля)", () => {
   it("«Вдохновение» — только покупателю и только при включённом флаге inspiration", () => {
     expect(moreFor("CLIENT", OFF)).toEqual([]);
-    expect(moreFor("CLIENT", { ...OFF, inspiration: true })).toEqual([{ href: "/v2/inspiration", label: "Вдохновение", icon: "inspiration" }]);
+    expect(moreFor("CLIENT", { ...OFF, inspiration: true })).toEqual([{ href: "/inspiration", label: "Вдохновение", icon: "inspiration" }]);
     for (const role of ["EXECUTOR", "OPERATOR", "MEASURER", "ADMIN"] as const) expect(moreFor(role, ON)).toEqual([]);
   });
 
@@ -229,7 +229,7 @@ describe("moreFor: разделы вне вкладок (строки профи
     for (const user of [null, client, executor("APPROVED"), measurer, admin]) {
       for (const f of [OFF, ON]) {
         const nav = navFor(user, f);
-        expect([...nav.tabs, ...nav.sections].map((t) => t.href)).not.toContain("/v2/inspiration");
+        expect([...nav.tabs, ...nav.sections].map((t) => t.href)).not.toContain("/inspiration");
       }
     }
     expect(NAV_ICONS.inspiration).toBeDefined();
@@ -240,67 +240,67 @@ describe("activeHref: активная вкладка по адресу", () => 
   const tabs = navFor(client, OFF).tabs;
 
   it("главная подсвечивается только на самой главной", () => {
-    expect(activeHref(tabs, "/v2")).toBe("/v2");
-    expect(activeHref(tabs, "/v2/settings")).toBeUndefined();
+    expect(activeHref(tabs, "/")).toBe("/");
+    expect(activeHref(tabs, "/settings")).toBeUndefined();
   });
 
   it("вложенный экран подсвечивает свой раздел", () => {
-    expect(activeHref(tabs, "/v2/deals")).toBe("/v2/deals");
-    expect(activeHref(tabs, "/v2/deals/42")).toBe("/v2/deals");
-    expect(activeHref(tabs, "/v2/requests/new")).toBe("/v2/requests");
+    expect(activeHref(tabs, "/deals")).toBe("/deals");
+    expect(activeHref(tabs, "/deals/42")).toBe("/deals");
+    expect(activeHref(tabs, "/requests/new")).toBe("/requests");
   });
 
   it("совпадение только по целому сегменту", () => {
-    expect(activeHref(tabs, "/v2/dealsx")).toBeUndefined();
+    expect(activeHref(tabs, "/dealsx")).toBeUndefined();
   });
 
   it("выбирается самый точный раздел", () => {
     const items = [
-      { href: "/v2/executor", label: "a", icon: "company" as const },
-      { href: "/v2/executor/requests", label: "b", icon: "requests" as const },
+      { href: "/executor", label: "a", icon: "company" as const },
+      { href: "/executor/requests", label: "b", icon: "requests" as const },
     ];
-    expect(activeHref(items, "/v2/executor/requests/7")).toBe("/v2/executor/requests");
+    expect(activeHref(items, "/executor/requests/7")).toBe("/executor/requests");
   });
 
   it("без адреса (вне роутера) ничего не подсвечено", () => {
     expect(activeHref(tabs, null)).toBeUndefined();
   });
 
-  it("гость на главной /v2 — подсвечена «Главная» (раньше у гостя не было вкладки, совпадающей с /v2)", () => {
+  it("гость на главной / — подсвечена «Главная» (раньше у гостя не было вкладки, совпадающей с /)", () => {
     const guest = navFor(null, OFF);
-    expect(activeHref(guest.tabs, "/v2")).toBe("/v2");
-    expect(activeHref(guest.tabs, "/v2/catalog/5")).toBe("/v2/catalog");
-    expect(activeHref(guest.sections, "/v2/about")).toBe("/v2/about");
+    expect(activeHref(guest.tabs, "/")).toBe("/");
+    expect(activeHref(guest.tabs, "/catalog/5")).toBe("/catalog");
+    expect(activeHref(guest.sections, "/about")).toBe("/about");
   });
 });
 
 describe("visibleAction: «Войти» в шапке компьютера не показывается на экранах входа", () => {
   const guest = navFor(null, OFF);
-  it("на /v2/login и его шагах действия нет", () => {
-    expect(visibleAction(guest.action, "/v2/login")).toBeUndefined();
-    expect(visibleAction(guest.action, "/v2/login/phone")).toBeUndefined();
+  it("на /login и его шагах действия нет", () => {
+    expect(visibleAction(guest.action, "/login")).toBeUndefined();
+    expect(visibleAction(guest.action, "/login/phone")).toBeUndefined();
   });
-  it("на остальных страницах гостя кнопка остаётся; /v2/loginx — не вход", () => {
-    expect(visibleAction(guest.action, "/v2")?.label).toBe("Войти");
-    expect(visibleAction(guest.action, "/v2/about")?.href).toBe("/v2/login");
-    expect(visibleAction(guest.action, "/v2/loginx")?.href).toBe("/v2/login");
-    expect(visibleAction(guest.action, null)?.href).toBe("/v2/login");
+  it("на остальных страницах гостя кнопка остаётся; /loginx — не вход", () => {
+    expect(visibleAction(guest.action, "/")?.label).toBe("Войти");
+    expect(visibleAction(guest.action, "/about")?.href).toBe("/login");
+    expect(visibleAction(guest.action, "/loginx")?.href).toBe("/login");
+    expect(visibleAction(guest.action, null)?.href).toBe("/login");
   });
   it("другие действия (заказчика) не затрагиваются", () => {
     const client = navFor({ role: "CLIENT", executor: null }, OFF);
-    expect(visibleAction(client.action, "/v2/login")).toEqual(client.action);
-    expect(visibleAction(undefined, "/v2/login")).toBeUndefined();
+    expect(visibleAction(client.action, "/login")).toEqual(client.action);
+    expect(visibleAction(undefined, "/login")).toBeUndefined();
   });
 });
 
 describe("isTabRoot: корневой экран вкладки", () => {
   const tabs = navFor(client, OFF).tabs;
 
-  it.each(["/v2", "/v2/requests", "/v2/deals", "/v2/chats", "/v2/profile", "/v2/deals/"])("%s — корневой", (path) => {
+  it.each(["/", "/requests", "/deals", "/chats", "/profile", "/deals/"])("%s — корневой", (path) => {
     expect(isTabRoot(tabs, path)).toBe(true);
   });
 
-  it.each(["/v2/deals/7", "/v2/requests/new", "/v2/profile/data", "/v2/notifications", "/v2/catalog", "/v2x", "/deals", "/", ""])(
+  it.each(["/deals/7", "/requests/new", "/profile/data", "/notifications", "/catalog", ""])(
     "%s — нет",
     (path) => {
       expect(isTabRoot(tabs, path)).toBe(false);
@@ -309,6 +309,6 @@ describe("isTabRoot: корневой экран вкладки", () => {
 
   it("нет адреса и нет вкладок — нет", () => {
     expect(isTabRoot(tabs, null)).toBe(false);
-    expect(isTabRoot([], "/v2")).toBe(false);
+    expect(isTabRoot([], "/")).toBe(false);
   });
 });

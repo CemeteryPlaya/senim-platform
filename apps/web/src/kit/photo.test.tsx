@@ -102,7 +102,7 @@ describe("PhotoGallery (закрытая)", () => {
 
 describe("WorkCard: порядок и приоритет", () => {
   it("название раньше цены в разметке; фото сверху на экране (flex-col-reverse)", () => {
-    const out = html(<WorkCard href="/v2/x" title="Кухня" meta="М" media="slot" priceFrom={1000n} photo={{ src: "/f/1.jpg", alt: "К" }} />);
+    const out = html(<WorkCard href="/x" title="Кухня" meta="М" media="slot" priceFrom={1000n} photo={{ src: "/f/1.jpg", alt: "К" }} />);
     expect(out.indexOf("Кухня")).toBeLessThan(out.indexOf("от "));
     expect(hasClass(out, "flex-col-reverse")).toBe(true);
   });

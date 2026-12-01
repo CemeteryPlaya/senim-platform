@@ -14,7 +14,7 @@ const shell = ru.app.shell;
 
 test("гость: «Оформление» внизу «О сервисе» — «Тёмная» ставит data-theme и переживает перезагрузку, «Авто» снимает", async ({ page, context }) => {
   await context.clearCookies();
-  await open(page, "/v2/about");
+  await open(page, "/about");
   const html = page.locator("html");
   await expect(page.getByRole("heading", { level: 2, name: theme.section })).toBeVisible();
   const dark = page.getByRole("button", { name: theme.dark, exact: true });
@@ -38,7 +38,7 @@ test("вошедший на компьютере: тема переключае�
   test.skip(info.project.name !== "desktop", "меню профиля — только компьютер; на телефоне переключатель — на странице профиля");
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  await expect(page).toHaveURL(/\/v2$/);
+  await expect(page).toHaveURL(/\/$/);
   const html = page.locator("html");
 
   await page.getByRole("button", { name: shell.profileMenu }).click();
@@ -58,7 +58,7 @@ test("вошедший на компьютере: тема переключае�
 test("вошедший: колокольчик уведомлений — в шапке компьютера и в строке заголовка корневого экрана на телефоне", async ({ page }, info) => {
   await loginV2(page, freshPhone().typed);
   await passOnboarding(page);
-  await expect(page).toHaveURL(/\/v2$/);
+  await expect(page).toHaveURL(/\/$/);
   const bell = page.getByRole("link", { name: new RegExp(`^${shell.notifications}`) });
   await expect(bell).toHaveCount(1);
   await expect(bell).toBeVisible();
@@ -66,7 +66,7 @@ test("вошедший: колокольчик уведомлений — в ш�
   const inside = info.project.name === "mobile" ? page.locator("main header").filter({ has: page.getByRole("heading", { level: 1 }) }) : page.locator("[data-top-bar]");
   await expect(inside.getByRole("link", { name: new RegExp(`^${shell.notifications}`) })).toBeVisible();
   await bell.click();
-  await expect(page).toHaveURL(/\/v2\/notifications/);
+  await expect(page).toHaveURL(/\/notifications/);
   // Вложенный экран: колокольчика на телефоне нет.
   if (info.project.name === "mobile") await expect(page.getByRole("link", { name: new RegExp(`^${shell.notifications}`) })).toHaveCount(0);
 });

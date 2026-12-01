@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Главная мастера, «Заявки» и «Мои предложения» (`/v2`, `/v2/executor/requests`, `/v2/executor/offers`) на засеянных
+ * Главная мастера, «Заявки» и «Мои предложения» (`/`, `/executor/requests`, `/executor/offers`) на засеянных
  * людях: Ерлан Жумабаев (+7 700 000 02 01) — одобренный мастер со сделками и предложениями; Алмас Тлеубаев
  * (+7 700 000 02 09) — анкета на проверке; Даурен Мусин (+7 700 000 02 10) — анкету отклонили. Сценарий ничего не меняет
  * в данных (пересев не включается).
@@ -54,7 +54,7 @@ test.beforeEach(() => {
 
 test("главная одобренного мастера: приветствие, «Сейчас», сводка, одно главное действие, слов покупателя нет", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2");
+  await open(page, "/");
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("h1")).toContainText("Здравствуйте");
   await expect(page.getByRole("group", { name: m.home.stats.label })).toBeVisible();
@@ -66,7 +66,7 @@ test("главная одобренного мастера: приветстви
 
 test("«Заявки»: чип «Новые» меняет адрес и оставляет только новые; у карточки видно, что нужно и где", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2/executor/requests");
+  await open(page, "/executor/requests");
   await expect(page.locator("h1")).toHaveText(m.incoming.title);
   const fresh = page.getByRole("link", { name: new RegExp(`^${m.incoming.chips.fresh} · \\d+`) });
   if ((await fresh.count()) > 0) {
@@ -80,7 +80,7 @@ test("«Заявки»: чип «Новые» меняет адрес и ост�
 
 test("«Мои предложения»: «Назад» называет «Заявки»; чип раздела в адресе", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2/executor/offers");
+  await open(page, "/executor/offers");
   await expect(page.locator("h1")).toHaveText(m.offers.title);
   await expect(page.getByRole("link", { name: new RegExp(m.offers.back) }).first()).toBeVisible();
   const waiting = page.getByRole("link", { name: new RegExp(`^${m.offers.chips.waiting} · \\d+`) });
@@ -97,15 +97,15 @@ for (const [person, status] of [
 ] as const) {
   test(`неодобренный мастер (${status}): главная ведёт на регистрацию, заявки и предложения — статус с одним шагом на регистрацию, не ошибка`, async ({ browser }, info) => {
     const page = await pageOf(browser, info, person);
-    // «Главная» неодобренного мастера — регистрация и статус проверки: `/v2` ведёт туда же.
-    await open(page, "/v2");
-    await expect(page).toHaveURL(/\/v2\/register\/executor$/);
-    for (const url of ["/v2/executor/requests", "/v2/executor/offers"]) {
+    // «Главная» неодобренного мастера — регистрация и статус проверки: `/` ведёт туда же.
+    await open(page, "/");
+    await expect(page).toHaveURL(/\/register\/executor$/);
+    for (const url of ["/executor/requests", "/executor/offers"]) {
       await open(page, url);
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.getByRole("heading", { level: 2, name: m.gate[status].now })).toBeVisible();
       await expect(page.locator("[data-primary-action]")).toHaveCount(1);
-      await expect(page.locator("[data-primary-action]")).toHaveAttribute("href", "/v2/register/executor");
+      await expect(page.locator("[data-primary-action]")).toHaveAttribute("href", "/register/executor");
     }
     await page.context().close();
   });

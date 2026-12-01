@@ -3,7 +3,7 @@ import { errorResponse, isDownload, pdfResponse, variantOf } from "./http";
 
 /**
  * PDF по подписанной ссылке: без входа, пока ссылка действует (HMAC и срок проверяет documents).
- * Общий ответ для маршрута v1 (`/d/<token>/pdf`) и v2 (`/v2/d/<token>/pdf`). Недействительная ссылка — 404.
+ * Ответ маршрута `/d/<token>/pdf`. Недействительная ссылка — 404.
  * ?original=1 — исходный файл, ?download=1 — скачать.
  */
 export async function sharedPdfResponse(request: Request, ctx: { params: Promise<{ token: string }> }): Promise<Response> {

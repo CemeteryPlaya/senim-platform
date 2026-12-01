@@ -6,7 +6,7 @@ describe("манифест PWA", () => {
   const m = manifest();
 
   it("старт — новый интерфейс, область и id прежние (установленные приложения не ломаются)", () => {
-    expect(m.start_url).toBe("/v2");
+    expect(m.start_url).toBe("/");
     expect(m.scope).toBe("/");
     expect(m.id).toBe("/");
   });

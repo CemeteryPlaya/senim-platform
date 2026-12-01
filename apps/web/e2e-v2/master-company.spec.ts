@@ -6,7 +6,7 @@ import { ru } from "@/i18n/ru";
 import { loginV2, open } from "./support";
 
 /**
- * Компания, документы и счёт для оплаты мастера (`/v2/executor/profile`, `/kyc`, `/payout`) на засеянных
+ * Компания, документы и счёт для оплаты мастера (`/executor/profile`, `/kyc`, `/payout`) на засеянных
  * людях: Ерлан Жумабаев (+7 700 000 02 01) — одобренный мастер со сделками и предложениями; Алмас Тлеубаев
  * (+7 700 000 02 09) — анкета на проверке; Сценарий ничего не меняет
  * в данных (пересев не включается).
@@ -61,13 +61,13 @@ async function expectScreenRules(page: Page) {
 
 test("компания одобренного мастера: «как вас видят», без раздела «Ещё по компании», форма, «Назад — Профиль»", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2/executor/profile");
+  await open(page, "/executor/profile");
   await expect(page.locator("h1")).toHaveText(m.company.title);
   await expect(page.getByText(m.company.now.APPROVED.title)).toBeVisible();
   await expect(page.getByText(/Исполнитель №\d+/).first()).toBeVisible();
   // Разделы одобренного мастера — на экране «Профиль», откуда он пришёл: здесь их нет.
   await expect(page.getByRole("navigation", { name: m.company.sections.title })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${m.shared.backProfile}`, exact: true })).toHaveAttribute("href", "/v2/profile");
+  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${m.shared.backProfile}`, exact: true })).toHaveAttribute("href", "/profile");
   await expect(page.getByLabel(m.company.form.about.label)).toBeVisible();
   await expectScreenRules(page);
   await page.context().close();
@@ -75,9 +75,9 @@ test("компания одобренного мастера: «как вас в
 
 test("документы: статус проверки и «Назад — Профиль» у одобренного", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2/executor/profile/kyc");
+  await open(page, "/executor/profile/kyc");
   await expect(page.locator("h1")).toHaveText(m.kyc.title);
-  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${m.shared.backProfile}`, exact: true })).toHaveAttribute("href", "/v2/profile");
+  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${m.shared.backProfile}`, exact: true })).toHaveAttribute("href", "/profile");
   await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: new RegExp(Object.values(m.kyc.status).join("|")) }).first()).toBeVisible();
   await expectScreenRules(page);
   await page.context().close();
@@ -85,7 +85,7 @@ test("документы: статус проверки и «Назад — Пр
 
 test("счёт для оплаты: «KZ •••• …» или «Не указан», полного номера нет", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "erlan");
-  await open(page, "/v2/executor/profile/payout");
+  await open(page, "/executor/profile/payout");
   await expect(page.locator("h1")).toHaveText(m.payout.title);
   await expect(page.getByText(/KZ •••• \d{4}|Не указан/).first()).toBeVisible();
   await expectScreenRules(page);
@@ -94,12 +94,12 @@ test("счёт для оплаты: «KZ •••• …» или «Не ука
 
 test("мастер на проверке: компания открыта, публичной страницы и финансов нет, документы и счёт доступны", async ({ browser }, info) => {
   const page = await pageOf(browser, info, "almas");
-  await open(page, "/v2/executor/profile");
+  await open(page, "/executor/profile");
   await expect(page.getByText(m.company.now.PENDING.title)).toBeVisible();
-  await expect(page.locator('a[href="/v2/executor/finance"]')).toHaveCount(0);
-  await expect(page.locator('a[href="/v2/executor/profile/kyc"]').first()).toBeVisible();
+  await expect(page.locator('a[href="/executor/finance"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/executor/profile/kyc"]').first()).toBeVisible();
   await expectScreenRules(page);
-  await open(page, "/v2/executor/profile/payout");
+  await open(page, "/executor/profile/payout");
   await expect(page.locator("h1")).toHaveText(m.payout.title);
   await expectScreenRules(page);
   await page.context().close();

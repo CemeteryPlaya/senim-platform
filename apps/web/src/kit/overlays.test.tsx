@@ -217,7 +217,7 @@ describe("createConfirmRunner: запуск → ожидание → резул�
 });
 
 describe("ConfirmDialog: сбой связи при подтверждении (failureOf в onError раннера)", () => {
-  const redirect = () => Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/v2/deals;307;" });
+  const redirect = () => Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/deals;307;" });
 
   it("отклонённый промис (нет сети) — текст «Нет связи», окно открыто, повтор вызывает действие снова", async () => {
     const shown: (string | null)[] = [];

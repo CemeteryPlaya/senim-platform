@@ -14,7 +14,7 @@ import { useSeedStorage } from "../../test/factories/documents";
 import { setEnv } from "../../test/factories/identity";
 import { identityFake } from "../../test/stubs/identity";
 import { monthOf } from "@/modules/deal-core";
-import { totpNow } from "../../e2e/totp";
+import { totpNow } from "../../e2e-v2/totp";
 import { ADMIN, ADMIN_TOTP_SECRET, CLIENTS, DEALS, EXECUTORS, KYC, MEASURER, OPERATOR, OPERATOR_TOTP_SECRET, REVIEWS } from "./data";
 import { seedFile } from "./portfolio-files";
 import { reseedStand, seedStand } from "./seed";
