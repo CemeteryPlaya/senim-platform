@@ -348,6 +348,9 @@ jobs:
           sudo mkdir -p /opt/pw-browsers
           sudo chown "$(id -u):$(id -g)" /opt/pw-browsers
           npx playwright install --with-deps chromium
+      # Имя стенда проверки: *.localhost на раннере разрешает systemd-resolved; запасная строка — если его нет.
+      - name: stand.localhost в /etc/hosts
+        run: grep -q 'stand\.localhost' /etc/hosts || echo "127.0.0.1 stand.localhost" | sudo tee -a /etc/hosts
       # Строка запуска — контракт smoke.sh (план, Task 5 Interfaces): sudo заменяет PATH на secure_path.
       - name: Дымовая проверка VPS
         run: sudo -E env "PATH=$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers SMOKE_BUILD=0 deploy/vps/smoke.sh
