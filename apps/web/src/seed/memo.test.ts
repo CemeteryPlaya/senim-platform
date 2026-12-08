@@ -39,8 +39,14 @@ describe("памятка стенда для PayLink (npm run stand:memo)", () =
 
     const memo = await standMemo({ appUrl: APP_URL });
     const buyer = CLIENTS[request!.client as keyof typeof CLIENTS];
-    expect(memo).toContain(ru.stand.memo.route.respond(master.person.fullName, "Прихожая", buyer.fullName));
+    expect(memo).toContain(ru.stand.memo.route.respond(ru.app.shell.nav.requests, master.person.fullName, "Прихожая", buyer.fullName));
+    // Название раздела — подпись вкладки мастера из интерфейса, а не литерал памятки.
+    expect(memo).toContain(`раздел «${ru.app.shell.nav.requests}»`);
     expect(memo).toContain(ru.stand.memo.route.accept(buyer.fullName));
+    // Заявка маршрута одна: несколько человек идут по очереди или просят пересев.
+    expect(memo).toContain(ru.stand.memo.routeOnce);
+    expect(ru.stand.memo.routeOnce).toMatch(/по очереди/);
+    expect(ru.stand.memo.routeOnce).toContain("senim reseed");
   });
 
   it("QR и ключ TOTP оператора — по секрету из переменной, без неё — по константе сида", async () => {

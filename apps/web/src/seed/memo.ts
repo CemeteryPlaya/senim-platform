@@ -47,7 +47,7 @@ export async function standMemo({ appUrl, operatorTotpSecret = OPERATOR_TOTP_SEC
     t.operator(OPERATOR.fullName, formatPhone(OPERATOR.phone)),
     "",
     t.routeTitle,
-    t.route.respond(master.fullName, type, buyer.fullName),
+    t.route.respond(ru.app.shell.nav.requests, master.fullName, type, buyer.fullName),
     t.route.accept(buyer.fullName),
     t.route.pay,
     t.route.work,

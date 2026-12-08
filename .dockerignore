@@ -5,8 +5,14 @@ apps/web/node_modules
 apps/web/.next*
 node_modules
 deploy/compose/certs
-# Секреты стенда на VPS (если файл случайно лежит в репозитории) — не в контекст сборки и не в комплект образа tools.
+# Секреты стенда на VPS и локальные файлы переменных (если случайно лежат в репозитории) — не в контекст сборки, не в
+# образ web-stand (копирует apps/web целиком) и не в комплект образа tools (/bundle — весь deploy/vps).
+**/*.vars.local
 deploy/vps/stand.vars
+deploy/vps/*.vars
+deploy/vps/tls
+deploy/vps/certs
+deploy/vps/backups
 docs
 **/*_test.go
 # web: локальные файлы переменных окружения, кэши и отчёты инструментов; клиент Prisma генерируется в образе
