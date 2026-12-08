@@ -10,3 +10,5 @@ deploy/vps/stand.vars
 .claude/
 .codebase-memory/
 .playwright-mcp/
+.ssh/
+docs/paylink-requirements/
