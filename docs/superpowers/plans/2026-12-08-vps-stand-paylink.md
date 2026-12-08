@@ -4,197 +4,221 @@
 
 **Goal:** Владелец поднимает открытый стенд `staging` на VPS (только Docker) из образов GHCR по `https://<домен>` за Cloudflare, а оператор выгружает «Реестр субмерчантов» в формате PayLink.
 
-**Architecture:** CI публикует образы `identity`, `web`, `web-migrate`, `web-stand` (сид и памятка) и `tools` (генерация секретов, сертификатов, конфигов и комплект файлов VPS) в GHCR. На VPS: `docker run … tools install` раскладывает комплект в `/opt/senim`, `senim init <домен>` один раз генерирует секреты, `senim up` тянет образы и поднимает compose-стенд с TLS на edge (сертификат Cloudflare Origin CA). Реестр: новая цель раскрытия в identity с проверкой прав в самом identity, выгрузка xlsx — маршрут оператора в web.
+**Architecture:** CI собирает и сканирует образы `identity`, `web`, `web-migrate`, `web-stand` (сид и памятка) и `tools` (генерация секретов, сертификатов, конфигов; комплект файлов VPS; `crond`), пушит прошедшие скан с тегом `sha-<7>`, а после всех проверок (включая дымовую проверку VPS-варианта) перетегирует их в `main`. На VPS: `tools install` раскладывает комплект в `/opt/senim`, `senim init <домен>` один раз генерирует секреты, `senim up` поднимает compose-стенд: Postgres по TLS, edge с сертификатом Cloudflare Origin CA и Authenticated Origin Pulls. Реестр: новая цель раскрытия в identity с проверкой прав в identity; выгрузка xlsx — `POST` оператора с кодом 2FA в web, за флагом.
 
-**Tech Stack:** Go 1.x (connect-go, pgx, sqlc, buf), Next.js 16 / TypeScript / Prisma 7, Envoy v1.39.6, Postgres 17, NATS 2, Docker Compose, GitHub Actions + GHCR.
+**Tech Stack:** Go (connect-go, pgx, buf), Next.js 16 / TypeScript / Prisma 7, Envoy (версия как в `deploy/compose`), Postgres 17, NATS 2, Docker Compose, GitHub Actions + GHCR.
 
-**Spec:** `docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md` (раздел 5 — устройство, 5.2.1 — форматы секретов, 5.7 — реестр). ADR-017.
 
 ## Global Constraints
 
-- Стенд: `APP_ENV=staging`, `STAND_OPEN=true`, без `STAND_ACCESS_PASSWORD`; `SMS_PROVIDER=mock`, `SIGNATURE_PROVIDER=mock`, `PAYMENT_PROVIDER=mock`; identity — `IDENTITY_OTP_PROVIDER=mock`, `IDENTITY_EMAIL_PROVIDER=mock`. Проверки `APP_ENV=prod` не ослаблять ни на строку.
-- `staging` у Go-сервисов строгий (`pkg/config`, `strict()`): DSN Postgres — `sslmode=verify-full` (нужен TLS у Postgres), секреты — base64 нужной длины и попарно различные, OTLP — пусто или `https://`. Это не обходится, а выполняется.
-- Образы — только `linux/amd64`. Публикация в GHCR — только при push в `main` после зелёных `proto`, `go`, `web`, `images`, `smoke`; на pull request — нет. Теги `sha-<7>` и `main`; хранится 10 последних `sha-*` на образ.
-- На VPS наружу — только `443` (edge). Postgres, NATS, mesh не публикуются.
-- Секреты стенда — только в `/opt/senim/stand.vars` (права `600`) на VPS; в git — `deploy/vps/stand.vars.example` без значений. Dev-значения из `deploy/compose/dev.vars` и `deploy/compose/postgres/init/*.sql` на VPS не используются.
+- Стенд: `APP_ENV=staging`, `STAND_OPEN=true`, без `STAND_ACCESS_PASSWORD`; web: `SMS_PROVIDER=mock`, `SIGNATURE_PROVIDER=mock`, `PAYMENT_PROVIDER=mock`; identity: `IDENTITY_OTP_PROVIDER=mock`, `IDENTITY_EMAIL_PROVIDER=mock`. Проверки `APP_ENV=prod` и строгого `staging` (`pkg/config` `strict()`: DSN `sslmode=verify-full`, секреты base64 нужной длины и попарно различные, OTLP пусто или `https://`) не ослаблять ни на строку — выполнять.
+- Образы — только `linux/amd64`, имена `ghcr.io/cemeteryplaya/senim-platform/{identity,web,web-migrate,web-stand,tools}`.
+- На VPS наружу — только `443` edge. Postgres, NATS, mesh не публикуются.
+- Секреты — только в `<SENIM_DIR>/stand.vars` (`600`, root; не монтируется в контейнеры); в git — `deploy/vps/stand.vars.example` без значений; `.gitignore` — `deploy/vps/stand.vars`. Dev-значения (`deploy/compose/dev.vars`, `deploy/compose/postgres/init/*.sql`) на VPS не используются.
 - Хуки: никаких путей и команд с «точка + env»; файлы переменных — `*.vars`.
-- Реестр: 13 колонок шаблона `docs/paylink-requirements/Реестр_субмерчантов_PayLink.xlsx`, лист `Субмерчанты ` (точное имя — из шаблона, с пробелом в конце, если он там есть); ТОО → «ТОО», ИП и самозанятый → «ИП»; «Лицензируемая категория» — «Нет»; ОКЭД, Банк, БИК — пусто; только мастера с одобренным профилем и одобренным KYC.
-- Открытые ИИН/БИН/IBAN/телефон/e-mail — только в файле xlsx, никогда на экране и в логах; раскрытие — только оператором с пройденной 2FA, проверяет identity.
-- Тексты интерфейса — только из `ru`; компоненты — только из `@/kit`; доступность по DoD; без `any`, без `console.log` / `fmt.Println`.
+- Реестр — заголовки 13 колонок дословно (спека 5.7), лист `Субмерчанты ` (с пробелом в конце); только мастера `status = APPROVED`, `kycStatus = VERIFIED`, `blockedAt = null`.
+- Открытые ИИН/БИН/IBAN/телефон/e-mail — только в файле xlsx, никогда на экране и в логах.
+- Тексты интерфейса и памятки — только из `ru`; компоненты — только из `@/kit`; доступность по DoD; без `any`, без `console.log` / `fmt.Println` (в скриптах — `process.stdout.write`).
 - DoD: Go — `go vet ./...`, `go tool golangci-lint run ./...`, `go tool buf lint`, `go test ./...` (без `-race` локально); web — `npm --prefix apps/web run typecheck`, `lint`, `test`. Тестовые базы — только `senim_v2web_*` на 5442; не трогать `senim`, `senim_test`, `senim_e2e`; не запускать `npm run db:up`.
-- Порты: не занимать 3000, 3100, 5440, 5442 своими серверами; локальная проверка VPS-compose — на `127.0.0.1:8443`, после проверки — `down -v`.
-- Коммиты: Conventional Commits по-русски, тело «почему / что / как проверено», последняя строка `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Без пуша.
-- Агент не деплоит и не логинится в GHCR; `docker run` локальных образов для проверки — можно.
+- Порты: не занимать 3000, 3100, 5440, 5442 своими серверами; дымовая проверка VPS-compose — `127.0.0.1:8443`; после проверки — `down -v`, каталог проверки (вне репозитория) удалить.
+- Коммиты: Conventional Commits по-русски, тело «почему / что / как проверено», последняя строка `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Без пуша. При параллельной работе двух исполнителей — коммитить только свои пути (`git commit -- <пути>`), при `index.lock` — повторить через несколько секунд.
+- Агент не деплоит и не логинится в GHCR; `docker build`/`docker run` локально — можно.
 
 ## Review Focus
 
-1. Повторный `senim init` поверх существующего `/opt/senim` — отказ без единой перезаписи (иначе новые ключи ПДн делают данные нечитаемыми). Тест — Task 3.
-2. Повторный `senim up` после обновления образов — данные стенда не пересеваются (сид только при пустой базе web). Тест — Task 5 (дымовая проверка: второй `up` сохраняет созданную заявку).
-3. Запрос с подделанным `X-Forwarded-For` и `CF-Connecting-IP` — web видит адрес из `CF-Connecting-IP`, переданный edge, а не из клиентского `X-Forwarded-For`. Тест — Task 5.
-4. Мастер, у которого нет IBAN или ИИН директора, — строка в реестре есть, пустые ячейки, экран показывает «не хватает». Тест — Task 2.
-5. Больше 50 одобренных мастеров (лимит `maxRevealUsers = 50` в identity) — выгрузка раскрывает пачками и отдаёт все строки. Тест — Task 2.
+1. Сгенерированный `stand.vars` не принимается конфигами (пароль базы с `/` в DSN, ключ не 32 байта, совпадающие секреты) — стенд не стартует. Тест — Task 3 (форматы), Task 5 (дымовая проверка поднимает identity в строгом `staging`).
+2. Задачи по расписанию тихо получают 401 (у `crond` нет окружения контейнера). Тест — Task 5: с `CRON_SCHEDULE='* * * * *'` в `senim logs cron` за ≤ 70 с — `200`.
+3. Подделка IP: клиентский `X-Forwarded-For` или запрос в обход Cloudflare. Тест — Task 5: три случая из спеки 5.4.
+4. Повторный `init` / `install` / `up` портит данные: `init` перезаписывает ключи, `install` трогает `stand.vars`/`certs`, `up` пересевает. Тесты — Task 3 (`init`), Task 5 (`install`, второй `up` сохраняет заявку).
+5. Больше 50 одобренных мастеров и мастер без IBAN/e-mail — все строки в файле, пустые ячейки, «не хватает» на экране. Тест — Task 2.
 
 ---
 
-### Task 1: identity — цель раскрытия «реестр субмерчантов» с проверкой прав в identity
+### Task 1: identity — цель раскрытия `SUBMERCHANT_REGISTRY` с проверкой прав в identity
 
 **Files:**
 - Modify: `proto/senim/identity/v1/identity.proto` (`enum RevealPurpose`, `message PartyDetails`)
 - Modify: `services/identity/internal/reveal.go`, `services/identity/internal/reveal_test.go`
-- Regenerate: `gen/go/...`, `apps/web/src/gen/senim/identity/v1/identity_pb.ts` (тем же способом, что в репозитории: `go tool buf generate` и скрипт web, если он есть — проверить `package.json` и `buf.gen.yaml`)
+- Regenerate: `gen/go/...` и TS-код web тем способом, что принят в репозитории (найти в `buf.gen.yaml` / `package.json`; руками `gen/` не править)
 
 **Interfaces:**
-- Produces: `REVEAL_PURPOSE_SUBMERCHANT_REGISTRY = 4`; `PartyDetails.phone = 10`, `PartyDetails.email = 11` (заполняются только для этой цели; для остальных целей — пусто). Коды ошибок: `reveal_actor_required` (`PermissionDenied`, нет `actor_session_token`), `forbidden`-код, уже принятый в identity для чужой роли (найти существующий, не плодить новый), существующий `mfaRequired()`.
+- Produces: `REVEAL_PURPOSE_SUBMERCHANT_REGISTRY = 4`; `PartyDetails.phone = 10`, `PartyDetails.email = 11` — заполняются только для этой цели. Ошибки: новый код `reveal_actor_required` (`PermissionDenied`, нет `actor_session_token`); существующие `roleForbidden()` → `role_forbidden` (`services/identity/internal/party.go`) и `mfaRequired()`. Имя цели в журнале — `SUBMERCHANT_REGISTRY` (верхний регистр, как `CONTRACT`, `PAYOUT` в `revealPurposeName`). `revealedFields` включает `phone`, `email`. Телефон — `users.phone`; e-mail — `persons.email` только при `email_verified_at IS NOT NULL`.
 
-- [ ] **Step 1: Тесты в `reveal_test.go` (реальная БД, как остальные тесты пакета)**
-  - `TestRevealRegistryOperatorWithMfa`: оператор с пройденной 2FA раскрывает мастера (ТОО) → `bin_iin`, `signer_iin`, `payout_iban`, `phone` (номер пользователя из `users.phone`), `email` (`persons.email`, если подтверждён) непустые; в журнале `pii.revealed` с `purpose = "submerchant_registry"` и полями `phone`, `email` в `Fields`.
-  - `TestRevealRegistryRequiresActor`: без токена → `PermissionDenied`, код `reveal_actor_required`, записи в журнале нет.
-  - `TestRevealRegistryOperatorWithoutMfa`: оператор без 2FA → код `mfaRequired()`.
-  - `TestRevealRegistryRejectsNonStaff`: мастер и покупатель → `PermissionDenied`; журнала нет.
+- [ ] **Step 1: Тесты в `reveal_test.go`** (реальная БД; хелперы пакета — `h.operator()`, `h.admin()`, `h.markMfa`, `h.client()`, фабрики сторон из `party_test.go`):
+  - `TestRevealRegistryOperatorWithMfa`: оператор с 2FA, мастер-ТОО с подтверждённым e-mail → `bin_iin`, `signer_iin`, `payout_iban`, `phone`, `email` непустые; `pii.revealed` с целью `SUBMERCHANT_REGISTRY`, в полях есть `phone` и `email`.
+  - `TestRevealRegistryUnverifiedEmailEmpty`: e-mail не подтверждён → `email` пуст.
+  - `TestRevealRegistryRequiresActor`: без токена → `PermissionDenied`, `reveal_actor_required`; журнала нет.
+  - `TestRevealRegistryOperatorWithoutMfa`: → `mfa_required`; журнала нет.
+  - `TestRevealRegistryRejectsNonStaff`: мастер и покупатель → `role_forbidden`; журнала нет.
   - `TestRevealRegistryAdmin`: админ с 2FA → разрешено.
-  - `TestRevealContractHasNoContacts`: цель `CONTRACT` → `phone` и `email` пусты (контакты не утекают в другие цели).
+  - `TestRevealContractHasNoContacts`: цель `CONTRACT` → `phone`, `email` пусты.
 - [ ] **Step 2:** `go test ./services/identity/...` — новые тесты падают.
-- [ ] **Step 3:** proto + генерация; в `RevealPartyDetails`: для `SUBMERCHANT_REGISTRY` токен обязателен, активная роль — `OPERATOR` или `ADMIN`, 2FA пройдена; контакты добавляются в `PartyDetails` только для этой цели; `revealedFields` включает их имена. Имя цели для журнала — `submerchant_registry` в `revealPurposeName`.
-- [ ] **Step 4:** `go test ./services/identity/...`, `go tool buf lint`, `go tool golangci-lint run ./...`, `go vet ./...` — зелёные; `buf breaking` против `main` — без нарушений (добавление значения enum и полей).
-- [ ] **Step 5:** Коммит `feat(identity): цель раскрытия для реестра субмерчантов — только оператор с 2FA`.
+- [ ] **Step 3:** proto, генерация, реализация в `RevealPartyDetails` (проверки цели — до чтения данных; порядок: токен → роль → 2FA).
+- [ ] **Step 4:** `go test ./services/identity/...`, `go tool buf lint`, `go tool buf breaking --against '.git#branch=main'`, `go vet ./services/identity/...`, `go tool golangci-lint run ./services/identity/... ./gen/...` — зелёные; web `npm --prefix apps/web run typecheck` — сгенерированный TS компилируется.
+- [ ] **Step 5:** Коммит `feat(identity): цель раскрытия для реестра субмерчантов — только оператор или админ с 2FA`.
 
 ### Task 2: web — реестр субмерчантов у оператора
 
 **Files:**
-- Create: `apps/web/src/modules/operator/submerchants.ts` (+ `submerchants.test.ts`, `submerchants.int.test.ts`) — или в модуле, где лежит `buildCsv`, по его образцу; экспорт — через `index.ts` модуля.
-- Modify: `apps/web/src/modules/identity/reveal.ts` — `revealForRegistry`.
-- Create: `apps/web/src/app/(app)/operator/submerchants/page.tsx`, `apps/web/src/app/(app)/operator/submerchants/xlsx/route.ts`
-- Modify: главная оператора (`apps/web/src/app/(app)/operator/page.tsx` или навигация оператора) — пункт «Реестр субмерчантов».
+- Create: `apps/web/src/modules/operator/submerchants.ts`, `submerchants.test.ts`, `submerchants.int.test.ts`; экспорт — через `apps/web/src/modules/operator/index.ts`.
+- Modify: `apps/web/src/modules/identity/reveal.ts` (+ экспорт из `index.ts` модуля), `apps/web/test/stubs/identity.ts`, `apps/web/test/stubs/identity.test.ts`.
+- Modify: `apps/web/src/modules/operator/access.int.test.ts` (обе новые функции — в `ACTIONS`).
+- Modify: `apps/web/src/platform/features.ts`, `apps/web/src/platform/env.ts` (+ тесты) — флаг `submerchantRegistry` ↔ `FEATURE_SUBMERCHANT_REGISTRY`, по умолчанию `false`.
+- Create: `apps/web/src/app/(app)/operator/submerchants/page.tsx`, `apps/web/src/app/(app)/operator/submerchants/xlsx/route.ts`.
+- Modify: `apps/web/src/app/(app)/_shell/nav.ts`, `_shell/nav.test.ts` — пункт `OP.submerchants` в группе `dealsReports` (показывается только при включённом флаге).
 - Create/Modify: тексты в `ru` (зона оператора).
-- Dependency: `write-excel-file` (MIT; серверный вход `write-excel-file/node`). Перед использованием — API через Context7; `npm audit` без critical.
+- Add: `docs/paylink-requirements/Реестр_субмерчантов_PayLink.xlsx` в git (только этот файл каталога).
+- Dependencies: `write-excel-file` (MIT, серверный вход `write-excel-file/node`); devDependency `fflate` (MIT) — чтение zip в тесте. API — через Context7; `npm audit` без critical.
 
 **Interfaces:**
-- Consumes: Task 1 — `RevealPurpose.SUBMERCHANT_REGISTRY`, `PartyDetails.phone`, `.email`.
+- Consumes: Task 1 — `RevealPurpose.SUBMERCHANT_REGISTRY`, `PartyDetails.phone`, `.email`, коды `reveal_actor_required`, `role_forbidden`, `mfa_required`.
 - Produces:
-  - `revealForRegistry(actor: CurrentUser, userIds: string[]): Promise<PartyDetails[]>` в `modules/identity/reveal.ts` — пачками по 50, `referenceId = "submerchants:" + <ISO-время выгрузки>`; `PartyDetails` расширяется полями `phone: string | null`, `email: string | null`.
-  - `type SubmerchantRow = { legalName: string; legalForm: "ТОО" | "ИП"; binIin: string | null; directorName: string | null; directorIin: string | null; phone: string | null; email: string | null; iban: string | null }` и `SUBMERCHANT_COLUMNS` (13 заголовков ровно как в шаблоне).
-  - `listSubmerchants(): Promise<{ executorId: string; legalName: string; legalForm: "ТОО" | "ИП"; binIinLast4: string; ibanLast4: string | null; missing: ("iban" | "directorIin" | "email")[] }[]>` — для экрана, без открытых значений.
-  - `buildSubmerchantsXlsx(actor: CurrentUser): Promise<{ file: Buffer; rows: number }>` — раскрывает и строит файл; аудит web `operator.submerchants.exported` с `{ rows }` (через `recordAudit` модуля аудита).
+  - `revealForRegistry(actor: CurrentUser, userIds: string[], exportId: string): Promise<RevealedParty[]>` — пачками по 50, `referenceId = "registry:" + exportId`; тип раскрытой стороны получает `phone: string | null`, `email: string | null`.
+  - `SUBMERCHANT_COLUMNS` — 13 заголовков дословно из спеки 5.7 (заголовок 4 — `"БИН ТОО" + " ".repeat(12) + "ИИН ИП"`); `SUBMERCHANT_SHEET = "Субмерчанты "`.
+  - `type SubmerchantRow = { legalName: string; legalForm: "ТОО" | "ИП"; binIin: string | null; directorName: string | null; directorIin: string | null; phone: string | null; email: string | null; iban: string | null }`.
+  - `listSubmerchants(actor: CurrentUser): Promise<{ executorId: string; legalName: string; legalForm: "ТОО" | "ИП"; binIinLast4: string | null; ibanLast4: string | null; missing: ("iban" | "directorIin" | "email")[] }[]>` — первой строкой `assertOperator(actor)`; без открытых значений (последние 4 — из уже имеющихся в web данных, без раскрытия; если их нет — `null`).
+  - `buildSubmerchantsXlsx(actor: CurrentUser): Promise<{ file: Buffer; rows: number; exportId: string }>` — первой строкой `assertOperator(actor)` и проверка флага; `exportId = crypto.randomUUID()`; раскрывает, строит файл; `recordAudit` `operator.submerchants.exported` с `{ rows, exportId }`.
+  - Маршрут `POST /operator/submerchants/xlsx`, форма `code` (zod: 6 цифр). Порядок: `requireUser("OPERATOR")` → флаг (выключен — 404) → zod → `verifySecondFactor(user, code)` → `requireRecentMfa(user)` → `buildSubmerchantsXlsx`. Успех: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="senim-submerchants-<YYYY-MM-DD по Asia/Almaty>.xlsx"`, `Cache-Control: no-store`. Ошибка кода/2FA — `303` на `/operator/submerchants?error=<код>`, экран показывает текст из `ru`; прочие ошибки — `errorResponse` как в `operator/report/csv/route.ts`.
 
 - [ ] **Step 1: Модульные тесты (`submerchants.test.ts`)**
-  - `toRow`: ТОО → `legalForm "ТОО"`, `binIin` — БИН, `directorIin` — `signerIin`; ИП → «ИП», `directorIin` — `binIin` (ИИН владельца); самозанятый (`SELF_EMPLOYED` или как называется в `LegalForm`) → «ИП», `directorIin` — `binIin`.
-  - Строка xlsx: 13 значений по порядку колонок; «Лицензируемая категория» = «Нет»; ОКЭД, Банк, БИК — пустые; № — с 1.
-  - Нет IBAN → ячейка пустая, `missing` содержит `"iban"`.
-- [ ] **Step 2: Интеграционный тест (`submerchants.int.test.ts`, `senim_v2web_test`, identity — тем же способом, что остальные `*.int.test.ts` модуля)**
-  - Только одобренные мастера (профиль `APPROVED` и KYC одобрен) попадают в выгрузку; `PENDING`/`REJECTED` — нет.
-  - 51 одобренный мастер → 51 строка (раскрытие пачками, Review Focus 5).
-  - Мастер и покупатель → `FORBIDDEN`; оператор без 2FA → ошибка 2FA.
-  - После выгрузки — событие аудита `operator.submerchants.exported` с числом строк.
-- [ ] **Step 3:** тесты падают; реализация. Маршрут `GET /operator/submerchants/xlsx` — по образцу `operator/report/csv/route.ts`: `requireUser("OPERATOR")` первой строкой; ответ `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="senim-submerchants-<YYYY-MM-DD по Asia/Almaty>.xlsx"`, `Cache-Control: no-store`. Экран: заголовок, пояснение, что ОКЭД, банк и БИК дописываются перед отправкой в PayLink; список (наименование, форма, `…1234` ИИН/БИН, `…5678` IBAN, «не хватает: …»); одно главное действие — «Скачать реестр (xlsx)»; пустой список — обучающий пустой экран; «Назад» — на главную оператора.
-- [ ] **Step 4:** проверка файла: тест читает построенный xlsx (распаковка zip, `xl/worksheets/sheet1.xml` / `xl/workbook.xml`) и сверяет имя листа и заголовки с шаблоном PayLink (заголовки шаблона — константы теста, выписанные из файла один раз).
-- [ ] **Step 5:** `npm --prefix apps/web run typecheck`, `lint`, точечные тесты зелёные. Коммит `feat(web): реестр субмерчантов PayLink у оператора`.
+  - `toRow`: ТОО → «ТОО», `binIin` — БИН, `directorIin` — `signerIin`; ИП → «ИП», `directorIin` = `binIin`; самозанятый (значение `LegalForm` из proto) → «ИП», `directorIin` = `binIin`.
+  - Строка xlsx: 13 значений по порядку колонок; № с 1; «Лицензируемая категория (если есть)» = «Нет»; ОКЭД, Банк, БИК — пустые; телефон `+77011234567` → `+7 701 123 45 67`, нестандартный — как есть.
+  - Нет IBAN / e-mail → ячейки пустые, `missing` содержит `"iban"` / `"email"`.
+  - Файл: распаковать `fflate`, `xl/workbook.xml` — имя листа ровно `Субмерчанты `; строка 1 — ровно `SUBMERCHANT_COLUMNS`; наименование `=HYPERLINK("x")` записано строковой ячейкой без элемента `<f>`.
+  - `SUBMERCHANT_COLUMNS` совпадают с заголовками закоммиченного шаблона (чтение `docs/paylink-requirements/Реестр_субмерчантов_PayLink.xlsx` тем же `fflate`).
+- [ ] **Step 2: Подделка identity** (`test/stubs/identity.ts` + тест по образцу блока «второй фактор (как mfa.go)»): повторяет Go из Task 1 — без токена `reveal_actor_required`, чужая роль `role_forbidden`, без 2FA `mfa_required`, `phone`/`email` только для этой цели, имена полей в аудите, предел 50.
+- [ ] **Step 3: Интеграционный тест (`submerchants.int.test.ts`, `senim_v2web_test`)**
+  - В выгрузку попадают только `APPROVED` + `VERIFIED` + не заблокированные; `PENDING`, `REJECTED`, KYC не `VERIFIED`, заблокированный — нет.
+  - 51 одобренный мастер → 51 строка (Review Focus 5).
+  - Мастер и покупатель → `FORBIDDEN`; оператор без 2FA → ошибка 2FA; флаг выключен → отказ.
+  - После выгрузки — аудит `operator.submerchants.exported` с `rows` и `exportId`.
+- [ ] **Step 4:** реализация. Экран: заголовок, пояснение (ОКЭД, банк, БИК дописываются перед отправкой; телефон и e-mail — учётной записи мастера); список (наименование, форма, `…1234` ИИН/БИН, `…5678` IBAN, «не хватает: …»); форма с полем кода 2FA и одним главным действием «Скачать реестр (xlsx)»; пустой список — обучающий пустой экран; «Назад» — на главную оператора; флаг выключен — 404.
+- [ ] **Step 5:** e2e в `apps/web/e2e-v2/` по образцу существующих сценариев оператора: оператор с 2FA (флаг включён в конфиге e2e) открывает экран, вводит код, получает файл с `content-type` xlsx.
+- [ ] **Step 6:** `typecheck`, `lint`, точечные тесты зелёные. Коммит `feat(web): реестр субмерчантов PayLink у оператора`.
 
-### Task 3: `tools/standinit` — секреты, Postgres-скрипты и сертификат Postgres для стенда
+### Task 3: `tools/standinit` — секреты стенда и сертификат Postgres
 
 **Files:**
 - Create: `tools/standinit/main.go`, `tools/standinit/main_test.go`
-- Create: `deploy/vps/stand.vars.example` (ключи без значений, с комментариями)
-- Modify (если нужно): `tools/services/services_test.go` — сверка, что `stand.vars.example` содержит переменные всех сервисов из `tools/services`.
+- Modify: `tools/devcerts/main.go` (+ тест) — флаги `-ca-name` (по умолчанию `senim-dev-ca`) и `-days` (по умолчанию 365); dev-поведение без флагов не меняется.
+- Create: `deploy/vps/stand.vars.example` (ключи без значений, с комментариями формата)
+- Modify: `.gitignore` — `deploy/vps/stand.vars`
+- Modify: `tools/services/services_test.go` — `stand.vars.example` содержит все ключи `deploy/compose/dev.vars`, кроме `MINIO_*`; `TestDockerfilesUseToolchain` охватывает и `deploy/vps/tools.Dockerfile` (если файла ещё нет — тест его пропускает до Task 4).
 
 **Interfaces:**
-- Produces: бинарник `standinit -domain <домен> -out <каталог>`; пишет в `<каталог>`: `stand.vars` (`0600`), `postgres/init/00-roles.sql` (вызовом логики `dbinit` — бинарник `dbinit -vars <stand.vars> -out …`, standinit его не дублирует), `postgres/init/01-web.sql` (роль `web` с паролем `WEB_DB_PASSWORD`), `certs/postgres.pem`, `certs/postgres-key.pem` (SAN `postgres`, от CA стенда из `certs/ca.pem` + `ca-key.pem`, выпущенных `devcerts -out <каталог>/certs`). Порядок вызовов — в `init.sh` образа (Task 4).
-- Ключи `stand.vars`: все ключи `deploy/compose/dev.vars` (пароли баз и NATS всех `services.Go`, `POSTGRES_PASSWORD`, `WEB_DB_PASSWORD`, `WEB_PII_ENCRYPTION_KEY`, `WEB_PII_HASH_KEY`, `WEB_FILE_URL_SECRET`, `WEB_CRON_SECRET`, `IDENTITY_OTP_HMAC_KEY`, `IDENTITY_TOKEN_SIGNING_KEY`, `IDENTITY_TOKEN_KID`, `IDENTITY_PII_KEKS`, `IDENTITY_PII_KEK_CURRENT`, `IDENTITY_PII_INDEX_KEY`, лимиты identity — значения как в dev.vars, это не секреты), кроме `MINIO_*` и `OTEL_EXPORTER_OTLP_ENDPOINT` (пусто); плюс `SENIM_DOMAIN`, `SENIM_TAG=main`, `SENIM_IMAGE_PREFIX=ghcr.io/cemeteryplaya/senim-platform`, `STAND_OPERATOR_TOTP_SECRET`, `STAND_ADMIN_TOTP_SECRET` (base32 без «=», 20 случайных байт).
+- Produces: `standinit vars -domain <домен> -out <каталог>` — пишет `stand.vars` (`0600`) и `postgres/init/01-web.sql`; отказ, если `stand.vars` уже есть. `standinit postgres-cert -certs <каталог certs>` — выпускает `postgres.pem`, `postgres-key.pem` (SAN `postgres`) от `ca.pem` + `ca-key.pem` из этого каталога (их выпускает `devcerts`). Порядок вызовов — в `init.sh` (Task 4).
+- Форматы `stand.vars` — спека 5.2.1, дословно: пароли баз — hex 32 байт; `*_NATS_PASSWORD` — std-base64 32 байт; `WEB_PII_ENCRYPTION_KEY`, `WEB_PII_HASH_KEY`, `IDENTITY_TOKEN_SIGNING_KEY`, `IDENTITY_OTP_HMAC_KEY`, `IDENTITY_PII_INDEX_KEY` — std-base64 ровно 32 байт; `IDENTITY_PII_KEKS=k1:<base64 32>`, `IDENTITY_PII_KEK_CURRENT=k1`; `WEB_FILE_URL_SECRET`, `WEB_CRON_SECRET` — hex 32 байт; лимиты `IDENTITY_OTP_*`/`IDENTITY_EMAIL_*` — значения из `deploy/compose/dev.vars`; `OTEL_EXPORTER_OTLP_ENDPOINT=` пусто; `SENIM_DOMAIN`, `SENIM_TAG=main`, `SENIM_IMAGE_PREFIX=ghcr.io/cemeteryplaya/senim-platform`, `CRON_SCHEDULE=*/10 * * * *`, `STAND_OPERATOR_TOTP_SECRET`, `STAND_ADMIN_TOTP_SECRET` (base32 без `=`, 20 байт). Длины сверить с `services/identity/internal/config.go`, `pkg/natsx`, `apps/web/src/platform/env.ts`.
 
 - [ ] **Step 1: Тесты**
-  - `TestGenerateSecretsDistinctAndLongEnough`: каждый base64-секрет декодируется и не короче требований identity/web (32 байта; длины сверить с `services/identity/internal/config.go` и `apps/web/src/platform/env.ts`); все секреты попарно различны; два запуска дают разные значения.
-  - `TestRefusesExistingDir`: `stand.vars` уже есть → ошибка, файл не изменён (байт в байт), новые файлы не созданы (Review Focus 1).
-  - `TestWebInitPasswordMatches`: `01-web.sql` содержит `CREATE ROLE web LOGIN PASSWORD '<WEB_DB_PASSWORD>' ` (как проверяет `tools/dbinit/main_test.go` для dev).
-  - `TestPostgresCertSAN`: сертификат проверяется цепочкой `ca.pem` для имени `postgres`.
-  - `TestDomainValidated`: пустой домен, домен со схемой или путём → ошибка.
-- [ ] **Step 2:** тесты падают; реализация (случайность — `crypto/rand`; выпуск сертификата — `pkg/tlsx`, как `devcerts`).
-- [ ] **Step 3:** `go test ./tools/...`, линтеры — зелёные. Коммит `feat(tools): standinit — секреты и TLS Postgres для стенда на VPS`.
+  - `TestVarsFormats`: каждый ключ — по таблице формата; пароли баз подставлены в `postgres://u:<p>@h:5432/d` проходят `url.Parse` и равны `url.PathEscape`-версии; ключи 32 байт декодируются ровно в 32; все секреты попарно различны; два запуска дают разные значения; ключи совпадают с `dev.vars` (кроме `MINIO_*`) плюс добавленные.
+  - `TestRefusesExistingVars`: `stand.vars` есть → ошибка, файл не изменён байт в байт, новых файлов нет (Review Focus 4).
+  - `TestWebInitPasswordMatches`: `01-web.sql` содержит роль `web` с паролем `WEB_DB_PASSWORD` (как `tools/dbinit/main_test.go` для dev).
+  - `TestPostgresCertSAN`: сертификат проверяется цепочкой `ca.pem` для имени `postgres`, CA — `senim-stand-ca` при `devcerts -ca-name senim-stand-ca`.
+  - `TestDomainValidated`: пустой домен, со схемой, путём или портом → ошибка.
+  - `devcerts`: `-ca-name`, `-days` применяются; без флагов — как раньше.
+- [ ] **Step 2:** тесты падают; реализация (`crypto/rand`; сертификаты — `pkg/tlsx`, как `devcerts`).
+- [ ] **Step 3:** `go test ./tools/...`, `go vet ./tools/...`, `go tool golangci-lint run ./tools/...` — зелёные. Коммит `feat(tools): standinit — секреты и TLS Postgres для стенда на VPS`.
 
 ### Task 4: образы `tools` и `web-stand`, памятка PayLink
 
 **Files:**
-- Create: `deploy/vps/tools.Dockerfile` (сборка Go-бинарников `devcerts`, `natsconf`, `dbinit`, `standinit`; финальный образ `alpine` — в нём есть `sh`, `crond`, `wget`; комплект файлов VPS в `/bundle`)
-- Create: `deploy/vps/init.sh` (внутри образа: `standinit` → `devcerts` → `dbinit` → `natsconf`, все в `/out`), `deploy/vps/install.sh` (внутри образа: копирует `/bundle` в `/out`, не трогая `stand.vars`, `certs/`, `tls/`, `backups/`)
-- Modify: `apps/web/Dockerfile` — цель `stand`: `FROM deps`, `COPY apps/web/ ./`, `USER node`, `CMD` — сид `--if-empty`; том хранилища — `/app/storage`.
-- Create: `apps/web/scripts/stand-memo.ts` (+ тест), npm-скрипт `stand:memo`.
-- Modify: `apps/web/src/seed/data.ts` и `apps/web/src/platform/env.ts` — необязательные `STAND_OPERATOR_TOTP_SECRET`, `STAND_ADMIN_TOTP_SECRET` (base32, проверка zod; при `APP_ENV=prod` запрещены, как сид); сид и e2e без них работают на прежних константах.
-- Create: `docs/deploy/paylink-memo.md` — текст памятки (шаблон, который печатает `stand-memo`).
+- Create: `deploy/vps/tools.Dockerfile` — сборка `devcerts`, `natsconf`, `dbinit`, `standinit` (Go из `toolchain` `go.mod`, как `services/*/Dockerfile`); финальный образ `alpine` с `wget` и `ssl_client`; `/bundle` = `deploy/vps/{compose.yaml,senim,envoy/}`, `deploy/compose/envoy/{mesh.yaml,healthcheck.sh}`, скрипты; `ENTRYPOINT` — `deploy/vps/tools-entrypoint.sh`.
+- Create: `deploy/vps/tools-entrypoint.sh` — команды `install` (копирует `/bundle` в `/out`, не трогая `stand.vars`, `certs/`, `tls/`, `backups/`, `postgres/`, `nats/`), `init <домен>` (`set -e`: `standinit vars` → `devcerts -out /out/certs -ca-name senim-stand-ca -days 1825` → `standinit postgres-cert` → `dbinit -vars /out/stand.vars -out /out/postgres/init/00-roles.sql` → `natsconf -vars /out/stand.vars -out /out/nats/nats.conf`), `cron` (пишет `/etc/crontabs/root` `600` с подставленными `CRON_SCHEDULE` и `CRON_SECRET`, вывод задания — в `/proc/1/fd/1`, затем `crond -f`).
+- Modify: `apps/web/Dockerfile` — цель `stand`: `FROM deps`, `COPY apps/web/ ./`, `RUN mkdir -p storage && chown node:node storage`, `USER node`, `CMD` — `npx prisma db seed -- --if-empty`.
+- Create: `apps/web/src/seed/memo.ts`, `memo.test.ts`; `apps/web/scripts/stand-memo.ts` (тонкая обёртка, `process.stdout.write`), npm-скрипт `stand:memo`; тексты памятки — `ru` (зона `stand`).
+- Modify: `apps/web/src/modules/identity/mfa.ts` — экспорт существующей `otpauthUrl` (через `index.ts`), без второй реализации.
+- Modify: `apps/web/src/seed/data.ts`, `apps/web/src/platform/env.ts` (+ `env.test.ts`) — необязательные `STAND_OPERATOR_TOTP_SECRET`, `STAND_ADMIN_TOTP_SECRET` (base32, zod; при `APP_ENV=prod` — ошибка с именем переменной). Без переменных — прежние `OPERATOR_TOTP_SECRET`, `ADMIN_TOTP_SECRET` (e2e `totp.ts` и `seed.int.test.ts` не меняются).
+- Create: `docs/deploy/paylink-memo.md` — пример вывода памятки для владельца (не шаблон).
 
 **Interfaces:**
-- Consumes: Task 3 — `standinit`.
-- Produces: образ `tools` с командами `install`, `init <домен>`, `cron` (`crond -f`); цель `stand` образа web: `CMD` сида, `npm run stand:memo` печатает памятку. `stand-memo` берёт из сида: адрес (`APP_URL`), по одному покупателю и мастеру с телефонами (из `apps/web/src/seed/data.ts`), оператора (телефон и QR TOTP — `qrcode` в терминал, `otpauth://totp/<бренд>:<телефон>?secret=…&issuer=<бренд>`), строку «код входа показывается на экране».
+- Consumes: Task 3 — `standinit vars|postgres-cert`, `devcerts -ca-name -days`.
+- Produces: образ `tools` — команды `install`, `init <домен>`, `cron`; цель `stand` образа web — `CMD` сида; `npm run stand:memo` печатает памятку: `APP_URL`, телефоны покупателя, мастера и оператора из сида, маршрут сделки (какой засеянный мастер откликается на заявку какого покупателя), «код входа — на экране», QR TOTP оператора в терминале (`qrcode`) по `otpauthUrl` с секретом из `STAND_OPERATOR_TOTP_SECRET` или константы.
 
 - [ ] **Step 1: Тесты**
-  - `stand-memo.test.ts`: в памятке есть `APP_URL`, телефоны покупателя, мастера и оператора из данных сида, ссылка `otpauth://totp/` с секретом из `STAND_OPERATOR_TOTP_SECRET` (или константы); нет слов «комиссия» и «эскроу»; название продукта — из `brand.ts`.
-  - `env.test.ts`: `STAND_OPERATOR_TOTP_SECRET` не base32 → ошибка с именем переменной; при `APP_ENV=prod` → ошибка.
-  - сид-тест (существующий набор): с переменной оператор засевается с этим секретом (если в наборе есть проверка секрета — расширить её).
-- [ ] **Step 2:** реализация; локально: `docker build -f deploy/vps/tools.Dockerfile -t senim/tools:local .`, `docker run --rm -v <scratch>:/out senim/tools:local init stand.example.kz` → в `<scratch>` есть `stand.vars`, `certs/`, `nats/nats.conf`, `postgres/init/00-roles.sql`, `01-web.sql`; повторный `init` — отказ. `docker build -f apps/web/Dockerfile --target stand .` — собирается. Каталоги scratch удалить после проверки.
-- [ ] **Step 3:** web typecheck, lint, точечные тесты, `go test ./tools/...`. Коммит `feat(deploy): образы tools и web-stand, памятка для PayLink`.
+  - `memo.test.ts`: в памятке есть `APP_URL`, телефоны трёх ролей из сида, `otpauth://totp/` с секретом из переменной (и с константой без неё); нет «комиссия» и «эскроу»; название — из `brand.ts`.
+  - `env.test.ts`: не base32 → ошибка с именем переменной; при `APP_ENV=prod` → ошибка.
+  - сид-тест: с переменной оператор засевается с этим секретом.
+- [ ] **Step 2:** реализация.
+- [ ] **Step 3: Проверка образов** (каталоги проверки — в scratch вне репозитория, удалить после):
+  - `docker build -f deploy/vps/tools.Dockerfile -t senim/tools:local .`; `docker run --rm -v <scratch>:/out senim/tools:local init stand.example.kz` → `stand.vars`, `certs/` (с `postgres.pem`), `nats/nats.conf`, `postgres/init/00-roles.sql`, `01-web.sql`; повторный `init` — отказ; `install` второй раз не меняет `stand.vars` (сравнить хэш).
+  - `docker build -f apps/web/Dockerfile --target stand -t senim/web-stand:local .`, `--target migrate -t senim/web-migrate:local`.
+  - `docker run --rm anchore/grype senim/<имя>:local --fail-on critical` для `tools`, `web-stand`, `web-migrate`. Critical — остановиться и доложить (порог не ослаблять).
+- [ ] **Step 4:** web `typecheck`, `lint`, точечные тесты, `go test ./tools/...`. Коммит `feat(deploy): образы tools и web-stand, памятка для PayLink`.
 
-### Task 5: compose VPS, edge с TLS за Cloudflare, команда `senim`, дымовая проверка
+### Task 5: compose VPS, edge за Cloudflare, команда `senim`, дымовая проверка
 
 **Files:**
-- Create: `deploy/vps/compose.yaml`, `deploy/vps/envoy/edge.yaml`, `deploy/vps/senim` (POSIX sh, исполняемый), `deploy/vps/smoke.sh`
-- Reuse без копии в git: `deploy/compose/envoy/mesh.yaml`, `deploy/compose/envoy/healthcheck.sh` — попадают в `/bundle` образа `tools` при сборке (`COPY`), чтобы mesh стенда и dev не расходились.
+- Create: `deploy/vps/compose.yaml`, `deploy/vps/envoy/edge.yaml`, `deploy/vps/senim` (POSIX sh, исполняемый), `deploy/vps/backup-entrypoint.sh`, `deploy/vps/postgres-entrypoint.sh`, `deploy/vps/smoke.sh`.
 
 **Interfaces:**
-- Consumes: Task 4 — образы `tools`, `web-stand`; файлы `/opt/senim` после `init`.
-- Produces: команды `senim install|init <домен>|up|reseed|memo|backup|restore <файл>|logs [сервис]|down`; переменные compose из `/opt/senim/stand.vars` (`--env-file`); образы `${SENIM_IMAGE_PREFIX}/<имя>:${SENIM_TAG}`.
+- Consumes: Task 4 — образы и команды `tools`, цель `stand`; файлы `<SENIM_DIR>` после `init`.
+- Produces: `senim install|init <домен>|up|reseed|memo|backup|restore <набор>|logs [сервис]|down`; переменные — `SENIM_DIR` (умолч. `/opt/senim`), `SENIM_PULL` (умолч. `1`), `SENIM_HTTPS_BIND` (умолч. `0.0.0.0:443`), `SENIM_CONFIRM`; compose читает `<SENIM_DIR>/stand.vars` через `--env-file`; образы `${SENIM_IMAGE_PREFIX}/<имя>:${SENIM_TAG}`.
 
-Устройство (решения, которые не выводятся из спеки):
-- Postgres: `ssl=on`, сертификат и ключ из `certs/postgres*.pem` (ключ — владелец uid 999 и `0600`; `init.sh` выставляет это при генерации), init-скрипты — `/opt/senim/postgres/init`. identity: DSN `…?sslmode=verify-full&sslrootcert=/certs/ca.pem`. web: `sslmode=disable` (внутренняя сеть, web TLS базы не требует).
-- identity — одна реплика (`replicas: 1`; mesh healthcheck — `identity 1`), остальные переменные — как в `deploy/compose/compose.yaml`, но `APP_ENV: staging`.
-- web: `APP_ENV=staging`, `STAND_OPEN=true`, `APP_URL=https://${SENIM_DOMAIN}`, `TRUST_PROXY=true`, моки из Global Constraints, `STORAGE_PROVIDER=local` с томом `storage` на `/app/storage`, `MESH_*` как в dev.
-- `stand` (сид) — сервис с `profiles: [seed]`, `restart: "no"`, тот же том `storage`, `MESH_*` и сертификат web; `senim up` запускает его после здоровых `web` и `mesh`.
-- edge: слушает `0.0.0.0:443` (на хосте `443:443`), TLS — `/opt/senim/tls/origin.pem`, `origin-key.pem`; HSTS от web **не** снимается; `x-forwarded-for` перед web перезаписывается значением `CF-Connecting-IP` (Envoy: `request_headers_to_add` с `OVERWRITE_IF_EXISTS_OR_ADD`, `use_remote_address: false` — сверить с документацией Envoy через Context7); без `CF-Connecting-IP` — адрес соединения.
-- `cron`: образ `tools`, `crond -f`, задание `0 2 * * *` — `wget` на `http://web:3000/api/cron/run` с `Authorization: Bearer ${WEB_CRON_SECRET}`, ответ — в лог.
-- `backup`: образ `postgres:17`, задание `0 3 * * *` — `pg_dump -Fc` баз `web` и `identity` и `tar` тома `storage` в `/opt/senim/backups/<дата>/`, хранить 7 последних; `senim backup` — то же сразу; `senim restore <каталог>` — останавливает web и identity, `pg_restore --clean`, возвращает файлы, поднимает.
-- Лимиты памяти (`mem_limit`) так, чтобы сумма ≤ 3 ГБ: Postgres 768m, NATS 128m, identity 128m, mesh 128m, web 1g, edge 128m, cron 32m, backup 256m.
-- `senim up`: `docker compose pull` → `up -d --wait` основных сервисов → сид с флагом `--if-empty` (`prisma db seed -- --if-empty`: непустую базу не трогает) → проверка `https://127.0.0.1/api/v2/healthz` (`--resolve`/`-k` не нужен: проверка изнутри сети — `wget` из контейнера `cron` на `http://web:3000/api/v2/healthz`) → печать `https://${SENIM_DOMAIN}`.
+Устройство (спека 5.2–5.6; здесь — то, что не выводится из неё):
+- Postgres: `postgres-entrypoint.sh` копирует `certs/postgres*.pem` во внутренний путь, `chown postgres`, `chmod 600`, затем штатный entrypoint с `-c ssl=on -c ssl_cert_file=… -c ssl_key_file=…`; init-скрипты — `<SENIM_DIR>/postgres/init`.
+- `identity-migrate` и `identity`: DSN `…?sslmode=verify-full&sslrootcert=/certs/ca.pem`, `ca.pem` смонтирован в оба; одна реплика; mesh healthcheck — `identity 1`. Остальное — как `deploy/compose/compose.yaml`, но `APP_ENV: staging`.
+- web: окружение — якорь `x-web-env` (спека 5.3, включая `FEATURE_SUBMERCHANT_REGISTRY=true`); `stand` — тот же якорь + `STAND_*_TOTP_SECRET`, `profiles: [seed]`, `restart: "no"`, `mem_limit: 512m`.
+- edge: `${SENIM_HTTPS_BIND}:443`; TLS — `tls/origin.pem`, `tls/origin-key.pem`; `require_client_certificate: true`, `trusted_ca` — `tls/origin-pull-ca.pem`; HSTS от web **не** снимается; `x-forwarded-for` для web — ровно `CF-Connecting-IP`, без него — адрес соединения (механизм — по документации Envoy через Context7, например `original_ip_detection_extensions` с `custom_header` или Lua; клиентский XFF не проходит).
+- `cron`: образ `tools`, команда `cron`, `TZ=Asia/Almaty`, `CRON_SECRET` и `CRON_SCHEDULE` — из `stand.vars`. Задание: `wget -S -O /dev/null --header "Authorization: Bearer <секрет>" http://web:3000/api/cron/run`, код и время — в stdout.
+- `backup`: `postgres:17-alpine`, `backup-entrypoint.sh` пишет crontab (`0 3 * * *`, `TZ=Asia/Almaty`) с подставленными паролями (`600`) и `crond -f`; набор `backups/<ГГГГ-ММ-ДД-ЧЧММ>/` = `web.dump`, `identity.dump` (`pg_dump -Fc`), `storage.tar.gz`, `manifest`; хранит 7.
+- `senim up`: если том Postgres уже есть — `senim backup`; `pull` (если `SENIM_PULL=1`); права `tls/` (`root:101`, `0640`) и проверка наличия трёх файлов `tls/`; `up -d --wait` основных сервисов; `run --rm stand` (сид `--if-empty`); проверка `http://web:3000/api/v2/healthz` из контейнера `cron` и здоровья edge; печать `https://${SENIM_DOMAIN}`; удаление образов стенда старше предыдущего тега.
+- `senim restore <набор>`: останавливает web, identity, cron; `pg_restore --clean --if-exists` обеих баз; распаковывает `storage`; поднимает.
+- `senim reseed`: просит ввести домен (или `SENIM_CONFIRM`), иначе отказ; запускает сид без `--if-empty`.
+- Все долгоживущие сервисы — `restart: unless-stopped`. `mem_limit`: Postgres 768m, NATS 128m, identity 128m, mesh 128m, web 1g, edge 128m, cron 32m, backup 256m, stand 512m (сумма 3 ГБ — `stand` одноразовый, во время сида `backup` простаивает).
 
-- [ ] **Step 1: `smoke.sh` — дымовая проверка на машине разработчика** (самоподписанный сертификат вместо Origin CA, порт хоста `127.0.0.1:8443`, локальные образы с тегом `local`, каталог — scratch):
-  - `install` → `init stand.local` → `up` → `GET https://127.0.0.1:8443/` (с `-k` и `Host: stand.local`) — 200.
-  - Вход по коду с экрана: `POST` запроса кода для засеянного покупателя проходит (код в ответе стенда), `robots.txt` — `Disallow: /`.
-  - Запрос с `X-Forwarded-For: 1.2.3.4` и `CF-Connecting-IP: 203.0.113.7` → в журнале входа web/identity адрес `203.0.113.7` (Review Focus 3).
-  - Ответ содержит `Strict-Transport-Security`.
-  - Создать заявку засеянным покупателем, `up` ещё раз → заявка на месте, сид не перезапускался (Review Focus 2).
-  - `cron`: ручной запуск задания → 200 от `/api/cron/run`.
-  - `backup` → файлы появились; `restore` с них → сайт отвечает, заявка на месте.
-  - В конце — `down -v`, scratch удалить.
-- [ ] **Step 2:** реализация до зелёного `smoke.sh`.
-- [ ] **Step 3:** Коммит `feat(deploy): compose стенда на VPS — TLS за Cloudflare, задачи, копии баз, команда senim`.
+- [ ] **Step 1: `smoke.sh`** — собирает пять образов с тегом `local` (или берёт готовые, флаг), каталог — scratch вне репозитория, `SENIM_PULL=0`, `SENIM_HTTPS_BIND=127.0.0.1:8443`, `SENIM_TAG=local`, `SENIM_IMAGE_PREFIX=senim`; сам выпускает самоподписанные «Origin CA» и «origin-pull CA» с клиентским сертификатом в `tls/`. Проверки:
+  - `install` → `init stand.local` → `up` → `GET https://127.0.0.1:8443/` (клиентский сертификат, `Host: stand.local`) — 200; без клиентского сертификата — TLS отклонён.
+  - `robots.txt` — `Disallow: /`; ответ содержит `Strict-Transport-Security`.
+  - Вход по коду засеянного покупателя проходит; три случая IP из спеки 5.4 — по полю `ip` последнего `AuditEvent` базы web.
+  - Создать заявку; `install` ещё раз — хэш `stand.vars` прежний; `up` ещё раз — заявка на месте, сид не пересеял.
+  - Пересоздать `cron` с `CRON_SCHEDULE='* * * * *'` → в `logs cron` за ≤ 70 с — `200`.
+  - `backup` → набор появился; создать вторую заявку; `restore` набора → вторая заявка исчезла, первая на месте, сайт отвечает.
+  - `reseed` без подтверждения — отказ.
+  - В конце — `down -v`, scratch удалить. Скрипт пригоден и для CI (Linux, без интерактива).
+- [ ] **Step 2:** реализация до зелёного `smoke.sh` на машине разработчика (Docker Desktop). Если что-то упирается только в особенности Windows (права bind-mount), записать в отчёт; авторитет — прогон на Linux в CI (Task 6).
+- [ ] **Step 3:** Коммит `feat(deploy): compose стенда на VPS — TLS за Cloudflare, задачи, копии, команда senim`.
 
-### Task 6: CI — публикация в GHCR
+### Task 6: CI — публикация в GHCR и дымовая проверка VPS-варианта
 
 **Files:**
 - Modify: `.github/workflows/v2.yml`
 
 **Interfaces:**
-- Consumes: цели образов из Tasks 4–5.
-- Produces: `ghcr.io/cemeteryplaya/senim-platform/{identity,web,web-migrate,web-stand,tools}:{sha-<7>,main}`.
+- Consumes: цели и файлы Tasks 4–5 (`deploy/vps/tools.Dockerfile`, `apps/web/Dockerfile` targets `migrate`, `stand`, `deploy/vps/smoke.sh`).
+- Produces: `ghcr.io/cemeteryplaya/senim-platform/{identity,web,web-migrate,web-stand,tools}:sha-<7>` и `:main`.
 
-- [ ] **Step 1:** матрица `images` — добавить `web-migrate` (`apps/web/Dockerfile`, target `migrate`), `web-stand` (target `stand`), `tools` (`deploy/vps/tools.Dockerfile`); `platforms: linux/amd64`; SBOM и скан — для всех.
-- [ ] **Step 2:** новая задача `publish`: `needs: [proto, go, web, images, smoke]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`, `permissions: { contents: read, packages: write }` только у неё; `docker/login-action` с `GITHUB_TOKEN`; сборка из кэша `gha` той же матрицы и `push: true` с тегами `sha-${GITHUB_SHA::7}` и `main`. Общие `permissions` workflow остаются `contents: read`. Комментарий «Только проверки: деплоя здесь нет» поправить: публикация образов есть, деплоя нет.
-- [ ] **Step 3:** задача `ghcr-cleanup` после `publish`: оставить 10 последних версий с тегом `sha-*` на пакет и версию с тегом `main` (`actions/delete-package-versions` — проверить через Context7 его параметры для контейнерных пакетов и то, что он не удаляет версию с тегом `main`; если не умеет — `gh api` по документации GitHub REST, без выдуманных эндпоинтов).
-- [ ] **Step 4:** проверка синтаксиса — `actionlint` (через `go run github.com/rhysd/actionlint/cmd/actionlint@latest` или `docker run rhysd/actionlint`); реальный прогон — после пуша владельцем. Коммит `ci: образы стенда в GHCR после зелёных проверок main`.
+- [ ] **Step 1:** матрица `images` — добавить `web-migrate`, `web-stand`, `tools`; `platforms: linux/amd64`; SBOM и скан — для всех. При `push` в `main` после скана — шаг push того же образа с тегом `sha-<7>` (`provenance: false`, `sbom: false`); у задачи `permissions: { contents: read, packages: write }`; `docker/login-action` с `GITHUB_TOKEN`.
+- [ ] **Step 2:** задача `vps-smoke`: собирает пять образов из кэша `gha` с `load: true` и тегом `local`, запускает `deploy/vps/smoke.sh` (флаг «образы готовы»).
+- [ ] **Step 3:** задача `publish`: `needs: [proto, go, web, images, smoke, vps-smoke]`, только `push` в `main`; для каждого образа `docker buildx imagetools create -t …:main …:sha-<7>` (тот же дайджест, без пересборки).
+- [ ] **Step 4:** задача `ghcr-cleanup` после `publish`: на пакет оставить 10 последних версий с тегом `sha-*`, версию с `main` не трогать. Инструмент и права — по документации (`actions/delete-package-versions` через Context7; если не умеет по тегам — `gh api` по документации REST, без выдуманных эндпоинтов). Ошибка чистки не роняет workflow (`continue-on-error`), но видна.
+- [ ] **Step 5:** общие `permissions` workflow — `contents: read`; комментарий «деплоя нет» поправить: «публикация образов есть, деплоя нет». `actionlint` (`docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`) — без ошибок. Коммит `ci: образы стенда в GHCR после всех проверок и дымовой проверки VPS`.
 
 ### Task 7: инструкция для владельца и документы
 
 **Files:**
 - Create: `docs/deploy/vps.md`
-- Modify: `docs/prod-readiness.md` (ссылка: показ PayLink — стенд на VPS, раздел 4 «Стенд сейчас — только для машины разработчика» — дополнить), `docs/PROGRESS.md`, `CLAUDE.md` корня — строка про `deploy/vps/` в схеме каталогов.
+- Modify: `docs/prod-readiness.md` (показ PayLink — стенд на VPS; JetStream `MaxAge` — в список до prod), `docs/PROGRESS.md`, `CLAUDE.md` корня — `deploy/vps/` в схеме каталогов.
 
-- [ ] **Step 1:** `docs/deploy/vps.md`, по шагам, для человека без опыта Docker:
-  1. VPS: x86-64, 2 vCPU, 4 ГБ, 40 ГБ, Ubuntu 24.04 LTS, публичный IPv4. Установка Docker (официальный скрипт или пакеты — ссылка на документацию Docker).
-  2. Межсетевой экран: `ufw` — SSH и `443` только с диапазонов `https://www.cloudflare.com/ips/` (команды).
-  3. Cloudflare: домен в Cloudflare, A-запись на IP VPS с прокси; SSL/TLS → Origin Server → Create Certificate (на `<домен>` и `*.<домен>`), сохранить как `/opt/senim/tls/origin.pem` и `origin-key.pem`; режим **Full (strict)**; «Always Use HTTPS».
-  4. GHCR: токен GitHub (classic) с `read:packages`; `docker login ghcr.io`.
-  5. `docker run --rm -v /opt/senim:/out ghcr.io/cemeteryplaya/senim-platform/tools:main install`, затем `/opt/senim/senim init <домен>`, `senim up`, `senim memo` — памятку отправить PayLink.
-  6. Обновление: `senim up`; откат: `SENIM_TAG=sha-xxxxxxx senim up`; пересев: `senim reseed`; копии: где лежат, как восстановить.
-  7. Что на стенде не боевое: моки входа, подписи, оплаты; данные — фиктивные; `robots.txt` закрыт.
-- [ ] **Step 2:** обновить ссылки в `prod-readiness.md`, `PROGRESS.md`, `CLAUDE.md`. Коммит `docs: инструкция стенда на VPS и памятка PayLink`.
+- [ ] **Step 1:** `docs/deploy/vps.md` — по шагам, для человека без опыта Docker, команды — ровно те, что делает `deploy/vps/senim` (сверить с файлом):
+  1. VPS: x86-64, 2 vCPU, 4 ГБ, 40 ГБ, Ubuntu 24.04 LTS, IPv4. Docker — ссылка на официальную установку.
+  2. SSH и межсетевой экран: `ufw` — только SSH (и пояснение: порт 443 Docker публикует мимо ufw; защита origin — Authenticated Origin Pulls).
+  3. Cloudflare: домен, A-запись с прокси; Origin Server → Create Certificate → `tls/origin.pem`, `tls/origin-key.pem`; Full (strict); Always Use HTTPS; Authenticated Origin Pulls (зональный) и CA для origin pull → `tls/origin-pull-ca.pem` (ссылка на страницу документации Cloudflare); выключить Email Address Obfuscation и Rocket Loader; рекомендованное правило частоты на вход и загрузку; предупреждение про HSTS `includeSubDomains`.
+  4. GHCR: токен (classic) только с `read:packages`, срок, замена; `docker login ghcr.io`.
+  5. `docker run --rm -v /opt/senim:/out ghcr.io/cemeteryplaya/senim-platform/tools:main install`, затем `senim init <домен>`, сохранить `stand.vars` и `certs/ca-key.pem` вне VPS, `senim up`, `senim memo` — памятку отправить PayLink.
+  6. Обновление: `senim up`; откат: прежний тег + `senim restore` набора перед обновлением; пересев: `senim reseed`; копии: где, как восстановить; свободное место (`df -h`), чистка образов; срок сертификатов стенда (5 лет).
+  7. Что на стенде не боевое: моки входа, подписи, оплаты; данные фиктивные; `robots.txt` закрыт; открытая регистрация.
+- [ ] **Step 2:** ссылки в `prod-readiness.md`, `PROGRESS.md`, `CLAUDE.md`. Коммит `docs: инструкция стенда на VPS и памятка PayLink`.
 
 ---
 
-## Порядок и проверки группы
+## Этапы и проверки (схема владельца: 2 исполнителя на этап → независимая оценка ≥ 8/10)
 
-Tasks 1–2 (реестр) и 3–7 (стенд) независимы по коду, кроме того, что сид Task 4 должен засевать мастеров с реквизитами (уже так). Полная проверка (`go test ./...`, линтеры, `npm --prefix apps/web run check` с `DATABASE_URL` тестовой базы) — после Task 2 и после Task 7; e2e (`playwright.v2.config.ts`) — после Task 2 (экран оператора) и Task 4 (сид). Порты и контейнеры после проверок — закрыть.
+| Этап | Исполнитель A | Исполнитель B | Параллельно | Проверка группы |
+|---|---|---|---|---|
+| 1 | Task 1 (proto, identity, gen) | Task 3 (`tools/standinit`, `devcerts`, `.gitignore`) | да, файлы не пересекаются | `go vet ./...`, golangci-lint, `buf lint`, `go test ./...`, web typecheck |
+| 2 | Task 2 (web: реестр, подделка, nav, флаг) | Task 6 (`.github/workflows/v2.yml`; имена из Interfaces) | да | `npm --prefix apps/web run check` (тестовая база), e2e оператора, actionlint |
+| 3 | Task 4 (образы `tools`, `web-stand`, памятка) | Task 5 (compose, edge, `senim`, smoke) | нет: B после A | `smoke.sh` целиком, `down -v`, scratch удалить |
+| 4 | Task 7 (инструкция) | — | — | финальное ревью всей ветки |
+
+Порты и контейнеры после проверок — закрыть.
