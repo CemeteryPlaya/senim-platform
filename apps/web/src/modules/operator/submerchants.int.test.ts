@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Role } from "@/gen/senim/identity/v1/identity_pb";
 import type { CurrentUser } from "@/modules/identity";
 import { encryptPii } from "@/platform/crypto";
 import { db } from "@/platform/db";
+import { logger } from "@/platform/logger";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
 import { mirrorUser, signInAs } from "../../../test/factories/session";
@@ -17,7 +19,10 @@ beforeEach(() => {
   freshBrowser();
   setEnv({ FEATURE_SUBMERCHANT_REGISTRY: "true" });
 });
-afterEach(() => setEnv({ FEATURE_SUBMERCHANT_REGISTRY: undefined }));
+afterEach(() => {
+  setEnv({ FEATURE_SUBMERCHANT_REGISTRY: undefined });
+  vi.restoreAllMocks();
+});
 
 type MasterOpts = {
   status?: "PENDING" | "APPROVED" | "REJECTED";
@@ -26,6 +31,8 @@ type MasterOpts = {
   iban?: boolean;
   email?: boolean;
   legalName?: string;
+  /** Что знает identity: всё (по умолчанию), человека без стороны (`noParty`) или ничего (`none`). */
+  identity?: "full" | "noParty" | "none";
 };
 
 /** Мастер в базе web и в подделке identity: по умолчанию одобрен, документы проверены, есть счёт и подтверждённая почта. */
@@ -41,7 +48,8 @@ async function master(opts: MasterOpts = {}) {
     where: { id: m.id },
     data: { ...(opts.email === false ? {} : { email, emailVerifiedAt: new Date() }), ...(opts.blocked ? { blockedAt: new Date() } : {}) },
   });
-  await mirrorUser(m.id);
+  if ((opts.identity ?? "full") === "full") await mirrorUser(m.id);
+  if (opts.identity === "noParty") identityFake.addUser({ id: m.id, phone: m.phone, defaultRole: Role.EXECUTOR, roles: [Role.EXECUTOR], person: { fullName: m.fullName } });
   return { ...m, email };
 }
 
@@ -109,6 +117,22 @@ describe("реестр субмерчантов: кто попадает", () =>
     const sheet = readXlsx(new Uint8Array((await buildSubmerchantsXlsx(op)).file)).rows(SUBMERCHANT_SHEET);
     expect([sheet[1][9] ?? "", sheet[1][10] ?? ""]).toEqual(["", ""]);
   });
+});
+
+describe("реестр субмерчантов: неполный ответ identity", () => {
+  for (const identity of ["none", "noParty"] as const) {
+    it(`identity не раскрыл одного мастера (${identity}) — отказ без файла и без аудита выгрузки; в логе только числа`, async () => {
+      const kept = await master();
+      const lost = await master({ identity });
+      const op = await signedOperator();
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      await expect(buildSubmerchantsXlsx(op)).rejects.toMatchObject({ code: "UNAVAILABLE", details: { reason: "registry_incomplete" } });
+      expect(await db.auditEvent.count({ where: { action: "operator.submerchants.exported" } })).toBe(0);
+      expect(warn).toHaveBeenCalledWith("operator.submerchants.incomplete", { expected: 2, received: 1 });
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const value of [kept.id, lost.id, kept.phone, lost.phone, IBAN]) expect(logged).not.toContain(value);
+    });
+  }
 });
 
 describe("реестр субмерчантов: права и аудит", () => {

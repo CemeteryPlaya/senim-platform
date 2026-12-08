@@ -26,10 +26,18 @@ describe("реестр субмерчантов: отказ кода — воз�
     expect(refusalOf(thrown(() => fail.mfaRequired()))).toEqual({ error: "mfa_required" });
   });
 
-  it("прочие ошибки — не отказ кода: маршрут отвечает ими как есть", () => {
+  it("реестр неполный (identity раскрыл не всех) — registry_incomplete; сбой identity или сервера — unavailable", () => {
+    expect(refusalOf(new AppError("UNAVAILABLE", ru.operator.submerchants.incomplete, { reason: "registry_incomplete" }))).toEqual({ error: "registry_incomplete" });
+    expect(refusalOf(thrown(() => fail.unavailable()))).toEqual({ error: "unavailable" });
+    expect(refusalOf(thrown(() => fail.rateLimited()))).toEqual({ error: "unavailable" });
+    expect(refusalOf(new Error("boom"))).toEqual({ error: "unavailable" });
+  });
+
+  it("прочие ошибки — не отказ: маршрут отвечает ими как есть", () => {
     expect(refusalOf(thrown(() => fail.forbidden()))).toBeNull();
+    expect(refusalOf(thrown(() => fail.unauthenticated()))).toBeNull();
+    expect(refusalOf(thrown(() => fail.notFound()))).toBeNull();
     expect(refusalOf(thrown(() => fail.validation("x", { reason: "other" })))).toBeNull();
-    expect(refusalOf(new Error("boom"))).toBeNull();
   });
 
   it("адрес возврата — экран реестра с кодом и числом попыток", () => {
@@ -45,6 +53,8 @@ describe("реестр субмерчантов: отказ кода — воз�
     expect(refusalText({ error: "mfa_too_many_attempts" })).toBe(mfa.errors.tooMany);
     expect(refusalText({ error: "mfa_not_enrolled" })).toBe(mfa.errors.notEnrolled);
     expect(refusalText({ error: "mfa_required" })).toBe(mfa.stepUp);
+    expect(refusalText({ error: "registry_incomplete" })).toBe(ru.operator.submerchants.incomplete);
+    expect(refusalText({ error: "unavailable" })).toBe(ru.common.errors.unavailable);
     expect(refusalText({ error: "mfa_wrong_code", left: "x" })).toBeNull();
     expect(refusalText({ error: "<script>" })).toBeNull();
     expect(refusalText({})).toBeNull();

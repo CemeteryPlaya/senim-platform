@@ -100,6 +100,26 @@ describe("POST /operator/submerchants/xlsx", () => {
     expect((await post(`${code.slice(0, 3)} ${code.slice(3)}`)).status).toBe(200);
   });
 
+  it("identity раскрыл не всех мастеров — 303 с registry_incomplete, файла и аудита выгрузки нет", async () => {
+    await approvedMaster();
+    const unknown = await makeExecutor({ legalName: "ИП Без identity" });
+    await db.executorProfile.update({ where: { userId: unknown.id }, data: { kycStatus: "VERIFIED" } });
+    const { secret } = await operatorTenMinutesAgo();
+    const res = await post(totpNow(secret));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/operator/submerchants?error=registry_incomplete");
+    expect(await db.auditEvent.count({ where: { action: "operator.submerchants.exported" } })).toBe(0);
+  });
+
+  it("identity недоступен — 303 с unavailable, а не JSON в окне браузера", async () => {
+    await approvedMaster();
+    const { secret } = await operatorTenMinutesAgo();
+    for (let i = 0; i < 3; i += 1) identityFake.failNextUnavailable();
+    const res = await post(totpNow(secret));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/operator/submerchants?error=unavailable");
+  });
+
   it("без сессии — 401; покупатель и мастер — 403; флаг выключен — 404", async () => {
     expect((await post("123456")).status).toBe(401);
     await signInAs(await makeClient());
@@ -137,6 +157,13 @@ describe("экран /operator/submerchants", () => {
     expect(html).not.toContain(t.download);
     await approvedMaster();
     expect(await render({ error: "mfa_code_reused" })).toContain(ru.identity.mfa.errors.reused);
+    expect(await render({ error: "registry_incomplete" })).toContain(ru.operator.submerchants.incomplete);
+  });
+
+  it("под кнопкой — подсказка: новая выгрузка — со следующим кодом", async () => {
+    await approvedMaster();
+    await signInAs(await makeOperator());
+    expect(await render()).toContain(t.nextCode);
   });
 
   it("флаг выключен — 404", async () => {

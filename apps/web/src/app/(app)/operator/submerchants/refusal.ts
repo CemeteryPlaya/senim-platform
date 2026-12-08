@@ -4,28 +4,43 @@ import { isAppError } from "@/platform/errors";
 import { to } from "../../_shell/paths";
 
 /**
- * Отказы кода при выгрузке реестра субмерчантов. Обработчик маршрута отдаёт файл, а не форму действия, поэтому ошибку
- * кода показывает экран: маршрут возвращает на него 303 с кодом ошибки в адресе (`?error=…`, у неверного кода — и
- * `left`), экран берёт текст из ru по коду. Текста и ПДн в адресе нет.
+ * Отказы выгрузки реестра субмерчантов. Форма уходит навигацией, а обработчик маршрута отдаёт файл, поэтому ошибку
+ * показывает экран: маршрут возвращает на него 303 с кодом ошибки в адресе (`?error=…`, у неверного кода — и `left`),
+ * экран берёт текст из ru по коду. Текста и ПДн в адресе нет; JSON с ошибкой в окне браузера оператор не видит.
  */
 
-/** Коды ошибок в адресе: формат кода (проверка маршрута), отказы identity по коду, второй фактор не пройден. */
-const REFUSALS = ["code_format", "mfa_wrong_code", "mfa_code_reused", "mfa_too_many_attempts", "mfa_not_enrolled", "mfa_required"] as const;
+/**
+ * Коды ошибок в адресе: формат кода (проверка маршрута), отказы identity по коду, второй фактор не пройден, реестр
+ * неполный (identity раскрыл не всех), сбой identity или сервера.
+ */
+const REFUSALS = [
+  "code_format",
+  "mfa_wrong_code",
+  "mfa_code_reused",
+  "mfa_too_many_attempts",
+  "mfa_not_enrolled",
+  "mfa_required",
+  "registry_incomplete",
+  "unavailable",
+] as const;
 type RefusalCode = (typeof REFUSALS)[number];
 
 export type Refusal = { error: RefusalCode; left?: number };
 
-const IDENTITY_REFUSALS: readonly string[] = ["mfa_wrong_code", "mfa_code_reused", "mfa_too_many_attempts", "mfa_not_enrolled"];
+/** Отказы с машинной причиной (`details.reason`): identity по коду (modules/identity/remote-errors.ts) и неполный реестр. */
+const REASON_REFUSALS: readonly string[] = ["mfa_wrong_code", "mfa_code_reused", "mfa_too_many_attempts", "mfa_not_enrolled", "registry_incomplete"];
+
+/** Сбой, а не отказ человеку: identity недоступен, лимит вызовов, непредвиденная ошибка сервера. */
+const OUTAGES: readonly string[] = ["UNAVAILABLE", "RATE_LIMITED"];
 
 /**
- * Ошибка проверки кода или раскрытия → отказ для экрана; `null` — не отказ кода (маршрут отвечает ошибкой как есть).
- * Отказы identity по коду узнаются по машинной причине (`details.reason`, modules/identity/remote-errors.ts).
+ * Ошибка выгрузки → отказ для экрана; `null` — ошибка прав или адреса (вход, роль, флаг): маршрут отвечает ею как есть.
  */
 export function refusalOf(e: unknown): Refusal | null {
-  if (!isAppError(e)) return null;
+  if (!isAppError(e)) return { error: "unavailable" };
   if (e.code === "MFA_REQUIRED") return { error: "mfa_required" };
   const reason = e.details?.["reason"];
-  if (typeof reason !== "string" || !IDENTITY_REFUSALS.includes(reason)) return null;
+  if (typeof reason !== "string" || !REASON_REFUSALS.includes(reason)) return OUTAGES.includes(e.code) ? { error: "unavailable" } : null;
   const left = e.details?.["left"];
   return typeof left === "number" ? { error: reason as RefusalCode, left } : { error: reason as RefusalCode };
 }
@@ -58,5 +73,9 @@ export function refusalText(params: Record<string, string | undefined>): string 
       return mfa.errors.notEnrolled;
     case "mfa_required":
       return mfa.stepUp;
+    case "registry_incomplete":
+      return ru.operator.submerchants.incomplete;
+    case "unavailable":
+      return ru.common.errors.unavailable;
   }
 }

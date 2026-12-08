@@ -2,8 +2,10 @@ import { z } from "zod";
 import { requireUser, verifySecondFactor } from "@/modules/identity";
 import { buildSubmerchantsXlsx } from "@/modules/operator";
 import { digitsOnly } from "@/platform/digits";
-import { errorResponse, httpStatusOf } from "@/platform/http";
+import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
+import { errorResponse, httpStatusOf } from "@/platform/http";
+import { logger } from "@/platform/logger";
 import { refusalHref, refusalOf, type Refusal } from "../refusal";
 
 /** Код из приложения: шесть цифр; пробелы и прочие знаки («123 456») убираются. Поле длиннее 32 — не код. */
@@ -23,8 +25,9 @@ const back = (r: Refusal) => new Response(null, { status: 303, headers: { Locati
  * `user` прочитан до проверки (`getCurrentUser` кэширован на запрос) — через 5 минут после входа верный код давал бы
  * отказ по кругу. Ссылка с чужого сайта не выгрузит файл: без кода из приложения оператора запрос не проходит.
  *
- * Ошибка кода или второго фактора — 303 на экран с кодом ошибки (`?error=…`), прочие — `errorResponse`. Успех — файл, не
- * кэшируется; имя — с датой по Алматы.
+ * Ошибка кода, второго фактора, неполный реестр и сбой identity или сервера — 303 на экран с кодом ошибки (`?error=…`):
+ * форма уходит навигацией, JSON в окне браузера оператору ни к чему. Ошибки входа, роли и флага — `errorResponse`.
+ * Успех — файл, не кэшируется; имя — с датой по Алматы.
  */
 export async function POST(request: Request) {
   try {
@@ -46,6 +49,8 @@ export async function POST(request: Request) {
     });
   } catch (e) {
     const refusal = refusalOf(e);
+    // Непредвиденная ошибка уходит на экран общим текстом, но в лог — как у errorResponse.
+    if (!isAppError(e)) logger.error("route failed", { route: "operator.submerchants.xlsx", error: e });
     if (refusal) return back(refusal);
     return errorResponse(e, "operator.submerchants.xlsx");
   }

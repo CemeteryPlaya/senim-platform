@@ -5,8 +5,9 @@ import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, formatPhone, revealForRegistry, type CurrentUser, type PartyDetails } from "@/modules/identity";
 import { db } from "@/platform/db";
-import { fail } from "@/platform/errors";
+import { AppError, fail } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
+import { logger } from "@/platform/logger";
 import { assertOperator } from "./access";
 
 /**
@@ -136,6 +137,10 @@ export async function listSubmerchants(actor: CurrentUser): Promise<SubmerchantL
  * Выгрузка реестра: identity раскрывает мастеров реестра (ссылка `registry:<exportId>`), файл собирается в памяти, выгрузка
  * пишется в журнал аудита (`operator.submerchants.exported`: кто, сколько строк, идентификатор выгрузки — без ПДн).
  * Флаг `submerchantRegistry` выключен — NOT_FOUND. Свежесть второго фактора проверяет вызывающий (код в том же запросе).
+ *
+ * Неполный реестр не отдаётся: если identity раскрыл не всех мастеров экрана или у раскрытого нет наименования или
+ * БИН/ИИН — UNAVAILABLE с причиной `registry_incomplete` (без файла и аудита выгрузки). Иначе партнёр получил бы реестр
+ * без мастера, и выплата тому встала бы. В лог — только числа «ожидалось/получено».
  */
 export async function buildSubmerchantsXlsx(actor: CurrentUser): Promise<{ file: Buffer; rows: number; exportId: string }> {
   assertOperator(actor);
@@ -143,11 +148,16 @@ export async function buildSubmerchantsXlsx(actor: CurrentUser): Promise<{ file:
   const exportId = randomUUID();
   const masters = await registryMasters();
   const revealed = new Map((await revealForRegistry(actor, masters.map((m) => m.userId), exportId)).map((d) => [d.userId, d]));
-  // Порядок строк — как на экране; мастера, которого identity не знает, в файле нет.
-  const rows = masters.flatMap((m) => {
+  // Порядок строк — как на экране; каждый мастер экрана — со своими наименованием и БИН/ИИН.
+  const complete = masters.flatMap((m) => {
     const d = revealed.get(m.userId);
-    return d ? [toRow(d)] : [];
+    return d?.legalName && d.binIin ? [d] : [];
   });
+  if (complete.length !== masters.length) {
+    logger.warn("operator.submerchants.incomplete", { expected: masters.length, received: complete.length });
+    throw new AppError("UNAVAILABLE", t.incomplete, { reason: "registry_incomplete" });
+  }
+  const rows = complete.map(toRow);
   const file = await submerchantsXlsx(rows);
   await recordAudit(db, {
     actor: actorOf(actor),

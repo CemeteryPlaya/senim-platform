@@ -65,6 +65,7 @@ export default async function SubmerchantsPage({ searchParams }: Props) {
             <form id={FORM} method="post" action={to("/operator/submerchants/xlsx")} noValidate>
               <CodeField label={t.codeLabel} name="code" {...(error ? { error } : {})} />
             </form>
+            <p className="text-body text-muted desktop:max-w-measure">{t.nextCode}</p>
           </Section>
           <ActionDock>
             <Button type="submit" form={FORM}>
