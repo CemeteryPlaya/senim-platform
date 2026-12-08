@@ -88,6 +88,8 @@ export const IDENTITY_ERROR_CODES = [
   "party_exists",
   "pii_key_unknown",
   "reveal_purpose_invalid",
+  // Реестр субмерчантов (ADR-017): раскрытие без сессии действующего лица.
+  "reveal_actor_required",
   "kyc_transition_forbidden",
   "kyc_documents_missing",
   "kyc_reason_invalid",
@@ -184,16 +186,20 @@ function byCode(code: IdentityErrorCode, params: Record<string, string>): never 
       return fail.mfaRequired();
     case "mfa_not_required":
       return fail.forbidden(mfa.notRequired);
+    // Отказы по коду из приложения несут код identity машинной причиной (`reason`): обработчик выгрузки реестра
+    // возвращает на экран код ошибки, а не текст (operator/submerchants/refusal.ts).
     case "mfa_not_enrolled":
-      return fail.conflict(mfa.notEnrolled);
+      return fail.conflict(mfa.notEnrolled, { reason: code });
     case "mfa_already_enrolled":
       return fail.conflict(mfa.alreadyEnrolled);
-    case "mfa_wrong_code":
-      return fail.validation(mfa.wrongCode(attemptsLeft(code, params)));
+    case "mfa_wrong_code": {
+      const left = attemptsLeft(code, params);
+      return fail.validation(mfa.wrongCode(left), { reason: code, left });
+    }
     case "mfa_code_reused":
-      return fail.validation(mfa.reused);
+      return fail.validation(mfa.reused, { reason: code });
     case "mfa_too_many_attempts":
-      return fail.rateLimited(mfa.tooMany);
+      throw new AppError("RATE_LIMITED", mfa.tooMany, { reason: code });
     case "full_name_invalid":
       return fieldInvalid("fullName", person.fullNameInvalid);
     case "iin_invalid":
@@ -262,6 +268,8 @@ function byCode(code: IdentityErrorCode, params: Record<string, string>): never 
     case "invalid_request":
     case "pii_key_unknown":
     case "reveal_purpose_invalid":
+    // web передаёт сессию оператора всегда (revealForRegistry): отказ — ошибка контракта, а не человека.
+    case "reveal_actor_required":
       return broken(code);
     default: {
       const unreachable: never = code;

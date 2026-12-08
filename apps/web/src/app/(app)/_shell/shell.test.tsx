@@ -20,7 +20,7 @@ const { MobileShell } = await import("./MobileShell");
 const { ThemeSwitch } = await import("./ThemeSwitch");
 const { navFor } = await import("./nav");
 
-const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false };
+const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
 const clientNav = navFor({ role: "CLIENT", executor: null }, OFF);
 const guestNav = navFor(null, OFF);
 const focusNav = navFor({ role: "CLIENT", executor: null }, OFF, { focus: true });

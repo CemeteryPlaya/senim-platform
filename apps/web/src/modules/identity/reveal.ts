@@ -1,5 +1,10 @@
 import "server-only";
-import { LegalForm as ProtoLegalForm, RevealPurpose, SigningSide } from "@/gen/senim/identity/v1/identity_pb";
+import {
+  LegalForm as ProtoLegalForm,
+  RevealPurpose,
+  SigningSide,
+  type PartyDetails as ProtoPartyDetails,
+} from "@/gen/senim/identity/v1/identity_pb";
 import type { LegalForm } from "@/generated/prisma/enums";
 import { db, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
@@ -20,7 +25,10 @@ import { currentSessionToken, type CurrentUser } from "./session";
  */
 export type RevealPurposeName = "CONTRACT" | "RELEASE_RECEIPT" | "PAYOUT";
 
-/** Открытые реквизиты человека и его стороны; null — не указано. */
+/**
+ * Открытые реквизиты человека и его стороны; null — не указано. Телефон и подтверждённый e-mail identity отдаёт только для
+ * реестра субмерчантов (revealForRegistry); у прочих целей они null.
+ */
 export type PartyDetails = {
   userId: string;
   fullName: string | null;
@@ -31,6 +39,8 @@ export type PartyDetails = {
   signerFullName: string | null;
   signerIin: string | null;
   payoutIban: string | null;
+  phone: string | null;
+  email: string | null;
 };
 
 const PURPOSE: Record<RevealPurposeName, RevealPurpose> = {
@@ -40,6 +50,30 @@ const PURPOSE: Record<RevealPurposeName, RevealPurpose> = {
 };
 
 const orNull = (s: string) => (s === "" ? null : s);
+
+/** Ответ identity о человеке → открытые реквизиты web. */
+function detailsOf(p: ProtoPartyDetails): PartyDetails {
+  return {
+    userId: p.userId,
+    fullName: orNull(p.fullName),
+    iin: orNull(p.iin),
+    legalForm: p.legalForm === ProtoLegalForm.UNSPECIFIED ? null : legalFormFromProto(p.legalForm),
+    legalName: orNull(p.legalName),
+    binIin: orNull(p.binIin),
+    signerFullName: orNull(p.signerFullName),
+    signerIin: orNull(p.signerIin),
+    payoutIban: orNull(p.payoutIban),
+    phone: orNull(p.phone),
+    email: orNull(p.email),
+  };
+}
+
+/** Ответ о пользователе, которого не спрашивали, — сбой контракта: ничего не отдаём. */
+function onlyAsked(parties: readonly ProtoPartyDetails[], userIds: readonly string[]): void {
+  if (parties.every((p) => userIds.includes(p.userId))) return;
+  logger.error("identity.call_rejected", { reason: "reveal_of_other_user" });
+  fail.unavailable();
+}
 
 /** Стороны сделки (id пользователей заказчика и исполнителя); нет сделки — пусто. */
 async function dealParties(client: Db, dealId: string): Promise<Set<string>> {
@@ -76,23 +110,33 @@ export async function revealParties(
   const actorSessionToken = user ? await currentSessionToken() : "";
   const request = { actorSessionToken, userIds, purpose: PURPOSE[purpose], referenceId };
   const res = await retriedOnce(() => identity().revealPartyDetails(request));
-  const out = new Map<string, PartyDetails>();
-  for (const p of res.parties) {
-    if (!userIds.includes(p.userId)) {
-      logger.error("identity.call_rejected", { reason: "reveal_of_other_user" });
-      return fail.unavailable();
-    }
-    out.set(p.userId, {
-      userId: p.userId,
-      fullName: orNull(p.fullName),
-      iin: orNull(p.iin),
-      legalForm: p.legalForm === ProtoLegalForm.UNSPECIFIED ? null : legalFormFromProto(p.legalForm),
-      legalName: orNull(p.legalName),
-      binIin: orNull(p.binIin),
-      signerFullName: orNull(p.signerFullName),
-      signerIin: orNull(p.signerIin),
-      payoutIban: orNull(p.payoutIban),
-    });
+  onlyAsked(res.parties, userIds);
+  // Телефон и e-mail identity отдаёт только реестру; здесь они не нужны и не уходят дальше.
+  return new Map(res.parties.map((p) => [p.userId, { ...detailsOf(p), phone: null, email: null }]));
+}
+
+/** Сколько субъектов identity раскрывает одним вызовом (maxRevealUsers в reveal.go). */
+const REVEAL_BATCH = 50;
+
+/**
+ * Реестр субмерчантов для платёжного партнёра (ADR-017): открытые реквизиты, телефон и подтверждённый e-mail мастеров
+ * `userIds` — пачками по 50, ссылка `registry:<exportId>` (identity пишет её в pii.revealed каждого). Только оператор
+ * (FORBIDDEN без вызова identity); его сессия уходит в identity, а тот сам проверяет роль и второй фактор
+ * (reveal_actor_required, role_forbidden, mfa_required). Пользователь, которого identity не знает, в ответ не попадает.
+ * Значения не логировать и не показывать: они идут только в файл.
+ */
+export async function revealForRegistry(actor: CurrentUser, userIds: string[], exportId: string): Promise<PartyDetails[]> {
+  if (actor.role !== "OPERATOR") return fail.forbidden();
+  if (userIds.length === 0) return [];
+  const actorSessionToken = await currentSessionToken();
+  const referenceId = `registry:${exportId}`;
+  const out: PartyDetails[] = [];
+  for (let i = 0; i < userIds.length; i += REVEAL_BATCH) {
+    const batch = userIds.slice(i, i + REVEAL_BATCH);
+    const request = { actorSessionToken, userIds: batch, purpose: RevealPurpose.SUBMERCHANT_REGISTRY, referenceId };
+    const res = await retriedOnce(() => identity().revealPartyDetails(request));
+    onlyAsked(res.parties, batch);
+    out.push(...res.parties.map(detailsOf));
   }
   return out;
 }

@@ -22,6 +22,8 @@ const SECTIONS: readonly string[] = [
   "/operator/deals",
   "/operator/income",
   "/operator/report",
+  // Реестр субмерчантов — за флагом, включённым в e2e-v2/web-server.ts (ADR-017).
+  "/operator/submerchants",
   "/operator/audit",
   "/operator/furniture-types",
   "/operator/settings",

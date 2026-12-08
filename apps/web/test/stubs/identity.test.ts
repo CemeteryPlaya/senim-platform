@@ -717,6 +717,70 @@ describe("подделка identity: раскрытие и сверка ИИН (
     expect(fake.auditEvents.filter((e) => e.action === "pii.revealed").map((e) => e.actorRole)).toEqual([Role.OPERATOR]);
   });
 
+  describe("реестр субмерчантов (SUBMERCHANT_REGISTRY)", () => {
+    const registry = (userIds: string[], actorSessionToken?: string) =>
+      reveal({ userIds, purpose: RevealPurpose.SUBMERCHANT_REGISTRY, referenceId: "registry:1", ...(actorSessionToken ? { actorSessionToken } : {}) });
+    const staff = (phone: string, role: Role) => fake.addUser({ phone, defaultRole: role, roles: [role] });
+
+    it("порядок как в Go: формат запроса, затем без сессии — reveal_actor_required, сессия, роль — role_forbidden, второй фактор — mfa_required", async () => {
+      const { too } = people();
+      expect(await rejection(reveal({ userIds: [too.id], purpose: RevealPurpose.SUBMERCHANT_REGISTRY, referenceId: "" }))).toEqual(invalid);
+      expect(await rejection(registry(Array.from({ length: 51 }, (_, i) => `u-${i}`), token(1)))).toEqual(invalid);
+      expect(await rejection(registry([too.id]))).toEqual({ code: Code.PermissionDenied, detail: "reveal_actor_required" });
+      expect(await rejection(registry([too.id], token(9)))).toEqual({ code: Code.Unauthenticated, detail: "session_invalid" });
+      fake.signIn(too.id, token(2));
+      expect(await rejection(registry([too.id], token(2)))).toEqual({ code: Code.PermissionDenied, detail: "role_forbidden" });
+      const buyer = fake.addUser({ phone: "+77000000087" });
+      fake.signIn(buyer.id, token(3));
+      expect(await rejection(registry([too.id], token(3)))).toEqual({ code: Code.PermissionDenied, detail: "role_forbidden" });
+      const op = staff("+77000000088", Role.OPERATOR);
+      fake.signIn(op.id, token(4), Role.OPERATOR, { mfaVerifiedAt: null });
+      expect(await rejection(registry([too.id], token(4)))).toEqual({ code: Code.PermissionDenied, detail: "mfa_required" });
+      expect(fake.auditEvents.filter((e) => e.action === "pii.revealed")).toEqual([]);
+    });
+
+    it("оператор и администратор со второй ступенью: реквизиты, телефон и только подтверждённый e-mail; аудит с phone и email, без значений", async () => {
+      const { too } = people();
+      const verified = fake.addUser({
+        phone: "+77000000089",
+        roles: [Role.EXECUTOR],
+        defaultRole: Role.EXECUTOR,
+        person: { fullName: "Сапаров Ерлан", iin: IP_IIN, email: "dala@example.kz", emailVerified: true },
+        party: { legalForm: LegalForm.IP, legalName: "ИП «Дала»", binIin: IP_IIN, signerFullName: "Сапаров Ерлан", payoutIban: IBAN },
+      });
+      fake.addUser({ phone: "+77000000090", person: { email: "x@example.kz", emailVerified: false } });
+      const op = staff("+77000000091", Role.OPERATOR);
+      fake.signIn(op.id, token(1), Role.OPERATOR);
+      const res = await registry([verified.id, too.id], token(1));
+      expect(res.parties.map((p) => [p.userId, p.phone, p.email])).toEqual([
+        [verified.id, "+77000000089", "dala@example.kz"],
+        [too.id, "+77000000083", ""],
+      ]);
+      expect(res.parties[0]).toMatchObject({ binIin: IP_IIN, payoutIban: IBAN, legalForm: LegalForm.IP });
+      const events = fake.auditEvents.filter((e) => e.action === "pii.revealed");
+      expect(events.map((e) => e.actorRole)).toEqual([Role.OPERATOR, Role.OPERATOR]);
+      expect(events[0].after).toEqual({
+        purpose: "SUBMERCHANT_REGISTRY",
+        reference_id: "registry:1",
+        fields: ["full_name", "iin", "legal_name", "bin_iin", "signer_full_name", "payout_iban", "phone", "email"],
+        found: true,
+      });
+      const text = JSON.stringify(events);
+      for (const value of [IP_IIN, BIN, IBAN, "+77000000089", "dala@example.kz"]) expect(text).not.toContain(value);
+
+      const admin = staff("+77000000092", Role.ADMIN);
+      fake.signIn(admin.id, token(2), Role.ADMIN);
+      expect((await registry([too.id], token(2))).parties).toHaveLength(1);
+    });
+
+    it("телефон и e-mail — только для реестра: договор их не раскрывает", async () => {
+      const verified = fake.addUser({ phone: "+77000000093", person: { fullName: "Сапарова Айгерим", email: "a@example.kz", emailVerified: true } });
+      const res = await reveal({ userIds: [verified.id], purpose: RevealPurpose.CONTRACT, referenceId: "deal-1" });
+      expect(res.parties[0]).toMatchObject({ phone: "", email: "" });
+      expect((fake.auditEvents.at(-1)?.after as { fields: string[] }).fields).toEqual(["full_name"]);
+    });
+  });
+
   it("VerifySignerIin: сторона не указана — invalid_request; заказчик — ИИН личности; ТОО — директор; ИП — ИИН стороны; не ИИН — нет", async () => {
     const { client, ip, too } = people();
     const verify = async (userId: string, iin: string, side: SigningSide) => (await fake.client.verifySignerIin({ userId, iin, side })).matches;

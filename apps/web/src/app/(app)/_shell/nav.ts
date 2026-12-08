@@ -28,6 +28,7 @@ export type NavIcon =
   | "staleRequests"
   | "income"
   | "report"
+  | "submerchants"
   | "audit"
   | "types"
   | "materials"
@@ -57,7 +58,7 @@ export type AppNav = {
 export type NavGroup = { key: "queues" | "dealsReports" | "reference"; label: string; items: NavItem[] };
 
 /**
- * Меню оператора (спека, раздел 5): 15 разделов в строку шапки не помещаются — на компьютере они слева по группам
+ * Меню оператора (спека, раздел 5): 15–16 разделов в строку шапки не помещаются — на компьютере они слева по группам
  * («Очереди», «Сделки и отчёты», «Справочники и настройки»), на телефоне — в шторке «Меню». Сверху — главная, внизу —
  * профиль (как в v1).
  */
@@ -77,7 +78,7 @@ export type NavUser = {
 };
 
 /** Флаги (platform/features), от которых зависят вкладки: раздел за выключенным флагом в меню не показывается. */
-export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean };
+export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean; submerchantRegistry: boolean };
 
 const t = ru.app.shell.nav;
 
@@ -118,6 +119,7 @@ const OP = {
   deals: { href: to("/operator/deals"), label: op.deals, icon: "deals" },
   income: { href: to("/operator/income"), label: op.income, icon: "income" },
   report: { href: to("/operator/report"), label: op.report, icon: "report" },
+  submerchants: { href: to("/operator/submerchants"), label: op.submerchants, icon: "submerchants" },
   audit: { href: to("/operator/audit"), label: op.audit, icon: "audit" },
   types: { href: to("/operator/furniture-types"), label: op.types, icon: "types" },
   materials: { href: to("/operator/materials"), label: op.materials, icon: "materials" },
@@ -125,11 +127,15 @@ const OP = {
   profile: { href: to("/profile"), label: op.profile, icon: "profile" },
 } as const satisfies Record<string, NavItem>;
 
-/** Пункты за флагами (Фаза 2, по умолчанию выключены): «Замеры» замерщика — сценарии до оферты, «Вдохновение». */
+/**
+ * Пункты за флагами (по умолчанию выключены): «Замеры» замерщика — сценарии до оферты, «Вдохновение», «Цены материалов»,
+ * «Реестр субмерчантов» (ADR-017).
+ */
 const FLAGGED: Readonly<Partial<Record<NavItem["href"], keyof NavFeatures>>> = {
   [R.measurements.href]: "preContractFlows",
   [R.inspiration.href]: "inspiration",
   [OP.materials.href]: "materialsCalculator",
+  [OP.submerchants.href]: "submerchantRegistry",
 };
 
 /** Пункт не за выключенным флагом. */
@@ -140,12 +146,12 @@ const shownWith =
     return flag === undefined || f[flag];
   };
 
-/** Меню оператора по группам; пункты за выключенными флагами («Цены материалов») не попадают, пустая группа — тоже. */
+/** Меню оператора по группам; пункты за выключенными флагами («Цены материалов», «Реестр субмерчантов») не попадают, пустая группа — тоже. */
 function operatorNav(f: NavFeatures): OperatorNav {
   const g = ru.app.operator.groups;
   const groups: NavGroup[] = [
     { key: "queues", label: g.queues, items: [OP.money, OP.kyc, OP.consents, OP.executors, OP.disputes, OP.requests] },
-    { key: "dealsReports", label: g.dealsReports, items: [OP.deals, OP.income, OP.report, OP.audit] },
+    { key: "dealsReports", label: g.dealsReports, items: [OP.deals, OP.income, OP.report, OP.submerchants, OP.audit] },
     { key: "reference", label: g.reference, items: [OP.types, OP.materials, OP.settings] },
   ];
   return {

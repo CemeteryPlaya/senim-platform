@@ -78,11 +78,20 @@ export { getOwnContacts, updateContacts, type OwnContacts } from "./contacts-pro
 export { ibanField, normalizeIban, parseKzIban, type IbanCheck } from "./iban";
 export { getOwnPayout, payoutInputSchema, setPayoutIban, type OwnPayout, type PayoutInput } from "./payout";
 /**
- * Открытые ИИН/БИН и IBAN — только сервер (договор, расписка, подпись, выплата): не логировать и не показывать.
- * Действующее лицо revealParties обязательно: на пути пользователя — сам пользователь (его сессия, у оператора — второй
- * фактор в identity); "system" — только системные пути без пользователя (выпуск оферты, mock-подпись, фоновая выплата).
+ * Открытые ИИН/БИН и IBAN — только сервер (договор, расписка, подпись, выплата, файл реестра субмерчантов): не логировать
+ * и не показывать. Действующее лицо revealParties обязательно: на пути пользователя — сам пользователь (его сессия, у
+ * оператора — второй фактор в identity); "system" — только системные пути без пользователя (выпуск оферты, mock-подпись,
+ * фоновая выплата). revealForRegistry — только оператор (ADR-017).
  */
-export { revealParties, verifySignerIin, type PartyDetails, type RevealActor, type RevealPurposeName, type SigningSideName } from "./reveal";
+export {
+  revealForRegistry,
+  revealParties,
+  verifySignerIin,
+  type PartyDetails,
+  type RevealActor,
+  type RevealPurposeName,
+  type SigningSideName,
+} from "./reveal";
 export { kycView, type KycState } from "./kyc-policy";
 export {
   KYC_MAX_FILES,

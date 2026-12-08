@@ -60,6 +60,11 @@ describe("env: флаги отзывов и портфолио сделок", ()
   it("остальные флаги вне Фазы 1 по-прежнему выключены", () => {
     expect(featuresFrom(parseEnv(dev)).inspiration).toBe(false);
   });
+
+  it("реестр субмерчантов (ADR-017) выключен по умолчанию, FEATURE_SUBMERCHANT_REGISTRY=true включает", () => {
+    expect(featuresFrom(parseEnv(dev)).submerchantRegistry).toBe(false);
+    expect(featuresFrom(parseEnv({ ...dev, FEATURE_SUBMERCHANT_REGISTRY: "true" })).submerchantRegistry).toBe(true);
+  });
 });
 
 describe("env: production", () => {

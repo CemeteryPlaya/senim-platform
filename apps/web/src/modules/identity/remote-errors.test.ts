@@ -70,6 +70,7 @@ const table: Record<(typeof IDENTITY_ERROR_CODES)[number], { code: ErrorCode; me
   party_exists: { code: "CONFLICT", message: reg.partyExists },
   pii_key_unknown: { code: "UNAVAILABLE", message: g.generic },
   reveal_purpose_invalid: { code: "UNAVAILABLE", message: g.generic },
+  reveal_actor_required: { code: "UNAVAILABLE", message: g.generic },
   kyc_transition_forbidden: { code: "CONFLICT", message: kyc.reviewed },
   kyc_documents_missing: { code: "CONFLICT", message: kyc.noDocuments },
   kyc_reason_invalid: { code: "VALIDATION", message: kyc.reason },
@@ -95,8 +96,8 @@ describe("identityFailure", () => {
     expect(err.message).toBe(want.message);
   });
 
-  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты: 54 кода", () => {
-    expect(IDENTITY_ERROR_CODES).toHaveLength(54);
+  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты: 55 кодов", () => {
+    expect(IDENTITY_ERROR_CODES).toHaveLength(55);
     expect(Object.keys(table).sort()).toEqual([...IDENTITY_ERROR_CODES].sort());
   });
 
@@ -152,6 +153,13 @@ describe("identityFailure", () => {
 
   it("email_code_wrong с left=2 — «Неверный код. Осталось попыток: 2»", () => {
     expect(caught(codedError("email_code_wrong", Code.InvalidArgument, { left: "2" })).message).toBe("Неверный код. Осталось попыток: 2");
+  });
+
+  it("отказы по коду из приложения несут машинную причину (код identity), неверный код — и число оставшихся попыток", () => {
+    expect(caught(codedError("mfa_wrong_code", Code.InvalidArgument, { left: "2" })).details).toEqual({ reason: "mfa_wrong_code", left: 2 });
+    expect(caught(codedError("mfa_code_reused", Code.InvalidArgument)).details).toEqual({ reason: "mfa_code_reused" });
+    expect(caught(codedError("mfa_too_many_attempts", Code.ResourceExhausted)).details).toEqual({ reason: "mfa_too_many_attempts" });
+    expect(caught(codedError("mfa_not_enrolled", Code.FailedPrecondition)).details).toEqual({ reason: "mfa_not_enrolled" });
   });
 
   it("mfa_wrong_code с left=0 — попытки закончились", () => {

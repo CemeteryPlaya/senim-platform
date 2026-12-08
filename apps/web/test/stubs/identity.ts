@@ -144,8 +144,10 @@ import { consentDocument, consentTextSha256 } from "@/modules/identity/consent-t
  * Раскрытие и сверка (reveal.go, VerifySignerIin в party.go): RevealPartyDetails — порядок проверок (цель —
  * reveal_purpose_invalid, ссылка 1..128 и список 1..50 — invalid_request, затем сессия действующего лица; оператор или
  * администратор без второй ступени — mfa_required), повторы убираются, неизвестный пропускается, аудит pii.revealed на каждого субъекта — без значений
- * (действующее лицо без сессии — сервис, `actorRole` UNSPECIFIED). VerifySignerIin — сторона обязательна (invalid_request),
- * не ИИН — не совпало, заказчик — ИИН личности, исполнитель — директор ТОО или ИИН стороны ИП и самозанятого, без стороны —
+ * (действующее лицо без сессии — сервис, `actorRole` UNSPECIFIED). Реестр субмерчантов (SUBMERCHANT_REGISTRY, ADR-017):
+ * без сессии — reveal_actor_required, активная роль не OPERATOR и не ADMIN — role_forbidden, затем mfa_required; только
+ * для этой цели в ответе телефон и подтверждённый e-mail (в аудите — поля phone и email). VerifySignerIin — сторона
+ * обязательна (invalid_request), не ИИН — не совпало, заказчик — ИИН личности, исполнитель — директор ТОО или ИИН стороны ИП и самозанятого, без стороны —
  * не совпало. Расхождение с Go: id пользователей не проверяются как UUID (id подделки — `u-<цифры>` и cuid фабрик).
  * SeedUsers пишет личность (заданные поля) и сторону целиком (seedPerson и seedPartyRow) с теми же проверками.
  *
@@ -417,6 +419,7 @@ const REVEAL_PURPOSES: Partial<Record<RevealPurpose, string>> = {
   [RevealPurpose.CONTRACT]: "CONTRACT",
   [RevealPurpose.RELEASE_RECEIPT]: "RELEASE_RECEIPT",
   [RevealPurpose.PAYOUT]: "PAYOUT",
+  [RevealPurpose.SUBMERCHANT_REGISTRY]: "SUBMERCHANT_REGISTRY",
 };
 
 /** revealedFields в Go: имена непустых раскрытых полей (как в PartyDetails), без значений. */
@@ -429,6 +432,8 @@ function revealedFields(d: PartyDetails): string[] {
     ["signer_full_name", d.signerFullName],
     ["signer_iin", d.signerIin],
     ["payout_iban", d.payoutIban],
+    ["phone", d.phone],
+    ["email", d.email],
   ];
   return fields.filter(([, value]) => value !== "").map(([name]) => name);
 }
@@ -532,6 +537,7 @@ const STATUS_BY_CODE: Record<string, Code> = {
   party_missing: Code.FailedPrecondition,
   party_exists: Code.FailedPrecondition,
   reveal_purpose_invalid: Code.InvalidArgument,
+  reveal_actor_required: Code.PermissionDenied,
   kyc_transition_forbidden: Code.FailedPrecondition,
   kyc_documents_missing: Code.FailedPrecondition,
   kyc_reason_invalid: Code.InvalidArgument,
@@ -801,13 +807,19 @@ export class FakeIdentity {
     p.payoutIban = iban;
   }
 
-  /** partyDetails в Go: открытые данные пользователя — личность и сторона, если есть; undefined — пользователя нет. */
-  private partyDetails(userId: string): PartyDetails | undefined {
-    if (!this.users.has(userId)) return undefined;
+  /**
+   * partyDetails в Go: открытые данные пользователя — личность и сторона, если есть; с `contacts` (только реестр
+   * субмерчантов) — ещё телефон и подтверждённый e-mail. undefined — пользователя нет.
+   */
+  private partyDetails(userId: string, contacts: boolean): PartyDetails | undefined {
+    const user = this.users.get(userId);
+    if (!user) return undefined;
     const person = this.persons.get(userId);
     const party = this.parties.get(userId);
     return create(PartyDetailsSchema, {
       userId,
+      phone: contacts ? user.phone : "",
+      email: contacts && this.emailVerified.has(userId) ? (person?.email ?? "") : "",
       fullName: person?.fullName ?? "",
       iin: person?.iin ?? "",
       legalForm: party?.legalForm ?? LegalForm.UNSPECIFIED,
@@ -1768,15 +1780,18 @@ export class FakeIdentity {
         if (ref === "" || ref.length > MAX_REFERENCE_ID) throw codedError("invalid_request", Code.InvalidArgument);
         const raw = req.userIds ?? [];
         if (raw.length === 0 || raw.length > MAX_REVEAL_USERS || raw.some((id) => id === "")) throw codedError("invalid_request", Code.InvalidArgument);
+        const registry = req.purpose === RevealPurpose.SUBMERCHANT_REGISTRY;
+        if (registry && !req.actorSessionToken) throw codedError("reveal_actor_required", Code.PermissionDenied);
         let actorRole = Role.UNSPECIFIED;
         if (req.actorSessionToken) {
           const { session } = await this.sessionOf(req.actorSessionToken);
+          if (registry && session.activeRole !== Role.OPERATOR && session.activeRole !== Role.ADMIN) throw codedError("role_forbidden", Code.PermissionDenied);
           if (needsMfa(session.activeRole) && !session.mfaVerifiedAt) throw codedError("mfa_required", Code.PermissionDenied);
           actorRole = session.activeRole;
         }
         const parties: PartyDetails[] = [];
         for (const id of new Set(raw)) {
-          const details = this.partyDetails(id);
+          const details = this.partyDetails(id, registry);
           if (details) parties.push(details);
           const after = { purpose, reference_id: ref, fields: details ? revealedFields(details) : [], found: details !== undefined };
           this.auditEvents.push({ userId: id, actorRole, action: "pii.revealed", after });

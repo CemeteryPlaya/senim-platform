@@ -102,6 +102,7 @@ export const operatorSettings = {
       publicShowcase: "Публичная витрина сделок",
       executorHandSignsAct: "Мастер подписывает акт собственноручно",
       clientPhoneConsent: "Телефон покупателя до оферты по согласию",
+      submerchantRegistry: "Реестр субмерчантов для платёжного партнёра",
     } as const,
     platform: "Настройки площадки",
     platformLead: "Понадобится код из приложения.",

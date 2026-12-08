@@ -29,6 +29,7 @@ export const operator = {
     deals: "Сделки",
     income: "Доход платформы",
     report: "Отчёт",
+    submerchants: "Реестр субмерчантов",
     audit: "Журнал аудита",
     types: "Типы мебели",
     materials: "Цены материалов",

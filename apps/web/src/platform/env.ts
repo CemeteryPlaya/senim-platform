@@ -120,6 +120,8 @@ const base = z
     FEATURE_PUBLIC_SHOWCASE: bool,
     FEATURE_EXECUTOR_HAND_SIGNS_ACT: bool,
     FEATURE_CLIENT_PHONE_CONSENT: bool,
+    // Реестр субмерчантов для платёжного партнёра (ADR-017): до решения основателей об основании передачи — выключен.
+    FEATURE_SUBMERCHANT_REGISTRY: bool,
 
     CRON_SECRET: optional,
 
