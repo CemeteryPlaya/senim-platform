@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/CemeteryPlaya/senim-platform/pkg/tlsx"
@@ -18,34 +19,65 @@ import (
 var names = services.Certs()
 
 const (
-	validFor  = 365 * 24 * time.Hour
-	certExt   = ".pem"
-	keySuffix = "-key" + certExt
+	// defaultCAName и defaultValidFor — dev-стенд (npm run v2:certs, без флагов). Стенд на VPS
+	// вызывает devcerts с -ca-name senim-stand-ca -days 1825 (deploy/vps, init).
+	defaultCAName   = "senim-dev-ca"
+	defaultDays     = 365
+	defaultValidFor = defaultDays * 24 * time.Hour
+	certExt         = ".pem"
+	keySuffix       = "-key" + certExt
 )
 
+// options — разобранные флаги: каталог, имя нового CA и срок CA и сертификатов.
+type options struct {
+	out      string
+	caName   string
+	validFor time.Duration
+}
+
 func main() {
-	out := flag.String("out", "", "output directory")
-	flag.Parse()
-	if *out == "" {
-		fmt.Fprintln(os.Stderr, "usage: devcerts -out <dir>")
+	o, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "devcerts:", err)
+		fmt.Fprintln(os.Stderr, "usage: devcerts -out <dir> [-ca-name <имя CA>] [-days <дни>]")
 		os.Exit(2)
 	}
-	if err := run(*out); err != nil {
+	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "devcerts:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string) error {
+func parseArgs(args []string) (options, error) {
+	set := flag.NewFlagSet("devcerts", flag.ContinueOnError)
+	out := set.String("out", "", "output directory")
+	caName := set.String("ca-name", defaultCAName, "common name of a newly created CA (an existing CA is reused as is)")
+	days := set.Int("days", defaultDays, "validity of a new CA and of the certificates, days")
+	if err := set.Parse(args); err != nil {
+		return options{}, err
+	}
+	switch {
+	case *out == "":
+		return options{}, errors.New("-out is required")
+	case strings.TrimSpace(*caName) == "":
+		return options{}, errors.New("-ca-name must not be empty")
+	case *days < 1:
+		return options{}, errors.New("-days must be at least 1")
+	}
+	return options{out: *out, caName: *caName, validFor: time.Duration(*days) * 24 * time.Hour}, nil
+}
+
+func run(o options) error {
+	dir := o.out
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	caCert, caKey, err := loadOrCreateCA(dir)
+	caCert, caKey, err := loadOrCreateCA(dir, o.caName, o.validFor)
 	if err != nil {
 		return err
 	}
 	for _, name := range names {
-		cert, key, err := tlsx.Issue(caCert, caKey, name, []string{name, "localhost"}, validFor)
+		cert, key, err := tlsx.Issue(caCert, caKey, name, []string{name, "localhost"}, o.validFor)
 		if err != nil {
 			return err
 		}
@@ -63,8 +95,9 @@ func run(dir string) error {
 	return nil
 }
 
-// loadOrCreateCA reuses an existing CA pair and creates one only when both files are absent.
-func loadOrCreateCA(dir string) (cert, key []byte, err error) {
+// loadOrCreateCA reuses an existing CA pair and creates one (caName, validFor) only when
+// both files are absent.
+func loadOrCreateCA(dir, caName string, validFor time.Duration) (cert, key []byte, err error) {
 	certPath, keyPath := filepath.Join(dir, "ca"+certExt), filepath.Join(dir, "ca"+keySuffix)
 	cert, cerr := os.ReadFile(certPath)
 	key, kerr := os.ReadFile(keyPath)
@@ -80,7 +113,7 @@ func loadOrCreateCA(dir string) (cert, key []byte, err error) {
 	default:
 		return nil, nil, fmt.Errorf("incomplete CA in %s: remove both or restore the missing file", dir)
 	}
-	cert, key, err = tlsx.NewCA("senim-dev-ca", validFor)
+	cert, key, err = tlsx.NewCA(caName, validFor)
 	if err != nil {
 		return nil, nil, err
 	}

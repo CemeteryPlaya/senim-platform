@@ -168,6 +168,11 @@ func TestDockerfilesUseToolchain(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("нет services/*/Dockerfile: %v", err)
 	}
+	// Образ tools стенда на VPS (devcerts, dbinit, natsconf, standinit) — тем же Go. Файла может
+	// ещё не быть (его добавляет план стенда VPS, Task 4): тогда проверять нечего.
+	if tools := filepath.Join(root, "deploy", "vps", "tools.Dockerfile"); fileExists(t, tools) {
+		files = append(files, tools)
+	}
 	from := regexp.MustCompile(`(?m)^FROM (golang:\S+)`)
 	for _, f := range files {
 		data, err := os.ReadFile(f)
@@ -178,6 +183,60 @@ func TestDockerfilesUseToolchain(t *testing.T) {
 			if !strings.HasPrefix(string(img[1]), want) {
 				t.Errorf("%s: %s, ожидался %s…", f, img[1], want)
 			}
+		}
+	}
+}
+
+func fileExists(t *testing.T, path string) bool {
+	t.Helper()
+	_, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// varKeys — ключи файла переменных (KEY=value; пустые значения тоже), без комментариев.
+func varKeys(t *testing.T, path string) map[string]bool {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	keys := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, _, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Fatalf("%s: строка без '=': %q", path, line)
+		}
+		keys[k] = true
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// Образец секретов стенда на VPS содержит все ключи dev.vars, кроме MINIO_* (хранилище на
+// стенде локальное): новая переменная стенда v2 не забудется на VPS.
+func TestStandVarsExampleCoversDevVars(t *testing.T) {
+	dev := varKeys(t, filepath.Join(root, "deploy", "compose", "dev.vars"))
+	example := varKeys(t, filepath.Join(root, "deploy", "vps", "stand.vars.example"))
+	for k := range dev {
+		if strings.HasPrefix(k, "MINIO_") {
+			if example[k] {
+				t.Errorf("stand.vars.example: %s не нужен на стенде", k)
+			}
+			continue
+		}
+		if !example[k] {
+			t.Errorf("stand.vars.example: нет %s", k)
 		}
 	}
 }
