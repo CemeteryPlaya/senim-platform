@@ -84,6 +84,17 @@ describe("CodeStep: поле → «Войти» → повтор; к номер�
     expect(out).not.toMatch(/Шаг \d из|Анкета|progressbar/);
   });
 
+  it("код на экране — значит, тестовый стенд: строка «не вводите настоящие данные»; без кода на экране её нет", () => {
+    vi.useFakeTimers({ now: NOW });
+    const out = html(render());
+    expect(text(render())).toContain(ru.stand.notRealData);
+    // Строка — сразу после плашки кода и до поля кода; главное действие по-прежнему одно.
+    expect(at(out, t.shownCode("123456"))).toBeLessThan(at(out, ru.stand.notRealData));
+    expect(at(out, ru.stand.notRealData)).toBeLessThan(at(out, 'name="code"'));
+    expect(count(out, "data-primary-action")).toBe(1);
+    expect(text(render({ shownCode: null }))).not.toContain(ru.stand.notRealData);
+  });
+
   it("код уже был отправлен — пояснение; новый отправлен — «Отправили новый код»", () => {
     vi.useFakeTimers({ now: NOW });
     expect(text(render({ notice: "alreadySent", shownCode: null }))).toContain(t.alreadySent);

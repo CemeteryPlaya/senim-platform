@@ -1,4 +1,5 @@
 -- Сгенерировано tools/dbinit. Не править руками.
+-- Пароли — из файла переменных, указанного в -vars.
 \set ON_ERROR_STOP on
 REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC;
 

@@ -14,6 +14,7 @@ export const FEATURE_KEYS = [
   "publicShowcase",
   "executorHandSignsAct",
   "clientPhoneConsent",
+  "submerchantRegistry",
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -30,6 +31,7 @@ export const FEATURE_ENV: Record<FeatureKey, keyof Env> = {
   publicShowcase: "FEATURE_PUBLIC_SHOWCASE",
   executorHandSignsAct: "FEATURE_EXECUTOR_HAND_SIGNS_ACT",
   clientPhoneConsent: "FEATURE_CLIENT_PHONE_CONSENT",
+  submerchantRegistry: "FEATURE_SUBMERCHANT_REGISTRY",
 };
 
 export function featuresFrom(source: Env): Features {

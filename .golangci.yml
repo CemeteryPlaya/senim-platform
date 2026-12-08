@@ -56,6 +56,9 @@ linters:
       - path: ^tools/
         linters: [gosec]
         text: G306
+      - path: ^tools/
+        linters: [gosec]
+        text: G703 # пути — из флагов командной строки оператора (taint-вариант G304)
     paths:
       - ^gen/
       - ^apps/

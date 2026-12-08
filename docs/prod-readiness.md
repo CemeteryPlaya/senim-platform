@@ -44,6 +44,7 @@
 Фоновые задачи: `/api/cron/run` с `Authorization: Bearer <CRON_SECRET>` ([`api/cron/run/route.ts`](../apps/web/src/app/api/cron/run/route.ts));
 расписание сейчас описано только для Vercel ([`apps/web/vercel.json`](../apps/web/vercel.json)), а Vercel для prod не подходит
 (хранение в РК) — на хостинге в РК нужен свой планировщик или процесс `npm run jobs -- --watch` ([`src/jobs.ts`](../apps/web/src/jobs.ts)).
+На стенде VPS планировщик уже есть — контейнер `cron` ([`deploy/vps/compose.yaml`](../deploy/vps/compose.yaml), каждые 10 мин); для prod его можно взять за образец.
 
 ## 3. Переменные `identity` при `APP_ENV=prod`
 
@@ -64,7 +65,9 @@
 
 ## 4. Инфраструктура и миграции
 
-- **Стенд сейчас — только для машины разработчика:** [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) — все сервисы с `APP_ENV: dev`, базы без TLS (`sslmode=disable`), dev-пароли в [`dev.vars`](../deploy/compose/dev.vars).
+- **Стенд для машины разработчика:** [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) — все сервисы с `APP_ENV: dev`, базы без TLS (`sslmode=disable`), dev-пароли в [`dev.vars`](../deploy/compose/dev.vars).
+- **Показ PayLink — стенд на VPS** ([`deploy/vps/`](../deploy/vps), инструкция — [`docs/deploy/vps.md`](deploy/vps.md), спека — [`2026-12-07-vps-stand-paylink-design.md`](superpowers/specs/2026-12-07-vps-stand-paylink-design.md)): `APP_ENV=staging`, `STAND_OPEN=true`, моки входа, подписи и оплаты, HTTPS за Cloudflare (Origin CA, Full (strict), Authenticated Origin Pulls), секреты генерирует `senim init` на сервере, фоновые задачи — контейнер `cron` каждые 10 мин, ночные копии на диске сервера. Это не prod: блокеры раздела 1 остаются. Для prod из стенда не переносится: общий сертификат Authenticated Origin Pulls (нужен свой, Zone-level), CA стенда `senim-stand-ca`, копии на том же диске, щедрые лимиты кодов identity.
+- **Поток JetStream identity растёт без предела:** поток `SENIM_IDENTITY` создаётся без `MaxAge` и без лимита размера ([`pkg/outbox` → `EnsureStream`](../pkg/outbox/outbox.go#L87)). Для показа не нужно; до prod — задать `MaxAge` (не меньше срока, на который рассчитаны повторы потребителей и хранение inbox — комментарий в [`pkg/inbox`](../pkg/inbox/inbox.go#L24)).
 - **Домен и HTTPS:** edge (Envoy) слушает обычный HTTP на 8180 ([`envoy/edge.yaml`](../deploy/compose/envoy/edge.yaml)); для prod нужны домен, сертификат и HTTPS на входе (HSTS web уже включает в production — [`next.config.ts`](../apps/web/next.config.ts)).
 - **mTLS mesh:** [`envoy/mesh.yaml`](../deploy/compose/envoy/mesh.yaml), сертификаты от dev-CA — для prod свой CA и выпуск сертификатов.
 - **Роли баз:** [`postgres/init`](../deploy/compose/postgres/init), [`tools/dbinit`](../tools/dbinit); пароли — из менеджера секретов.

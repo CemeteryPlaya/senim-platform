@@ -9,10 +9,12 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	eventsv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/events/v1"
 	identityv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/identity/v1"
 	"github.com/CemeteryPlaya/senim-platform/gen/go/senim/identity/v1/identityv1connect"
+	"github.com/CemeteryPlaya/senim-platform/services/identity/internal/store"
 )
 
 func (h *harness) reveal(actorToken string, userIDs []string, purpose identityv1.RevealPurpose, ref string) (*identityv1.RevealPartyDetailsResponse, error) {
@@ -181,5 +183,168 @@ func TestRevealUnknownPurpose(t *testing.T) {
 	}
 	if n := len(h.auditOf(master.ID.String(), "pii.revealed")); n != 0 {
 		t.Fatalf("аудит при отказе: %d", n)
+	}
+}
+
+const registry = identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY
+
+// registryMaster — мастер-ТОО со счётом для выплаты и e-mail: подтверждённым (verified) или
+// только сохранённым в контактах. Возвращает пользователя, БИН, ИИН директора, IBAN и e-mail.
+func (h *harness) registryMaster(verified bool) (store.User, string, string, string, string) {
+	h.t.Helper()
+	u, token, bin, director := h.tooParty()
+	const iban = "KZ86125KZT5004100100"
+	if _, err := h.setPayoutIban(token, iban, h.key()); err != nil {
+		h.t.Fatal(err)
+	}
+	email := "master-" + uuid.NewString()[:8] + "@example.kz"
+	if verified {
+		h.mustVerifyEmail(token, h.mustRequestEmail(token, email))
+	} else if _, err := h.q.UpsertContacts(context.Background(), store.UpsertContactsParams{
+		UserID: u.ID, Email: pgtype.Text{String: email, Valid: true}, Now: ts(h.clock.now()),
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+	return u, bin, director, iban, email
+}
+
+// Оператор с пройденным вторым фактором получает для реестра реквизиты, телефон и
+// подтверждённый e-mail; в аудите — цель SUBMERCHANT_REGISTRY и имена полей, без значений.
+func TestRevealRegistryOperatorWithMfa(t *testing.T) {
+	h := newHarness(t, nil)
+	master, bin, director, iban, email := h.registryMaster(true)
+	op, opToken := h.mfaOperator()
+	ref := "registry:" + uuid.NewString()
+
+	res, err := h.reveal(opToken, []string{master.ID.String()}, registry, ref)
+	if err != nil {
+		t.Fatalf("RevealPartyDetails: %v", err)
+	}
+	if len(res.GetParties()) != 1 {
+		t.Fatalf("реквизитов %d, want 1", len(res.GetParties()))
+	}
+	d := res.GetParties()[0]
+	if d.GetBinIin() != bin || d.GetSignerIin() != director || d.GetPayoutIban() != iban || d.GetPhone() != master.Phone || d.GetEmail() != email {
+		t.Fatalf("реквизиты: %v", d)
+	}
+	got := revealedOf(t, h, master.ID.String(), ref)
+	if len(got) != 1 || got[0].Purpose != "SUBMERCHANT_REGISTRY" || !got[0].Found ||
+		!slices.Equal(got[0].Fields, []string{"legal_name", "bin_iin", "signer_full_name", "signer_iin", "payout_iban", "phone", "email"}) {
+		t.Fatalf("аудит: %+v", got)
+	}
+	for _, e := range h.auditOf(master.ID.String(), "pii.revealed") {
+		if e.GetActorKind() != "user" || e.GetActorId() != op.ID.String() || e.GetActorRole() != "OPERATOR" {
+			t.Fatalf("действующее лицо: %v", e)
+		}
+		noValues(t, e, bin, director, iban, master.Phone, email)
+	}
+	logs := h.logs.String()
+	for _, v := range []string{bin, director, iban, master.Phone, email} {
+		if strings.Contains(logs, v) {
+			t.Fatalf("открытое значение %q в логе", v)
+		}
+	}
+}
+
+// Неподтверждённый e-mail в реестр не раскрывается.
+func TestRevealRegistryUnverifiedEmailEmpty(t *testing.T) {
+	h := newHarness(t, nil)
+	master, _, _, _, _ := h.registryMaster(false)
+	_, opToken := h.mfaOperator()
+	ref := "registry:" + uuid.NewString()
+
+	res, err := h.reveal(opToken, []string{master.ID.String()}, registry, ref)
+	if err != nil || len(res.GetParties()) != 1 {
+		t.Fatalf("RevealPartyDetails: %v, %v", res, err)
+	}
+	if d := res.GetParties()[0]; d.GetEmail() != "" || d.GetPhone() != master.Phone {
+		t.Fatalf("e-mail не подтверждён: %v", d)
+	}
+	if got := revealedOf(t, h, master.ID.String(), ref); len(got) != 1 || slices.Contains(got[0].Fields, "email") || !slices.Contains(got[0].Fields, "phone") {
+		t.Fatalf("аудит: %+v", got)
+	}
+}
+
+// Без сессии действующего лица (вызов от имени сервиса) реестр не раскрывается.
+func TestRevealRegistryRequiresActor(t *testing.T) {
+	h := newHarness(t, nil)
+	master, _, _, _, _ := h.registryMaster(true)
+	ref := "registry:" + uuid.NewString()
+
+	_, err := h.reveal("", []string{master.ID.String()}, registry, ref)
+	h.wantRefusal(err, connect.CodePermissionDenied, "reveal_actor_required")
+	if n := len(h.auditOf(master.ID.String(), "pii.revealed")); n != 0 {
+		t.Fatalf("аудит при отказе: %d", n)
+	}
+}
+
+// Оператор без второго фактора в сессии — mfa_required, без раскрытия.
+func TestRevealRegistryOperatorWithoutMfa(t *testing.T) {
+	h := newHarness(t, nil)
+	master, _, _, _, _ := h.registryMaster(true)
+	_, opToken := h.operator()
+
+	_, err := h.reveal(opToken, []string{master.ID.String()}, registry, "registry:"+uuid.NewString())
+	h.wantRefusal(err, connect.CodePermissionDenied, "mfa_required")
+	if n := len(h.auditOf(master.ID.String(), "pii.revealed")); n != 0 {
+		t.Fatalf("аудит при отказе: %d", n)
+	}
+}
+
+// Мастер (в том числе сам о себе) и покупатель реестр не раскрывают — role_forbidden.
+func TestRevealRegistryRejectsNonStaff(t *testing.T) {
+	h := newHarness(t, nil)
+	master, masterToken, _, _ := h.tooParty()
+	_, clientToken := h.client()
+	for _, token := range []string{masterToken, clientToken} {
+		_, err := h.reveal(token, []string{master.ID.String()}, registry, "registry:"+uuid.NewString())
+		h.wantRefusal(err, connect.CodePermissionDenied, "role_forbidden")
+	}
+	if n := len(h.auditOf(master.ID.String(), "pii.revealed")); n != 0 {
+		t.Fatalf("аудит при отказе: %d", n)
+	}
+}
+
+// Администратор с пройденным вторым фактором реестр раскрывает; без него — mfa_required.
+func TestRevealRegistryAdmin(t *testing.T) {
+	h := newHarness(t, nil)
+	master, _, _, _, email := h.registryMaster(true)
+	admin, adminToken := h.admin()
+
+	_, err := h.reveal(adminToken, []string{master.ID.String()}, registry, "registry:"+uuid.NewString())
+	h.wantRefusal(err, connect.CodePermissionDenied, "mfa_required")
+
+	h.markMfa(adminToken)
+	ref := "registry:" + uuid.NewString()
+	res, err := h.reveal(adminToken, []string{master.ID.String()}, registry, ref)
+	if err != nil || len(res.GetParties()) != 1 || res.GetParties()[0].GetEmail() != email || res.GetParties()[0].GetPhone() != master.Phone {
+		t.Fatalf("администратор: %v, %v", res, err)
+	}
+	events := h.auditOf(master.ID.String(), "pii.revealed")
+	if len(events) != 1 || events[0].GetActorId() != admin.ID.String() || events[0].GetActorRole() != "ADMIN" {
+		t.Fatalf("аудит: %v", events)
+	}
+}
+
+// Для договора телефон и e-mail не раскрываются, даже при подтверждённом адресе.
+func TestRevealContractHasNoContacts(t *testing.T) {
+	h := newHarness(t, nil)
+	master, _, _, _, _ := h.registryMaster(true)
+	_, opToken := h.mfaOperator()
+	ref := "deal-" + uuid.NewString()
+
+	for _, token := range []string{opToken, ""} {
+		res, err := h.reveal(token, []string{master.ID.String()}, identityv1.RevealPurpose_REVEAL_PURPOSE_CONTRACT, ref)
+		if err != nil || len(res.GetParties()) != 1 {
+			t.Fatalf("договор: %v, %v", res, err)
+		}
+		if d := res.GetParties()[0]; d.GetPhone() != "" || d.GetEmail() != "" || d.GetBinIin() == "" {
+			t.Fatalf("договор: контакты раскрыты: %v", d)
+		}
+	}
+	for _, m := range revealedOf(t, h, master.ID.String(), ref) {
+		if slices.Contains(m.Fields, "phone") || slices.Contains(m.Fields, "email") {
+			t.Fatalf("аудит договора: %+v", m)
+		}
 	}
 }

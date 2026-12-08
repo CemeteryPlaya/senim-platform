@@ -79,6 +79,8 @@ export const webServer: NonNullable<PlaywrightTestConfig["webServer"]> = {
     SMS_PROVIDER: "mock",
     SIGNATURE_PROVIDER: "mock",
     PAYMENT_PROVIDER: "manual",
+    // Реестр субмерчантов (ADR-017): на стенде включён, сценарий operator-submerchants.spec.ts выгружает файл.
+    FEATURE_SUBMERCHANT_REGISTRY: "true",
     ...(STAND_PASSWORD ? { STAND_ACCESS_PASSWORD: STAND_PASSWORD } : {}),
     ...V2_ENV,
   },

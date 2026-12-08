@@ -34,6 +34,14 @@ export { buildCsv, buildIncomeCsv, buildReport, incomeReport, type OperationTota
 export { addMaterialPrice, changeMaterialPrice, listMaterialPrices, setMaterialPriceActive, type MaterialPriceRow } from "./material-prices";
 export { listStaleRequests } from "./requests";
 export { platformSettings, type PlatformSettings } from "./settings";
+export {
+  buildSubmerchantsXlsx,
+  listSubmerchants,
+  SUBMERCHANT_COLUMNS,
+  SUBMERCHANT_SHEET,
+  type SubmerchantListItem,
+  type SubmerchantRow,
+} from "./submerchants";
 export * from "./schemas";
 
 export const jobHandlers = {} as const;

@@ -38,6 +38,11 @@ const ALLOWED_PATHS: ReadonlyMap<string, string> = new Map([
   ["app.operatorDeals.documents.methods.MOCK", MOCK_ONLY],
   ["app.operatorDisputes.card.providers.MOCK", MOCK_ONLY],
   ["app.operatorSettings.settings.providerNames.mock", MOCK_ONLY],
+  // Стенд на VPS для PayLink (спека 2026-12-07, 6): строка видна только при коде входа на экране — мок SMS, в prod запрещён.
+  ["stand.notRealData", "строка стенда: видна, только когда код входа на экране (мок SMS, в prod запрещён)"],
+  // Памятка стенда печатается в терминале владельца (senim memo), на сайте её нет.
+  ["stand.memo.title", "памятка стенда в терминале (senim memo), не текст сайта"],
+  ["stand.memo.route.pay", "памятка стенда в терминале (senim memo), не текст сайта"],
   // Причина отказа вебхука Freedom Pay (песочница, только staging) — в журнале оператора, «тестовый» — термин провайдера.
   ["payments.freedompay.notTestPayment", "термин песочницы Freedom Pay в разборе оператора (только staging)"],
 ]);

@@ -54,6 +54,9 @@ enum RevealPurpose {
   REVEAL_PURPOSE_RELEASE_RECEIPT = 2;
   // Выплата мастеру.
   REVEAL_PURPOSE_PAYOUT = 3;
+  // Реестр субмерчантов для платёжного партнёра (ADR-017): только сессия оператора или
+  // администратора с пройденным вторым фактором; в ответе также телефон и подтверждённый e-mail.
+  REVEAL_PURPOSE_SUBMERCHANT_REGISTRY = 4;
 }
 
 // SigningSide — сторона сделки, за которую подписывают документ ЭЦП.
@@ -156,6 +159,11 @@ message PartyDetails {
   string signer_full_name = 7;
   string signer_iin = 8;
   string payout_iban = 9;
+  // Телефон учётной записи. Только для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+  string phone = 10;
+  // Подтверждённый e-mail; неподтверждённый не раскрывается. Только для
+  // REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+  string email = 11;
 }
 
 // Consent — согласие пользователя; фиксирует версию и хеш показанного текста.
@@ -504,6 +512,8 @@ message VerifySignerIinResponse {
 }
 
 message RevealPartyDetailsRequest {
+  // Сессия действующего лица; пусто — действует вызывающий сервис (фоновая оплата и выплата).
+  // Для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY обязательна (иначе reveal_actor_required).
   string actor_session_token = 1;
   repeated string user_ids = 2;
   RevealPurpose purpose = 3;
@@ -643,6 +653,8 @@ message GetSigningKeysResponse {
 //   email_invalid, bin_iin_invalid, signer_required, iban_invalid, party_missing, party_exists,
 //   kyc_documents_missing, kyc_transition_forbidden, kyc_reason_invalid, consent_version_invalid,
 //   consent_not_revocable, consent_missing, revocation_closed, reveal_purpose_invalid,
+//   reveal_actor_required (RevealPartyDetails для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY без
+//   actor_session_token; там же role_forbidden — активная роль не OPERATOR и не ADMIN),
 //   pii_key_unknown, email_code_too_often, email_code_too_many, email_code_expired,
 //   email_code_wrong (params.left — осталось попыток), email_code_attempts_exhausted,
 //   email_already_verified (RequestEmailCode: этот адрес уже подтверждён, код не выдаётся),

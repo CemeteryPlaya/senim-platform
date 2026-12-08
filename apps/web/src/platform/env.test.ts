@@ -60,6 +60,11 @@ describe("env: флаги отзывов и портфолио сделок", ()
   it("остальные флаги вне Фазы 1 по-прежнему выключены", () => {
     expect(featuresFrom(parseEnv(dev)).inspiration).toBe(false);
   });
+
+  it("реестр субмерчантов (ADR-017) выключен по умолчанию, FEATURE_SUBMERCHANT_REGISTRY=true включает", () => {
+    expect(featuresFrom(parseEnv(dev)).submerchantRegistry).toBe(false);
+    expect(featuresFrom(parseEnv({ ...dev, FEATURE_SUBMERCHANT_REGISTRY: "true" })).submerchantRegistry).toBe(true);
+  });
 });
 
 describe("env: production", () => {
@@ -100,7 +105,8 @@ describe("env: production", () => {
   });
 
   it("STAND_OPEN=true: production-стенд с моком SMS стартует без пароля; в prod и вместе с паролем — нет", () => {
-    expect(problems({ ...standProduction, STAND_ACCESS_PASSWORD: "", STAND_OPEN: "true" })).toBe("");
+    const totp = { STAND_OPERATOR_TOTP_SECRET: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", STAND_ADMIN_TOTP_SECRET: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" };
+    expect(problems({ ...standProduction, STAND_ACCESS_PASSWORD: "", STAND_OPEN: "true", ...totp })).toBe("");
     expect(problems({ ...standProduction, STAND_ACCESS_PASSWORD: "", STAND_OPEN: "false" })).toMatch(/STAND_ACCESS_PASSWORD: обязательна/);
     expect(problems({ ...standProduction, STAND_OPEN: "true" })).toMatch(/STAND_OPEN: не задаётся вместе с STAND_ACCESS_PASSWORD/);
     expect(problems({ ...production, STAND_OPEN: "true" })).toMatch(/STAND_OPEN: запрещена при APP_ENV=prod/);
@@ -197,6 +203,49 @@ describe("env: APP_ENV=prod без NODE_ENV=production", () => {
       expect(problems(source)).toContain(`${key}: обязательна, когда APP_ENV=prod`);
     }
     expect(problems({ ...source, PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "c" })).toBe("");
+  });
+});
+
+describe("env: свои секреты 2FA засеянных оператора и админа стенда (STAND_*_TOTP_SECRET, спека VPS 5.2.1)", () => {
+  const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; // base32 без «=», 20 байт
+  const stand = { NODE_ENV: "production", APP_ENV: "staging", DATABASE_URL: "postgresql://x", APP_URL: "https://stand.example.kz", PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "c", TRUST_PROXY: "true", STAND_OPEN: "true", PAYMENT_PROVIDER: "mock" };
+
+  const ADMIN_SECRET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const both = { STAND_OPERATOR_TOTP_SECRET: SECRET, STAND_ADMIN_TOTP_SECRET: ADMIN_SECRET };
+
+  it("открытый стенд (STAND_OPEN=true) с обеими — стартует", () => {
+    expect(problems({ ...stand, ...both })).toBe("");
+  });
+
+  it.each(["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"] as const)(
+    "открытый стенд без %s — ошибка с её именем: иначе сид взял бы секрет 2FA из репозитория",
+    (key) => {
+      expect(problems({ ...stand, ...both, [key]: "" })).toMatch(new RegExp(`${key}: обязательна, когда STAND_OPEN=true`));
+      expect(problems({ ...stand, ...both, [key]: "" })).not.toMatch(new RegExp(`${key === "STAND_ADMIN_TOTP_SECRET" ? "STAND_OPERATOR" : "STAND_ADMIN"}_TOTP_SECRET`));
+    },
+  );
+
+  it("без STAND_OPEN необязательны (dev, локальный стенд, e2e — сид берёт константы)", () => {
+    const closed = { ...stand, STAND_OPEN: "false", STAND_ACCESS_PASSWORD: "пароль-стенда-длинный" };
+    expect(problems(closed)).toBe("");
+    expect(problems({ DATABASE_URL: "postgresql://x" })).toBe("");
+    const env = parseEnv(closed, filledCompany);
+    expect([env.STAND_OPERATOR_TOTP_SECRET, env.STAND_ADMIN_TOTP_SECRET]).toEqual([undefined, undefined]);
+  });
+
+  it("base32 из 20 байт проходит", () => {
+    const env = parseEnv({ ...stand, ...both }, filledCompany);
+    expect(env).toMatchObject(both);
+  });
+
+  it.each(["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"])("%s не base32 или не той длины — ошибка с именем переменной", (key) => {
+    for (const bad of ["JBSWY3DPEHPK3PXP1BSWY3DPEHPK3PXP", "jbswy3dpehpk3pxpjbswy3dpehpk3pxp", "JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PX=", `${SECRET}AAAAAAAA`]) {
+      expect(problems({ ...stand, ...both, [key]: bad })).toContain(`${key}: `);
+    }
+  });
+
+  it.each(["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"])("%s при APP_ENV=prod запрещена — с именем переменной", (key) => {
+    expect(problems({ ...production, [key]: SECRET })).toMatch(new RegExp(`${key}: запрещена при APP_ENV=prod`));
   });
 });
 

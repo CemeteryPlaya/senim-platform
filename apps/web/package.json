@@ -16,6 +16,7 @@
     "test:e2e": "playwright test -c playwright.v2.config.ts",
     "jobs": "tsx --import ./scripts/server-only-hook.mjs scripts/run-jobs.ts",
     "storage:prune": "tsx --import ./scripts/server-only-hook.mjs scripts/storage-prune.ts",
+    "stand:memo": "tsx --import ./scripts/server-only-hook.mjs scripts/stand-memo.ts",
     "admin:schema": "tsx scripts/admin-schema.ts",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "prisma migrate dev",
@@ -56,6 +57,7 @@
     "sonner": "^2.0.8",
     "vaul": "^1.1.2",
     "web-push": "^3.6.7",
+    "write-excel-file": "^4.1.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -73,6 +75,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "fast-check": "^4.10.2",
+    "fflate": "^0.8.4",
     "jscpd": "5.4.2",
     "jsdom": "29.1.1",
     "prisma": "^7.10.1",

@@ -13,6 +13,7 @@ import { buildCsv, buildIncomeCsv, buildReport, incomeReport } from "./report";
 import { listStaleRequests } from "./requests";
 import { addExecutorSchema } from "./schemas";
 import { platformSettings } from "./settings";
+import { buildSubmerchantsXlsx, listSubmerchants } from "./submerchants";
 
 const PERIOD = { from: new Date("2026-11-01"), to: new Date("2026-12-01") };
 
@@ -49,6 +50,8 @@ const ACTIONS: Record<string, (u: CurrentUser) => Promise<unknown>> = {
   kycQueueCount: (u) => kycQueueCount(u),
   reviewKyc: (u) => reviewKyc(u, "x", { decision: "VERIFIED", submittedAt: "2026-11-11T10:00:00Z" }),
   platformSettings: async (u) => platformSettings(u),
+  listSubmerchants: (u) => listSubmerchants(u),
+  buildSubmerchantsXlsx: (u) => buildSubmerchantsXlsx(u),
 };
 
 describe("доступ к панели оператора", () => {

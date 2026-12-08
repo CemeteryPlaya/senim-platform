@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { activeHref, isTabRoot, moreFor, navFor, operatorItems, visibleAction, type AppNav, type NavFeatures, type NavUser } from "./nav";
 import { NAV_ICONS } from "./nav-icons";
 
-const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false };
-const ON: NavFeatures = { preContractFlows: true, inspiration: true, materialsCalculator: true };
+const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
+const ON: NavFeatures = { preContractFlows: true, inspiration: true, materialsCalculator: true, submerchantRegistry: true };
 
 const client: NavUser = { role: "CLIENT", executor: null };
 const executor = (status: "PENDING" | "APPROVED" | "REJECTED"): NavUser => ({ role: "EXECUTOR", executor: { status } });
@@ -139,14 +139,15 @@ describe("navFor: вкладки по ролям", () => {
         "Очереди",
         ["/operator/money", "/operator/kyc", "/operator/consents", "/operator/executors", "/operator/disputes", "/operator/requests"],
       ],
-      ["Сделки и отчёты", ["/operator/deals", "/operator/income", "/operator/report", "/operator/audit"]],
+      ["Сделки и отчёты", ["/operator/deals", "/operator/income", "/operator/report", "/operator/submerchants", "/operator/audit"]],
       ["Справочники и настройки", ["/operator/furniture-types", "/operator/materials", "/operator/settings"]],
     ]);
-    // 15 пунктов, как в v1 без прежней страницы показа; адреса и значки не повторяются, у каждого значка есть компонент.
+    // 15 пунктов, как в v1 без прежней страницы показа, и реестр субмерчантов (ADR-017); адреса и значки не повторяются,
+    // у каждого значка есть компонент.
     const items = operatorItems(menu);
-    expect(items).toHaveLength(15);
-    expect(new Set(items.map((i) => i.href)).size).toBe(15);
-    expect(new Set(items.map((i) => i.icon)).size).toBe(15);
+    expect(items).toHaveLength(16);
+    expect(new Set(items.map((i) => i.href)).size).toBe(16);
+    expect(new Set(items.map((i) => i.icon)).size).toBe(16);
     for (const item of items) expect(NAV_ICONS[item.icon]).toBeDefined();
   });
 
@@ -158,6 +159,12 @@ describe("navFor: вкладки по ролям", () => {
     expect(hrefsOf(ON)).toContain("/operator/materials");
     expect(hrefsOf(OFF)).not.toContain("/operator/materials");
     expect(navFor(operator, OFF).operator?.groups.at(-1)?.items.map((i) => i.href)).toEqual(["/operator/furniture-types", "/operator/settings"]);
+  });
+
+  it("оператор: «Реестр субмерчантов» — в отчётах и только при включённом флаге реестра (ADR-017)", () => {
+    const reports = (f: NavFeatures) => navFor(operator, f).operator?.groups.find((g) => g.key === "dealsReports")?.items ?? [];
+    expect(reports(ON).find((i) => i.href === "/operator/submerchants")).toMatchObject({ label: "Реестр субмерчантов" });
+    expect(reports({ ...ON, submerchantRegistry: false }).map((i) => i.href)).toEqual(["/operator/deals", "/operator/income", "/operator/report", "/operator/audit"]);
   });
 
   it("оператор на втором шаге входа — сосредоточенная оболочка без меню", () => {
