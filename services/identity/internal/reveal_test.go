@@ -238,8 +238,11 @@ func TestRevealRegistryOperatorWithMfa(t *testing.T) {
 		}
 		noValues(t, e, bin, director, iban, master.Phone, email)
 	}
-	if logs := h.logs.String(); strings.Contains(logs, master.Phone) || strings.Contains(logs, email) || strings.Contains(logs, iban) {
-		t.Fatal("открытые значения в логе")
+	logs := h.logs.String()
+	for _, v := range []string{bin, director, iban, master.Phone, email} {
+		if strings.Contains(logs, v) {
+			t.Fatalf("открытое значение %q в логе", v)
+		}
 	}
 }
 

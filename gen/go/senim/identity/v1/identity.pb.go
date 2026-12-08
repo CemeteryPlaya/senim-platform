@@ -4009,11 +4009,13 @@ func (x *VerifySignerIinResponse) GetMatches() bool {
 }
 
 type RevealPartyDetailsRequest struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	ActorSessionToken string                 `protobuf:"bytes,1,opt,name=actor_session_token,json=actorSessionToken,proto3" json:"actor_session_token,omitempty"`
-	UserIds           []string               `protobuf:"bytes,2,rep,name=user_ids,json=userIds,proto3" json:"user_ids,omitempty"`
-	Purpose           RevealPurpose          `protobuf:"varint,3,opt,name=purpose,proto3,enum=senim.identity.v1.RevealPurpose" json:"purpose,omitempty"`
-	ReferenceId       string                 `protobuf:"bytes,4,opt,name=reference_id,json=referenceId,proto3" json:"reference_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Сессия действующего лица; пусто — действует вызывающий сервис (фоновая оплата и выплата).
+	// Для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY обязательна (иначе reveal_actor_required).
+	ActorSessionToken string        `protobuf:"bytes,1,opt,name=actor_session_token,json=actorSessionToken,proto3" json:"actor_session_token,omitempty"`
+	UserIds           []string      `protobuf:"bytes,2,rep,name=user_ids,json=userIds,proto3" json:"user_ids,omitempty"`
+	Purpose           RevealPurpose `protobuf:"varint,3,opt,name=purpose,proto3,enum=senim.identity.v1.RevealPurpose" json:"purpose,omitempty"`
+	ReferenceId       string        `protobuf:"bytes,4,opt,name=reference_id,json=referenceId,proto3" json:"reference_id,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }

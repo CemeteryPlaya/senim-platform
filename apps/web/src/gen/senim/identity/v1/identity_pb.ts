@@ -1770,6 +1770,9 @@ export const VerifySignerIinResponseSchema: GenMessage<VerifySignerIinResponse> 
  */
 export type RevealPartyDetailsRequest = Message<"senim.identity.v1.RevealPartyDetailsRequest"> & {
   /**
+   * Сессия действующего лица; пусто — действует вызывающий сервис (фоновая оплата и выплата).
+   * Для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY обязательна (иначе reveal_actor_required).
+   *
    * @generated from field: string actor_session_token = 1;
    */
   actorSessionToken: string;
@@ -2573,6 +2576,8 @@ export const RevocationStatusSchema: GenEnum<RevocationStatus> = /*@__PURE__*/
  *   email_invalid, bin_iin_invalid, signer_required, iban_invalid, party_missing, party_exists,
  *   kyc_documents_missing, kyc_transition_forbidden, kyc_reason_invalid, consent_version_invalid,
  *   consent_not_revocable, consent_missing, revocation_closed, reveal_purpose_invalid,
+ *   reveal_actor_required (RevealPartyDetails для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY без
+ *   actor_session_token; там же role_forbidden — активная роль не OPERATOR и не ADMIN),
  *   pii_key_unknown, email_code_too_often, email_code_too_many, email_code_expired,
  *   email_code_wrong (params.left — осталось попыток), email_code_attempts_exhausted,
  *   email_already_verified (RequestEmailCode: этот адрес уже подтверждён, код не выдаётся),
