@@ -1,0 +1,414 @@
+#!/bin/sh
+# Дымовая проверка стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.1–5.6): весь путь
+# senim install → init → up на этой машине, HTTPS за «Cloudflare» (самоподписанные Origin CA и CA origin pull с клиентским
+# сертификатом), IP клиента, robots и HSTS, вход и заявки браузером (Playwright), повторные install и up, cron, копии и
+# restore, часовой пояс, отказ reseed без подтверждения. В конце — всегда down -v и удаление каталога проверки.
+#
+# Запуск (контракт CI, .github/workflows/v2.yml, задача vps-smoke) — от root:
+#   sudo -E env "PATH=$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers SMOKE_BUILD=0 deploy/vps/smoke.sh
+# На Windows (Git Bash, Docker Desktop) — без sudo: deploy/vps/smoke.sh
+#   SMOKE_BUILD=1 (по умолчанию) — собрать пять образов senim/<имя>:local с меткой org.opencontainers.image.revision=local;
+#   SMOKE_BUILD=0 — взять готовые с этими именами. Нужны Node и браузер chromium для npx playwright в apps/web.
+# Порт проверки — только 127.0.0.1:8443; проект compose — senim-vps-smoke (не пересекается с dev-стендом и со стендом).
+# Код выхода 0 — всё прошло; иначе 1 и имя проверки.
+set -eu
+
+DOMAIN=stand.local
+PORT=8443
+CF_IP=203.0.113.7
+FORGED_XFF=1.2.3.4
+IMAGES="identity web web-migrate web-stand tools"
+SMOKE_BUILD=${SMOKE_BUILD:-1}
+export MSYS_NO_PATHCONV=1
+
+WINDOWS=0
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;;
+esac
+
+CHECK="подготовка"
+step() {
+  CHECK=$1
+  echo
+  echo "== $1"
+}
+ok() {
+  echo "   ok: $*"
+}
+fail() {
+  echo "smoke: ПРОВАЛ — $CHECK: $*" >&2
+  exit 1
+}
+
+if [ "$WINDOWS" = 0 ] && [ "$(id -u)" != 0 ]; then
+  fail "запустите от root (sudo -E env \"PATH=\$PATH\" … deploy/vps/smoke.sh): senim работает только от root"
+fi
+command -v node >/dev/null 2>&1 || fail "нужен Node (npx playwright в apps/web)"
+# В Git Bash первым в PATH стоит openssl mingw64, который не пишет файлы ключей (OPENSSL_Uplink); msys-сборка работает.
+OPENSSL=openssl
+if [ "$WINDOWS" = 1 ] && [ -x /usr/bin/openssl ]; then
+  OPENSSL=/usr/bin/openssl
+fi
+command -v "$OPENSSL" >/dev/null 2>&1 || fail "нужен openssl (сертификаты проверки)"
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/senim-vps-smoke.XXXXXX")
+if [ "$WINDOWS" = 1 ]; then
+  REPO=$(cygpath -m "$REPO")
+  SCRATCH=$(cygpath -m "$SCRATCH")
+fi
+PKI=$SCRATCH/pki
+OUT=$SCRATCH/out
+LOG=$SCRATCH/log
+export SENIM_DIR="$SCRATCH/senim" SENIM_PULL=0 SENIM_HTTPS_BIND="127.0.0.1:$PORT" SENIM_TAG=local SENIM_IMAGE_PREFIX=senim
+export COMPOSE_PROJECT_NAME=senim-vps-smoke
+unset SENIM_CONFIRM CRON_SCHEDULE SENIM_DOMAIN 2>/dev/null || true
+
+compose() {
+  docker compose -p "$COMPOSE_PROJECT_NAME" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" \
+    --env-file "$SENIM_DIR/stand.vars" "$@"
+}
+
+# senim из каталога стенда — та копия, что разложил install (комплект образа tools); на Windows бит исполнения не переносится.
+senim() {
+  if [ "$WINDOWS" = 1 ]; then sh "$SENIM_DIR/senim" "$@"; else "$SENIM_DIR/senim" "$@"; fi
+}
+
+psql_web() {
+  compose exec -T postgres psql -U postgres -d web -tA -c "$1"
+}
+
+stand_ready() {
+  [ -f "$SENIM_DIR/compose.yaml" ] && [ -f "$SENIM_DIR/stand.vars" ]
+}
+
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+  set +e
+  if [ "$status" -ne 0 ] && stand_ready; then
+    echo
+    echo "--- состояние и логи стенда"
+    compose --profile seed ps -a
+    compose --profile seed logs --no-color --tail 80
+  fi
+  echo
+  echo "== уборка: down -v, каталог проверки"
+  if stand_ready; then
+    compose --profile seed down -v --remove-orphans
+  fi
+  # Файлы каталога принадлежат root (контейнеры) — удаляет контейнер.
+  docker run --rm -v "$SCRATCH:/x" alpine:3.24 sh -c 'rm -rf /x/* /x/.[!.]* /x/..?*' >/dev/null 2>&1
+  rm -rf "$SCRATCH"
+  if [ -e "$SCRATCH" ]; then
+    echo "smoke: каталог проверки $SCRATCH не удалён" >&2
+  fi
+  if [ "$status" -eq 0 ]; then
+    echo "smoke: всё прошло"
+    exit 0
+  fi
+  echo "smoke: ПРОВАЛ — $CHECK" >&2
+  exit 1
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+# https_get <путь> [client|foreign|none] [заголовок: значение] — запрос к edge на 127.0.0.1:$PORT с SNI и Host стенда;
+# печатает код, заголовки (строчными), пустую строку и тело; ошибка соединения — «ERROR <код>» и выход 3. Node, а не curl:
+# curl в Git Bash (Schannel) не принимает клиентский сертификат PEM.
+https_get() {
+  node -e '
+const [pki, path, who, extra, port, domain] = process.argv.slice(1);
+const fs = require("fs");
+const https = require("https");
+const headers = { Host: domain };
+if (extra) { const i = extra.indexOf(":"); headers[extra.slice(0, i).trim()] = extra.slice(i + 1).trim(); }
+const opt = { host: "127.0.0.1", port: Number(port), path, method: "GET", headers, servername: domain,
+  ca: fs.readFileSync(pki + "/origin-ca.pem"), timeout: 20000, agent: false };
+if (who !== "none") { opt.cert = fs.readFileSync(pki + "/" + who + ".pem"); opt.key = fs.readFileSync(pki + "/" + who + "-key.pem"); }
+const req = https.request(opt, (res) => {
+  let body = "";
+  res.setEncoding("utf8");
+  res.on("data", (c) => { body += c; });
+  res.on("end", () => {
+    const h = Object.entries(res.headers).map(([k, v]) => k + ": " + v).join("\n");
+    process.stdout.write(res.statusCode + "\n" + h + "\n\n" + body);
+  });
+});
+req.on("timeout", () => req.destroy(new Error("timeout")));
+req.on("error", (e) => { process.stdout.write("ERROR " + (e.code || e.message) + "\n"); process.exit(3); });
+req.end();
+' "$PKI" "$1" "${2:-client}" "${3:-}" "$PORT" "$DOMAIN"
+}
+
+playwright_step() {
+  (cd "$REPO/apps/web" && SMOKE_DIR="$SCRATCH" SMOKE_STEP="$1" SMOKE_BASE_URL="https://127.0.0.1:$PORT" \
+    npx playwright test -c playwright.vps-smoke.config.ts) || fail "сценарий Playwright, шаг $1"
+}
+
+request_ip() {
+  psql_web "SELECT coalesce(ip, '') FROM \"AuditEvent\" WHERE action = 'request.created' AND \"entityId\" = '$1'"
+}
+
+request_exists() {
+  [ "$(psql_web "SELECT count(*) FROM \"Request\" WHERE id = '$1'")" = 1 ]
+}
+
+id_of() {
+  id=$(cat "$OUT/$1.id")
+  case "$id" in
+    '' | *[!a-z0-9]*) fail "номер черновика $1 — «$id»" ;;
+  esac
+  echo "$id"
+}
+
+file_mode() {
+  stat -c %a "$1"
+}
+
+hash_of() {
+  sha256sum "$1" | cut -d' ' -f1
+}
+
+# ── образы ─────────────────────────────────────────────────────────────────────
+if [ "$SMOKE_BUILD" = 1 ]; then
+  step "сборка образов senim/<имя>:local"
+  build() {
+    name=$1 file=$2 target=${3:-}
+    echo "   $name"
+    # shellcheck disable=SC2086 # --target только у образов web
+    docker build -q -f "$REPO/$file" ${target:+--target "$target"} -t "senim/$name:local" \
+      --label org.opencontainers.image.revision=local "$REPO" >/dev/null || fail "сборка $name"
+  }
+  build identity services/identity/Dockerfile
+  build web apps/web/Dockerfile runner
+  build web-migrate apps/web/Dockerfile migrate
+  build web-stand apps/web/Dockerfile stand
+  build tools deploy/vps/tools.Dockerfile
+fi
+step "образы senim/<имя>:local с ревизией local"
+for name in $IMAGES; do
+  rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "senim/$name:local" 2>/dev/null) ||
+    fail "нет образа senim/$name:local (SMOKE_BUILD=1 соберёт)"
+  [ "$rev" = local ] || fail "senim/$name:local: ревизия «$rev», ожидалась local"
+done
+ok "$IMAGES"
+
+# ── сертификаты «Cloudflare» ───────────────────────────────────────────────────
+step "сертификаты проверки: Origin CA, CA origin pull, клиентский сертификат"
+mkdir -p "$PKI" "$OUT"
+ca() {
+  "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$2" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$PKI/$1-key.pem" -out "$PKI/$1.pem" >/dev/null 2>&1 || fail "CA $1"
+}
+leaf() {
+  "$OPENSSL" req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$2" \
+    -keyout "$PKI/$1-key.pem" -out "$PKI/$1.csr" >/dev/null 2>&1 || fail "запрос $1"
+  printf '%s\n' "$4" >"$PKI/$1.ext"
+  "$OPENSSL" x509 -req -in "$PKI/$1.csr" -CA "$PKI/$3.pem" -CAkey "$PKI/$3-key.pem" -set_serial "0x$("$OPENSSL" rand -hex 8)" \
+    -days 2 -extfile "$PKI/$1.ext" -out "$PKI/$1.pem" >/dev/null 2>&1 || fail "сертификат $1"
+}
+ca origin-ca "smoke Origin CA"
+leaf origin "$DOMAIN" origin-ca "basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:$DOMAIN,IP:127.0.0.1"
+ca pull-ca "smoke origin pull CA"
+leaf client "smoke origin pull client" pull-ca "basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth"
+ca foreign-ca "smoke foreign CA"
+leaf foreign "smoke foreign client" foreign-ca "basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth"
+ok "в $PKI"
+
+# ── install, init, up ──────────────────────────────────────────────────────────
+step "senim install"
+if [ "$WINDOWS" = 1 ]; then sh "$REPO/deploy/vps/senim" install; else "$REPO/deploy/vps/senim" install; fi
+for f in senim compose.yaml envoy/edge.yaml envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
+  [ -f "$SENIM_DIR/$f" ] || fail "install не положил $f"
+done
+for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example; do
+  [ ! -e "$SENIM_DIR/$f" ] || fail "install положил лишний $f"
+done
+if [ "$WINDOWS" = 0 ]; then
+  [ -x "$SENIM_DIR/senim" ] || fail "senim в каталоге стенда не исполняемый"
+  [ "$(file_mode "$SENIM_DIR")" = 700 ] || fail "каталог стенда — $(file_mode "$SENIM_DIR"), ожидалось 700"
+fi
+ok "комплект в $SENIM_DIR"
+
+step "senim init $DOMAIN"
+senim init "$DOMAIN"
+[ -f "$SENIM_DIR/stand.vars" ] || fail "нет stand.vars"
+if [ "$WINDOWS" = 0 ]; then
+  [ "$(file_mode "$SENIM_DIR/stand.vars")" = 600 ] || fail "stand.vars — $(file_mode "$SENIM_DIR/stand.vars"), ожидалось 600"
+fi
+if senim init "$DOMAIN" >"$LOG" 2>&1; then
+  fail "повторный init не отказал"
+fi
+ok "stand.vars, certs/, postgres/init/, nats/; повторный init — отказ"
+cp "$PKI/origin.pem" "$SENIM_DIR/tls/origin.pem"
+cp "$PKI/origin-key.pem" "$SENIM_DIR/tls/origin-key.pem"
+cp "$PKI/pull-ca.pem" "$SENIM_DIR/tls/origin-pull-ca.pem"
+
+step "senim up (первый: сид в пустую базу)"
+senim up
+if [ "$WINDOWS" = 0 ]; then
+  [ "$(file_mode "$SENIM_DIR/tls/origin-key.pem")" = 640 ] || fail "tls/origin-key.pem — $(file_mode "$SENIM_DIR/tls/origin-key.pem"), ожидалось 640"
+  [ "$(stat -c %g "$SENIM_DIR/tls/origin-key.pem")" = 101 ] || fail "группа tls/origin-key.pem — не 101 (Envoy)"
+fi
+ok "стенд поднят"
+
+step "память стенда (docker stats)"
+# shellcheck disable=SC2046 # список контейнеров — словами
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compose ps -q) | tee "$LOG"
+awk '{ v = $2; u = v; sub(/[0-9.]+/, "", u); sub(/[A-Za-z]+$/, "", v);
+       m = (u == "GiB") ? v * 1024 : (u == "KiB") ? v / 1024 : (u == "B") ? v / 1048576 : v; s += m }
+     END { printf "   сумма: %.0f MiB\n", s }' "$LOG"
+
+# ── HTTPS за «Cloudflare» ──────────────────────────────────────────────────────
+step "HTTPS: GET / с клиентским сертификатом origin pull и Host $DOMAIN — 200"
+https_get / client >"$LOG" || fail "$(head -n 1 "$LOG")"
+[ "$(head -n 1 "$LOG")" = 200 ] || fail "код $(head -n 1 "$LOG")"
+ok 200
+
+step "HTTPS: без клиентского сертификата — TLS отклонён"
+if https_get / none >"$LOG"; then fail "ответ $(head -n 1 "$LOG") без клиентского сертификата"; fi
+ok "$(head -n 1 "$LOG")"
+
+step "HTTPS: клиентский сертификат чужого CA — TLS отклонён"
+if https_get / foreign >"$LOG"; then fail "ответ $(head -n 1 "$LOG") с сертификатом чужого CA"; fi
+ok "$(head -n 1 "$LOG")"
+
+step "robots.txt — Disallow: /; Strict-Transport-Security от web проходит"
+https_get /robots.txt >"$LOG" || fail "$(head -n 1 "$LOG")"
+[ "$(head -n 1 "$LOG")" = 200 ] || fail "robots.txt: код $(head -n 1 "$LOG")"
+tr -d '\r' <"$LOG" | grep -qx 'Disallow: /' || fail "в robots.txt нет «Disallow: /»"
+https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
+grep -qi '^strict-transport-security: max-age=' "$LOG" || fail "нет Strict-Transport-Security в ответе"
+ok "$(grep -i '^strict-transport-security:' "$LOG")"
+
+step "edge: заголовки x-envoy-* клиента не действуют (запрос внешний)"
+https_get / client "x-envoy-upstream-rq-timeout-ms: 1" >"$LOG" || fail "$(head -n 1 "$LOG")"
+[ "$(head -n 1 "$LOG")" = 200 ] || fail "с x-envoy-upstream-rq-timeout-ms: 1 — код $(head -n 1 "$LOG")"
+ok 200
+
+# ── браузер: вход, черновики, IP клиента ───────────────────────────────────────
+step "браузер: вход засеянного покупателя по коду, черновики с CF-Connecting-IP и X-Forwarded-For"
+playwright_step first
+CF_ID=$(id_of cf)
+XFF_ID=$(id_of xff)
+ok "черновики $CF_ID, $XFF_ID"
+
+step "IP клиента: CF-Connecting-IP $CF_IP + X-Forwarded-For $FORGED_XFF → $CF_IP"
+ip=$(request_ip "$CF_ID")
+[ "$ip" = "$CF_IP" ] || fail "в request.created ip «$ip»"
+ok "$ip"
+
+step "IP клиента: только X-Forwarded-For $FORGED_XFF → адрес соединения"
+ip=$(request_ip "$XFF_ID")
+[ -n "$ip" ] || fail "ip пуст"
+[ "$ip" != "$FORGED_XFF" ] || fail "web записал подложенный X-Forwarded-For"
+case "$ip" in *,*) fail "ip «$ip» — не одно значение" ;; esac
+ok "$ip"
+
+# ── повторные install и up ─────────────────────────────────────────────────────
+step "senim install ещё раз — stand.vars прежний"
+before=$(hash_of "$SENIM_DIR/stand.vars")
+senim install >"$LOG" 2>&1 || { cat "$LOG"; fail "install"; }
+[ "$(hash_of "$SENIM_DIR/stand.vars")" = "$before" ] || fail "stand.vars изменился"
+ok "sha256 $before"
+
+step "senim up ещё раз — копия перед обновлением, заявка на месте, без пересева"
+count=$(psql_web 'SELECT count(*) FROM "Request"')
+users=$(psql_web 'SELECT count(*) FROM "User"')
+senim up >"$LOG" 2>&1 || { cat "$LOG"; fail "up"; }
+cat "$LOG"
+grep -q "откат: SENIM_TAG=local" "$LOG" || fail "up не напечатал ревизию для отката"
+request_exists "$CF_ID" || fail "черновик $CF_ID пропал"
+[ "$(psql_web 'SELECT count(*) FROM "Request"')" = "$count" ] || fail "число заявок изменилось — сид пересеял?"
+[ "$(psql_web 'SELECT count(*) FROM "User"')" = "$users" ] || fail "число людей изменилось — сид пересеял?"
+ok "заявок $count, людей $users"
+
+step "senim memo — памятка с адресом стенда"
+senim memo >"$LOG" 2>&1 || { cat "$LOG"; fail "memo"; }
+grep -q "https://$DOMAIN" "$LOG" || { cat "$LOG"; fail "в памятке нет https://$DOMAIN"; }
+ok "$(grep -c . "$LOG") строк"
+
+# ── фоновые задачи и часовой пояс ──────────────────────────────────────────────
+step "cron: CRON_SCHEDULE='* * * * *' — в логе 200 не позже 70 с"
+CRON_SCHEDULE='* * * * *' compose up -d --no-deps --force-recreate --wait cron
+found=0
+i=0
+while [ "$i" -lt 14 ]; do
+  if senim logs cron 2>/dev/null | grep -q 'cron: GET http://web:3000/api/cron/run — 200'; then
+    found=1
+    break
+  fi
+  sleep 5
+  i=$((i + 1))
+done
+[ "$found" = 1 ] || { senim logs cron; fail "нет строки с кодом 200"; }
+senim logs cron 2>/dev/null | grep 'cron: GET' | tail -n 1
+secret=$(sed -n 's/^WEB_CRON_SECRET=//p' "$SENIM_DIR/stand.vars")
+if senim logs cron 2>/dev/null | grep -qF "$secret"; then fail "секрет крона в логах"; fi
+ok "200, секрета в логах нет"
+
+step "часовой пояс cron и backup — +05 (Asia/Almaty)"
+for svc in cron backup; do
+  tz=$(compose exec -T "$svc" date +%z)
+  [ "$tz" = "+0500" ] || fail "$svc: date +%z — $tz"
+  echo "   $svc: $(compose exec -T "$svc" date)"
+done
+ok "+0500"
+
+# ── копии и restore ────────────────────────────────────────────────────────────
+step "senim backup — набор и ревизии образов в manifest"
+senim backup >"$LOG" 2>&1 || { cat "$LOG"; fail "backup"; }
+cat "$LOG"
+SET=$(sed -n 's/^senim: набор копий: //p' "$LOG" | tail -n 1)
+[ -n "$SET" ] || fail "имя набора не напечатано"
+SET_DIR=$SENIM_DIR/backups/$SET
+for f in web.dump identity.dump storage.tar.gz manifest; do
+  [ -s "$SET_DIR/$f" ] || fail "в наборе $SET нет $f"
+done
+for name in $IMAGES; do
+  grep -q "^image $name revision=local id=sha256:[0-9a-f]\{64\}$" "$SET_DIR/manifest" || fail "manifest: нет ревизии local образа $name"
+done
+grep -q '^tag=local$' "$SET_DIR/manifest" || fail "manifest: нет tag=local"
+if [ "$WINDOWS" = 0 ]; then
+  [ "$(file_mode "$SET_DIR")" = 700 ] || fail "набор — $(file_mode "$SET_DIR"), ожидалось 700"
+  for f in "$SET_DIR"/*; do
+    [ "$(file_mode "$f")" = 600 ] || fail "${f##*/} — $(file_mode "$f"), ожидалось 600"
+  done
+fi
+sed 's/^/   /' "$SET_DIR/manifest"
+ok "набор $SET"
+
+step "браузер: вторая заявка после копии"
+playwright_step second
+SECOND_ID=$(id_of second)
+request_exists "$SECOND_ID" || fail "черновика $SECOND_ID нет в базе"
+ok "черновик $SECOND_ID"
+
+step "senim restore $SET — вторая заявка исчезла, первая на месте, сайт отвечает"
+senim restore "$SET" >"$LOG" 2>&1 || { cat "$LOG"; fail "restore"; }
+if request_exists "$SECOND_ID"; then fail "черновик $SECOND_ID остался после restore"; fi
+request_exists "$CF_ID" || fail "черновика $CF_ID нет после restore"
+https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
+[ "$(head -n 1 "$LOG")" = 200 ] || fail "после restore код $(head -n 1 "$LOG")"
+ok "в базе — $CF_ID, без $SECOND_ID; / — 200"
+
+step "браузер: после restore — «Мои заявки»"
+playwright_step after-restore
+ok "черновик на месте, второго нет"
+
+# ── пересев ────────────────────────────────────────────────────────────────────
+step "senim reseed без подтверждения — отказ"
+if senim reseed </dev/null >"$LOG" 2>&1; then fail "reseed без подтверждения выполнился"; fi
+grep -q "пересев отменён" "$LOG" || { cat "$LOG"; fail "нет понятного отказа"; }
+if SENIM_CONFIRM=other.example.kz senim reseed </dev/null >"$LOG" 2>&1; then fail "reseed с чужим доменом выполнился"; fi
+request_exists "$CF_ID" || fail "данные стенда изменились"
+ok "$(cat "$LOG")"

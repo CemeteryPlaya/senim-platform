@@ -1,0 +1,313 @@
+# Стенд на VPS для показа PayLink (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6).
+# Запуск — только командой senim (она передаёт --env-file stand.vars и имя проекта):
+#   senim up | reseed | memo | backup | restore <набор> | logs [сервис] | down
+# Каталог стенда (SENIM_DIR, по умолчанию /opt/senim): этот файл, envoy/, скрипты — комплект образа tools (senim install);
+# stand.vars, certs/, postgres/init/, nats/ — senim init; tls/ — сертификаты Cloudflare (кладёт владелец); backups/ — копии.
+# Путь запроса: Cloudflare → edge:443 (TLS Origin CA, клиентский сертификат Authenticated Origin Pulls) → web:3000 →
+# mesh:9443 (gRPC, mTLS) → identity. Наружу — только 443 edge (SENIM_HTTPS_BIND); Postgres, NATS и mesh не публикуются.
+# Строгий APP_ENV=staging: identity ходит в Postgres по TLS с проверкой (sslmode=verify-full), секреты — из stand.vars.
+# Память: сумма mem_limit долгоживущих сервисов и разового stand — 3072 MiB; миграции (по 384m) идут до web и stand.
+name: senim
+
+x-web-env: &web-env
+  APP_ENV: staging
+  # Открытый стенд (решение владельца): код входа на экране, без пароля стенда; операторов закрывает 2FA.
+  STAND_OPEN: "true"
+  STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?запускайте через senim}
+  STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?запускайте через senim}
+  APP_URL: https://${SENIM_DOMAIN:?запускайте через senim}
+  # web внутренней сети: TLS базы не требует.
+  DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?запускайте через senim}@postgres:5432/web?sslmode=disable
+  # IP клиента — правый адрес x-forwarded-for: его ставит edge (CF-Connecting-IP или адрес соединения).
+  TRUST_PROXY: "true"
+  PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?запускайте через senim}
+  PII_HASH_KEY: ${WEB_PII_HASH_KEY:?запускайте через senim}
+  FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?запускайте через senim}
+  CRON_SECRET: ${WEB_CRON_SECRET:?запускайте через senim}
+  # Моки — по контуру: в staging разрешены, в prod конфиг их запрещает. PAYMENT_PROVIDER — явно: в staging умолчание freedompay.
+  SMS_PROVIDER: mock
+  SIGNATURE_PROVIDER: mock
+  PAYMENT_PROVIDER: mock
+  V2_ENABLED: "true"
+  FEATURE_SUBMERCHANT_REGISTRY: "true"
+  STORAGE_PROVIDER: local
+  STORAGE_LOCAL_DIR: /app/storage
+  MESH_URL: https://mesh:9443
+  MESH_TLS_CERT_FILE: /certs/web.pem
+  MESH_TLS_KEY_FILE: /certs/web-key.pem
+  MESH_TLS_CA_FILE: /certs/ca.pem
+
+x-web-volumes: &web-volumes
+  - storage:/app/storage
+  - ./certs/ca.pem:/certs/ca.pem:ro
+  - ./certs/web.pem:/certs/web.pem:ro
+  - ./certs/web-key.pem:/certs/web-key.pem:ro
+
+x-identity: &identity
+  image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/identity:${SENIM_TAG:?запускайте через senim}
+  mem_limit: 128m
+
+x-envoy: &envoy
+  image: envoyproxy/envoy:v1.39.6
+  restart: unless-stopped
+  mem_limit: 128m
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 768m
+    # Ключ TLS — во внутренний путь с владельцем postgres и 0600 (Postgres не стартует с ключом, открытым группе), затем
+    # штатный entrypoint с ssl=on.
+    entrypoint: ["/bin/sh", "/usr/local/bin/senim-postgres-entrypoint.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?запускайте через senim}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      # 00-roles.sql — tools/dbinit (базы и роли Go-сервисов), 01-web.sql — tools/standinit (база web); пишет senim init.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres-entrypoint.sh:/usr/local/bin/senim-postgres-entrypoint.sh:ro
+      - ./certs/postgres.pem:/certs/postgres.pem:ro
+      - ./certs/postgres-key.pem:/certs/postgres-key.pem:ro
+    healthcheck:
+      # По TCP: во время init-скриптов временный сервер слушает только сокет.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    # Конфиг — tools/natsconf (ADR-012): TLS с клиентским сертификатом CA стенда, учётная запись на сервис.
+    command: ["-c", "/etc/nats/nats.conf"]
+    volumes:
+      - nats-data:/data
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./certs/ca.pem:/certs/ca.pem:ro
+      - ./certs/nats.pem:/certs/nats.pem:ro
+      - ./certs/nats-key.pem:/certs/nats-key.pem:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  identity-migrate:
+    <<: *identity
+    command: ["migrate"]
+    restart: "no"
+    mem_limit: 384m
+    environment:
+      APP_ENV: staging
+      # ca.pem читается уже при разборе DSN (sslrootcert): смонтирован во все запуски identity.
+      IDENTITY_OWNER_DSN: postgres://identity_owner:${IDENTITY_OWNER_PASSWORD:?запускайте через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+    volumes:
+      - ./certs/ca.pem:/certs/ca.pem:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Разовые запуски identity (mfa-reset, grant-admin) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
+  # (с теми же -p, -f и --env-file, что у senim).
+  identity:
+    <<: *identity
+    command: ["serve"]
+    restart: unless-stopped
+    # Окно остановки: 5 с NOT_SERVING + до 20 с на завершение вызовов.
+    stop_grace_period: 30s
+    environment:
+      APP_ENV: staging
+      IDENTITY_APP_DSN: postgres://identity_app:${IDENTITY_APP_PASSWORD:?запускайте через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+      NATS_URL: tls://nats:4222
+      NATS_USER: identity
+      NATS_PASSWORD: ${IDENTITY_NATS_PASSWORD:?запускайте через senim}
+      TLS_CERT_FILE: /certs/identity.pem
+      TLS_KEY_FILE: /certs/identity-key.pem
+      TLS_CA_FILE: /certs/ca.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Мок SMS и почты: код показывает web (стенд); в prod мок запрещён конфигом.
+      IDENTITY_OTP_PROVIDER: mock
+      IDENTITY_EMAIL_PROVIDER: mock
+      IDENTITY_OTP_HMAC_KEY: ${IDENTITY_OTP_HMAC_KEY:?запускайте через senim}
+      IDENTITY_TOKEN_SIGNING_KEY: ${IDENTITY_TOKEN_SIGNING_KEY:?запускайте через senim}
+      IDENTITY_TOKEN_KID: ${IDENTITY_TOKEN_KID:?запускайте через senim}
+      PII_KEKS: ${IDENTITY_PII_KEKS:?запускайте через senim}
+      PII_KEK_CURRENT: ${IDENTITY_PII_KEK_CURRENT:?запускайте через senim}
+      PII_INDEX_KEY: ${IDENTITY_PII_INDEX_KEY:?запускайте через senim}
+      # Лимиты кодов щедрые (засеянные номера входят десятки раз в час); в staging разрешено.
+      IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?запускайте через senim}
+      IDENTITY_OTP_DAILY_GLOBAL_LIMIT: ${IDENTITY_OTP_DAILY_GLOBAL_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_DAILY_PREFIX_LIMIT: ${IDENTITY_OTP_DAILY_PREFIX_LIMIT:?запускайте через senim}
+      IDENTITY_EMAIL_CODE_HOURLY_LIMIT: ${IDENTITY_EMAIL_CODE_HOURLY_LIMIT:?запускайте через senim}
+      IDENTITY_EMAIL_CODE_DAILY_LIMIT: ${IDENTITY_EMAIL_CODE_DAILY_LIMIT:?запускайте через senim}
+      IDENTITY_EMAIL_CODE_COOLDOWN: ${IDENTITY_EMAIL_CODE_COOLDOWN:?запускайте через senim}
+      IDENTITY_OTP_IP_HOURLY_LIMIT: ${IDENTITY_OTP_IP_HOURLY_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?запускайте через senim}
+      IDENTITY_EMAIL_VERIFY_DAILY_LIMIT: ${IDENTITY_EMAIL_VERIFY_DAILY_LIMIT:?запускайте через senim}
+    volumes:
+      - ./certs/ca.pem:/certs/ca.pem:ro
+      - ./certs/identity.pem:/certs/identity.pem:ro
+      - ./certs/identity-key.pem:/certs/identity-key.pem:ro
+    healthcheck:
+      test: ["CMD", "/identity", "healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+      start_interval: 1s
+    depends_on:
+      identity-migrate: { condition: service_completed_successfully }
+      nats: { condition: service_healthy }
+
+  mesh:
+    <<: *envoy
+    # mesh.yaml и healthcheck.sh — копия deploy/compose/envoy/ (комплект образа tools): mesh стенда и dev не расходятся.
+    command: ["-c", "/etc/envoy/mesh.yaml", "--log-level", "warn"]
+    volumes:
+      - ./envoy/mesh.yaml:/etc/envoy/mesh.yaml:ro
+      - ./envoy/healthcheck.sh:/etc/envoy/healthcheck.sh:ro
+      - ./certs/ca.pem:/certs/ca.pem:ro
+      - ./certs/mesh.pem:/certs/mesh.pem:ro
+      - ./certs/mesh-key.pem:/certs/mesh-key.pem:ro
+    healthcheck:
+      # Одна реплика identity прошла активную проверку Envoy.
+      test: ["CMD", "bash", "/etc/envoy/healthcheck.sh", "identity", "1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      identity: { condition: service_healthy }
+
+  web-migrate:
+    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-migrate:${SENIM_TAG:?запускайте через senim}
+    restart: "no"
+    mem_limit: 384m
+    environment:
+      DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?запускайте через senim}@postgres:5432/web?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web:${SENIM_TAG:?запускайте через senim}
+    restart: unless-stopped
+    mem_limit: 1g
+    environment: *web-env
+    volumes: *web-volumes
+    healthcheck:
+      # web → mesh → identity.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v2/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      web-migrate: { condition: service_completed_successfully }
+      mesh: { condition: service_healthy }
+
+  edge:
+    <<: *envoy
+    command: ["-c", "/etc/envoy/edge.yaml", "--log-level", "warn"]
+    ports: ["${SENIM_HTTPS_BIND:-0.0.0.0:443}:443"]
+    volumes:
+      - ./envoy/edge.yaml:/etc/envoy/edge.yaml:ro
+      - ./envoy/healthcheck.sh:/etc/envoy/healthcheck.sh:ro
+      # Cloudflare: сертификат Origin CA и ключ (root:101, 0640 — ставит senim up), CA клиентских сертификатов
+      # Authenticated Origin Pulls.
+      - ./tls/origin.pem:/etc/envoy/tls/origin.pem:ro
+      - ./tls/origin-key.pem:/etc/envoy/tls/origin-key.pem:ro
+      - ./tls/origin-pull-ca.pem:/etc/envoy/tls/origin-pull-ca.pem:ro
+    healthcheck:
+      # /ready админки Envoy (админка слушает только 127.0.0.1 внутри контейнера).
+      test: ["CMD", "bash", "/etc/envoy/healthcheck.sh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      web: { condition: service_healthy }
+
+  # Фоновые задачи web: GET /api/cron/run по расписанию (образ tools, команда cron; спека 5.5).
+  cron:
+    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/tools:${SENIM_TAG:?запускайте через senim}
+    command: ["cron"]
+    restart: unless-stopped
+    mem_limit: 32m
+    # PID 1 — init: crond не обрабатывает SIGTERM, без init остановка ждала бы 10 с.
+    init: true
+    environment:
+      TZ: Asia/Almaty
+      CRON_SECRET: ${WEB_CRON_SECRET:?запускайте через senim}
+      CRON_SCHEDULE: ${CRON_SCHEDULE:-}
+    healthcheck:
+      test: ["CMD", "pidof", "crond"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    depends_on:
+      web: { condition: service_healthy }
+
+  # Резервные копии (спека 5.6): в 03:00 по Алматы набор backups/<ГГГГ-ММ-ДД-ЧЧММ>/, хранится 7 последних.
+  # Разовые: backup-entrypoint.sh now (senim backup) и restore <набор> (senim restore).
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    init: true
+    entrypoint: ["/bin/sh", "/usr/local/bin/senim-backup.sh"]
+    command: ["cron"]
+    environment:
+      TZ: Asia/Almaty
+      SENIM_TAG: ${SENIM_TAG:?запускайте через senim}
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?запускайте через senim}
+      IDENTITY_OWNER_PASSWORD: ${IDENTITY_OWNER_PASSWORD:?запускайте через senim}
+    volumes:
+      - ./backup-entrypoint.sh:/usr/local/bin/senim-backup.sh:ro
+      - ./backups:/backups
+      - storage:/storage
+      - ./certs/ca.pem:/certs/ca.pem:ro
+    healthcheck:
+      test: ["CMD", "pidof", "crond"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Сид стенда и памятка (разово: senim up, reseed, memo). Окружение web + секреты 2FA засеянных оператора и админа;
+  # заводит людей в identity через mesh (сертификат web) и пишет файлы в общий с web том хранилища.
+  stand:
+    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-stand:${SENIM_TAG:?запускайте через senim}
+    profiles: [seed]
+    restart: "no"
+    # Сид на пике — около 470 MiB; 480m — чтобы сумма лимитов осталась 3072 MiB.
+    mem_limit: 480m
+    environment: *web-env
+    volumes: *web-volumes
+    depends_on:
+      web-migrate: { condition: service_completed_successfully }
+      mesh: { condition: service_healthy }
+
+volumes:
+  pg-data:
+  nats-data:
+  storage:

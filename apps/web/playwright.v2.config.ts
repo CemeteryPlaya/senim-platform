@@ -11,6 +11,8 @@ import { baseUse, webServer } from "./e2e-v2/web-server";
 //    Запуск: E2E_FLOWS=1 npx playwright test -c playwright.v2.config.ts --project flows-mobile
 const FLOWS = "flows/**/*.spec.ts";
 const withFlows = process.env.E2E_FLOWS === "1";
+// Шаги дымовой проверки стенда на VPS — только из deploy/vps/smoke.sh (playwright.vps-smoke.config.ts).
+const VPS_SMOKE = "vps-smoke.spec.ts";
 
 export default defineConfig({
   testDir: "./e2e-v2",
@@ -23,8 +25,8 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   use: baseUse,
   projects: [
-    { name: "mobile", testIgnore: [FLOWS, "reseed.setup.ts"], use: { ...devices["Pixel 7"] } },
-    { name: "desktop", testIgnore: [FLOWS, "reseed.setup.ts"], use: { ...devices["Desktop Chrome"] } },
+    { name: "mobile", testIgnore: [FLOWS, "reseed.setup.ts", VPS_SMOKE], use: { ...devices["Pixel 7"] } },
+    { name: "desktop", testIgnore: [FLOWS, "reseed.setup.ts", VPS_SMOKE], use: { ...devices["Desktop Chrome"] } },
     ...(withFlows
       ? [
           { name: "reseed", testMatch: "reseed.setup.ts" },

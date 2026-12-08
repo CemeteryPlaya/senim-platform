@@ -1,0 +1,302 @@
+#!/bin/sh
+# Команда стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6). Запуск — от root
+# (sudo); исключение — Git Bash на Windows (дымовая проверка на Docker Desktop: права bind-mount там не применяются).
+#
+#   senim install            комплект (compose.yaml, envoy/, скрипты, сама команда) из образа tools в каталог стенда;
+#                            stand.vars, certs/, tls/, backups/, postgres/, nats/ не трогает
+#   senim init <домен>       один раз: stand.vars (секреты), certs/, postgres/init/, nats/nats.conf; повторно — отказ
+#   senim up                 (есть данные — копия и ревизия для отката) → pull → права tls/ → сервисы → сид, если база
+#                            пуста → проверка здоровья → адрес → чистка старых образов стенда
+#   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM)
+#   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора)
+#   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов в manifest
+#   senim restore <набор>    восстановить обе базы и файлы из набора
+#   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
+#   senim down               остановить стенд (данные остаются)
+#
+# Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
+# SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
+# SENIM_TAG, SENIM_IMAGE_PREFIX берутся из stand.vars; переменная окружения важнее файла (откат: SENIM_TAG=sha-xxxxxxx).
+# stand.vars оболочкой не исполняется (в CRON_SCHEDULE есть «*»): значения читаются построчно.
+set -eu
+
+IMAGES="identity web web-migrate web-stand tools"
+DEFAULT_PREFIX=ghcr.io/cemeteryplaya/senim-platform
+DEFAULT_TAG=main
+# Edge Envoy работает от uid/gid 101: ключ Origin CA читается группой.
+ENVOY_GID=101
+# Git Bash не переписывает пути в аргументах docker (-v <каталог>:/out).
+export MSYS_NO_PATHCONV=1
+
+die() {
+  echo "senim: $*" >&2
+  exit 1
+}
+
+say() {
+  echo "senim: $*"
+}
+
+usage() {
+  sed -n 's/^#   senim/senim/p' "$0" >&2
+  exit 2
+}
+
+WINDOWS=0
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;;
+esac
+
+SENIM_DIR=${SENIM_DIR:-/opt/senim}
+if [ "$WINDOWS" = 1 ]; then
+  # Docker Desktop понимает C:/…, а не /c/…
+  SENIM_DIR=$(cygpath -m "$SENIM_DIR")
+elif [ "$(id -u)" != 0 ]; then
+  die "запустите через sudo: каталог стенда, stand.vars и копии принадлежат root"
+fi
+SENIM_PULL=${SENIM_PULL:-1}
+SENIM_HTTPS_BIND=${SENIM_HTTPS_BIND:-0.0.0.0:443}
+PROJECT=${COMPOSE_PROJECT_NAME:-senim}
+VARS="$SENIM_DIR/stand.vars"
+export SENIM_DIR SENIM_HTTPS_BIND
+
+# var KEY — значение из окружения, иначе последняя строка KEY=… из stand.vars (файл не исполняется).
+var() {
+  eval "v=\${$1:-}"
+  if [ -z "$v" ] && [ -f "$VARS" ]; then
+    v=$(sed -n "s/^$1=//p" "$VARS" | tail -n 1)
+  fi
+  printf '%s' "$v"
+}
+
+SENIM_IMAGE_PREFIX=$(var SENIM_IMAGE_PREFIX)
+SENIM_IMAGE_PREFIX=${SENIM_IMAGE_PREFIX:-$DEFAULT_PREFIX}
+SENIM_TAG=$(var SENIM_TAG)
+SENIM_TAG=${SENIM_TAG:-$DEFAULT_TAG}
+export SENIM_IMAGE_PREFIX SENIM_TAG
+
+image() {
+  echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
+}
+
+need_vars() {
+  [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
+  [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+}
+
+compose() {
+  docker compose -p "$PROJECT" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" --env-file "$VARS" "$@"
+}
+
+# -T у разовых запусков, когда вывод не в терминал (скрипт, CI).
+tty_flag() {
+  if [ -t 0 ] && [ -t 1 ]; then echo ""; else echo "-T"; fi
+}
+
+tools() {
+  docker run --rm -v "$SENIM_DIR:/out" "$(image tools)" "$@"
+}
+
+cmd_install() {
+  [ $# -eq 0 ] || usage
+  mkdir -p "$SENIM_DIR"
+  chmod 0700 "$SENIM_DIR"
+  if [ "$SENIM_PULL" = 1 ]; then
+    docker pull "$(image tools)"
+  fi
+  tools install
+  say "комплект в $SENIM_DIR; дальше — senim init <домен> (один раз) или senim up"
+}
+
+cmd_init() {
+  [ $# -eq 1 ] || usage
+  [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  tools init "$1"
+  mkdir -p "$SENIM_DIR/tls" "$SENIM_DIR/backups"
+  chmod 0700 "$SENIM_DIR/backups"
+  say "стенд $1 инициализирован. Сохраните stand.vars и certs/ca-key.pem вне VPS."
+  say "положите в $SENIM_DIR/tls/ origin.pem и origin-key.pem (Cloudflare Origin CA) и origin-pull-ca.pem, затем senim up"
+}
+
+# Сертификаты Cloudflare: три файла на месте; ключ — root:101, 0640 (Envoy читает группой).
+check_tls() {
+  for f in origin.pem origin-key.pem origin-pull-ca.pem; do
+    [ -s "$SENIM_DIR/tls/$f" ] || die "нет $SENIM_DIR/tls/$f: origin.pem и origin-key.pem — сертификат Cloudflare Origin CA, origin-pull-ca.pem — CA Authenticated Origin Pulls (инструкция)"
+  done
+  if [ "$WINDOWS" = 0 ]; then
+    chown "root:$ENVOY_GID" "$SENIM_DIR/tls" "$SENIM_DIR/tls/origin.pem" "$SENIM_DIR/tls/origin-key.pem" "$SENIM_DIR/tls/origin-pull-ca.pem"
+    chmod 0750 "$SENIM_DIR/tls"
+    chmod 0640 "$SENIM_DIR/tls/origin.pem" "$SENIM_DIR/tls/origin-key.pem" "$SENIM_DIR/tls/origin-pull-ca.pem"
+  fi
+}
+
+# Ревизия образа: метка org.opencontainers.image.revision (CI ставит полный SHA коммита) → sha-<7>; иная метка — как есть.
+revision() {
+  rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true)
+  case "$rev" in
+    '' | '<no value>') echo "-" ;;
+    *[!0-9a-f]*) echo "$rev" ;;
+    *) if [ ${#rev} -eq 40 ]; then echo "sha-$(printf '%s' "$rev" | cut -c1-7)"; else echo "$rev"; fi ;;
+  esac
+}
+
+image_id() {
+  docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || echo "-"
+}
+
+last_set() {
+  [ -d "$SENIM_DIR/backups" ] || return 0
+  find "$SENIM_DIR/backups" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' | sort | tail -n 1
+}
+
+cmd_backup() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  mkdir -p "$SENIM_DIR/backups"
+  # Строки манифеста: для каждого образа стенда — ревизия и Id (откат — SENIM_TAG=<ревизия> и restore этого набора).
+  set --
+  for name in $IMAGES; do
+    ref=$(image "$name")
+    set -- "$@" "image $name revision=$(revision "$ref") id=$(image_id "$ref")"
+  done
+  # shellcheck disable=SC2046 # -T или ничего
+  compose run --rm --no-deps $(tty_flag) backup now "$@"
+  set_dir=$(last_set)
+  [ -n "$set_dir" ] && [ -f "$set_dir/manifest" ] || die "набор копий не появился в $SENIM_DIR/backups"
+  say "набор копий: ${set_dir##*/}"
+}
+
+cmd_up() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  domain=$(var SENIM_DOMAIN)
+  [ -n "$domain" ] || die "SENIM_DOMAIN пуст в $VARS"
+  mkdir -p "$SENIM_DIR/backups"
+  chmod 0700 "$SENIM_DIR/backups"
+
+  # Данные уже есть: копия до pull и миграций, ревизия для отката.
+  if docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1; then
+    compose up -d --wait postgres
+    cmd_backup
+    set_dir=$(last_set)
+    # Текущие образы получают и тег своей ревизии (sha-xxxxxxx): после pull плавающего main они не станут висячими,
+    # и откат на эту ревизию пройдёт без реестра.
+    for name in $IMAGES; do
+      ref=$(image "$name")
+      rev=$(revision "$ref")
+      case "$rev" in
+        sha-*) [ "$rev" = "$SENIM_TAG" ] || docker tag "$ref" "$SENIM_IMAGE_PREFIX/$name:$rev" ;;
+      esac
+    done
+    rev=$(sed -n 's/^image web revision=\([^ ]*\) .*/\1/p' "$set_dir/manifest")
+    say "откат: SENIM_TAG=${rev:--} senim restore ${set_dir##*/} (надолго — SENIM_TAG=${rev:--} в $VARS)"
+  fi
+
+  if [ "$SENIM_PULL" = 1 ]; then
+    compose --profile seed pull
+  fi
+  check_tls
+  compose up -d --wait --remove-orphans
+  # Сид — только в пустую базу web: повторный up данные не трогает.
+  # shellcheck disable=SC2046 # -T или ничего
+  compose --profile seed run --rm --no-deps $(tty_flag) stand
+
+  for svc in web edge; do
+    id=$(compose ps -q "$svc")
+    [ -n "$id" ] || die "$svc не запущен"
+    health=$(docker inspect -f '{{.State.Health.Status}}' "$id")
+    [ "$health" = healthy ] || die "$svc: healthcheck — $health (senim logs $svc)"
+  done
+  say "web и edge здоровы"
+  if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null --max-time 15 "https://$domain/api/v2/healthz" 2>/dev/null; then
+    say "https://$domain/api/v2/healthz через Cloudflare — ok"
+  else
+    say "предупреждение: https://$domain/api/v2/healthz не ответил — DNS и Cloudflare ещё не настроены? (стенд внутри здоров)"
+  fi
+  say "стенд: https://$domain"
+  cleanup_images
+}
+
+# Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифеста последнего набора копий.
+cleanup_images() {
+  keep=""
+  for name in $IMAGES; do
+    keep="$keep $(image_id "$(image "$name")")"
+  done
+  set_dir=$(last_set)
+  if [ -n "$set_dir" ] && [ -f "$set_dir/manifest" ]; then
+    keep="$keep $(sed -n 's/^image .* id=\(sha256:[0-9a-f]*\).*/\1/p' "$set_dir/manifest" | tr '\n' ' ')"
+  fi
+  docker image prune -f --filter dangling=true >/dev/null
+  docker image ls --no-trunc --filter "reference=$SENIM_IMAGE_PREFIX/*" --format '{{.Repository}}:{{.Tag}} {{.ID}}' |
+    while read -r ref id; do
+      case " $keep " in
+        *" $id "*) ;;
+        *) if docker image rm "$ref" >/dev/null 2>&1; then say "удалён старый образ $ref"; fi ;;
+      esac
+    done
+}
+
+cmd_reseed() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  domain=$(var SENIM_DOMAIN)
+  confirm=${SENIM_CONFIRM:-}
+  if [ -z "$confirm" ] && [ -t 0 ]; then
+    printf 'Пересев сотрёт все данные стенда %s. Введите домен стенда для подтверждения: ' "$domain"
+    read -r confirm || confirm=""
+  fi
+  [ -n "$domain" ] && [ "$confirm" = "$domain" ] ||
+    die "пересев отменён: нужно подтверждение доменом стенда (в терминале или SENIM_CONFIRM=<домен>)"
+  # shellcheck disable=SC2046 # -T или ничего
+  compose --profile seed run --rm --no-deps $(tty_flag) stand npx prisma db seed
+  say "стенд пересеян"
+}
+
+cmd_memo() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  # shellcheck disable=SC2046 # -T или ничего
+  compose --profile seed run --rm --no-deps $(tty_flag) stand npm run --silent stand:memo
+}
+
+cmd_restore() {
+  [ $# -eq 1 ] || usage
+  need_vars
+  set_name=${1%/}
+  set_name=${set_name##*/}
+  [ -f "$SENIM_DIR/backups/$set_name/manifest" ] || die "нет набора $SENIM_DIR/backups/$set_name"
+  # Кроме web, identity и cron — и зависящие от них edge и mesh: иначе их healthcheck за время restore уходит в
+  # unhealthy, и up --wait отказывает («dependency failed to start»), не дождавшись их снова.
+  compose stop edge cron web mesh identity
+  compose run --rm --no-deps -T backup restore "$set_name"
+  compose up -d --wait --remove-orphans
+  say "восстановлено из набора $set_name"
+}
+
+cmd_logs() {
+  need_vars
+  compose logs --no-color --tail 200 "$@"
+}
+
+cmd_down() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  compose --profile seed down
+}
+
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+case "$cmd" in
+  install) cmd_install "$@" ;;
+  init) cmd_init "$@" ;;
+  up) cmd_up "$@" ;;
+  reseed) cmd_reseed "$@" ;;
+  memo) cmd_memo "$@" ;;
+  backup) cmd_backup "$@" ;;
+  restore) cmd_restore "$@" ;;
+  logs) cmd_logs "$@" ;;
+  down) cmd_down "$@" ;;
+  *) usage ;;
+esac

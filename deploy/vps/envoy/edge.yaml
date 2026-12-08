@@ -1,0 +1,115 @@
+# edge стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.4): HTTPS за Cloudflare → web:3000.
+# TLS — сертификат Cloudflare Origin CA (tls/origin.pem, tls/origin-key.pem); клиентский сертификат обязателен и
+# проверяется по CA Authenticated Origin Pulls (tls/origin-pull-ca.pem): без сертификата Cloudflare соединение не
+# устанавливается. Порт 80 не нужен (Always Use HTTPS — в Cloudflare).
+#
+# IP клиента для web — ровно одно значение в x-forwarded-for: CF-Connecting-IP (его ставит Cloudflare), а без заголовка —
+# адрес соединения. Механизм (документация Envoy, HTTP connection manager, x-forwarded-for и original_ip_detection_extensions):
+#   - расширение custom_header определяет адрес клиента по cf-connecting-ip (нет заголовка или не IP — адрес соединения);
+#     расширения нельзя сочетать с use_remote_address и xff_num_trusted_hops, поэтому use_remote_address: false;
+#   - при use_remote_address: false Envoy x-forwarded-for не дописывает и не трогает (прозрачный режим, skip_xff_append);
+#   - маршрут перезаписывает x-forwarded-for адресом %DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT% — это найденный адрес
+#     клиента (Envoy кладёт его в downstream remote address потока). Клиентский X-Forwarded-For не проходит.
+# Внутренних адресов нет (internal_address_config пуст): все запросы внешние, заголовки x-envoy-* клиента снимаются.
+# Заголовки безопасности web не перетираются (ADD_IF_ABSENT); HSTS web edge пропускает (домен потом станет боевым).
+admin:
+  address:
+    socket_address: { address: 127.0.0.1, port_value: 9901 }
+
+overload_manager:
+  resource_monitors:
+    - name: envoy.resource_monitors.global_downstream_max_connections
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+        max_active_downstream_connections: 10000
+
+static_resources:
+  listeners:
+    - name: edge
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 443 }
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              require_client_certificate: true
+              common_tls_context:
+                alpn_protocols: [h2, http/1.1]
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_2
+                tls_certificates:
+                  - certificate_chain: { filename: /etc/envoy/tls/origin.pem }
+                    private_key: { filename: /etc/envoy/tls/origin-key.pem }
+                validation_context:
+                  trusted_ca: { filename: /etc/envoy/tls/origin-pull-ca.pem }
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: edge
+                codec_type: AUTO
+                use_remote_address: false
+                skip_xff_append: true
+                original_ip_detection_extensions:
+                  - name: envoy.http.original_ip_detection.custom_header
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.http.original_ip_detection.custom_header.v3.CustomHeaderConfig
+                      header_name: cf-connecting-ip
+                internal_address_config:
+                  cidr_ranges: []
+                normalize_path: true
+                merge_slashes: true
+                server_header_transformation: PASS_THROUGH
+                common_http_protocol_options:
+                  headers_with_underscores_action: REJECT_REQUEST
+                # Заголовки — не больше 60 КиБ; тело не ограничивается (web сам проверяет загрузки до 25 МБ потоково).
+                max_request_headers_kb: 60
+                http2_protocol_options:
+                  max_concurrent_streams: 100
+                  initial_stream_window_size: 65536
+                  initial_connection_window_size: 1048576
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                route_config:
+                  name: edge
+                  # Адрес клиента и схема — только от edge: значения клиента перезаписываются, x-real-ip и
+                  # x-forwarded-host клиента не доходят до web.
+                  request_headers_to_add:
+                    - header: { key: x-forwarded-for, value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%" }
+                      append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                    - header: { key: x-forwarded-proto, value: https }
+                      append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                  request_headers_to_remove: [x-real-ip, x-forwarded-host]
+                  response_headers_to_add:
+                    - header: { key: X-Content-Type-Options, value: nosniff }
+                      append_action: ADD_IF_ABSENT
+                    - header: { key: Referrer-Policy, value: strict-origin-when-cross-origin }
+                      append_action: ADD_IF_ABSENT
+                  virtual_hosts:
+                    - name: web
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: / }
+                          route:
+                            cluster: web
+                            timeout: 60s
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                      suppress_envoy_headers: true
+
+  clusters:
+    - name: web
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      lb_policy: ROUND_ROBIN
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: web
+        endpoints:
+          - lb_endpoints:
+              - endpoint: { address: { socket_address: { address: web, port_value: 3000 } } }
