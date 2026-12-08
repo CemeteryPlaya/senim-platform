@@ -7,7 +7,14 @@
 # mesh:9443 (gRPC, mTLS) → identity. Наружу — только 443 edge (SENIM_HTTPS_BIND); Postgres, NATS и mesh не публикуются.
 # Строгий APP_ENV=staging: identity ходит в Postgres по TLS с проверкой (sslmode=verify-full), секреты — из stand.vars.
 # Память: сумма mem_limit долгоживущих сервисов и разового stand — 3072 MiB; миграции (по 384m) идут до web и stand.
+# Журналы контейнеров — json-file с ротацией (x-logging): не больше 3 × 10 МБ на контейнер.
 name: senim
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 
 x-web-env: &web-env
   APP_ENV: staging
@@ -46,21 +53,22 @@ x-web-volumes: &web-volumes
 x-identity: &identity
   image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/identity:${SENIM_TAG:?запускайте через senim}
   mem_limit: 128m
+  logging: *logging
 
 x-envoy: &envoy
   image: envoyproxy/envoy:v1.39.6
   restart: unless-stopped
   mem_limit: 128m
-  labels: &bundle-label
-    # Хэш смонтированных файлов комплекта (считает senim): новый файл — новый контейнер.
-    senim.bundle: ${SENIM_BUNDLE:-}
+  logging: *logging
 
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     mem_limit: 768m
-    labels: *bundle-label
+    logging: *logging
+    # Хэш смонтированных файлов комплекта этого сервиса (считает senim): файл изменился — compose пересоздаёт контейнер.
+    labels: { senim.bundle: "${SENIM_BUNDLE_POSTGRES:-}" }
     # Ключ TLS — во внутренний путь с владельцем postgres и 0600 (Postgres не стартует с ключом, открытым группе), затем
     # штатный entrypoint с ssl=on.
     entrypoint: ["/bin/sh", "/usr/local/bin/senim-postgres-entrypoint.sh"]
@@ -86,6 +94,7 @@ services:
     image: nats:2-alpine
     restart: unless-stopped
     mem_limit: 128m
+    logging: *logging
     # Конфиг — tools/natsconf (ADR-012): TLS с клиентским сертификатом CA стенда, учётная запись на сервис.
     command: ["-c", "/etc/nats/nats.conf"]
     volumes:
@@ -173,6 +182,7 @@ services:
 
   mesh:
     <<: *envoy
+    labels: { senim.bundle: "${SENIM_BUNDLE_MESH:-}" }
     # mesh.yaml и healthcheck.sh — копия deploy/compose/envoy/ (комплект образа tools): mesh стенда и dev не расходятся.
     command: ["-c", "/etc/envoy/mesh.yaml", "--log-level", "warn"]
     volumes:
@@ -196,6 +206,7 @@ services:
     image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-migrate:${SENIM_TAG:?запускайте через senim}
     restart: "no"
     mem_limit: 384m
+    logging: *logging
     environment:
       DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?запускайте через senim}@postgres:5432/web?sslmode=disable
     depends_on:
@@ -205,6 +216,7 @@ services:
     image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web:${SENIM_TAG:?запускайте через senim}
     restart: unless-stopped
     mem_limit: 1g
+    logging: *logging
     environment: *web-env
     volumes: *web-volumes
     healthcheck:
@@ -225,6 +237,7 @@ services:
 
   edge:
     <<: *envoy
+    labels: { senim.bundle: "${SENIM_BUNDLE_EDGE:-}" }
     # Домен стенда подставляется в edge.yaml при старте: в web идут только запросы с Host стенда (остальным — 421).
     entrypoint: ["/bin/sh", "/etc/envoy/edge-entrypoint.sh"]
     command: ["--log-level", "warn"]
@@ -257,6 +270,7 @@ services:
     command: ["cron"]
     restart: unless-stopped
     mem_limit: 32m
+    logging: *logging
     # PID 1 — init: crond не обрабатывает SIGTERM, без init остановка ждала бы 10 с.
     init: true
     environment:
@@ -278,8 +292,10 @@ services:
   backup:
     image: postgres:17-alpine
     restart: unless-stopped
-    mem_limit: 256m
-    labels: *bundle-label
+    # pg_dump и pg_restore берут десятки МБ; 224m — чтобы сид stand получил 512m при сумме 3072 MiB.
+    mem_limit: 224m
+    logging: *logging
+    labels: { senim.bundle: "${SENIM_BUNDLE_BACKUP:-}" }
     init: true
     entrypoint: ["/bin/sh", "/usr/local/bin/senim-backup.sh"]
     command: ["cron"]

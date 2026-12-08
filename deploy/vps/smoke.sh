@@ -52,6 +52,12 @@ if [ "$WINDOWS" = 1 ] && [ -x /usr/bin/openssl ]; then
   OPENSSL=/usr/bin/openssl
 fi
 command -v "$OPENSSL" >/dev/null 2>&1 || fail "нужен openssl (сертификаты проверки)"
+# Браузер и прокси клиентских сертификатов Playwright идут на стенд по имени: проверка до сборки, чтобы сбой имени не
+# выглядел ошибкой стенда в сценарии Playwright.
+addr=$(node -e 'require("dns").lookup(process.argv[1], { family: 4 }, (e, a) => { if (e) process.exit(1); console.log(a); })' \
+  "$DOMAIN" 2>/dev/null) || addr=
+[ "$addr" = 127.0.0.1 ] || fail "$DOMAIN не разрешается в 127.0.0.1 (получено «$addr»): на Linux *.localhost отвечает \
+systemd-resolved или nss-myhostname; без них — строка «127.0.0.1 $DOMAIN» в /etc/hosts"
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/senim-vps-smoke.XXXXXX")
@@ -270,6 +276,16 @@ awk '{ v = $2; u = v; sub(/[0-9.]+/, "", u); sub(/[A-Za-z]+$/, "", v);
        m = (u == "GiB") ? v * 1024 : (u == "KiB") ? v / 1024 : (u == "B") ? v / 1048576 : v; s += m }
      END { printf "   сумма: %.0f MiB\n", s }' "$LOG"
 
+step "журналы контейнеров — json-file с ротацией 3 × 10m"
+for id in $(compose ps -q); do
+  conf=$(docker inspect -f '{{.Name}} {{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{index .HostConfig.LogConfig.Config "max-file"}}' "$id")
+  case "$conf" in
+    *" json-file 10m 3") ;;
+    *) fail "журнал без ротации: $conf" ;;
+  esac
+done
+ok "у всех $(compose ps -q | wc -l | tr -d ' ') контейнеров"
+
 # ── HTTPS за «Cloudflare» ──────────────────────────────────────────────────────
 step "HTTPS: GET / с клиентским сертификатом origin pull и Host $DOMAIN — 200"
 https_get / client >"$LOG" || fail "$(head -n 1 "$LOG")"
@@ -427,12 +443,17 @@ request_exists "$SECOND_ID" || fail "черновика $SECOND_ID нет в б�
 ok "черновик $SECOND_ID"
 
 step "senim restore $SET — вторая заявка исчезла, первая на месте, сайт отвечает"
-senim restore "$SET" >"$LOG" 2>&1 || { cat "$LOG"; fail "restore"; }
+senim restore "$SET" >"$LOG.restore" 2>&1 || { cat "$LOG.restore"; fail "restore"; }
 if request_exists "$SECOND_ID"; then fail "черновик $SECOND_ID остался после restore"; fi
 request_exists "$CF_ID" || fail "черновика $CF_ID нет после restore"
 https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
 [ "$(head -n 1 "$LOG")" = 200 ] || fail "после restore код $(head -n 1 "$LOG")"
 ok "в базе — $CF_ID, без $SECOND_ID; / — 200"
+
+step "senim restore — страховочный набор до восстановления"
+SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
+[ -n "$SAFE" ] && [ "$SAFE" != "$SET" ] && [ -s "$SENIM_DIR/backups/$SAFE/web.dump" ] || { cat "$LOG.restore"; fail "нет страховочного набора"; }
+ok "набор $SAFE"
 
 step "браузер: после restore — «Мои заявки»"
 playwright_step after-restore

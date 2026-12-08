@@ -102,12 +102,14 @@ set_name() {
   done
 }
 
+# Хранятся KEEP последних наборов; SENIM_KEEP_SET (набор, который сейчас восстанавливает senim restore) не удаляется,
+# вместо него — следующий по старшинству.
 prune() {
   sets=$(find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' | sort)
   count=$(printf '%s\n' "$sets" | grep -c . || true)
   extra=$((count - KEEP))
   [ "$extra" -gt 0 ] || return 0
-  printf '%s\n' "$sets" | head -n "$extra" | while IFS= read -r old; do
+  printf '%s\n' "$sets" | grep -v -x -F "$BACKUPS/${SENIM_KEEP_SET:-.}" | head -n "$extra" | while IFS= read -r old; do
     rm -rf "$old"
     echo "backup: удалён старый набор ${old##*/}"
   done

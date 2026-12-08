@@ -83,7 +83,9 @@ static_resources:
                       append_action: OVERWRITE_IF_EXISTS_OR_ADD
                     - header: { key: x-forwarded-proto, value: https }
                       append_action: OVERWRITE_IF_EXISTS_OR_ADD
-                  request_headers_to_remove: [x-real-ip, x-forwarded-host]
+                  # x-request-id и x-envoy-decorator-operation клиента: запрос не пограничный (use_remote_address: false),
+                  # и Envoy их пропустил бы; web их не использует.
+                  request_headers_to_remove: [x-real-ip, x-forwarded-host, x-request-id, x-envoy-decorator-operation]
                   response_headers_to_add:
                     - header: { key: X-Content-Type-Options, value: nosniff }
                       append_action: ADD_IF_ABSENT

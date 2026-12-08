@@ -10,7 +10,7 @@
 #   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM)
 #   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора)
 #   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов в manifest
-#   senim restore <набор>    восстановить обе базы и файлы из набора
+#   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
 #
@@ -75,11 +75,16 @@ SENIM_TAG=$(var SENIM_TAG)
 SENIM_TAG=${SENIM_TAG:-$DEFAULT_TAG}
 export SENIM_IMAGE_PREFIX SENIM_TAG
 
-# Хэш файлов комплекта, смонтированных в контейнеры поштучно (метка senim.bundle в compose.yaml): изменился файл —
-# compose пересоздаёт контейнер, и тот видит новый файл (сам compose следит только за своей конфигурацией).
-SENIM_BUNDLE=$(cd "$SENIM_DIR" 2>/dev/null && cat postgres-entrypoint.sh backup-entrypoint.sh envoy/mesh.yaml \
-  envoy/healthcheck.sh envoy/edge.yaml envoy/edge-entrypoint.sh 2>/dev/null | sha256sum | cut -c1-12) || SENIM_BUNDLE=
-export SENIM_BUNDLE
+# Хэш файлов комплекта, смонтированных в контейнер сервиса поштучно (метка senim.bundle в compose.yaml): изменился
+# файл — compose пересоздаёт этот контейнер, и тот видит новый файл (сам compose следит только за своей конфигурацией).
+bundle_hash() {
+  (cd "$SENIM_DIR" 2>/dev/null && cat "$@" 2>/dev/null | sha256sum | cut -c1-12) || true
+}
+SENIM_BUNDLE_POSTGRES=$(bundle_hash postgres-entrypoint.sh)
+SENIM_BUNDLE_BACKUP=$(bundle_hash backup-entrypoint.sh)
+SENIM_BUNDLE_MESH=$(bundle_hash envoy/mesh.yaml envoy/healthcheck.sh)
+SENIM_BUNDLE_EDGE=$(bundle_hash envoy/edge.yaml envoy/edge-entrypoint.sh envoy/healthcheck.sh)
+export SENIM_BUNDLE_POSTGRES SENIM_BUNDLE_BACKUP SENIM_BUNDLE_MESH SENIM_BUNDLE_EDGE
 
 image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
@@ -117,6 +122,10 @@ cmd_install() {
 cmd_init() {
   [ $# -eq 1 ] || usage
   [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  # Том базы от прежнего стенда: пароли ролей в нём старые (init-скрипты на существующих данных не выполняются).
+  if docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1; then
+    die "том ${PROJECT}_pg-data от прежнего стенда (пароли баз в нём старые): если данные не нужны — docker volume rm ${PROJECT}_pg-data ${PROJECT}_nats-data ${PROJECT}_storage (после senim down), затем снова init"
+  fi
   tools init "$1"
   mkdir -p "$SENIM_DIR/tls" "$SENIM_DIR/backups"
   chmod 0700 "$SENIM_DIR/backups"
@@ -165,8 +174,9 @@ cmd_backup() {
     ref=$(image "$name")
     set -- "$@" "image $name revision=$(revision "$ref") id=$(image_id "$ref")"
   done
+  # SENIM_KEEP_SET — набор, который счёт хранения не удаляет (restore этого набора).
   # shellcheck disable=SC2046 # -T или ничего
-  compose run --rm --no-deps $(tty_flag) backup now "$@"
+  compose run --rm --no-deps -e "SENIM_KEEP_SET=${KEEP_SET:-}" $(tty_flag) backup now "$@"
   set_dir=$(last_set)
   [ -n "$set_dir" ] && [ -f "$set_dir/manifest" ] || die "набор копий не появился в $SENIM_DIR/backups"
   say "набор копий: ${set_dir##*/}"
@@ -223,15 +233,15 @@ cmd_up() {
   cleanup_images
 }
 
-# Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифеста последнего набора копий.
+# Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифестов хранимых наборов копий
+# (их не больше 7): остаются текущая и предыдущие ревизии, на которые есть откат.
 cleanup_images() {
   keep=""
   for name in $IMAGES; do
     keep="$keep $(image_id "$(image "$name")")"
   done
-  set_dir=$(last_set)
-  if [ -n "$set_dir" ] && [ -f "$set_dir/manifest" ]; then
-    keep="$keep $(sed -n 's/^image .* id=\(sha256:[0-9a-f]*\).*/\1/p' "$set_dir/manifest" | tr '\n' ' ')"
+  if [ -d "$SENIM_DIR/backups" ]; then
+    keep="$keep $(find "$SENIM_DIR/backups" -mindepth 2 -maxdepth 2 -name manifest -exec sed -n 's/^image .* id=\(sha256:[0-9a-f]*\).*/\1/p' {} + | tr '\n' ' ')"
   fi
   docker image prune -f --filter dangling=true >/dev/null
   docker image ls --no-trunc --filter "reference=$SENIM_IMAGE_PREFIX/*" --format '{{.Repository}}:{{.Tag}} {{.ID}}' |
@@ -272,12 +282,20 @@ cmd_restore() {
   set_name=${1%/}
   set_name=${set_name##*/}
   [ -f "$SENIM_DIR/backups/$set_name/manifest" ] || die "нет набора $SENIM_DIR/backups/$set_name"
+  # База нужна и для страховочного набора, и для restore (в том числе после senim down).
+  compose up -d --wait postgres
+  # Страховочный набор текущего состояния: восстановление не того набора обратимо. Восстанавливаемый набор счёт
+  # хранения не удаляет.
+  KEEP_SET=$set_name
+  cmd_backup
+  KEEP_SET=
+  safety=$(last_set)
   # Кроме web, identity и cron — и зависящие от них edge и mesh: иначе их healthcheck за время restore уходит в
   # unhealthy, и up --wait отказывает («dependency failed to start»), не дождавшись их снова.
   compose stop edge cron web mesh identity
   compose run --rm --no-deps -T backup restore "$set_name"
   compose up -d --wait --remove-orphans
-  say "восстановлено из набора $set_name"
+  say "восстановлено из набора $set_name; вернуть как было — senim restore ${safety##*/}"
 }
 
 cmd_logs() {
