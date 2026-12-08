@@ -213,9 +213,11 @@ cmd_up() {
   fi
   check_tls
   compose up -d --wait --remove-orphans
-  # Сид — только в пустую базу web: повторный up данные не трогает.
+  # Сид — только в пустую базу web: повторный up данные не трогает. Сбой сида посередине (например, нехватка памяти)
+  # оставляет базу непустой, и следующий up сид пропустит — поэтому подсказка.
   # shellcheck disable=SC2046 # -T или ничего
-  compose --profile seed run --rm --no-deps $(tty_flag) stand
+  compose --profile seed run --rm --no-deps $(tty_flag) stand ||
+    die "сид не завершился — senim reseed (база могла засеяться частично; повторный up сид пропустит)"
 
   for svc in web edge; do
     id=$(compose ps -q "$svc")
@@ -264,8 +266,9 @@ cmd_reseed() {
   fi
   [ -n "$domain" ] && [ "$confirm" = "$domain" ] ||
     die "пересев отменён: нужно подтверждение доменом стенда (в терминале или SENIM_CONFIRM=<домен>)"
+  # Команда сида — как у сервиса stand в compose.yaml, без --if-empty.
   # shellcheck disable=SC2046 # -T или ничего
-  compose --profile seed run --rm --no-deps $(tty_flag) stand npx prisma db seed
+  compose --profile seed run --rm --no-deps $(tty_flag) stand node --import tsx --import ./scripts/server-only-hook.mjs prisma/seed.ts
   say "стенд пересеян"
 }
 

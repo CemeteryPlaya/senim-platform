@@ -2,7 +2,8 @@
 # Дымовая проверка стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.1–5.6): весь путь
 # senim install → init → up на этой машине, HTTPS за «Cloudflare» (самоподписанные Origin CA и CA origin pull с клиентским
 # сертификатом), IP клиента, robots и HSTS, вход и заявки браузером (Playwright), повторные install и up, cron, копии и
-# restore, часовой пояс, отказ reseed без подтверждения. В конце — всегда down -v и удаление каталога проверки.
+# restore, часовой пояс, reseed (отказ без подтверждения, пересев с ним). В конце — всегда down -v и удаление каталога
+# проверки.
 #
 # Запуск (контракт CI, .github/workflows/v2.yml, задача vps-smoke) — от root:
 #   sudo -E env "PATH=$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers SMOKE_BUILD=0 deploy/vps/smoke.sh
@@ -466,3 +467,10 @@ grep -q "пересев отменён" "$LOG" || { cat "$LOG"; fail "нет п�
 if SENIM_CONFIRM=other.example.kz senim reseed </dev/null >"$LOG" 2>&1; then fail "reseed с чужим доменом выполнился"; fi
 request_exists "$CF_ID" || fail "данные стенда изменились"
 ok "$(cat "$LOG")"
+
+step "senim reseed с подтверждением доменом — черновики стёрты, сид заново"
+SENIM_CONFIRM=$DOMAIN senim reseed </dev/null >"$LOG" 2>&1 || { cat "$LOG"; fail "reseed"; }
+grep -q "стенд пересеян" "$LOG" || { cat "$LOG"; fail "нет строки «стенд пересеян»"; }
+if request_exists "$CF_ID"; then fail "черновик $CF_ID остался после пересева"; fi
+[ "$(psql_web 'SELECT count(*) FROM "Request"')" = 34 ] || fail "заявок после пересева — $(psql_web 'SELECT count(*) FROM "Request"'), нужно 34"
+ok "заявок 34, людей $(psql_web 'SELECT count(*) FROM "User"')"

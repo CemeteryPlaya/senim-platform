@@ -325,9 +325,15 @@ services:
     image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-stand:${SENIM_TAG:?запускайте через senim}
     profiles: [seed]
     restart: "no"
-    # Сид на пике — около 470 MiB; 480m — чтобы сумма лимитов осталась 3072 MiB.
-    mem_limit: 480m
-    environment: *web-env
+    # Сид — одним процессом Node: та же команда, что seed в apps/web/prisma.config.ts, но без цепочки npx → prisma →
+    # tsx → node (четыре процесса Node, сид упирался в лимит контейнера). Пересев (senim reseed) — она же без --if-empty.
+    command: ["node", "--import", "tsx", "--import", "./scripts/server-only-hook.mjs", "prisma/seed.ts", "--if-empty"]
+    # 512m (backup отдал 32m: сумма лимитов — 3072 MiB); куча V8 — не больше 384 МБ, с запасом под лимит контейнера.
+    mem_limit: 512m
+    logging: *logging
+    environment:
+      <<: *web-env
+      NODE_OPTIONS: --max-old-space-size=384
     volumes: *web-volumes
     depends_on:
       web-migrate: { condition: service_completed_successfully }
