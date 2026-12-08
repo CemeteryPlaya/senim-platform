@@ -52,6 +52,15 @@ export const ADMIN = {
  */
 export const ADMIN_TOTP_SECRET = "SENIMSTANDADMINTOTPSEED234567ABC";
 
+/**
+ * Секреты 2FA, с которыми сеются оператор и администратор. Стенд на VPS задаёт свои (`STAND_*_TOTP_SECRET` из `stand.vars`,
+ * спека 2026-12-07, 5.2.1): иначе любой с доступом к репозиторию вошёл бы оператором открытого стенда. Без переменных —
+ * константы выше (e2e, локальный стенд). Переменные проверяет env.ts (base32, запрещены при APP_ENV=prod).
+ */
+export function standTotpSecrets(env: { STAND_OPERATOR_TOTP_SECRET?: string; STAND_ADMIN_TOTP_SECRET?: string }): { operator: string; admin: string } {
+  return { operator: env.STAND_OPERATOR_TOTP_SECRET ?? OPERATOR_TOTP_SECRET, admin: env.STAND_ADMIN_TOTP_SECRET ?? ADMIN_TOTP_SECRET };
+}
+
 /** Замерщик площадки (сценарий 2, ADR-005): сотрудник, как оператор, — только эта роль. */
 export const MEASURER: PersonSpec = {
   fullName: "Нуржан Сейтказин",
@@ -720,6 +729,13 @@ export const SHOWCASE_REQUESTS: RequestSpec[] = [
     offers: [],
   },
 ];
+
+/**
+ * Маршрут сделки для памятки стенда (npm run stand:memo, спека VPS 5.2): засеянный мастер откликается на открытую заявку
+ * засеянного покупателя — новая заявка «Комфорта» без предложений, во входящих Ерлана она первая (SHOWCASE_REQUESTS).
+ * Что маршрут проходим (заявка опубликована, мастер одобрен и подходит по виду и сегменту), проверяет memo.test.ts.
+ */
+export const MEMO_ROUTE = { request: "showcase-open-hallway", executor: "erlan" } as const satisfies { request: string; executor: ExecutorKey };
 
 /** Материалы проекта после замера (сценарии до договора, ADR-005). */
 export const PROJECT_MATERIALS = "Корпус — ЛДСП Egger 16 мм, фасады по заявке, кромка ПВХ 2 мм, фурнитура с доводчиками.";

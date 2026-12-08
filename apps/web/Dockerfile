@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Образ web для стенда v2. Контекст сборки — корень репозитория:
 #   docker build -f apps/web/Dockerfile --target runner .
-# Цели: runner — сервер Next (output: "standalone"), migrate — одноразовый `prisma migrate deploy`.
+# Цели: runner — сервер Next (output: "standalone"), migrate — одноразовый `prisma migrate deploy`,
+# stand — сид и памятка стенда на VPS (deploy/vps).
 
 FROM node:24-trixie-slim AS deps
 WORKDIR /app
@@ -21,6 +22,17 @@ RUN npm run build
 FROM deps AS migrate
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+# Сид стенда на VPS (`prisma db seed -- --if-empty`, пересев — `prisma db seed`) и памятка для PayLink
+# (`npm run --silent stand:memo`): полный node_modules (tsx, Prisma CLI) и исходники, без сборки Next. Файлы сида — в ./storage
+# (том, общий с web).
+FROM deps AS stand
+COPY apps/web/ ./
+RUN mkdir -p storage && chown node:node storage
+USER node
+# npm run в разовых запусках (senim memo) не печатает предложение обновить npm.
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
+CMD ["npx", "prisma", "db", "seed", "--", "--if-empty"]
 
 FROM node:24-trixie-slim AS runner
 WORKDIR /app

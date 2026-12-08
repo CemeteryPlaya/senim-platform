@@ -64,3 +64,19 @@ func TestGenerateRejectsBadInput(t *testing.T) {
 		t.Error("плохое имя: ожидалась ошибка")
 	}
 }
+
+// Тот же генератор пишет nats.conf стенда на VPS (init образа tools) с настоящими паролями из
+// stand.vars: шапка не называет пароли dev-заглушками, а говорит, откуда они (-vars).
+func TestHeaderDoesNotCallPasswordsDevStubs(t *testing.T) {
+	got, err := Generate(services.Go, devVars(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(got, "port:")
+	if strings.Contains(header, "заглушк") || strings.Contains(header, "dev.vars") {
+		t.Fatalf("шапка nats.conf говорит о dev-заглушках:\n%s", header)
+	}
+	if !strings.Contains(header, "-vars") {
+		t.Fatalf("шапка nats.conf не говорит, откуда пароли (-vars):\n%s", header)
+	}
+}

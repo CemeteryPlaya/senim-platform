@@ -205,6 +205,33 @@ describe("env: APP_ENV=prod без NODE_ENV=production", () => {
   });
 });
 
+describe("env: свои секреты 2FA засеянных оператора и админа стенда (STAND_*_TOTP_SECRET, спека VPS 5.2.1)", () => {
+  const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; // base32 без «=», 20 байт
+  const stand = { NODE_ENV: "production", APP_ENV: "staging", DATABASE_URL: "postgresql://x", APP_URL: "https://stand.example.kz", PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "c", TRUST_PROXY: "true", STAND_OPEN: "true", PAYMENT_PROVIDER: "mock" };
+
+  it("необязательны: без них стенд стартует (сид берёт прежние константы)", () => {
+    expect(problems(stand)).toBe("");
+    const env = parseEnv(stand, filledCompany);
+    expect([env.STAND_OPERATOR_TOTP_SECRET, env.STAND_ADMIN_TOTP_SECRET]).toEqual([undefined, undefined]);
+  });
+
+  it("base32 из 20 байт проходит", () => {
+    const admin = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const env = parseEnv({ ...stand, STAND_OPERATOR_TOTP_SECRET: SECRET, STAND_ADMIN_TOTP_SECRET: admin }, filledCompany);
+    expect(env).toMatchObject({ STAND_OPERATOR_TOTP_SECRET: SECRET, STAND_ADMIN_TOTP_SECRET: admin });
+  });
+
+  it.each(["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"])("%s не base32 или не той длины — ошибка с именем переменной", (key) => {
+    for (const bad of ["JBSWY3DPEHPK3PXP1BSWY3DPEHPK3PXP", "jbswy3dpehpk3pxpjbswy3dpehpk3pxp", "JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PX=", `${SECRET}AAAAAAAA`]) {
+      expect(problems({ ...stand, [key]: bad })).toContain(`${key}: `);
+    }
+  });
+
+  it.each(["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"])("%s при APP_ENV=prod запрещена — с именем переменной", (key) => {
+    expect(problems({ ...production, [key]: SECRET })).toMatch(new RegExp(`${key}: запрещена при APP_ENV=prod`));
+  });
+});
+
 describe("env: разработка", () => {
   it("моки без пароля стенда разрешены", () => {
     expect(problems({ DATABASE_URL: "postgresql://x" })).toBe("");

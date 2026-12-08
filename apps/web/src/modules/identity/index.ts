@@ -21,6 +21,7 @@ export {
 } from "./session";
 export {
   confirmTotpEnrollment,
+  otpauthUrl,
   requireMfaUser,
   requireRecentMfa,
   startTotpEnrollment,

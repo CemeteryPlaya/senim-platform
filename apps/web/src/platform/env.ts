@@ -21,6 +21,17 @@ const base64Key = z
   .string()
   .refine((v) => Buffer.from(v, "base64").length === 32, "нужно 32 байта в base64");
 
+/**
+ * Секрет TOTP в base32 без «=» из 20 байт (32 символа A–Z, 2–7) — как его пишет `tools/standinit` и принимает identity
+ * (SeedUsers); пусто — нет переменной.
+ */
+const totpSecret = optional.pipe(
+  z
+    .string()
+    .regex(/^[A-Z2-7]{32}$/, "секрет TOTP: base32 без «=» из 20 байт — 32 символа A–Z и 2–7")
+    .optional(),
+);
+
 /** Длительность как в Go-конфиге (`5m`, `90s`, `1m30s`) → миллисекунды; не длительность — null. */
 export function parseDurationMs(value: string): number | null {
   const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value);
@@ -61,6 +72,13 @@ const base = z
      * ссылке). Только вне APP_ENV=prod и только без STAND_ACCESS_PASSWORD (standChecks).
      */
     STAND_OPEN: bool,
+    /**
+     * Свои секреты 2FA засеянных оператора и администратора стенда на VPS (спека 2026-12-07, 5.2.1; `stand.vars`): иначе
+     * любой с доступом к репозиторию вошёл бы оператором открытого стенда. Без них сид, e2e и локальный стенд берут
+     * константы `src/seed/data.ts`. Только вне APP_ENV=prod (standChecks).
+     */
+    STAND_OPERATOR_TOTP_SECRET: totpSecret,
+    STAND_ADMIN_TOTP_SECRET: totpSecret,
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     TRUST_PROXY: bool,
 
@@ -170,6 +188,11 @@ function productionChecks({ env, require, issue }: Checks) {
  * стенд открыт всем, у кого есть адрес; операторов и администраторов по-прежнему закрывает 2FA.
  */
 function standChecks({ env, require, issue }: Checks) {
+  if (env.APP_ENV === "prod") {
+    for (const key of ["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"] as const) {
+      if (env[key]) issue(key, "запрещена при APP_ENV=prod: известный секрет 2FA — только для засеянных людей стенда");
+    }
+  }
   if (env.STAND_OPEN) {
     if (env.APP_ENV === "prod") issue("STAND_OPEN", "запрещена при APP_ENV=prod: открытым бывает только стенд");
     if (env.STAND_ACCESS_PASSWORD) issue("STAND_OPEN", "не задаётся вместе с STAND_ACCESS_PASSWORD: стенд либо открыт, либо за паролем");

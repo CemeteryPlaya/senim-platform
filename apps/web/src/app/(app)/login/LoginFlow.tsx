@@ -280,7 +280,13 @@ export function CodeStep({
           </Notice>
         )}
         {sent.shownCode && (
-          <ShownCode codeLine={t.code.shownCode(sent.shownCode)} />
+          <>
+            <ShownCode codeLine={t.code.shownCode(sent.shownCode)} />
+            {/* Код на экране бывает только на стенде (мок SMS, shown-code.ts): данные здесь не настоящие. */}
+            <Notice tone="warn">
+              <p>{ru.stand.notRealData}</p>
+            </Notice>
+          </>
         )}
         {/* Одна строка колонки: форма повтора пустая (только номер) и не должна давать лишний зазор. */}
         <div>

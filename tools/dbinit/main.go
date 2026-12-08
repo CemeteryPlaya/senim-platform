@@ -1,6 +1,7 @@
 // Команда dbinit генерирует init-скрипт Postgres: по базе на сервис и пара ролей
 // <svc>_owner (владелец, применяет миграции) и <svc>_app (рабочая роль без DDL).
-// Пароли — только dev-заглушки из файла переменных (-vars).
+// Пароли — из файла переменных (-vars): dev-стенд — deploy/compose/dev.vars, стенд на VPS — stand.vars (init
+// образа tools, deploy/vps).
 package main
 
 import (
@@ -81,6 +82,7 @@ const (
 func Generate(names []string, passwords map[string]string) (string, error) {
 	var b strings.Builder
 	b.WriteString("-- Сгенерировано tools/dbinit. Не править руками.\n")
+	b.WriteString("-- Пароли — из файла переменных, указанного в -vars.\n")
 	b.WriteString(`\set ON_ERROR_STOP on` + "\n")
 	// Служебные базы по умолчанию доступны всем ролям; рабочим ролям там делать нечего.
 	b.WriteString("REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC;\n")

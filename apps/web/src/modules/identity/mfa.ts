@@ -31,8 +31,11 @@ function totpCode(raw: string): string {
   return TOTP_CODE.test(code) ? code : fail.validation(ru.identity.mfa.errors.format);
 }
 
-/** otpauth://totp/<бренд>:<телефон>?secret=…&issuer=<бренд>&digits=6&period=30 (Key Uri Format; бренд — brand.ts). */
-function otpauthUrl(phone: string, secret: string): string {
+/**
+ * otpauth://totp/<бренд>:<телефон>?secret=…&issuer=<бренд>&digits=6&period=30 (Key Uri Format; бренд — brand.ts). Им же
+ * памятка стенда (src/seed/memo.ts) строит QR-код засеянного оператора.
+ */
+export function otpauthUrl(phone: string, secret: string): string {
   const issuer = encodeURIComponent(brand.name);
   return `otpauth://totp/${issuer}:${encodeURIComponent(phone)}?secret=${secret}&issuer=${issuer}&digits=6&period=30`;
 }

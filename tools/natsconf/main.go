@@ -1,6 +1,7 @@
 // Команда natsconf генерирует конфиг сервера NATS стенда: TLS с обязательным клиентским
 // сертификатом внутреннего CA и учётная запись на каждый Go-сервис с правами по ADR-012.
-// Пароли — только dev-заглушки из файла переменных (-vars), как у tools/dbinit.
+// Пароли — из файла переменных (-vars): dev-стенд — deploy/compose/dev.vars, стенд на VPS — stand.vars (init
+// образа tools, deploy/vps), как у tools/dbinit.
 package main
 
 import (
@@ -83,7 +84,7 @@ func Permissions(service string) (publish, subscribe []string) {
 func Generate(names []string, passwords map[string]string) (string, error) {
 	var b strings.Builder
 	b.WriteString(`# Сгенерировано tools/natsconf (go run ./tools/natsconf). Не править руками.
-# Права и учётные записи — ADR-012. Пароли — dev-заглушки из deploy/compose/dev.vars.
+# Права и учётные записи — ADR-012. Пароли — из файла переменных, указанного в -vars.
 port: 4222
 # Мониторинг (healthcheck контейнера) — только изнутри контейнера.
 http: "127.0.0.1:8222"

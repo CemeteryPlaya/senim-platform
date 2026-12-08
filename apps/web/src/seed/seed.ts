@@ -18,11 +18,11 @@ import {
   type SeedPerson,
 } from "@/modules/identity";
 import { kztToTiyn } from "@/modules/payments";
+import { env } from "@/platform/env";
 import { registerPorts } from "@/ports";
 import { DEFAULT_FURNITURE_TYPES, suggestSegment } from "@/verticals/furniture";
 import {
   ADMIN,
-  ADMIN_TOTP_SECRET,
   CLIENTS,
   DUAL_ROLE_REQUESTS,
   EXECUTORS,
@@ -30,12 +30,12 @@ import {
   MEASURER,
   NOTIFICATIONS,
   OPERATOR,
-  OPERATOR_TOTP_SECRET,
   PRE_CONTRACT_REQUESTS,
   PROFILE_REQUESTS,
   PROJECT_MATERIALS,
   REQUESTS,
   SHOWCASE_REQUESTS,
+  standTotpSecrets,
   type ClientKey,
   type ClientRef,
   type ExecutorKey,
@@ -62,7 +62,8 @@ import { testDocumentPdf } from "./test-documents";
  * только проекции с теми же id (projectUser, projectPerson, столбцы стороны partyColumns): ИИН/БИН и IBAN сид сам больше
  * не шифрует, их хранит identity. Согласия сторон сделок сида на передачу банку — SeedConsents (deals.ts) до оплаты.
  * Все люди сида в identity — засеянные (seeded); оператор и администратор получают известные секреты TOTP
- * (OPERATOR_TOTP_SECRET, ADMIN_TOTP_SECRET): входят телефоном, кодом с экрана (мок SMS) и кодом из приложения, как все.
+ * (OPERATOR_TOTP_SECRET, ADMIN_TOTP_SECRET; на стенде VPS — свои из STAND_*_TOTP_SECRET, standTotpSecrets): входят
+ * телефоном, кодом с экрана (мок SMS) и кодом из приложения, как все.
  * Данные стенда в два шага:
  *  1. «До сделок» — справочник, люди, мастера с KYC, заявки, отклики и торг, сценарии до договора, уведомления —
  *     одной транзакцией с датами «N дней назад» (журнал аудита — в форме recordAudit);
@@ -323,10 +324,11 @@ function seedPeople(clock: Clock, kycFiles: Map<ExecutorKey, KycFileIds>): SeedP
     return { ...person(spec.person, "EXECUTOR", executorRoles(spec), seedEmail(key)), party };
   };
   const staff = (p: StaffSpec, role: Role): SeedPerson => ({ phone: p.phone, role, roles: [role], createdAt: clock.ago(p.joinedDaysAgo), fullName: p.fullName });
+  const totp = standTotpSecrets(env());
   return [
-    { ...staff(OPERATOR, "OPERATOR"), totpSecretBase32: OPERATOR_TOTP_SECRET },
+    { ...staff(OPERATOR, "OPERATOR"), totpSecretBase32: totp.operator },
     // Администратор — сотрудник с одной ролью и своим известным секретом TOTP (вход как у оператора: SMS, затем код).
-    { ...staff(ADMIN, "ADMIN"), totpSecretBase32: ADMIN_TOTP_SECRET },
+    { ...staff(ADMIN, "ADMIN"), totpSecretBase32: totp.admin },
     ...(Object.entries(CLIENTS) as [ClientKey, PersonSpec][]).map(([key, p]) => person(p, "CLIENT", ["CLIENT"], seedEmail(key))),
     ...executorsByRegistration().map(executor),
     staff(MEASURER, "MEASURER"),

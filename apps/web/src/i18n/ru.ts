@@ -17,6 +17,7 @@ import { operator } from "./ru/operator";
 import { payments } from "./ru/payments";
 import { pwa } from "./ru/pwa";
 import { requests } from "./ru/requests";
+import { stand } from "./ru/stand";
 
 /**
  * Все тексты интерфейса. В разметке строк нет: только ru.<зона>.<ключ>.
@@ -44,4 +45,6 @@ export const ru = {
   legal,
   /** Новый интерфейс (v2, /): свои тексты, отдельно от зон v1. */
   app,
+  /** Тестовый стенд: строка на экране входа и памятка для платёжного партнёра. */
+  stand,
 } as const;
