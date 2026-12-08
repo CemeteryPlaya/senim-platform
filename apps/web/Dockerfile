@@ -23,16 +23,17 @@ FROM deps AS migrate
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
-# Сид стенда на VPS (`prisma db seed -- --if-empty`, пересев — `prisma db seed`) и памятка для PayLink
-# (`npm run --silent stand:memo`): полный node_modules (tsx, Prisma CLI) и исходники, без сборки Next. Файлы сида — в ./storage
-# (том, общий с web).
+# Сид стенда на VPS (CMD: `sh scripts/stand-seed.sh --if-empty`, пересев — `sh scripts/stand-seed.sh`) и памятка для
+# PayLink (`npm run --silent stand:memo`): полный node_modules (tsx, Prisma CLI) и исходники, без сборки Next. Файлы сида —
+# в ./storage (том, общий с web). stand-seed.sh — сид одним процессом Node (exec node --import tsx), без обёрток npx,
+# prisma и npm: каждая — свой процесс Node, а лимит памяти контейнера один (tools/standinit, TestSeedCommandOneSource).
 FROM deps AS stand
 COPY apps/web/ ./
 RUN mkdir -p storage && chown node:node storage
 USER node
 # npm run в разовых запусках (senim memo) не печатает предложение обновить npm.
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
-CMD ["npx", "prisma", "db", "seed", "--", "--if-empty"]
+CMD ["sh", "scripts/stand-seed.sh", "--if-empty"]
 
 FROM node:24-trixie-slim AS runner
 WORKDIR /app

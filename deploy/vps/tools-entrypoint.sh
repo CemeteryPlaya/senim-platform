@@ -11,7 +11,8 @@
 #   cron           — контейнер cron: CRON_SECRET — в файл /run/senim-cron.secret (0600), crontab — с CRON_SCHEDULE, без
 #                    секрета (у заданий crond нет окружения контейнера, а строку задания видно в ps), затем crond -f.
 #                    Задание — cronping (tools/cronping): GET с Authorization: Bearer <секрет из файла>; заголовок
-#                    ставится в процессе, секрета нет ни в argv, ни в выводе. Код ответа и время — в stdout процесса 1.
+#                    ставится в процессе, секрета нет ни в argv, ни в выводе; таймаут 90 с — больше maxDuration
+#                    маршрута (60 с). Код ответа и время — в stdout процесса 1.
 set -eu
 
 OUT=/out
@@ -21,6 +22,8 @@ CERT_DAYS=1825
 CRON_URL=http://web:3000/api/cron/run
 CRONTAB=/etc/crontabs/root
 CRON_SECRET_FILE=/run/senim-cron.secret
+# Дольше maxDuration маршрута (60 с, apps/web/src/app/api/cron/run/route.ts): прогон до предела — ответ, а не «нет ответа».
+CRON_TIMEOUT=90s
 
 die() {
   echo "tools: $*" >&2
@@ -116,7 +119,7 @@ cmd_cron() {
   (
     umask 077
     printf '%s\n' "$secret" >"$CRON_SECRET_FILE"
-    printf '%s /usr/local/bin/cronping -secret-file %s %s >/proc/1/fd/1 2>&1\n' "$schedule" "$CRON_SECRET_FILE" "$CRON_URL" >"$CRONTAB"
+    printf '%s /usr/local/bin/cronping -secret-file %s -timeout %s %s >/proc/1/fd/1 2>&1\n' "$schedule" "$CRON_SECRET_FILE" "$CRON_TIMEOUT" "$CRON_URL" >"$CRONTAB"
   )
   chmod 0600 "$CRON_SECRET_FILE" "$CRONTAB"
   echo "tools: cron — расписание «$schedule», задание GET $CRON_URL"

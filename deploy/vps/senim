@@ -7,9 +7,11 @@
 #   senim init <домен>       один раз: stand.vars (секреты), certs/, postgres/init/, nats/nats.conf; повторно — отказ
 #   senim up                 (есть данные — копия и ревизия для отката) → pull → права tls/ → сервисы → сид, если база
 #                            пуста → проверка здоровья → адрес → чистка старых образов стенда
-#   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM)
+#   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM),
+#                            перед пересевом — страховочный набор копий
 #   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора)
-#   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов в manifest
+#   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов, с которыми работает стенд, в
+#                            manifest; эти образы получают тег своей ревизии (sha-xxxxxxx) — откат без реестра
 #   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
@@ -93,6 +95,16 @@ image() {
 need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
   [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  # Обязательные переменные compose (${X:?…}): stand.vars пишет init один раз, а комплект новой версии может требовать
+  # новую — тогда понятный отказ до compose, а не его общий текст.
+  missing=""
+  # Имена — словами (только A-Z0-9_); шаблон — буквально «${ИМЯ:?».
+  # shellcheck disable=SC2013,SC2016
+  for key in $(grep -o '\${[A-Z0-9_]*:?' "$SENIM_DIR/compose.yaml" | sed 's/^\${//; s/:?$//' | sort -u); do
+    [ -n "$(var "$key")" ] || missing="$missing $key"
+  done
+  [ -z "$missing" ] ||
+    die "в $VARS нет:$missing — комплект новее stand.vars: допишите их (docs/deploy/vps.md, раздел 9)"
 }
 
 compose() {
@@ -113,6 +125,10 @@ cmd_install() {
   mkdir -p "$SENIM_DIR"
   chmod 0700 "$SENIM_DIR"
   if [ "$SENIM_PULL" = 1 ]; then
+    # Нынешний tools получает тег своей ревизии: pull плавающего тега не оставит его висячим (откат без реестра).
+    if docker image inspect "$(image tools)" >/dev/null 2>&1; then
+      tag_revision tools "$(image tools)"
+    fi
     docker pull "$(image tools)"
   fi
   tools install
@@ -159,6 +175,57 @@ image_id() {
   docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || echo "-"
 }
 
+# tag_revision <имя> <образ> — тег ревизии образа (sha-xxxxxxx): после pull плавающего тега образ не станет висячим, и
+# откат на эту ревизию пройдёт без реестра. Ревизия не sha-* (local, без метки) — без тега.
+tag_revision() {
+  rev=$(revision "$2")
+  case "$rev" in
+    sha-*) docker tag "$2" "$SENIM_IMAGE_PREFIX/$1:$rev" ;;
+  esac
+}
+
+# Сервис compose, контейнер которого работает с образом стенда; web-stand — только разовые запуски (--rm).
+service_of() {
+  case "$1" in
+    tools) echo cron ;;
+    web-stand) echo "" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# stand_image <имя> — Id образа, с которым создан контейнер сервиса стенда (и работающий, и остановленный), а без
+# контейнера — образ по тегу SENIM_TAG. При откате (SENIM_TAG=sha-old) набор так получает ревизию данных, а не тега.
+stand_image() {
+  svc=$(service_of "$1")
+  id=""
+  if [ -n "$svc" ]; then
+    cid=$(compose ps -a -q "$svc" 2>/dev/null | head -n 1)
+    [ -z "$cid" ] || id=$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)
+  fi
+  [ -n "$id" ] || id=$(image_id "$(image "$1")")
+  echo "$id"
+}
+
+# stand_tag — тег, с которым создан контейнер web (часть Config.Image после последнего «:»), иначе SENIM_TAG.
+stand_tag() {
+  cid=$(compose ps -a -q web 2>/dev/null | head -n 1)
+  ref=""
+  [ -z "$cid" ] || ref=$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true)
+  case "$ref" in
+    *:*) echo "${ref##*:}" ;;
+    *) echo "$SENIM_TAG" ;;
+  esac
+}
+
+# set_revision <каталог набора> — SENIM_TAG для этого набора: ревизия web из manifest, без неё — строка tag=.
+set_revision() {
+  rev=$(sed -n 's/^image web revision=\([^ ]*\) .*/\1/p' "$1/manifest")
+  case "$rev" in
+    '' | -) rev=$(sed -n 's/^tag=//p' "$1/manifest" | tail -n 1) ;;
+  esac
+  echo "${rev:--}"
+}
+
 last_set() {
   [ -d "$SENIM_DIR/backups" ] || return 0
   find "$SENIM_DIR/backups" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' | sort | tail -n 1
@@ -168,11 +235,17 @@ cmd_backup() {
   [ $# -eq 0 ] || usage
   need_vars
   mkdir -p "$SENIM_DIR/backups"
-  # Строки манифеста: для каждого образа стенда — ревизия и Id (откат — SENIM_TAG=<ревизия> и restore этого набора).
-  set --
+  # Строки манифеста: тег стенда и для каждого образа — ревизия и Id того образа, с которым работает стенд (откат —
+  # SENIM_TAG=<ревизия> и restore этого набора). Образ с ревизией sha-* получает её тег: он хранится, пока хранится набор.
+  set -- "tag=$(stand_tag)"
   for name in $IMAGES; do
-    ref=$(image "$name")
-    set -- "$@" "image $name revision=$(revision "$ref") id=$(image_id "$ref")"
+    id=$(stand_image "$name")
+    if [ "$id" = - ]; then
+      set -- "$@" "image $name revision=- id=-"
+      continue
+    fi
+    tag_revision "$name" "$id"
+    set -- "$@" "image $name revision=$(revision "$id") id=$id"
   done
   # SENIM_KEEP_SET — набор, который счёт хранения не удаляет (restore этого набора).
   # shellcheck disable=SC2046 # -T или ничего
@@ -193,19 +266,11 @@ cmd_up() {
   # Данные уже есть: копия до pull и миграций, ревизия для отката.
   if docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1; then
     compose up -d --wait postgres
+    # Набор перед обновлением; его образы получают тег своей ревизии (cmd_backup) — откат пройдёт без реестра.
     cmd_backup
     set_dir=$(last_set)
-    # Текущие образы получают и тег своей ревизии (sha-xxxxxxx): после pull плавающего main они не станут висячими,
-    # и откат на эту ревизию пройдёт без реестра.
-    for name in $IMAGES; do
-      ref=$(image "$name")
-      rev=$(revision "$ref")
-      case "$rev" in
-        sha-*) [ "$rev" = "$SENIM_TAG" ] || docker tag "$ref" "$SENIM_IMAGE_PREFIX/$name:$rev" ;;
-      esac
-    done
-    rev=$(sed -n 's/^image web revision=\([^ ]*\) .*/\1/p' "$set_dir/manifest")
-    say "откат: SENIM_TAG=${rev:--} senim restore ${set_dir##*/} (надолго — SENIM_TAG=${rev:--} в $VARS)"
+    rev=$(set_revision "$set_dir")
+    say "откат: SENIM_TAG=$rev senim restore ${set_dir##*/} (надолго — SENIM_TAG=$rev в $VARS)"
   fi
 
   if [ "$SENIM_PULL" = 1 ]; then
@@ -266,10 +331,16 @@ cmd_reseed() {
   fi
   [ -n "$domain" ] && [ "$confirm" = "$domain" ] ||
     die "пересев отменён: нужно подтверждение доменом стенда (в терминале или SENIM_CONFIRM=<домен>)"
-  # Команда сида — как у сервиса stand в compose.yaml, без --if-empty.
+  # Страховочный набор: пересев не того стенда обратим.
+  compose up -d --wait postgres
+  cmd_backup
+  safety=$(last_set)
+  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  # Команда сида — CMD образа web-stand (sh scripts/stand-seed.sh --if-empty), без --if-empty.
   # shellcheck disable=SC2046 # -T или ничего
-  compose --profile seed run --rm --no-deps $(tty_flag) stand node --import tsx --import ./scripts/server-only-hook.mjs prisma/seed.ts
-  say "стенд пересеян"
+  compose --profile seed run --rm --no-deps $(tty_flag) stand sh scripts/stand-seed.sh ||
+    die "пересев не завершился (вывод сида выше): повторите senim reseed; $back"
+  say "стенд пересеян; $back"
 }
 
 cmd_memo() {
@@ -293,12 +364,14 @@ cmd_restore() {
   cmd_backup
   KEEP_SET=
   safety=$(last_set)
+  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
   # Кроме web, identity и cron — и зависящие от них edge и mesh: иначе их healthcheck за время restore уходит в
   # unhealthy, и up --wait отказывает («dependency failed to start»), не дождавшись их снова.
   compose stop edge cron web mesh identity
-  compose run --rm --no-deps -T backup restore "$set_name"
+  compose run --rm --no-deps -T backup restore "$set_name" ||
+    die "восстановление из набора $set_name не прошло (вывод выше); стенд остановлен — $back, или поднять как есть: senim up"
   compose up -d --wait --remove-orphans
-  say "восстановлено из набора $set_name; вернуть как было — senim restore ${safety##*/}"
+  say "восстановлено из набора $set_name; $back"
 }
 
 cmd_logs() {

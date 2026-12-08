@@ -363,6 +363,17 @@ senim memo >"$LOG" 2>&1 || { cat "$LOG"; fail "memo"; }
 grep -q "https://$DOMAIN" "$LOG" || { cat "$LOG"; fail "в памятке нет https://$DOMAIN"; }
 ok "$(grep -c . "$LOG") строк"
 
+step "stand.vars без обязательной переменной compose — отказ senim с её именем"
+cp "$SENIM_DIR/stand.vars" "$SCRATCH/stand.vars.full"
+# Запись в тот же файл: права и владелец stand.vars остаются.
+grep -v '^WEB_CRON_SECRET=' "$SCRATCH/stand.vars.full" >"$SENIM_DIR/stand.vars"
+if senim logs web >"$LOG" 2>&1; then missing_ok=0; else missing_ok=1; fi
+cat "$SCRATCH/stand.vars.full" >"$SENIM_DIR/stand.vars"
+rm -f "$SCRATCH/stand.vars.full"
+[ "$missing_ok" = 1 ] || fail "senim отработал без WEB_CRON_SECRET"
+grep -q "нет: WEB_CRON_SECRET — комплект новее stand.vars" "$LOG" || { cat "$LOG"; fail "нет понятного отказа"; }
+ok "$(cat "$LOG")"
+
 # ── фоновые задачи и часовой пояс ──────────────────────────────────────────────
 step "cron: CRON_SCHEDULE='* * * * *' — в логе 200 не позже 70 с"
 CRON_SCHEDULE='* * * * *' compose up -d --no-deps --force-recreate --wait cron
@@ -401,6 +412,7 @@ for svc in cron backup; do
     if grep -qF "$value" "$LOG"; then fail "$svc: секрет в crontab"; fi
   done
 done
+compose exec -T cron cat /etc/crontabs/root | grep -q -- ' -timeout 90s ' || fail "cron: в crontab нет -timeout 90s (больше maxDuration маршрута)"
 [ "$(compose exec -T cron stat -c %a /run/senim-cron.secret)" = 600 ] || fail "cron: /run/senim-cron.secret не 600"
 [ "$(compose exec -T backup stat -c %a /run/senim-backup.pgpass)" = 600 ] || fail "backup: /run/senim-backup.pgpass не 600"
 ok "секретов в crontab нет; файлы секретов — 600"
@@ -428,6 +440,12 @@ for name in $IMAGES; do
   grep -q "^image $name revision=local id=sha256:[0-9a-f]\{64\}$" "$SET_DIR/manifest" || fail "manifest: нет ревизии local образа $name"
 done
 grep -q '^tag=local$' "$SET_DIR/manifest" || fail "manifest: нет tag=local"
+# Id — образа работающего контейнера, а не тега: при откате тег и данные расходятся.
+for pair in web:web tools:cron identity:identity; do
+  running=$(docker inspect -f '{{.Image}}' "$(compose ps -q "${pair#*:}")")
+  grep -q "^image ${pair%%:*} revision=local id=$running$" "$SET_DIR/manifest" ||
+    fail "manifest: образ ${pair%%:*} — не тот, с которым работает ${pair#*:} ($running)"
+done
 if [ "$WINDOWS" = 0 ]; then
   [ "$(file_mode "$SET_DIR")" = 700 ] || fail "набор — $(file_mode "$SET_DIR"), ожидалось 700"
   for f in "$SET_DIR"/*; do
@@ -452,7 +470,7 @@ https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
 ok "в базе — $CF_ID, без $SECOND_ID; / — 200"
 
 step "senim restore — страховочный набор до восстановления"
-SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
+SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — SENIM_TAG=local senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
 [ -n "$SAFE" ] && [ "$SAFE" != "$SET" ] && [ -s "$SENIM_DIR/backups/$SAFE/web.dump" ] || { cat "$LOG.restore"; fail "нет страховочного набора"; }
 ok "набор $SAFE"
 
@@ -470,7 +488,8 @@ ok "$(cat "$LOG")"
 
 step "senim reseed с подтверждением доменом — черновики стёрты, сид заново"
 SENIM_CONFIRM=$DOMAIN senim reseed </dev/null >"$LOG" 2>&1 || { cat "$LOG"; fail "reseed"; }
-grep -q "стенд пересеян" "$LOG" || { cat "$LOG"; fail "нет строки «стенд пересеян»"; }
+grep -q "стенд пересеян; вернуть как было — SENIM_TAG=local senim restore [0-9-]*$" "$LOG" ||
+  { cat "$LOG"; fail "нет строки «стенд пересеян» со страховочным набором"; }
 if request_exists "$CF_ID"; then fail "черновик $CF_ID остался после пересева"; fi
 [ "$(psql_web 'SELECT count(*) FROM "Request"')" = 34 ] || fail "заявок после пересева — $(psql_web 'SELECT count(*) FROM "Request"'), нужно 34"
 ok "заявок 34, людей $(psql_web 'SELECT count(*) FROM "User"')"

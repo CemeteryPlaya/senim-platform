@@ -20,17 +20,17 @@ x-web-env: &web-env
   APP_ENV: staging
   # Открытый стенд (решение владельца): код входа на экране, без пароля стенда; операторов закрывает 2FA.
   STAND_OPEN: "true"
-  STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?запускайте через senim}
-  STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?запускайте через senim}
-  APP_URL: https://${SENIM_DOMAIN:?запускайте через senim}
+  STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+  STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+  APP_URL: https://${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
   # web внутренней сети: TLS базы не требует.
-  DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?запускайте через senim}@postgres:5432/web?sslmode=disable
+  DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
   # IP клиента — правый адрес x-forwarded-for: его ставит edge (CF-Connecting-IP или адрес соединения).
   TRUST_PROXY: "true"
-  PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?запускайте через senim}
-  PII_HASH_KEY: ${WEB_PII_HASH_KEY:?запускайте через senim}
-  FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?запускайте через senim}
-  CRON_SECRET: ${WEB_CRON_SECRET:?запускайте через senim}
+  PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?нет в stand.vars — запуск только через senim}
+  PII_HASH_KEY: ${WEB_PII_HASH_KEY:?нет в stand.vars — запуск только через senim}
+  FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?нет в stand.vars — запуск только через senim}
+  CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
   # Моки — по контуру: в staging разрешены, в prod конфиг их запрещает. PAYMENT_PROVIDER — явно: в staging умолчание freedompay.
   SMS_PROVIDER: mock
   SIGNATURE_PROVIDER: mock
@@ -51,7 +51,7 @@ x-web-volumes: &web-volumes
   - ./certs/web-key.pem:/certs/web-key.pem:ro
 
 x-identity: &identity
-  image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/identity:${SENIM_TAG:?запускайте через senim}
+  image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/identity:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
   mem_limit: 128m
   logging: *logging
 
@@ -73,7 +73,7 @@ services:
     # штатный entrypoint с ssl=on.
     entrypoint: ["/bin/sh", "/usr/local/bin/senim-postgres-entrypoint.sh"]
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?запускайте через senim}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?нет в stand.vars — запуск только через senim}
     volumes:
       - pg-data:/var/lib/postgresql/data
       # 00-roles.sql — tools/dbinit (базы и роли Go-сервисов), 01-web.sql — tools/standinit (база web); пишет senim init.
@@ -119,7 +119,7 @@ services:
     environment:
       APP_ENV: staging
       # ca.pem читается уже при разборе DSN (sslrootcert): смонтирован во все запуски identity.
-      IDENTITY_OWNER_DSN: postgres://identity_owner:${IDENTITY_OWNER_PASSWORD:?запускайте через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+      IDENTITY_OWNER_DSN: postgres://identity_owner:${IDENTITY_OWNER_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
     volumes:
       - ./certs/ca.pem:/certs/ca.pem:ro
     depends_on:
@@ -135,10 +135,10 @@ services:
     stop_grace_period: 30s
     environment:
       APP_ENV: staging
-      IDENTITY_APP_DSN: postgres://identity_app:${IDENTITY_APP_PASSWORD:?запускайте через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+      IDENTITY_APP_DSN: postgres://identity_app:${IDENTITY_APP_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
       NATS_URL: tls://nats:4222
       NATS_USER: identity
-      NATS_PASSWORD: ${IDENTITY_NATS_PASSWORD:?запускайте через senim}
+      NATS_PASSWORD: ${IDENTITY_NATS_PASSWORD:?нет в stand.vars — запуск только через senim}
       TLS_CERT_FILE: /certs/identity.pem
       TLS_KEY_FILE: /certs/identity-key.pem
       TLS_CA_FILE: /certs/ca.pem
@@ -146,25 +146,25 @@ services:
       # Мок SMS и почты: код показывает web (стенд); в prod мок запрещён конфигом.
       IDENTITY_OTP_PROVIDER: mock
       IDENTITY_EMAIL_PROVIDER: mock
-      IDENTITY_OTP_HMAC_KEY: ${IDENTITY_OTP_HMAC_KEY:?запускайте через senim}
-      IDENTITY_TOKEN_SIGNING_KEY: ${IDENTITY_TOKEN_SIGNING_KEY:?запускайте через senim}
-      IDENTITY_TOKEN_KID: ${IDENTITY_TOKEN_KID:?запускайте через senim}
-      PII_KEKS: ${IDENTITY_PII_KEKS:?запускайте через senim}
-      PII_KEK_CURRENT: ${IDENTITY_PII_KEK_CURRENT:?запускайте через senim}
-      PII_INDEX_KEY: ${IDENTITY_PII_INDEX_KEY:?запускайте через senim}
+      IDENTITY_OTP_HMAC_KEY: ${IDENTITY_OTP_HMAC_KEY:?нет в stand.vars — запуск только через senim}
+      IDENTITY_TOKEN_SIGNING_KEY: ${IDENTITY_TOKEN_SIGNING_KEY:?нет в stand.vars — запуск только через senim}
+      IDENTITY_TOKEN_KID: ${IDENTITY_TOKEN_KID:?нет в stand.vars — запуск только через senim}
+      PII_KEKS: ${IDENTITY_PII_KEKS:?нет в stand.vars — запуск только через senim}
+      PII_KEK_CURRENT: ${IDENTITY_PII_KEK_CURRENT:?нет в stand.vars — запуск только через senim}
+      PII_INDEX_KEY: ${IDENTITY_PII_INDEX_KEY:?нет в stand.vars — запуск только через senim}
       # Лимиты кодов щедрые (засеянные номера входят десятки раз в час); в staging разрешено.
-      IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?запускайте через senim}
-      IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?запускайте через senim}
-      IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?запускайте через senim}
-      IDENTITY_OTP_DAILY_GLOBAL_LIMIT: ${IDENTITY_OTP_DAILY_GLOBAL_LIMIT:?запускайте через senim}
-      IDENTITY_OTP_DAILY_PREFIX_LIMIT: ${IDENTITY_OTP_DAILY_PREFIX_LIMIT:?запускайте через senim}
-      IDENTITY_EMAIL_CODE_HOURLY_LIMIT: ${IDENTITY_EMAIL_CODE_HOURLY_LIMIT:?запускайте через senim}
-      IDENTITY_EMAIL_CODE_DAILY_LIMIT: ${IDENTITY_EMAIL_CODE_DAILY_LIMIT:?запускайте через senim}
-      IDENTITY_EMAIL_CODE_COOLDOWN: ${IDENTITY_EMAIL_CODE_COOLDOWN:?запускайте через senim}
-      IDENTITY_OTP_IP_HOURLY_LIMIT: ${IDENTITY_OTP_IP_HOURLY_LIMIT:?запускайте через senim}
-      IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?запускайте через senim}
-      IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?запускайте через senim}
-      IDENTITY_EMAIL_VERIFY_DAILY_LIMIT: ${IDENTITY_EMAIL_VERIFY_DAILY_LIMIT:?запускайте через senim}
+      IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_DAILY_GLOBAL_LIMIT: ${IDENTITY_OTP_DAILY_GLOBAL_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_DAILY_PREFIX_LIMIT: ${IDENTITY_OTP_DAILY_PREFIX_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_HOURLY_LIMIT: ${IDENTITY_EMAIL_CODE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_DAILY_LIMIT: ${IDENTITY_EMAIL_CODE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_COOLDOWN: ${IDENTITY_EMAIL_CODE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_IP_HOURLY_LIMIT: ${IDENTITY_OTP_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_VERIFY_DAILY_LIMIT: ${IDENTITY_EMAIL_VERIFY_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
     volumes:
       - ./certs/ca.pem:/certs/ca.pem:ro
       - ./certs/identity.pem:/certs/identity.pem:ro
@@ -203,19 +203,20 @@ services:
       identity: { condition: service_healthy }
 
   web-migrate:
-    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-migrate:${SENIM_TAG:?запускайте через senim}
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web-migrate:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
     restart: "no"
     mem_limit: 384m
     logging: *logging
     environment:
-      DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?запускайте через senim}@postgres:5432/web?sslmode=disable
+      DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
     depends_on:
       postgres: { condition: service_healthy }
 
   web:
-    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web:${SENIM_TAG:?запускайте через senim}
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
     restart: unless-stopped
-    mem_limit: 1g
+    # В простое web занимает мало (весь стенд после up — около 240 MiB): 896m, чтобы сид stand получил 640m.
+    mem_limit: 896m
     logging: *logging
     environment: *web-env
     volumes: *web-volumes
@@ -242,7 +243,7 @@ services:
     entrypoint: ["/bin/sh", "/etc/envoy/edge-entrypoint.sh"]
     command: ["--log-level", "warn"]
     environment:
-      SENIM_DOMAIN: ${SENIM_DOMAIN:?запускайте через senim}
+      SENIM_DOMAIN: ${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
     ports: ["${SENIM_HTTPS_BIND:-0.0.0.0:443}:443"]
     volumes:
       - ./envoy/edge.yaml:/etc/envoy/edge.yaml:ro
@@ -266,7 +267,7 @@ services:
 
   # Фоновые задачи web: GET /api/cron/run по расписанию (образ tools, команда cron; спека 5.5).
   cron:
-    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/tools:${SENIM_TAG:?запускайте через senim}
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/tools:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
     command: ["cron"]
     restart: unless-stopped
     mem_limit: 32m
@@ -275,7 +276,7 @@ services:
     init: true
     environment:
       TZ: Asia/Almaty
-      CRON_SECRET: ${WEB_CRON_SECRET:?запускайте через senim}
+      CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
       CRON_SCHEDULE: ${CRON_SCHEDULE:-}
     healthcheck:
       test: ["CMD", "pidof", "crond"]
@@ -292,7 +293,7 @@ services:
   backup:
     image: postgres:17-alpine
     restart: unless-stopped
-    # pg_dump и pg_restore берут десятки МБ; 224m — чтобы сид stand получил 512m при сумме 3072 MiB.
+    # pg_dump и pg_restore берут десятки МБ: 224m.
     mem_limit: 224m
     logging: *logging
     labels: { senim.bundle: "${SENIM_BUNDLE_BACKUP:-}" }
@@ -301,9 +302,9 @@ services:
     command: ["cron"]
     environment:
       TZ: Asia/Almaty
-      SENIM_TAG: ${SENIM_TAG:?запускайте через senim}
-      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?запускайте через senim}
-      IDENTITY_OWNER_PASSWORD: ${IDENTITY_OWNER_PASSWORD:?запускайте через senim}
+      SENIM_TAG: ${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OWNER_PASSWORD: ${IDENTITY_OWNER_PASSWORD:?нет в stand.vars — запуск только через senim}
     volumes:
       - ./backup-entrypoint.sh:/usr/local/bin/senim-backup.sh:ro
       - ./backups:/backups
@@ -322,14 +323,13 @@ services:
   # Сид стенда и памятка (разово: senim up, reseed, memo). Окружение web + секреты 2FA засеянных оператора и админа;
   # заводит людей в identity через mesh (сертификат web) и пишет файлы в общий с web том хранилища.
   stand:
-    image: ${SENIM_IMAGE_PREFIX:?запускайте через senim}/web-stand:${SENIM_TAG:?запускайте через senim}
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web-stand:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
     profiles: [seed]
     restart: "no"
-    # Сид — одним процессом Node: та же команда, что seed в apps/web/prisma.config.ts, но без цепочки npx → prisma →
-    # tsx → node (четыре процесса Node, сид упирался в лимит контейнера). Пересев (senim reseed) — она же без --if-empty.
-    command: ["node", "--import", "tsx", "--import", "./scripts/server-only-hook.mjs", "prisma/seed.ts", "--if-empty"]
-    # 512m (backup отдал 32m: сумма лимитов — 3072 MiB); куча V8 — не больше 384 МБ, с запасом под лимит контейнера.
-    mem_limit: 512m
+    # Команда — CMD образа web-stand: sh scripts/stand-seed.sh --if-empty (apps/web/scripts/stand-seed.sh, один процесс
+    # Node; пересев senim reseed — без --if-empty). Своей command здесь нет: строка сида — в одном месте (tools/standinit,
+    # TestSeedCommandOneSource). 640m: замер сида 08.12 — anon 487 MiB, memory.peak 550 MiB; куча V8 — не больше 384 МБ.
+    mem_limit: 640m
     logging: *logging
     environment:
       <<: *web-env

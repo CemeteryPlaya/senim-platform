@@ -7,8 +7,10 @@
 #   cron                  — пароли — в PGPASSFILE, crontab (0600) — с тегом и часовым поясом (у заданий crond нет окружения
 #                           контейнера): в 03:00 по Алматы — now; затем crond -f. Вывод заданий — в stdout контейнера.
 #   now [строка …]        — набор backups/<ГГГГ-ММ-ДД-ЧЧММ>/ (0700, файлы 0600): web.dump, identity.dump (pg_dump -Fc),
-#                           storage.tar.gz, manifest (время, SENIM_TAG и строки-аргументы: образы — их пишет senim backup).
-#                           Хранятся 7 последних наборов.
+#                           storage.tar.gz, manifest (время, tag= и строки-аргументы: тег и образы, с которыми работает
+#                           стенд, пишет senim backup; без строки tag= — SENIM_TAG контейнера). Имя набора занимается
+#                           атомарно (mkdir каталога .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7
+#                           последних наборов; брошенные .tmp-* старше 2 часов удаляются.
 #   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (edge, cron, web, mesh и identity
 #                           остановлены — это делает senim restore).
 set -eu
@@ -90,16 +92,27 @@ cmd_cron() {
   exec crond -f -d 9
 }
 
-# Имя набора — минута начала; если набор этой минуты уже есть, ждём следующую.
+# Имя набора — минута начала; каталог .tmp-<имя> — замок имени (mkdir атомарен). Набор этой минуты уже есть или его
+# собирает другой процесс (ночной и senim backup разом) — ждём следующую минуту. Проверка готового набора — и после
+# mkdir: иначе процесс, проверивший имя до чужого mv, занял бы освободившийся .tmp-<имя> и положил набор внутрь готового.
 set_name() {
   i=0
   while :; do
     name=$(date '+%Y-%m-%d-%H%M')
-    [ -e "$BACKUPS/$name" ] || return 0
+    tmp="$BACKUPS/.tmp-$name"
+    if [ ! -e "$BACKUPS/$name" ] && mkdir -m 0700 "$tmp" 2>/dev/null; then
+      [ -e "$BACKUPS/$name" ] || return 0
+      rmdir "$tmp"
+    fi
     i=$((i + 1))
-    [ "$i" -le 13 ] || die "набор $name уже есть"
+    [ "$i" -le 13 ] || die "набор $name уже есть или собирается"
     sleep 5
   done
+}
+
+# Брошенные каталоги .tmp-* (процесс убит SIGKILL, trap не сработал): набор собирается минуты, 2 часа — с запасом.
+prune_tmp() {
+  find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -mmin +120 -exec rm -rf {} +
 }
 
 # Хранятся KEEP последних наборов; SENIM_KEEP_SET (набор, который сейчас восстанавливает senim restore) не удаляется,
@@ -122,10 +135,8 @@ cmd_now() {
   umask 077
   [ -d "$BACKUPS" ] || die "нет каталога $BACKUPS"
   chmod 0700 "$BACKUPS"
+  prune_tmp
   set_name
-  tmp="$BACKUPS/.tmp-$name"
-  rm -rf "$tmp"
-  mkdir -m 0700 "$tmp"
   # Незаконченный набор не остаётся под именем набора (его не возьмут restore и счёт хранения).
   trap 'rm -rf "$tmp"' EXIT
   pg_dump -Fc -U web -d web -f "$tmp/web.dump"
@@ -133,7 +144,10 @@ cmd_now() {
   tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" .
   {
     echo "time=$(date '+%Y-%m-%dT%H:%M:%S%z')"
-    echo "tag=$SENIM_TAG"
+    case " $* " in
+      *" tag="*) ;;
+      *) echo "tag=$SENIM_TAG" ;;
+    esac
     for line in "$@"; do
       echo "$line"
     done
