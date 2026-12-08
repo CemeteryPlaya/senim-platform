@@ -54,6 +54,9 @@ enum RevealPurpose {
   REVEAL_PURPOSE_RELEASE_RECEIPT = 2;
   // Выплата мастеру.
   REVEAL_PURPOSE_PAYOUT = 3;
+  // Реестр субмерчантов для платёжного партнёра (ADR-017): только сессия оператора или
+  // администратора с пройденным вторым фактором; в ответе также телефон и подтверждённый e-mail.
+  REVEAL_PURPOSE_SUBMERCHANT_REGISTRY = 4;
 }
 
 // SigningSide — сторона сделки, за которую подписывают документ ЭЦП.
@@ -156,6 +159,11 @@ message PartyDetails {
   string signer_full_name = 7;
   string signer_iin = 8;
   string payout_iban = 9;
+  // Телефон учётной записи. Только для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+  string phone = 10;
+  // Подтверждённый e-mail; неподтверждённый не раскрывается. Только для
+  // REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+  string email = 11;
 }
 
 // Consent — согласие пользователя; фиксирует версию и хеш показанного текста.

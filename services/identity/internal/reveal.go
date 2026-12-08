@@ -30,6 +30,8 @@ func revealPurposeName(p identityv1.RevealPurpose) (string, bool) {
 		return "RELEASE_RECEIPT", true
 	case identityv1.RevealPurpose_REVEAL_PURPOSE_PAYOUT:
 		return "PAYOUT", true
+	case identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY:
+		return "SUBMERCHANT_REGISTRY", true
 	}
 	return "", false
 }
@@ -76,6 +78,8 @@ func revealedFields(d *identityv1.PartyDetails) []string {
 		{"signer_full_name", d.GetSignerFullName()},
 		{"signer_iin", d.GetSignerIin()},
 		{"payout_iban", d.GetPayoutIban()},
+		{"phone", d.GetPhone()},
+		{"email", d.GetEmail()},
 	} {
 		if f.value != "" {
 			fields = append(fields, f.name)
@@ -89,6 +93,10 @@ func revealedFields(d *identityv1.PartyDetails) []string {
 // обязателен (reveal_purpose_invalid), reference_id — тоже. Действующее лицо — пользователь
 // сессии actor_session_token или, если её нет (фоновая оплата и выплата), вызывающий
 // сервис («service:web»); сессия оператора — только с пройденным вторым фактором.
+//
+// Реестр субмерчантов (ADR-017) — исключение: сессия обязательна (reveal_actor_required),
+// активная роль — OPERATOR или ADMIN (role_forbidden), второй фактор пройден в сессии
+// (mfa_required); только для этой цели в ответе ещё телефон и подтверждённый e-mail.
 //
 // Чтение и аудит — в одной транзакции: на каждого субъекта событие pii.revealed (цель,
 // ссылка, имена полей, без значений). Неизвестный пользователь пропускается без ошибки
@@ -110,13 +118,21 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 	if !ok {
 		return nil, invalidRequest()
 	}
+	registry := req.GetPurpose() == identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY
+	token := req.GetActorSessionToken()
+	if registry && token == "" {
+		return nil, rpcError(connect.CodePermissionDenied, "reveal_actor_required", nil)
+	}
 	actor := auditActor{kind: "service", id: callerOf(ctx)}
-	if token := req.GetActorSessionToken(); token != "" {
+	if token != "" {
 		sess, user, err := s.liveSession(ctx, op, token)
 		if err != nil {
 			return nil, err
 		}
 		role := activeRole(user.Roles, user.DefaultRole, &sess.ActiveRole)
+		if registry && role != mfaRole && role != adminRole {
+			return nil, roleForbidden()
+		}
 		if needsMfa(role) && !sess.MfaVerifiedAt.Valid {
 			return nil, mfaRequired()
 		}
@@ -128,7 +144,7 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 		q := store.New(tx)
 		now := s.now()
 		for _, id := range ids {
-			d, found, err := s.partyDetails(ctx, q, id)
+			d, found, err := s.partyDetails(ctx, q, id, registry)
 			if err != nil {
 				return err
 			}
@@ -154,12 +170,15 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 	return resp, nil
 }
 
-// partyDetails — открытые данные пользователя id: личность и сторона, если есть.
+// partyDetails — открытые данные пользователя id: личность и сторона, если есть; с
+// contacts — ещё телефон и подтверждённый e-mail (только реестр субмерчантов).
 // found=false — пользователя нет.
-func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UUID) (*identityv1.PartyDetails, bool, error) {
-	if _, err := q.GetUserByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UUID, contacts bool) (*identityv1.PartyDetails, bool, error) {
+	user, err := q.GetUserByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return nil, false, err
 	}
 	person, err := personOf(ctx, q, id)
@@ -167,6 +186,12 @@ func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UU
 		return nil, false, err
 	}
 	d := &identityv1.PartyDetails{UserId: id.String(), FullName: person.FullName.String}
+	if contacts {
+		d.Phone = user.Phone
+		if person.EmailVerifiedAt.Valid {
+			d.Email = person.Email.String
+		}
+	}
 	if person.IinEnc.Valid {
 		if d.Iin, err = s.openPII(ctx, person.IinEnc.String, personIINAAD(id)); err != nil {
 			return nil, false, err

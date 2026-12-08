@@ -258,6 +258,9 @@ const (
 	RevealPurpose_REVEAL_PURPOSE_RELEASE_RECEIPT RevealPurpose = 2
 	// Выплата мастеру.
 	RevealPurpose_REVEAL_PURPOSE_PAYOUT RevealPurpose = 3
+	// Реестр субмерчантов для платёжного партнёра (ADR-017): только сессия оператора или
+	// администратора с пройденным вторым фактором; в ответе также телефон и подтверждённый e-mail.
+	RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY RevealPurpose = 4
 )
 
 // Enum value maps for RevealPurpose.
@@ -267,12 +270,14 @@ var (
 		1: "REVEAL_PURPOSE_CONTRACT",
 		2: "REVEAL_PURPOSE_RELEASE_RECEIPT",
 		3: "REVEAL_PURPOSE_PAYOUT",
+		4: "REVEAL_PURPOSE_SUBMERCHANT_REGISTRY",
 	}
 	RevealPurpose_value = map[string]int32{
-		"REVEAL_PURPOSE_UNSPECIFIED":     0,
-		"REVEAL_PURPOSE_CONTRACT":        1,
-		"REVEAL_PURPOSE_RELEASE_RECEIPT": 2,
-		"REVEAL_PURPOSE_PAYOUT":          3,
+		"REVEAL_PURPOSE_UNSPECIFIED":          0,
+		"REVEAL_PURPOSE_CONTRACT":             1,
+		"REVEAL_PURPOSE_RELEASE_RECEIPT":      2,
+		"REVEAL_PURPOSE_PAYOUT":               3,
+		"REVEAL_PURPOSE_SUBMERCHANT_REGISTRY": 4,
 	}
 )
 
@@ -899,8 +904,13 @@ type PartyDetails struct {
 	SignerFullName string                 `protobuf:"bytes,7,opt,name=signer_full_name,json=signerFullName,proto3" json:"signer_full_name,omitempty"`
 	SignerIin      string                 `protobuf:"bytes,8,opt,name=signer_iin,json=signerIin,proto3" json:"signer_iin,omitempty"`
 	PayoutIban     string                 `protobuf:"bytes,9,opt,name=payout_iban,json=payoutIban,proto3" json:"payout_iban,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Телефон учётной записи. Только для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+	Phone string `protobuf:"bytes,10,opt,name=phone,proto3" json:"phone,omitempty"`
+	// Подтверждённый e-mail; неподтверждённый не раскрывается. Только для
+	// REVEAL_PURPOSE_SUBMERCHANT_REGISTRY.
+	Email         string `protobuf:"bytes,11,opt,name=email,proto3" json:"email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PartyDetails) Reset() {
@@ -992,6 +1002,20 @@ func (x *PartyDetails) GetSignerIin() string {
 func (x *PartyDetails) GetPayoutIban() string {
 	if x != nil {
 		return x.PayoutIban
+	}
+	return ""
+}
+
+func (x *PartyDetails) GetPhone() string {
+	if x != nil {
+		return x.Phone
+	}
+	return ""
+}
+
+func (x *PartyDetails) GetEmail() string {
+	if x != nil {
+		return x.Email
 	}
 	return ""
 }
@@ -5228,7 +5252,7 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x0ekycSubmittedAt\x12B\n" +
 	"\x0fkyc_reviewed_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\rkycReviewedAt\x12%\n" +
 	"\x0fkyc_id_file_ids\x18\f \x03(\tR\fkycIdFileIds\x129\n" +
-	"\x19kyc_registration_file_ids\x18\r \x03(\tR\x16kycRegistrationFileIds\"\xb5\x02\n" +
+	"\x19kyc_registration_file_ids\x18\r \x03(\tR\x16kycRegistrationFileIds\"\xe1\x02\n" +
 	"\fPartyDetails\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tfull_name\x18\x02 \x01(\tR\bfullName\x12\x10\n" +
@@ -5242,7 +5266,10 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\n" +
 	"signer_iin\x18\b \x01(\tR\tsignerIin\x12\x1f\n" +
 	"\vpayout_iban\x18\t \x01(\tR\n" +
-	"payoutIban\"\xd7\x02\n" +
+	"payoutIban\x12\x14\n" +
+	"\x05phone\x18\n" +
+	" \x01(\tR\x05phone\x12\x14\n" +
+	"\x05email\x18\v \x01(\tR\x05email\"\xd7\x02\n" +
 	"\aConsent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1e.senim.identity.v1.ConsentKindR\x04kind\x12\x18\n" +
@@ -5562,12 +5589,13 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\vConsentKind\x12\x1c\n" +
 	"\x18CONSENT_KIND_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aCONSENT_KIND_PD_PROCESSING\x10\x01\x12\x1e\n" +
-	"\x1aCONSENT_KIND_BANK_TRANSFER\x10\x02*\x8b\x01\n" +
+	"\x1aCONSENT_KIND_BANK_TRANSFER\x10\x02*\xb4\x01\n" +
 	"\rRevealPurpose\x12\x1e\n" +
 	"\x1aREVEAL_PURPOSE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17REVEAL_PURPOSE_CONTRACT\x10\x01\x12\"\n" +
 	"\x1eREVEAL_PURPOSE_RELEASE_RECEIPT\x10\x02\x12\x19\n" +
-	"\x15REVEAL_PURPOSE_PAYOUT\x10\x03*_\n" +
+	"\x15REVEAL_PURPOSE_PAYOUT\x10\x03\x12'\n" +
+	"#REVEAL_PURPOSE_SUBMERCHANT_REGISTRY\x10\x04*_\n" +
 	"\vSigningSide\x12\x1c\n" +
 	"\x18SIGNING_SIDE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SIGNING_SIDE_CLIENT\x10\x01\x12\x19\n" +
