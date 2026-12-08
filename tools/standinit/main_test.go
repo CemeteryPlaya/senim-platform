@@ -313,17 +313,52 @@ func TestVarsRandom(t *testing.T) {
 	}
 }
 
-func TestVarsFileMode(t *testing.T) {
+// Права: каталог стенда 0700 — и тогда, когда он уже был (install создаёт его через docker run -v
+// с 0755); stand.vars 0600; postgres/init 0755, 01-web.sql и ключ Postgres 0644 — их читают
+// процессы контейнеров не от root, конфиденциальность держит закрытый каталог стенда.
+func TestFileModes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("права POSIX на Windows не применяются")
 	}
-	dir, _ := genVars(t)
-	st, err := os.Stat(filepath.Join(dir, varsFile))
+	dir := filepath.Join(t.TempDir(), "senim")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Как после install: docker run -v создаёт каталог с 0755.
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // G302: воспроизводим открытый каталог
+		t.Fatal(err)
+	}
+	if err := run([]string{"vars", "-domain", "stand.example.kz", "-out", dir}); err != nil {
+		t.Fatal(err)
+	}
+	certs := filepath.Join(dir, "certs")
+	if err := os.Mkdir(certs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	caCert, caKey, err := tlsx.NewCA("senim-stand-ca", 1825*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("stand.vars: права %o, нужно 600", st.Mode().Perm())
+	writeFile(t, filepath.Join(certs, "ca.pem"), caCert)
+	writeFile(t, filepath.Join(certs, "ca-key.pem"), caKey)
+	if err := run([]string{"postgres-cert", "-certs", certs}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{
+		dir:                                      0o700,
+		filepath.Join(dir, varsFile):             0o600,
+		filepath.Join(dir, "postgres", "init"):   0o755,
+		filepath.Join(dir, webSQLPath):           0o644,
+		filepath.Join(certs, "postgres.pem"):     0o644,
+		filepath.Join(certs, "postgres-key.pem"): 0o644,
+	} {
+		st, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := st.Mode().Perm(); got != want {
+			t.Errorf("%s: права %o, нужно %o", path, got, want)
+		}
 	}
 }
 

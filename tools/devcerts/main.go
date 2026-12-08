@@ -2,6 +2,8 @@
 package main
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -30,9 +32,10 @@ const (
 
 // options — разобранные флаги: каталог, имя нового CA и срок CA и сертификатов.
 type options struct {
-	out      string
-	caName   string
-	validFor time.Duration
+	out       string
+	caName    string
+	caNameSet bool // -ca-name задан явно
+	validFor  time.Duration
 }
 
 func main() {
@@ -64,7 +67,30 @@ func parseArgs(args []string) (options, error) {
 	case *days < 1:
 		return options{}, errors.New("-days must be at least 1")
 	}
-	return options{out: *out, caName: *caName, validFor: time.Duration(*days) * 24 * time.Hour}, nil
+	o := options{out: *out, caName: *caName, validFor: time.Duration(*days) * 24 * time.Hour}
+	set.Visit(func(f *flag.Flag) { o.caNameSet = o.caNameSet || f.Name == "ca-name" })
+	return o, nil
+}
+
+// caNameWarning — предупреждение, если -ca-name задан явно, а у существующего CA другое имя:
+// например, init стенда случайно запущен на каталоге с dev-CA. CA переиспользуется как есть.
+func caNameWarning(caCert []byte, o options) (string, error) {
+	if !o.caNameSet {
+		return "", nil
+	}
+	b, _ := pem.Decode(caCert)
+	if b == nil {
+		return "", errors.New("ca.pem: no PEM certificate")
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("ca.pem: %w", err)
+	}
+	if c.Subject.CommonName == o.caName {
+		return "", nil
+	}
+	return fmt.Sprintf("warning: existing CA %q is reused, -ca-name %q is ignored (remove ca.pem and ca-key.pem to create a new CA)",
+		c.Subject.CommonName, o.caName), nil
 }
 
 func run(o options) error {
@@ -75,6 +101,13 @@ func run(o options) error {
 	caCert, caKey, err := loadOrCreateCA(dir, o.caName, o.validFor)
 	if err != nil {
 		return err
+	}
+	warn, err := caNameWarning(caCert, o)
+	if err != nil {
+		return err
+	}
+	if warn != "" {
+		fmt.Fprintln(os.Stderr, "devcerts:", warn)
 	}
 	for _, name := range names {
 		cert, key, err := tlsx.Issue(caCert, caKey, name, []string{name, "localhost"}, o.validFor)

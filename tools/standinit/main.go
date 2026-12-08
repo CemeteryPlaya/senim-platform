@@ -267,7 +267,13 @@ func runVars(domain, out string) error {
 			}
 		}
 	}
-	if err := os.MkdirAll(out, 0o700); err != nil { //nolint:gosec // G703: каталог стенда задаёт оператор в командной строке
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return err
+	}
+	// MkdirAll не меняет права существующего каталога, а install создаёт его раньше через
+	// docker run -v (0755). Закрытый каталог — то, что держит в секрете 01-web.sql и ключи
+	// в certs (0644: их читают процессы контейнеров не от root).
+	if err := os.Chmod(out, 0o700); err != nil { //nolint:gosec // G302: это каталог, ему нужен x
 		return err
 	}
 	// Каталог init читает процесс postgres контейнера (не root): 0755 и файл 0644 внутри
@@ -291,11 +297,11 @@ func runPostgresCert(dir string, days int) error {
 	if days < 1 {
 		return errors.New("-days должен быть не меньше 1")
 	}
-	caCert, err := os.ReadFile(filepath.Join(dir, "ca.pem")) //nolint:gosec // G703: каталог certs задаёт оператор
+	caCert, err := os.ReadFile(filepath.Join(dir, "ca.pem"))
 	if err != nil {
 		return fmt.Errorf("CA стенда (сначала devcerts): %w", err)
 	}
-	caKey, err := os.ReadFile(filepath.Join(dir, "ca-key.pem")) //nolint:gosec // G703: каталог certs задаёт оператор
+	caKey, err := os.ReadFile(filepath.Join(dir, "ca-key.pem"))
 	if err != nil {
 		return fmt.Errorf("CA стенда (сначала devcerts): %w", err)
 	}
@@ -322,7 +328,7 @@ func runPostgresCert(dir string, days int) error {
 }
 
 func mustNotExist(path string) error {
-	_, err := os.Lstat(path) //nolint:gosec // G703: путь — из каталога, заданного оператором
+	_, err := os.Lstat(path)
 	switch {
 	case err == nil:
 		return fmt.Errorf("%s уже есть", path)
@@ -335,7 +341,7 @@ func mustNotExist(path string) error {
 
 // writeNew создаёт файл, которого ещё нет (O_EXCL), и выставляет права без учёта umask.
 func writeNew(path string, data []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // G703: путь — из каталога, заданного оператором
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
@@ -346,5 +352,5 @@ func writeNew(path string, data []byte, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Chmod(path, mode) //nolint:gosec // G703: путь — из каталога, заданного оператором
+	return os.Chmod(path, mode)
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -146,7 +147,7 @@ func expiresIn(t *testing.T, name string, c *x509.Certificate, validFor time.Dur
 // Без флагов — как раньше: CA senim-dev-ca, срок 365 дней.
 func TestParseArgsDefaults(t *testing.T) {
 	o := devOptions(t, "x")
-	if o.out != "x" || o.caName != "senim-dev-ca" || o.validFor != 365*24*time.Hour {
+	if o.out != "x" || o.caName != "senim-dev-ca" || o.caNameSet || o.validFor != 365*24*time.Hour {
 		t.Fatalf("умолчания: %+v", o)
 	}
 }
@@ -156,7 +157,7 @@ func TestParseArgsFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.out != "c" || o.caName != "senim-stand-ca" || o.validFor != 1825*24*time.Hour {
+	if o.out != "c" || o.caName != "senim-stand-ca" || !o.caNameSet || o.validFor != 1825*24*time.Hour {
 		t.Fatalf("флаги не применены: %+v", o)
 	}
 }
@@ -211,4 +212,50 @@ func TestRunDefaultsAsBefore(t *testing.T) {
 	}
 	expiresIn(t, "ca", ca, 365*24*time.Hour)
 	expiresIn(t, "web", readCert(t, filepath.Join(dir, "web"+certExt)), 365*24*time.Hour)
+}
+
+// Явный -ca-name, не совпадающий с CN существующего CA, — предупреждение (CA переиспользуется);
+// совпадение или флаг по умолчанию — без предупреждения.
+func TestCANameWarning(t *testing.T) {
+	dir := t.TempDir()
+	if err := run(devOptions(t, dir)); err != nil {
+		t.Fatal(err)
+	}
+	caPath, _ := caPaths(dir)
+	ca, err := os.ReadFile(caPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name     string
+		o        options
+		wantWarn bool
+	}{
+		{"явный, другой", options{caName: "senim-stand-ca", caNameSet: true}, true},
+		{"явный, тот же", options{caName: "senim-dev-ca", caNameSet: true}, false},
+		{"по умолчанию", options{caName: "senim-stand-ca"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			warn, err := caNameWarning(ca, tc.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (warn != "") != tc.wantWarn {
+				t.Fatalf("предупреждение %q, ожидалось: %v", warn, tc.wantWarn)
+			}
+			if tc.wantWarn && !strings.Contains(warn, "senim-dev-ca") {
+				t.Errorf("предупреждение не называет имя существующего CA: %q", warn)
+			}
+		})
+	}
+	// run на каталоге с dev-CA и явным другим именем не падает и CA не меняет.
+	o := devOptions(t, dir)
+	o.caName, o.caNameSet = "senim-stand-ca", true
+	if err := run(o); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(caPath); string(after) != string(ca) {
+		t.Fatal("существующий CA заменён")
+	}
 }
