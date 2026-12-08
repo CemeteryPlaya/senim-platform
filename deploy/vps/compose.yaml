@@ -51,12 +51,16 @@ x-envoy: &envoy
   image: envoyproxy/envoy:v1.39.6
   restart: unless-stopped
   mem_limit: 128m
+  labels: &bundle-label
+    # Хэш смонтированных файлов комплекта (считает senim): новый файл — новый контейнер.
+    senim.bundle: ${SENIM_BUNDLE:-}
 
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     mem_limit: 768m
+    labels: *bundle-label
     # Ключ TLS — во внутренний путь с владельцем postgres и 0600 (Postgres не стартует с ключом, открытым группе), затем
     # штатный entrypoint с ssl=on.
     entrypoint: ["/bin/sh", "/usr/local/bin/senim-postgres-entrypoint.sh"]
@@ -275,6 +279,7 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     mem_limit: 256m
+    labels: *bundle-label
     init: true
     entrypoint: ["/bin/sh", "/usr/local/bin/senim-backup.sh"]
     command: ["cron"]

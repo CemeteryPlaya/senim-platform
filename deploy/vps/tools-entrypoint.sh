@@ -3,7 +3,7 @@
 # Каталог стенда монтируется в /out; install и init выполняются от root.
 #
 #   install        — комплект /bundle (compose.yaml, senim, envoy/, скрипты) в /out; не трогает stand.vars, certs/,
-#                    tls/, backups/, postgres/, nats/. Повторный install обновляет только файлы комплекта.
+#                    tls/, backups/, postgres/, nats/. Повторный install переписывает только изменившиеся файлы комплекта.
 #   init <домен>   — один раз: stand.vars, certs/ (CA senim-stand-ca, 5 лет, и Postgres), postgres/init/00-roles.sql и
 #                    01-web.sql, nats/nats.conf. Уже инициализированный каталог — отказ, ничего не перезаписывается.
 #                    Сбой посередине — удалить каталог стенда целиком и повторить.
@@ -53,13 +53,16 @@ cmd_install() {
     if protected "$name"; then
       continue
     fi
-    if [ -d "$src" ]; then
-      mkdir -p "$OUT/$name"
-      cp -R "$src/." "$OUT/$name/"
-    else
-      cp "$src" "$OUT/$name"
-    fi
-    echo "tools: install — $name"
+    # Файлы — поштучно, неизменившиеся не переписываются: они смонтированы в контейнеры поштучно (bind-mount файла),
+    # а замена файла на Docker Desktop отрывает такой mount у работающего контейнера.
+    (cd "$BUNDLE" && find "$name" -type f) | while IFS= read -r rel; do
+      if cmp -s "$BUNDLE/$rel" "$OUT/$rel"; then
+        continue
+      fi
+      mkdir -p "$(dirname "$OUT/$rel")"
+      cp "$BUNDLE/$rel" "$OUT/$rel"
+      echo "tools: install — $rel"
+    done
   done
 }
 

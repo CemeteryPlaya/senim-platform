@@ -75,6 +75,12 @@ SENIM_TAG=$(var SENIM_TAG)
 SENIM_TAG=${SENIM_TAG:-$DEFAULT_TAG}
 export SENIM_IMAGE_PREFIX SENIM_TAG
 
+# Хэш файлов комплекта, смонтированных в контейнеры поштучно (метка senim.bundle в compose.yaml): изменился файл —
+# compose пересоздаёт контейнер, и тот видит новый файл (сам compose следит только за своей конфигурацией).
+SENIM_BUNDLE=$(cd "$SENIM_DIR" 2>/dev/null && cat postgres-entrypoint.sh backup-entrypoint.sh envoy/mesh.yaml \
+  envoy/healthcheck.sh envoy/edge.yaml envoy/edge-entrypoint.sh 2>/dev/null | sha256sum | cut -c1-12) || SENIM_BUNDLE=
+export SENIM_BUNDLE
+
 image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
