@@ -21,6 +21,7 @@ gen/go/                    сгенерированный код (buf); рука
 proto/senim/<сервис>/v1/   контракты; события — proto/senim/events/v1
 apps/web/                  Next.js: экраны — src/app/(app)/ (корневые адреса), компоненты — src/kit/; e2e — e2e-v2/
 deploy/compose/            docker compose, профили core и full
+deploy/vps/                стенд на VPS (показ PayLink): compose, edge за Cloudflare, команда senim, образ tools; инструкция — docs/deploy/vps.md
 ```
 
 - Синхронно — gRPC (connect-go v2, протокол gRPC поверх HTTP/2) через mesh-gateway; асинхронно — события NATS JetStream.

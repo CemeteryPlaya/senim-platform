@@ -833,3 +833,35 @@ Web:
 
 - Данные от основателей — `docs/prod-readiness.md`, раздел 10.
 - Решения: провайдер кодов входа (Telegram Gateway / SMS) и подписи — без них prod не принимает пользователей; хостинг в РК и бэкапы; задачи удаления по срокам политики; формулировка «деньги в банке под защитой», если партнёр — не банк.
+
+## Стенд на VPS для показа PayLink и реестр субмерчантов (08.12.2026, ветка `feat/vps-stand-paylink`)
+
+Спека — `docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md`, план — `docs/superpowers/plans/2026-12-08-vps-stand-paylink.md`,
+журнал и отчёты задач — `.superpowers/sdd/2026-12-08-vps-stand-paylink/`. Решение о раскрытии ИИН/БИН партнёру — ADR-017.
+
+### Что сделано
+
+- **Стенд на VPS** (`deploy/vps/`): compose (`APP_ENV=staging`, `STAND_OPEN=true`, моки входа, подписи и оплаты; Postgres по TLS),
+  edge за Cloudflare (Origin CA, клиентский сертификат Authenticated Origin Pulls, IP посетителя — только из `CF-Connecting-IP`,
+  чужой `Host` — 421), фоновые задачи (`cron`, каждые 10 мин), ночные копии (`backup`, 7 наборов), команда `senim`
+  (`install`, `init`, `up`, `reseed`, `memo`, `backup`, `restore`, `logs`, `down`), образ `tools` (секреты и сертификаты
+  генерируются на сервере), образ `web-stand` (сид и памятка для PayLink).
+- **CI:** пять образов (`identity`, `web`, `web-migrate`, `web-stand`, `tools`) — скан, `sha-<7>` в GHCR после скана, тег `main` —
+  после всех проверок и дымовой проверки VPS (`vps-smoke`); чистка GHCR — 10 версий `sha-*`.
+- **Реестр субмерчантов** у оператора (флаг `FEATURE_SUBMERCHANT_REGISTRY`, на стенде включён): xlsx по шаблону PayLink,
+  раскрытие через identity с целью `SUBMERCHANT_REGISTRY` (оператор или админ с 2FA), код 2FA при каждой выгрузке.
+- **Инструкция владельцу** — `docs/deploy/vps.md`; пример памятки — `docs/deploy/paylink-memo.md`.
+
+### Чем проверено
+
+- Дымовая проверка `deploy/vps/smoke.sh` целиком (Windows, Docker Desktop): install, init, up с сидом, HTTPS с клиентским
+  сертификатом и без, чужой CA, чужой Host, IP клиента, cron, копия, restore, повторный up без пересева. Память стенда
+  после `up` — 237 MiB, пик (сид) — 724 MiB. Ветки прав и владельцев файлов (Linux) впервые исполнит CI (`vps-smoke`).
+- Go и web — полные проверки этапов 1–2; отчёты задач — в журнале.
+
+### Ждёт владельца
+
+- Пуш ветки и зелёный CI (`vps-smoke`, `publish`) — без него в GHCR нет образов `main`.
+- VPS, домен в Cloudflare, токен GHCR — по `docs/deploy/vps.md`; после показа — `senim reseed`.
+- `apps/web/.env.example`: добавить `FEATURE_SUBMERCHANT_REGISTRY=false`.
+- Вопросы к основателям (спека, раздел 9): реквизиты `company.ts`, основание передачи данных мастеров PayLink, обязательные поля реестра.
