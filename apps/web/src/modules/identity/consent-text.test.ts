@@ -10,7 +10,7 @@ import { canonicalJson, consentTextSha256, needsConsent } from "./consent-text";
  * владелец заполнит их — хэш сменится, нужна новая версия (ожидаемо, спека 2026-11-30, раздел 7).
  */
 const PINNED = {
-  PD_PROCESSING: { version: "2026-11-30-r2", sha256: "be08461e5dc9d45e86a0bc1f2c67f409a4b926370f2bf29f6831ea32bb276d90" },
+  PD_PROCESSING: { version: "2026-12-08-r1", sha256: "5fcd1b4fb02009b6241fc02242d4f474b3b5cf524fb2b817b6ba44cbf583f75b" },
   BANK_TRANSFER: { version: "2026-11-30-r1", sha256: "3b2e6807df8601624db1594ef54cd81342650391bbdf1c2dc6122870aaa5c362" },
 } as const;
 
