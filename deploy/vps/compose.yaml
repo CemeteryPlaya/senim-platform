@@ -221,10 +221,15 @@ services:
 
   edge:
     <<: *envoy
-    command: ["-c", "/etc/envoy/edge.yaml", "--log-level", "warn"]
+    # Домен стенда подставляется в edge.yaml при старте: в web идут только запросы с Host стенда (остальным — 421).
+    entrypoint: ["/bin/sh", "/etc/envoy/edge-entrypoint.sh"]
+    command: ["--log-level", "warn"]
+    environment:
+      SENIM_DOMAIN: ${SENIM_DOMAIN:?запускайте через senim}
     ports: ["${SENIM_HTTPS_BIND:-0.0.0.0:443}:443"]
     volumes:
       - ./envoy/edge.yaml:/etc/envoy/edge.yaml:ro
+      - ./envoy/edge-entrypoint.sh:/etc/envoy/edge-entrypoint.sh:ro
       - ./envoy/healthcheck.sh:/etc/envoy/healthcheck.sh:ro
       # Cloudflare: сертификат Origin CA и ключ (root:101, 0640 — ставит senim up), CA клиентских сертификатов
       # Authenticated Origin Pulls.

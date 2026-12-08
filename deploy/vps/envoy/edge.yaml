@@ -1,4 +1,5 @@
 # edge стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.4): HTTPS за Cloudflare → web:3000.
+# Шаблон: метку __SENIM_DOMAIN__ при старте заменяет домен стенда (envoy/edge-entrypoint.sh, SENIM_DOMAIN из stand.vars).
 # TLS — сертификат Cloudflare Origin CA (tls/origin.pem, tls/origin-key.pem); клиентский сертификат обязателен и
 # проверяется по CA Authenticated Origin Pulls (tls/origin-pull-ca.pem): без сертификата Cloudflare соединение не
 # устанавливается. Порт 80 не нужен (Always Use HTTPS — в Cloudflare).
@@ -88,14 +89,25 @@ static_resources:
                       append_action: ADD_IF_ABSENT
                     - header: { key: Referrer-Policy, value: strict-origin-when-cross-origin }
                       append_action: ADD_IF_ABSENT
+                  # В web — только домен стенда (__SENIM_DOMAIN__ подставляет edge-entrypoint.sh из stand.vars). Сертификат
+                  # зонального Authenticated Origin Pulls общий для Cloudflare: чужая зона с A-записью на наш IP пройдёт
+                  # mTLS, но придёт со своим Host — ей 421 от edge, в web запрос не идёт.
+                  # Host с портом (домен:порт) — тот же домен; Host не переписывается: Server Actions сверяют его с Origin.
                   virtual_hosts:
                     - name: web
-                      domains: ["*"]
+                      domains: ["__SENIM_DOMAIN__", "__SENIM_DOMAIN__:*"]
                       routes:
                         - match: { prefix: / }
                           route:
                             cluster: web
                             timeout: 60s
+                    - name: other-host
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: / }
+                          direct_response:
+                            status: 421
+                            body: { inline_string: "misdirected request\n" }
                 http_filters:
                   - name: envoy.filters.http.router
                     typed_config:

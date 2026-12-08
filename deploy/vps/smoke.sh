@@ -13,7 +13,9 @@
 # Код выхода 0 — всё прошло; иначе 1 и имя проверки.
 set -eu
 
-DOMAIN=stand.local
+# Домен стенда проверки: *.localhost резолвится в 127.0.0.1 и в браузере, и в Node (прокси клиентских сертификатов
+# Playwright сам открывает соединение по имени хоста) — браузер приходит на edge с Host домена стенда, как через Cloudflare.
+DOMAIN=stand.localhost
 PORT=8443
 CF_IP=203.0.113.7
 FORGED_XFF=1.2.3.4
@@ -142,7 +144,7 @@ req.end();
 }
 
 playwright_step() {
-  (cd "$REPO/apps/web" && SMOKE_DIR="$SCRATCH" SMOKE_STEP="$1" SMOKE_BASE_URL="https://127.0.0.1:$PORT" \
+  (cd "$REPO/apps/web" && SMOKE_DIR="$SCRATCH" SMOKE_STEP="$1" SMOKE_BASE_URL="https://$DOMAIN:$PORT" \
     npx playwright test -c playwright.vps-smoke.config.ts) || fail "сценарий Playwright, шаг $1"
 }
 
@@ -227,7 +229,7 @@ ok "в $PKI"
 # ── install, init, up ──────────────────────────────────────────────────────────
 step "senim install"
 if [ "$WINDOWS" = 1 ]; then sh "$REPO/deploy/vps/senim" install; else "$REPO/deploy/vps/senim" install; fi
-for f in senim compose.yaml envoy/edge.yaml envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
+for f in senim compose.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
   [ -f "$SENIM_DIR/$f" ] || fail "install не положил $f"
 done
 for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example; do
@@ -289,6 +291,13 @@ tr -d '\r' <"$LOG" | grep -qx 'Disallow: /' || fail "в robots.txt нет «Disa
 https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
 grep -qi '^strict-transport-security: max-age=' "$LOG" || fail "нет Strict-Transport-Security в ответе"
 ok "$(grep -i '^strict-transport-security:' "$LOG")"
+
+step "edge: чужой Host (другая зона Cloudflare) с клиентским сертификатом — 421, в web не идёт"
+https_get / client "Host: evil.example" >"$LOG" || fail "$(head -n 1 "$LOG")"
+[ "$(head -n 1 "$LOG")" = 421 ] || fail "Host evil.example — код $(head -n 1 "$LOG")"
+# X-Frame-Options ставит только web (next.config.ts): его нет — ответ edge.
+if grep -qi '^x-frame-options:' "$LOG"; then fail "ответ пришёл от web"; fi
+ok 421
 
 step "edge: заголовки x-envoy-* клиента не действуют (запрос внешний)"
 https_get / client "x-envoy-upstream-rq-timeout-ms: 1" >"$LOG" || fail "$(head -n 1 "$LOG")"
