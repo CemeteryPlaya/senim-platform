@@ -1,12 +1,18 @@
 name: v2
 
-# Только проверки: деплоя здесь нет.
+# Проверки; при push в main — образы стенда в GHCR. Публикация образов есть, деплоя нет:
+# на VPS образы с тегом main тянет владелец.
 on:
   push:
   pull_request:
 
+# Общие права — только чтение; packages: write — только у задач, которые пушат или чистят GHCR.
 permissions:
   contents: read
+
+env:
+  # Имя в GHCR — в нижнем регистре.
+  IMAGE_PREFIX: ghcr.io/cemeteryplaya/senim-platform
 
 concurrency:
   group: v2-${{ github.ref }}
@@ -126,8 +132,13 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  # Сборка, SBOM и скан пяти образов стенда. При push в main просканированный образ
+  # (тот же, без пересборки) уходит в GHCR с тегом sha-<7>; тег main ставит задача publish.
   images:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +149,15 @@ jobs:
           - name: web
             dockerfile: apps/web/Dockerfile
             target: runner
+          - name: web-migrate
+            dockerfile: apps/web/Dockerfile
+            target: migrate
+          - name: web-stand
+            dockerfile: apps/web/Dockerfile
+            target: stand
+          - name: tools
+            dockerfile: deploy/vps/tools.Dockerfile
+            target: ""
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -147,9 +167,14 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
+          platforms: linux/amd64
           load: true
           push: false
           tags: senim/${{ matrix.name }}:ci
+          # revision — по ней `senim backup` пишет ревизию в манифест копии; source связывает пакет с репозиторием.
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
       - name: SBOM (SPDX)
@@ -165,6 +190,25 @@ jobs:
           image: senim/${{ matrix.name }}:ci
           fail-build: true
           severity-cutoff: critical
+      # Дальше — только push в main и только если скан прошёл (образ с critical не пушится).
+      - name: Вход в GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Публикация sha-<7> (просканированный образ, без пересборки)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          ref="$IMAGE_PREFIX/$NAME:sha-${GITHUB_SHA::7}"
+          docker tag "senim/$NAME:ci" "$ref"
+          docker push "$ref"
+          digest="$(docker buildx imagetools inspect "$ref" | awk '/^Digest:/ && !d {print $2; d = 1}')"
+          test -n "$digest"
+          echo "Опубликован $ref@$digest"
 
   smoke:
     needs: images
@@ -188,3 +232,171 @@ jobs:
       - name: Остановка стенда
         if: always()
         run: npm run v2:down
+
+  # Дымовая проверка VPS-варианта (deploy/vps/smoke.sh): пять образов из тёплого кэша gha задачи images.
+  # Метка revision=local — как у SMOKE_BUILD=1: smoke.sh сверяет её в манифесте копии.
+  vps-smoke:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Образ identity
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/identity/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: senim/identity:local
+          labels: org.opencontainers.image.revision=local
+          cache-from: type=gha,scope=identity
+      - name: Образ web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: runner
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: senim/web:local
+          labels: org.opencontainers.image.revision=local
+          cache-from: type=gha,scope=web
+      - name: Образ web-migrate
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: migrate
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: senim/web-migrate:local
+          labels: org.opencontainers.image.revision=local
+          cache-from: type=gha,scope=web-migrate
+      - name: Образ web-stand
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: stand
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: senim/web-stand:local
+          labels: org.opencontainers.image.revision=local
+          cache-from: type=gha,scope=web-stand
+      - name: Образ tools
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/vps/tools.Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: senim/tools:local
+          labels: org.opencontainers.image.revision=local
+          cache-from: type=gha,scope=tools
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: npm ci (apps/web)
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      # smoke.sh идёт от root (sudo); браузер — в общем каталоге, который он увидит через PLAYWRIGHT_BROWSERS_PATH.
+      - name: Chromium для Playwright
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: /opt/pw-browsers
+        run: |
+          sudo mkdir -p /opt/pw-browsers
+          sudo chown "$(id -u):$(id -g)" /opt/pw-browsers
+          npx playwright install --with-deps chromium
+      # Строка запуска — контракт smoke.sh (план, Task 5 Interfaces): sudo заменяет PATH на secure_path.
+      - name: Дымовая проверка VPS
+        run: sudo -E env "PATH=$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers SMOKE_BUILD=0 deploy/vps/smoke.sh
+
+  # Тег main — только после всех проверок: тот же дайджест, что sha-<7>, без пересборки.
+  # --prefer-index=false: для одного источника-манифеста — копия, а не новый индекс (иначе дайджест другой).
+  publish:
+    needs: [proto, go, web, images, smoke, vps-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - name: Вход в GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Тег main
+        run: |
+          set -euo pipefail
+          digest_of() { docker buildx imagetools inspect "$1" | awk '/^Digest:/ && !d {print $2; d = 1}'; }
+          for name in identity web web-migrate web-stand tools; do
+            src="$IMAGE_PREFIX/$name:sha-${GITHUB_SHA::7}"
+            dst="$IMAGE_PREFIX/$name:main"
+            docker buildx imagetools create --prefer-index=false -t "$dst" "$src"
+            want="$(digest_of "$src")"
+            got="$(digest_of "$dst")"
+            if [ -z "$want" ] || [ "$want" != "$got" ]; then
+              echo "::error::$dst: дайджест $got, ожидался $want"
+              exit 1
+            fi
+            echo "$dst -> $src@$want"
+          done
+
+  # Чистка GHCR: на пакет — 10 последних версий с тегом sha-*; версия с тегом main не удаляется.
+  # actions/delete-package-versions фильтрует по имени версии (у контейнера это дайджест), а не по тегам,
+  # поэтому выбор и удаление — REST API пакетов (GITHUB_TOKEN с admin на пакет, опубликованный этим репозиторием).
+  # Сбой чистки workflow не роняет, но задача видна красной.
+  ghcr-cleanup:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [identity, web, web-migrate, web-stand, tools]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OWNER: ${{ github.repository_owner }}
+      OWNER_TYPE: ${{ github.event.repository.owner.type }}
+      PACKAGE: senim-platform%2F${{ matrix.name }}
+    steps:
+      - name: Удаление старых sha-*
+        run: |
+          set -euo pipefail
+          scope=users
+          if [ "$OWNER_TYPE" = "Organization" ]; then scope=orgs; fi
+          base="/$scope/$OWNER/packages/container/$PACKAGE/versions"
+          # Версии с тегом sha-*, от новых к старым; первые 10 остаются, main не удаляется никогда.
+          gh api --paginate "$base?per_page=100" \
+            --jq '.[] | select(any(.metadata.container.tags[]; startswith("sha-")))
+                  | [.created_at, (.id | tostring), (.metadata.container.tags | index("main") != null | tostring), (.metadata.container.tags | join(","))]
+                  | @tsv' > versions.tsv
+          sort -r versions.tsv | tail -n +11 > old.tsv
+          deleted=0
+          while IFS=$'\t' read -r created id is_main tags; do
+            if [ "$is_main" = "true" ]; then
+              echo "Пропуск $id ($tags): тег main"
+              continue
+            fi
+            gh api -X DELETE "$base/$id"
+            echo "Удалена версия $id ($tags, $created)"
+            deleted=$((deleted + 1))
+          done < old.tsv
+          echo "Пакет $PACKAGE: версий sha-* $(wc -l < versions.tsv), удалено $deleted"
