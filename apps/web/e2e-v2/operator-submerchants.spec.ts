@@ -43,7 +43,7 @@ test("оператор с кодом из приложения скачивае�
   ]);
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toBe(XLSX);
-  expect(download.suggestedFilename()).toMatch(/^senim-submerchants-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(download.suggestedFilename()).toMatch(/^arna-submerchants-\d{4}-\d{2}-\d{2}\.xlsx$/);
 
   const book = readXlsx(new Uint8Array(await readFile(await download.path())));
   const sheet = ru.operator.submerchants.sheet;

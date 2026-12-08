@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import { z } from "zod";
 import { missingCompanyFields } from "@/config/company";
 
@@ -88,7 +89,7 @@ const base = z
     SMS_PROVIDER: z.enum(["mock", "http"]).default("mock"),
     SMS_HTTP_URL: optional,
     SMS_HTTP_TOKEN: optional,
-    SMS_SENDER: z.string().default("SENIM"),
+    SMS_SENDER: z.string().default(brand.name),
 
     SIGNATURE_PROVIDER: z.enum(["mock", "sigex"]).default("mock"),
     SIGEX_BASE_URL: z.url().default("https://sigex.kz"),

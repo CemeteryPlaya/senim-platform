@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -204,7 +205,7 @@ describe("доход и отчёт", () => {
     const res = await incomeCsv(get("/operator/income/csv?from=2026-11-01&to=2026-11-30"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
-    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="senim-income-2026-11-01-2026-11-30.csv"');
+    expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="${brand.slug}-income-2026-11-01-2026-11-30.csv"`);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(await res.text()).toContain(ru.operator.csvHeaders.income[0]);
     expect((await incomeCsv(get("/operator/income/csv?from=x&to=y"))).status).toBe(400);
@@ -223,7 +224,7 @@ describe("доход и отчёт", () => {
       expect(res.status).toBe(200);
       // Дата в имени файла — день по Астане, не по UTC.
       const astana = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Almaty" }).format(new Date());
-      expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="senim-${kind}-${astana}.csv"`);
+      expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="${brand.slug}-${kind}-${astana}.csv"`);
       expect(await res.text()).toContain(ru.operator.csvHeaders[kind][0]);
     }
     expect((await reportCsv(get("/operator/report/csv?kind=nope"))).status).toBe(400);

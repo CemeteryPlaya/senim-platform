@@ -122,7 +122,7 @@ describe("согласие заказчика на показ", () => {
     expect(own).toMatchObject({ fromDeal: { consent: false } });
   });
 
-  it("заказчик разрешает — работа видна с пометкой «Выполнено на Сенім» и местом по его выбору; отзывает — скрыта", async () => {
+  it("заказчик разрешает — работа видна с пометкой «Выполнено на ARNA» и местом по его выбору; отзывает — скрыта", async () => {
     const d = await makeDealWithReport();
     await db.request.update({ where: { id: d.requestId }, data: { district: "Есильский район" } });
     const { id } = await fromDeal(d, { place: "Текст мастера" });

@@ -63,7 +63,7 @@ describe("notifyTemplate", () => {
     expect(await runDueJobs(handlers)).toMatchObject({ claimed: 0 });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ phone: executor.phone, idempotencyKey: expect.stringMatching(/^notification:/) });
-    expect(sent[0]!.text).toMatch(/^Сенім: Ваш отклик выбран\. http.+\/executor\/requests\/r7$/);
+    expect(sent[0]!.text).toMatch(/^ARNA: Ваш отклик выбран\. http.+\/executor\/requests\/r7$/);
   });
 
   it("повтор задачи после сбоя передаёт тот же ключ идемпотентности", async () => {
