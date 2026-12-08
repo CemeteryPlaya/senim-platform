@@ -33,11 +33,16 @@ describe("реестр субмерчантов: отказ кода — воз�
     expect(refusalOf(new Error("boom"))).toEqual({ error: "unavailable" });
   });
 
-  it("прочие ошибки — не отказ: маршрут отвечает ими как есть", () => {
+  it("непредвиденный код без известной причины — тоже сбой на экране, а не сырой JSON", () => {
+    expect(refusalOf(thrown(() => fail.validation("x", { reason: "other" })))).toEqual({ error: "unavailable" });
+    expect(refusalOf(thrown(() => fail.conflict()))).toEqual({ error: "unavailable" });
+  });
+
+  it("ошибки прав и адреса — не отказ: маршрут отвечает ими как есть", () => {
     expect(refusalOf(thrown(() => fail.forbidden()))).toBeNull();
     expect(refusalOf(thrown(() => fail.unauthenticated()))).toBeNull();
+    expect(refusalOf(thrown(() => fail.consentRequired()))).toBeNull();
     expect(refusalOf(thrown(() => fail.notFound()))).toBeNull();
-    expect(refusalOf(thrown(() => fail.validation("x", { reason: "other" })))).toBeNull();
   });
 
   it("адрес возврата — экран реестра с кодом и числом попыток", () => {

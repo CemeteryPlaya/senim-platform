@@ -30,8 +30,11 @@ export type Refusal = { error: RefusalCode; left?: number };
 /** Отказы с машинной причиной (`details.reason`): identity по коду (modules/identity/remote-errors.ts) и неполный реестр. */
 const REASON_REFUSALS: readonly string[] = ["mfa_wrong_code", "mfa_code_reused", "mfa_too_many_attempts", "mfa_not_enrolled", "registry_incomplete"];
 
-/** Сбой, а не отказ человеку: identity недоступен, лимит вызовов, непредвиденная ошибка сервера. */
-const OUTAGES: readonly string[] = ["UNAVAILABLE", "RATE_LIMITED"];
+/**
+ * Ошибки прав и адреса (вход, роль, согласие, флаг): маршрут отвечает ими как есть. Всё прочее без известной причины —
+ * сбой identity или сервера (недоступен, лимит вызовов, непредвиденный код): экран с общим текстом, не сырой JSON.
+ */
+const PASS_THROUGH: readonly string[] = ["UNAUTHENTICATED", "FORBIDDEN", "CONSENT_REQUIRED", "NOT_FOUND"];
 
 /**
  * Ошибка выгрузки → отказ для экрана; `null` — ошибка прав или адреса (вход, роль, флаг): маршрут отвечает ею как есть.
@@ -40,7 +43,7 @@ export function refusalOf(e: unknown): Refusal | null {
   if (!isAppError(e)) return { error: "unavailable" };
   if (e.code === "MFA_REQUIRED") return { error: "mfa_required" };
   const reason = e.details?.["reason"];
-  if (typeof reason !== "string" || !REASON_REFUSALS.includes(reason)) return OUTAGES.includes(e.code) ? { error: "unavailable" } : null;
+  if (typeof reason !== "string" || !REASON_REFUSALS.includes(reason)) return PASS_THROUGH.includes(e.code) ? null : { error: "unavailable" };
   const left = e.details?.["left"];
   return typeof left === "number" ? { error: reason as RefusalCode, left } : { error: reason as RefusalCode };
 }
