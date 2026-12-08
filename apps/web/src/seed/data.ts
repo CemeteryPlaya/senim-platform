@@ -54,8 +54,9 @@ export const ADMIN_TOTP_SECRET = "SENIMSTANDADMINTOTPSEED234567ABC";
 
 /**
  * Секреты 2FA, с которыми сеются оператор и администратор. Стенд на VPS задаёт свои (`STAND_*_TOTP_SECRET` из `stand.vars`,
- * спека 2026-12-07, 5.2.1): иначе любой с доступом к репозиторию вошёл бы оператором открытого стенда. Без переменных —
- * константы выше (e2e, локальный стенд). Переменные проверяет env.ts (base32, запрещены при APP_ENV=prod).
+ * спека 2026-12-07, 5.2.1): иначе любой с доступом к репозиторию вошёл бы оператором открытого стенда. Константы выше — запасной
+ * вариант только для dev, локального стенда и e2e: при STAND_OPEN=true env.ts без обеих переменных не стартует (а значит, и сид);
+ * там же — base32 и запрет при APP_ENV=prod.
  */
 export function standTotpSecrets(env: { STAND_OPERATOR_TOTP_SECRET?: string; STAND_ADMIN_TOTP_SECRET?: string }): { operator: string; admin: string } {
   return { operator: env.STAND_OPERATOR_TOTP_SECRET ?? OPERATOR_TOTP_SECRET, admin: env.STAND_ADMIN_TOTP_SECRET ?? ADMIN_TOTP_SECRET };

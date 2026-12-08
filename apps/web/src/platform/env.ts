@@ -74,8 +74,8 @@ const base = z
     STAND_OPEN: bool,
     /**
      * Свои секреты 2FA засеянных оператора и администратора стенда на VPS (спека 2026-12-07, 5.2.1; `stand.vars`): иначе
-     * любой с доступом к репозиторию вошёл бы оператором открытого стенда. Без них сид, e2e и локальный стенд берут
-     * константы `src/seed/data.ts`. Только вне APP_ENV=prod (standChecks).
+     * любой с доступом к репозиторию вошёл бы оператором открытого стенда. Обязательны при STAND_OPEN=true; без них (dev,
+     * локальный стенд, e2e — STAND_OPEN не включён) сид берёт константы `src/seed/data.ts`. Только вне APP_ENV=prod (standChecks).
      */
     STAND_OPERATOR_TOTP_SECRET: totpSecret,
     STAND_ADMIN_TOTP_SECRET: totpSecret,
@@ -196,6 +196,10 @@ function standChecks({ env, require, issue }: Checks) {
   if (env.STAND_OPEN) {
     if (env.APP_ENV === "prod") issue("STAND_OPEN", "запрещена при APP_ENV=prod: открытым бывает только стенд");
     if (env.STAND_ACCESS_PASSWORD) issue("STAND_OPEN", "не задаётся вместе с STAND_ACCESS_PASSWORD: стенд либо открыт, либо за паролем");
+    // Открытый стенд в интернете: без своих секретов сид взял бы секреты 2FA оператора и админа из репозитория.
+    if (env.APP_ENV !== "prod") {
+      for (const key of ["STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"] as const) require(key, "STAND_OPEN=true: иначе секрет 2FA засеянного сотрудника — из репозитория");
+    }
   }
   if (env.NODE_ENV === "production" && env.APP_ENV !== "prod" && env.SMS_PROVIDER === "mock" && !env.STAND_OPEN) {
     require("STAND_ACCESS_PASSWORD", "NODE_ENV=production и SMS_PROVIDER=mock: код входа виден на экране");
