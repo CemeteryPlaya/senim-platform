@@ -184,11 +184,11 @@ mesh, web-migrate, web, edge, cron, backup и одноразовый `stand` (с
 
 - Edge (Envoy) слушает `443` с TLS: сертификат и ключ **Cloudflare Origin CA** (до 15 лет, выдаётся в панели Cloudflare),
   файлы владелец кладёт в `tls/`. В Cloudflare — **Full (strict)**, «Always Use HTTPS», **Authenticated Origin Pulls**
-  (зональный): edge требует клиентский сертификат и проверяет его по CA Cloudflare для origin pull (`tls/origin-pull-ca.pem`,
+  (в варианте Global — общий сертификат Cloudflare): edge требует клиентский сертификат и проверяет его по CA Cloudflare для origin pull (`tls/origin-pull-ca.pem`,
   владелец скачивает файл по ссылке из документации Cloudflare — ссылка в инструкции). Без сертификата Cloudflare
-  соединение с origin не устанавливается. Ограничение (принято для стенда, моё решение): зональный сертификат AOP общий для
+  соединение с origin не устанавливается. Ограничение (принято для стенда, моё решение): сертификат Global AOP общий для всего
   Cloudflare — чужая зона Cloudflare с A-записью на наш IP пройдёт mTLS и обойдёт наши правила частоты; IP посетителя
-  при этом всё равно ставит Cloudflare. Для боевого режима — собственный сертификат AOP зоны. Порт 80 на origin не нужен.
+  при этом всё равно ставит Cloudflare. Для боевого режима — собственный сертификат AOP (zone-level с своим CA). Порт 80 на origin не нужен.
 - IP клиента: edge ставит в `x-forwarded-for` для web ровно одно значение — `CF-Connecting-IP`, а без этого заголовка —
   адрес соединения; клиентский `X-Forwarded-For` не проходит. Механизм Envoy — план (сверить с документацией).
   Проверки: (1) `CF-Connecting-IP: 203.0.113.7` + `X-Forwarded-For: 1.2.3.4` → web записывает `203.0.113.7`;
