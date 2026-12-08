@@ -14,21 +14,23 @@ env:
   # Имя в GHCR — в нижнем регистре.
   IMAGE_PREFIX: ghcr.io/cemeteryplaya/senim-platform
 
+# На main прогоны не отменяются, а идут по очереди: отмена посреди publish оставила бы теги :main
+# пяти образов на разных коммитах.
 concurrency:
   group: v2-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   proto:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # buf breaking читает коммит до пуша или базовую ветку PR
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -89,8 +91,8 @@ jobs:
   go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -120,8 +122,8 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/senim_test?schema=public
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/senim_test?schema=public
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -142,27 +144,46 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Три цели одного apps/web/Dockerfile: у каждой свой scope (общий scope перезаписывался бы последней
+        # сборкой), но читают кэш всех трёх — общие стадии deps/build не собираются заново при вытеснении одного.
         include:
           - name: identity
             dockerfile: services/identity/Dockerfile
             target: ""
+            cache_from: type=gha,scope=identity
           - name: web
             dockerfile: apps/web/Dockerfile
             target: runner
+            cache_from: |
+              type=gha,scope=web
+              type=gha,scope=web-migrate
+              type=gha,scope=web-stand
           - name: web-migrate
             dockerfile: apps/web/Dockerfile
             target: migrate
+            cache_from: |
+              type=gha,scope=web-migrate
+              type=gha,scope=web
+              type=gha,scope=web-stand
           - name: web-stand
             dockerfile: apps/web/Dockerfile
             target: stand
+            cache_from: |
+              type=gha,scope=web-stand
+              type=gha,scope=web
+              type=gha,scope=web-migrate
           - name: tools
             dockerfile: deploy/vps/tools.Dockerfile
             target: ""
+            cache_from: type=gha,scope=tools
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      # Токен не остаётся в .git/config: у задачи packages: write, а дальше идут сторонние actions.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Сборка образа
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -175,17 +196,18 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          cache-from: ${{ matrix.cache_from }}
+          # Сбой выгрузки кэша (лимит кэша репозитория) не роняет сборку.
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max,ignore-error=true
       - name: SBOM (SPDX)
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           image: senim/${{ matrix.name }}:ci
           format: spdx-json
           artifact-name: sbom-${{ matrix.name }}.spdx.json
           upload-artifact: true
       - name: Уязвимости (падаем на critical)
-        uses: anchore/scan-action@v6
+        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6.5.1
         with:
           image: senim/${{ matrix.name }}:ci
           fail-build: true
@@ -193,7 +215,7 @@ jobs:
       # Дальше — только push в main и только если скан прошёл (образ с critical не пушится).
       - name: Вход в GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -215,11 +237,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       # Профиль core; MinIO (профиль storage) в CI не поднимается.
@@ -240,10 +262,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Образ identity
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: services/identity/Dockerfile
@@ -254,7 +276,7 @@ jobs:
           labels: org.opencontainers.image.revision=local
           cache-from: type=gha,scope=identity
       - name: Образ web
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: apps/web/Dockerfile
@@ -264,9 +286,12 @@ jobs:
           push: false
           tags: senim/web:local
           labels: org.opencontainers.image.revision=local
-          cache-from: type=gha,scope=web
+          cache-from: |
+            type=gha,scope=web
+            type=gha,scope=web-migrate
+            type=gha,scope=web-stand
       - name: Образ web-migrate
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: apps/web/Dockerfile
@@ -276,9 +301,12 @@ jobs:
           push: false
           tags: senim/web-migrate:local
           labels: org.opencontainers.image.revision=local
-          cache-from: type=gha,scope=web-migrate
+          cache-from: |
+            type=gha,scope=web-migrate
+            type=gha,scope=web
+            type=gha,scope=web-stand
       - name: Образ web-stand
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: apps/web/Dockerfile
@@ -288,9 +316,12 @@ jobs:
           push: false
           tags: senim/web-stand:local
           labels: org.opencontainers.image.revision=local
-          cache-from: type=gha,scope=web-stand
+          cache-from: |
+            type=gha,scope=web-stand
+            type=gha,scope=web
+            type=gha,scope=web-migrate
       - name: Образ tools
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: deploy/vps/tools.Dockerfile
@@ -300,7 +331,7 @@ jobs:
           tags: senim/tools:local
           labels: org.opencontainers.image.revision=local
           cache-from: type=gha,scope=tools
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -327,18 +358,40 @@ jobs:
     needs: [proto, go, web, images, smoke, vps-smoke]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Две publish не идут одновременно и не отменяют друг друга.
+    concurrency:
+      group: v2-publish-main
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: docker/setup-buildx-action@v3
+      # Если main уже ушла дальше, этот коммит не публикуется: :main ставит прогон головы,
+      # иначе пять тегов :main могли бы оказаться на разных коммитах.
+      - name: Коммит — всё ещё голова main
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          head="$(gh api "repos/$REPO/commits/main" --jq .sha)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main ушла на $head, тег :main для $GITHUB_SHA не ставится — его поставит прогон головы"
+          fi
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        if: steps.head.outputs.current == 'true'
       - name: Вход в GHCR
-        uses: docker/login-action@v4
+        if: steps.head.outputs.current == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Тег main
+        if: steps.head.outputs.current == 'true'
         run: |
           set -euo pipefail
           digest_of() { docker buildx imagetools inspect "$1" | awk '/^Digest:/ && !d {print $2; d = 1}'; }
