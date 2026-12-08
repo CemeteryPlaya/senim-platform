@@ -12,13 +12,13 @@ function fakeFetch(response: Response) {
   return { calls, fetchFn };
 }
 
-const config = { url: "https://sms.example/send", token: "tok", sender: "SENIM" };
+const config = { url: "https://sms.example/send", token: "tok", sender: "ARNA" };
 
 describe("SmsProvider http (скелет под провайдера)", () => {
   it("отправляет POST с токеном, отправителем и ключом идемпотентности", async () => {
     const { calls, fetchFn } = fakeFetch(Response.json({ id: "m-42" }));
     const provider = createHttpSmsProvider(config, fetchFn);
-    const result = await provider.send({ phone: "+77000000101", text: "Сенім: код 1234", idempotencyKey: "n1" });
+    const result = await provider.send({ phone: "+77000000101", text: "ARNA: код 1234", idempotencyKey: "n1" });
 
     expect(provider.name).toBe("http");
     expect(calls).toHaveLength(1);
@@ -27,7 +27,7 @@ describe("SmsProvider http (скелет под провайдера)", () => {
     const headers = new Headers(calls[0]!.init.headers);
     expect(headers.get("authorization")).toBe("Bearer tok");
     expect(headers.get("idempotency-key")).toBe("n1");
-    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ to: "+77000000101", text: "Сенім: код 1234", sender: "SENIM" });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ to: "+77000000101", text: "ARNA: код 1234", sender: "ARNA" });
     expect(result.providerMessageId).toBe("m-42");
   });
 

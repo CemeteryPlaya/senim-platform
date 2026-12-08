@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +69,7 @@ describe("POST /operator/submerchants/xlsx", () => {
     expect(res.headers.get("content-type")).toBe(XLSX);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Almaty" }).format(new Date());
-    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="senim-submerchants-${date}.xlsx"`);
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="${brand.slug}-submerchants-${date}.xlsx"`);
     const sheet = readXlsx(new Uint8Array(await res.arrayBuffer())).rows(SUBMERCHANT_SHEET);
     expect(sheet).toHaveLength(2);
     expect(sheet[1][1]).toBe("ИП Реестр");

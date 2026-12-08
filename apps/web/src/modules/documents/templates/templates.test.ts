@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import { describe, expect, it } from "vitest";
 import { KINDS, sampleCompany } from "@/i18n/company-samples.test-utils";
 import { assertNoPlaceholders } from "@/i18n/placeholders";
@@ -235,7 +236,7 @@ describe("расписка на раскрытие (manual)", () => {
     const spec = releaseReceiptSpec(receipt());
     expect(spec.blocks.filter((b) => b.kind === "notice")).toEqual([]);
     expect(spec.blocks[0]?.kind).toBe("title");
-    expect(plainText(spec)).toContain("Расписка составлена по форме платформы «Сенім» и не является формой банка.");
+    expect(plainText(spec)).toContain(`Расписка составлена по форме платформы «${brand.name}» и не является формой банка.`);
   });
 
   it("суммы раскрытия, IBAN мастера и основание — акт с хэшем", () => {

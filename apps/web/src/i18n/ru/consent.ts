@@ -26,7 +26,7 @@ export function consentDocuments(c: Company = company): Record<ConsentKindName, 
   return {
     PD_PROCESSING: {
       // r2: перечень данных (раздел 4) — общий с политикой конфиденциальности (PROCESSED_DATA).
-      version: "2026-11-30-r2",
+      version: "2026-12-08-r1",
       purposes: [
         "Учётная запись и вход",
         "Заявка, отклики и чат с маскировкой контактов",

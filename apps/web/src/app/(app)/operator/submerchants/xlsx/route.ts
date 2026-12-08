@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import { z } from "zod";
 import { requireUser, verifySecondFactor } from "@/modules/identity";
 import { buildSubmerchantsXlsx } from "@/modules/operator";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     return new Response(new Uint8Array(file), {
       headers: {
         "Content-Type": XLSX,
-        "Content-Disposition": `attachment; filename="senim-submerchants-${date}.xlsx"`,
+        "Content-Disposition": `attachment; filename="${brand.slug}-submerchants-${date}.xlsx"`,
         "Cache-Control": "no-store",
       },
     });

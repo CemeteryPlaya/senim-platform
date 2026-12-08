@@ -1,3 +1,4 @@
+import { brand } from "@/config/brand";
 import { requireUser } from "@/modules/identity";
 import { buildCsv, csvSchema } from "@/modules/operator";
 import { errorResponse, httpStatusOf } from "@/platform/http";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="senim-${input.data.kind}-${date}.csv"`,
+        "Content-Disposition": `attachment; filename="${brand.slug}-${input.data.kind}-${date}.csv"`,
         "Cache-Control": "no-store",
       },
     });

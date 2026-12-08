@@ -1,6 +1,6 @@
 # senim-platform
 
-Сенім v2: Go-микросервисы + `apps/web` (Next.js 16). Архитектура — `docs/superpowers/specs/2026-11-08-platform-v2-architecture-design.md`, правила — `CLAUDE.md`.
+ARNA (рабочее название; до 08.12.2026 — «Сенім») v2: Go-микросервисы + `apps/web` (Next.js 16). Архитектура — `docs/superpowers/specs/2026-11-08-platform-v2-architecture-design.md`, правила — `CLAUDE.md`.
 
 ## Требования
 
