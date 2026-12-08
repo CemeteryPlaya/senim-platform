@@ -9,8 +9,8 @@
 #                    Сбой посередине — удалить каталог стенда целиком и повторить.
 #   cron           — контейнер cron: CRON_SECRET — в файл /run/senim-cron.secret (0600), crontab — с CRON_SCHEDULE, без
 #                    секрета (у заданий crond нет окружения контейнера, а строку задания видно в ps), затем crond -f.
-#                    Код ответа и время — в stdout процесса 1.
-#   cron-job <адрес> — одно задание (его вызывает crontab): GET адреса с Authorization: Bearer <секрет из файла>.
+#                    Задание — cronping (tools/cronping): GET с Authorization: Bearer <секрет из файла>; заголовок
+#                    ставится в процессе, секрета нет ни в argv, ни в выводе. Код ответа и время — в stdout процесса 1.
 set -eu
 
 OUT=/out
@@ -113,21 +113,12 @@ cmd_cron() {
   (
     umask 077
     printf '%s\n' "$secret" >"$CRON_SECRET_FILE"
-    printf '%s /usr/local/bin/tools-entrypoint.sh cron-job %s >/proc/1/fd/1 2>&1\n' "$schedule" "$CRON_URL" >"$CRONTAB"
+    printf '%s /usr/local/bin/cronping -secret-file %s %s >/proc/1/fd/1 2>&1\n' "$schedule" "$CRON_SECRET_FILE" "$CRON_URL" >"$CRONTAB"
   )
   chmod 0600 "$CRON_SECRET_FILE" "$CRONTAB"
   echo "tools: cron — расписание «$schedule», задание GET $CRON_URL"
   # -d 9: crond пишет в stderr только ошибки, без строки каждого задания.
   exec crond -f -d 9
-}
-
-cmd_cron_job() {
-  [ $# -eq 1 ] || usage
-  url=$1
-  secret=$(cat "$CRON_SECRET_FILE") || die "нет $CRON_SECRET_FILE (его пишет команда cron)"
-  # -S печатает строку статуса ответа (и при ошибке HTTP): из неё — код.
-  code=$(wget -S -q -O /dev/null -T 600 --header "Authorization: Bearer $secret" "$url" 2>&1 | sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9]*\).*/\1/p' | tail -n 1) || true
-  echo "$(date '+%Y-%m-%d %H:%M:%S %z') cron: GET $url — ${code:-нет ответа}"
 }
 
 [ $# -ge 1 ] || usage
@@ -137,6 +128,5 @@ case "$cmd" in
   install) cmd_install "$@" ;;
   init) cmd_init "$@" ;;
   cron) cmd_cron "$@" ;;
-  cron-job) cmd_cron_job "$@" ;;
   *) usage ;;
 esac
