@@ -373,6 +373,30 @@ for svc in cron backup; do
 done
 ok "+0500"
 
+step "crontab cron и backup — без секрета и паролей (они в файлах 0600)"
+web_pw=$(sed -n 's/^WEB_DB_PASSWORD=//p' "$SENIM_DIR/stand.vars")
+identity_pw=$(sed -n 's/^IDENTITY_OWNER_PASSWORD=//p' "$SENIM_DIR/stand.vars")
+[ -n "$secret" ] && [ -n "$web_pw" ] && [ -n "$identity_pw" ] || fail "нет значений в stand.vars"
+for svc in cron backup; do
+  compose exec -T "$svc" cat /etc/crontabs/root >"$LOG" || fail "$svc: нет crontab"
+  sed "s/^/   $svc: /" "$LOG"
+  for value in "$secret" "$web_pw" "$identity_pw"; do
+    if grep -qF "$value" "$LOG"; then fail "$svc: секрет в crontab"; fi
+  done
+done
+[ "$(compose exec -T cron stat -c %a /run/senim-cron.secret)" = 600 ] || fail "cron: /run/senim-cron.secret не 600"
+[ "$(compose exec -T backup stat -c %a /run/senim-backup.pgpass)" = 600 ] || fail "backup: /run/senim-backup.pgpass не 600"
+ok "секретов в crontab нет; файлы секретов — 600"
+
+step "ночное задание backup — строкой crontab, без окружения контейнера (пароли из PGPASSFILE)"
+job=$(compose exec -T backup cat /etc/crontabs/root | cut -d' ' -f6- | sed 's#>/proc/1/fd/1 2>&1##')
+compose exec -T backup env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin sh -c "$job" >"$LOG" 2>&1 ||
+  { cat "$LOG"; fail "задание crontab"; }
+NIGHT=$(sed -n 's/^backup: .* набор \([0-9-]*\) готов$/\1/p' "$LOG")
+[ -n "$NIGHT" ] && [ -s "$SENIM_DIR/backups/$NIGHT/web.dump" ] || { cat "$LOG"; fail "набор не появился"; }
+grep -q '^tag=local$' "$SENIM_DIR/backups/$NIGHT/manifest" || fail "manifest ночного набора: нет tag=local"
+ok "набор $NIGHT"
+
 # ── копии и restore ────────────────────────────────────────────────────────────
 step "senim backup — набор и ревизии образов в manifest"
 senim backup >"$LOG" 2>&1 || { cat "$LOG"; fail "backup"; }

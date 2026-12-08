@@ -1,15 +1,16 @@
 #!/bin/sh
 # Резервные копии стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.6). Контейнер
 # backup (postgres:17-alpine: pg_dump/pg_restore 17, busybox crond, tzdata); каталог копий — /backups, том файлов web —
-# /storage. Базы — по TLS с проверкой сертификата Postgres по CA стенда.
+# /storage. Базы — по TLS с проверкой сертификата Postgres по CA стенда. Пароли баз — только в файле PGPASSFILE (0600):
+# не в аргументах процессов и не в строке crontab (строку задания видно в ps).
 #
-#   cron                  — crontab (0600) с подставленными паролями и тегом (у заданий crond нет окружения контейнера):
-#                           в 03:00 по Алматы — now; затем crond -f. Вывод заданий — в stdout контейнера.
+#   cron                  — пароли — в PGPASSFILE, crontab (0600) — с тегом и часовым поясом (у заданий crond нет окружения
+#                           контейнера): в 03:00 по Алматы — now; затем crond -f. Вывод заданий — в stdout контейнера.
 #   now [строка …]        — набор backups/<ГГГГ-ММ-ДД-ЧЧММ>/ (0700, файлы 0600): web.dump, identity.dump (pg_dump -Fc),
 #                           storage.tar.gz, manifest (время, SENIM_TAG и строки-аргументы: образы — их пишет senim backup).
 #                           Хранятся 7 последних наборов.
-#   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (web, identity и cron остановлены —
-#                           это делает senim restore).
+#   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (edge, cron, web, mesh и identity
+#                           остановлены — это делает senim restore).
 set -eu
 
 BACKUPS=/backups
@@ -20,6 +21,7 @@ CRONTAB=/etc/crontabs/root
 SELF=/usr/local/bin/senim-backup.sh
 
 export PGHOST=postgres PGPORT=5432 PGSSLMODE=verify-full PGSSLROOTCERT=/certs/ca.pem PGCONNECT_TIMEOUT=10
+export PGPASSFILE=/run/senim-backup.pgpass
 
 die() {
   echo "backup: $*" >&2
@@ -36,19 +38,34 @@ EOF
   exit 2
 }
 
-# Пароли — hex (tools/standinit), тег — имя тега Docker: подставляются в crontab без кавычек.
+# Пароли — hex (tools/standinit): в PGPASSFILE без экранирования.
 hex_or_die() {
   case "$2" in
     '' | *[!0-9a-f]*) die "$1: нужен hex-пароль из stand.vars" ;;
   esac
 }
 
-check_env() {
-  hex_or_die WEB_DB_PASSWORD "${WEB_DB_PASSWORD:-}"
-  hex_or_die IDENTITY_OWNER_PASSWORD "${IDENTITY_OWNER_PASSWORD:-}"
+# Тег — имя тега Docker: подставляется в crontab без кавычек.
+check_tag() {
   case "${SENIM_TAG:-}" in
     '' | *[!A-Za-z0-9._-]*) die "SENIM_TAG: нужен тег образов (буквы, цифры, . _ -)" ;;
   esac
+}
+
+# Пароли из окружения контейнера (старт контейнера, senim backup и restore) — в PGPASSFILE. Задание crond окружения
+# контейнера не получает и берёт файл, записанный при старте.
+setup_auth() {
+  if [ -n "${WEB_DB_PASSWORD:-}${IDENTITY_OWNER_PASSWORD:-}" ]; then
+    hex_or_die WEB_DB_PASSWORD "${WEB_DB_PASSWORD:-}"
+    hex_or_die IDENTITY_OWNER_PASSWORD "${IDENTITY_OWNER_PASSWORD:-}"
+    (
+      umask 077
+      printf '%s\n' "$PGHOST:$PGPORT:web:web:$WEB_DB_PASSWORD" \
+        "$PGHOST:$PGPORT:identity:identity_owner:$IDENTITY_OWNER_PASSWORD" >"$PGPASSFILE"
+    )
+    chmod 0600 "$PGPASSFILE"
+  fi
+  [ -s "$PGPASSFILE" ] || die "нет паролей баз: ни WEB_DB_PASSWORD и IDENTITY_OWNER_PASSWORD в окружении, ни $PGPASSFILE"
 }
 
 set_tz() {
@@ -59,17 +76,17 @@ set_tz() {
 
 cmd_cron() {
   [ $# -eq 0 ] || usage
-  check_env
+  check_tag
+  setup_auth
   set_tz
   mkdir -p "${CRONTAB%/*}"
   (
     umask 077
-    printf '%s TZ=%s SENIM_TAG=%s WEB_DB_PASSWORD=%s IDENTITY_OWNER_PASSWORD=%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' \
-      "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" "$WEB_DB_PASSWORD" "$IDENTITY_OWNER_PASSWORD" "$SELF" >"$CRONTAB"
+    printf '%s TZ=%s SENIM_TAG=%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" "$SELF" >"$CRONTAB"
   )
   chmod 0600 "$CRONTAB"
   echo "backup: cron — расписание «$SCHEDULE» ($(date '+%Z %z')), копии в $BACKUPS, хранится $KEEP"
-  # -d 9: crond пишет в stderr только ошибки; на уровне 8 он печатал бы строку задания — с паролями.
+  # -d 9: crond пишет в stderr только ошибки, без строки каждого задания.
   exec crond -f -d 9
 }
 
@@ -97,7 +114,8 @@ prune() {
 }
 
 cmd_now() {
-  check_env
+  check_tag
+  setup_auth
   set_tz
   umask 077
   [ -d "$BACKUPS" ] || die "нет каталога $BACKUPS"
@@ -108,8 +126,8 @@ cmd_now() {
   mkdir -m 0700 "$tmp"
   # Незаконченный набор не остаётся под именем набора (его не возьмут restore и счёт хранения).
   trap 'rm -rf "$tmp"' EXIT
-  PGPASSWORD=$WEB_DB_PASSWORD pg_dump -Fc -U web -d web -f "$tmp/web.dump"
-  PGPASSWORD=$IDENTITY_OWNER_PASSWORD pg_dump -Fc -U identity_owner -d identity -f "$tmp/identity.dump"
+  pg_dump -Fc -U web -d web -f "$tmp/web.dump"
+  pg_dump -Fc -U identity_owner -d identity -f "$tmp/identity.dump"
   tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" .
   {
     echo "time=$(date '+%Y-%m-%dT%H:%M:%S%z')"
@@ -131,15 +149,15 @@ cmd_restore() {
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]) ;;
     *) die "набор: имя вида ГГГГ-ММ-ДД-ЧЧММ (каталог в backups/), получено «$1»" ;;
   esac
-  check_env
+  setup_auth
   dir="$BACKUPS/$1"
   for f in web.dump identity.dump storage.tar.gz manifest; do
     [ -f "$dir/$f" ] || die "в наборе $1 нет $f"
   done
   # Одна транзакция на базу: сбой посередине не оставляет полубазу.
-  PGPASSWORD=$WEB_DB_PASSWORD pg_restore --clean --if-exists --single-transaction --exit-on-error -U web -d web "$dir/web.dump"
+  pg_restore --clean --if-exists --single-transaction --exit-on-error -U web -d web "$dir/web.dump"
   echo "backup: база web восстановлена из $1"
-  PGPASSWORD=$IDENTITY_OWNER_PASSWORD pg_restore --clean --if-exists --single-transaction --exit-on-error -U identity_owner -d identity "$dir/identity.dump"
+  pg_restore --clean --if-exists --single-transaction --exit-on-error -U identity_owner -d identity "$dir/identity.dump"
   echo "backup: база identity восстановлена из $1"
   find "$STORAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   tar -xzf "$dir/storage.tar.gz" -C "$STORAGE"
