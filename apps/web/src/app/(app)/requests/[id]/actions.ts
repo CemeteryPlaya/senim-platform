@@ -22,7 +22,7 @@ import {
 import { action } from "@/platform/action";
 import { isAppError } from "@/platform/errors";
 import { bothOrNeither, identityFields } from "../../_parts/buyer-identity";
-import { identityInput } from "../../_parts/identity-input";
+import { forBuyer, identityInput } from "../../_parts/identity-input";
 import { sortHref } from "./_parts/card-view";
 import { preFailure } from "./_parts/pre-failure";
 
@@ -105,7 +105,7 @@ export const agreeToOfferAction = step("app.buyerPre.agree", agreeSchema, async 
   try {
     return await agreeToContract(user, { requestId, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
-    if (isPersonError(e)) throw e;
+    if (isPersonError(e)) throw forBuyer(e);
     if (isAppError(e) && e.code === "CONFLICT") {
       const r = await getClientRequest(user, requestId).catch(() => null);
       if (r?.deal && (r.status === "CONTRACTING" || r.status === "CLOSED")) return { dealId: r.deal.id };

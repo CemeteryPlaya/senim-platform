@@ -23,6 +23,7 @@ const masterActions = await import("../../executor/requests/[id]/actions");
 beforeEach(() => freshBrowser({ "user-agent": "vitest" }));
 
 const t = ru.identity.clientIdentity;
+const buyer = ru.app.offer.identity;
 const offerTexts = ru.app.offer.errors;
 const IIN = testIin("910220", 5, 18);
 /** ИИН так, как его вводят: группами через пробел. */
@@ -51,7 +52,7 @@ const failed = (code: string, error: string, fieldErrors?: Record<string, string
 describe("acceptPriceAction — «Принять цену» с ФИО и ИИН", () => {
   it("без полей у покупателя без данных — IDENTITY_REQUIRED у обоих полей (не «экран устарел»), сделки нет", async () => {
     const { offerId, proposalId, requestId } = await offered();
-    expect(await offerActions.acceptPriceAction({ offerId, proposalId })).toEqual(failed("VALIDATION", t.required, REQUIRED_BOTH));
+    expect(await offerActions.acceptPriceAction({ offerId, proposalId })).toEqual(failed("VALIDATION", buyer.required, REQUIRED_BOTH));
     expect(await db.deal.count({ where: { requestId } })).toBe(0);
   });
 
@@ -74,13 +75,13 @@ describe("acceptPriceAction — «Принять цену» с ФИО и ИИН"
   it("«оба или ни одного»: только ФИО — ошибка у ИИН; только ИИН без записанного ФИО — ошибка у ФИО", async () => {
     const { offerId, proposalId } = await offered();
     expect(await offerActions.acceptPriceAction({ offerId, proposalId, fullName: FULL_NAME })).toMatchObject({ ok: false, fieldErrors: { iin: [t.iinRequired] } });
-    expect(await offerActions.acceptPriceAction({ offerId, proposalId, iin: IIN })).toEqual(failed("VALIDATION", t.required, { fullName: [t.fullNameRequired] }));
+    expect(await offerActions.acceptPriceAction({ offerId, proposalId, iin: IIN })).toEqual(failed("VALIDATION", buyer.required, { fullName: [t.fullNameRequired] }));
   });
 
   it("ФИО записано — приходит только ИИН, ФИО берётся из пользователя; сделка создана", async () => {
     const { client, offerId, proposalId, requestId } = await offered();
     await db.user.update({ where: { id: client.id }, data: { fullName: FULL_NAME } });
-    expect(await offerActions.acceptPriceAction({ offerId, proposalId })).toEqual(failed("VALIDATION", t.required, { iin: [t.iinRequired] }));
+    expect(await offerActions.acceptPriceAction({ offerId, proposalId })).toEqual(failed("VALIDATION", buyer.required, { iin: [t.iinRequired] }));
     expect(await offerActions.acceptPriceAction({ offerId, proposalId, iin: IIN })).toMatchObject({ ok: true });
     expect(await db.deal.count({ where: { requestId } })).toBe(1);
   });
@@ -105,7 +106,7 @@ describe("acceptPriceAction — «Принять цену» с ФИО и ИИН"
 describe("proposePriceAction — своя цена с ФИО и ИИН", () => {
   it("без полей — ошибки у полей ФИО и ИИН, не у суммы; предложения нет", async () => {
     const { offerId } = await offered();
-    expect(await offerActions.proposePriceAction({ offerId, amount: "450 000" })).toEqual(failed("VALIDATION", t.required, REQUIRED_BOTH));
+    expect(await offerActions.proposePriceAction({ offerId, amount: "450 000" })).toEqual(failed("VALIDATION", buyer.required, REQUIRED_BOTH));
     expect(await db.priceProposal.count({ where: { offerId, party: "CLIENT" } })).toBe(0);
   });
 
@@ -150,7 +151,7 @@ describe("agreeToOfferAction — согласие на оферту после �
     const client = await newBuyer();
     const m = await makeMeasured(client);
     await signInAs(client);
-    expect(await cardActions.agreeToOfferAction({ requestId: m.requestId })).toEqual(failed("VALIDATION", t.required, REQUIRED_BOTH));
+    expect(await cardActions.agreeToOfferAction({ requestId: m.requestId })).toEqual(failed("VALIDATION", buyer.required, REQUIRED_BOTH));
     expect(await db.deal.count({ where: { requestId: m.requestId } })).toBe(0);
     const res = await cardActions.agreeToOfferAction({ requestId: m.requestId, fullName: FULL_NAME, iin: IIN_TYPED });
     expect(res).toMatchObject({ ok: true });

@@ -7,9 +7,11 @@ import { SUPPORT_HREF } from "../_shell/support";
 import { identityFieldsShown, type BuyerIdentity, type IdentityFieldsShown } from "./buyer-identity";
 
 // Поля ФИО и ИИН покупателя в формах заключения оферты (спека 2026-12-13, п. 7.3): «Принять цену», «Предложить свою
-// цену», «Согласиться на оферту». Тексты — ru.identity.clientIdentity (общие с анкетой мастера).
+// цену», «Согласиться на оферту». Подписи полей и отказы — ru.identity.clientIdentity (общие с анкетой мастера); строка над
+// полями — ru.app.offer.identity (покупателю — «для оферты», без слова «договор»).
 
 const t = ru.identity.clientIdentity;
+const buyer = ru.app.offer.identity;
 
 /**
  * Какие поля показать: по записанному (страница) и по ответу сервера — ошибка у ФИО или ИИН раскрывает поле, и оно
@@ -42,14 +44,14 @@ export function focusFirstField(form: HTMLFormElement | null): boolean {
 }
 
 /**
- * Строка «Нужны для договора…», поле «ФИО полностью» (или записанное ФИО текстом — тогда только поле ИИН) и поле «ИИН».
+ * Строка «Нужны для оферты…», поле «ФИО полностью» (или записанное ФИО текстом — тогда только поле ИИН) и поле «ИИН».
  * «ИИН уже указан в другом профиле» — под полем ссылка «Написать в поддержку». Полный ИИН уходит только в действие: в
  * адрес и хранилище браузера он не попадает (поле неуправляемое, без черновика).
  */
 export function IdentityFields({ identity, shown, errors }: { identity: BuyerIdentity; shown: IdentityFieldsShown; errors: Record<string, string> }) {
   return (
     <Stack>
-      <p className="text-body text-muted">{t.lead}</p>
+      <p className="text-body text-muted">{buyer.lead}</p>
       {shown.fullName ? (
         <TextField
           label={t.fullName}

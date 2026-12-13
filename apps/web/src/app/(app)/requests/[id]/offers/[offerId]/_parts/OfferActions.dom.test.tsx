@@ -20,10 +20,11 @@ vi.mock("@/kit", async (original) => ({ ...(await original<typeof import("@/kit"
 import { AcceptButton, AcceptForm, ProposeButton, ProposeForm } from "./OfferActions";
 
 const t = ru.identity.clientIdentity;
+const buyer = ru.app.offer.identity;
 const NONE: BuyerIdentity = { fullName: null, hasIin: false };
 const NAME_ONLY = { fullName: "Сапаров Ерлан", hasIin: false };
 const FULL = { fullName: "Сапаров Ерлан", hasIin: true };
-const REQUIRED = { ok: false, code: "VALIDATION", error: t.required, fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] } };
+const REQUIRED = { ok: false, code: "VALIDATION", error: buyer.required, fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] } };
 const TAKEN = { ok: false, code: "CONFLICT", error: t.iinTaken, fieldErrors: { iin: [t.iinTaken] } };
 
 let mounted: Mounted | null = null;
@@ -48,9 +49,10 @@ async function submitForm() {
 describe("форма «Принять цену» у покупателя без ФИО и ИИН", () => {
   const acceptForm = (identity = NONE) => mount(<AcceptForm device="mobile" offerId="o1" proposalId="p1" identity={identity} />);
 
-  it("без данных — строка «Нужны для договора…», поле ФИО и поле ИИН", () => {
+  it("без данных — строка «Нужны для оферты…» (без слова «договор»), поле ФИО и поле ИИН", () => {
     mounted = acceptForm();
-    expect(root().textContent).toContain(t.lead);
+    expect(root().textContent).toContain(buyer.lead);
+    expect(root().textContent).not.toMatch(/договор/i);
     expect(input("fullName")).not.toBeNull();
     expect(visibleIin()).not.toBeNull();
   });
@@ -120,7 +122,7 @@ describe("кнопка «Принять цену»", () => {
     await flush();
     await flush();
     expect(h.accept).toHaveBeenCalledWith({ offerId: "o1", proposalId: "p1" });
-    expect(h.toast.error).toHaveBeenCalledWith(t.required);
+    expect(h.toast.error).toHaveBeenCalledWith(buyer.required);
     expect(h.refresh).toHaveBeenCalled();
   });
 });
@@ -136,7 +138,7 @@ describe("форма своей цены", () => {
     mounted = proposeForm(FULL);
     expect(input("fullName")).toBeNull();
     expect(visibleIin()).toBeNull();
-    expect(root().textContent).not.toContain(t.lead);
+    expect(root().textContent).not.toContain(buyer.lead);
   });
 
   it("форма без полей раскрывает их, когда ответ несёт ошибки у ФИО и ИИН; плашки нет", async () => {
@@ -146,7 +148,7 @@ describe("форма своей цены", () => {
     expect(input("fullName")).not.toBeNull();
     expect(visibleIin()).not.toBeNull();
     expect(root().textContent).toContain(t.fullNameRequired);
-    expect(root().textContent).not.toContain(t.required);
+    expect(root().textContent).not.toContain(buyer.required);
   });
 
   it("окно своей цены у покупателя без данных — фокус на первом поле (сумма)", async () => {

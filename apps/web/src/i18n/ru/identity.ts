@@ -97,11 +97,9 @@ export const identity = {
    */
   clientIdentity: {
     title: "Данные для договора",
-    /** Строка в формах с полями ФИО и ИИН. */
-    lead: "Нужны для договора. Мастер увидит их только в договоре",
     fullName: "ФИО полностью",
     iin: "ИИН",
-    /** Общий текст отказа IDENTITY_REQUIRED; тост, когда формы с полями на экране нет. */
+    /** Общий текст отказа IDENTITY_REQUIRED модуля; покупателю обработчики заменяют его на ru.app.offer.identity.required. */
     required: "Укажите ФИО и ИИН для договора",
     fullNameRequired: "Укажите ФИО",
     iinRequired: "Укажите ИИН",

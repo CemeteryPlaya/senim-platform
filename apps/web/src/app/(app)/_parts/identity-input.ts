@@ -1,5 +1,7 @@
 import "server-only";
-import { identityRequired, type CurrentUser, type PersonIdentity } from "@/modules/identity";
+import { ru } from "@/i18n/ru";
+import { IDENTITY_REQUIRED, identityRequired, type CurrentUser, type PersonIdentity } from "@/modules/identity";
+import { AppError, isAppError } from "@/platform/errors";
 
 /**
  * Плоские поля формы → `identity` для модуля requests (спека 2026-12-13, п. 7.2). Полей нет — `undefined`: модуль сам
@@ -12,4 +14,13 @@ export function identityInput(user: Pick<CurrentUser, "fullName">, fields: { ful
   const fullName = fields.fullName ?? user.fullName;
   if (!fullName || fields.iin === undefined) throw identityRequired({ fullName: !fullName, iin: fields.iin === undefined });
   return { fullName, iin: fields.iin };
+}
+
+/**
+ * Ошибка личности — покупателю: общий текст IDENTITY_REQUIRED модуля («…для договора») заменяется строкой «для оферты»
+ * (покупатель не видит слова «договор» — сторож buyer-words). Код и `details` (метка источника, ошибки у полей) — те же.
+ */
+export function forBuyer(e: unknown): unknown {
+  if (isAppError(e) && e.details?.["reason"] === IDENTITY_REQUIRED.reason) return new AppError(e.code, ru.app.offer.identity.required, e.details);
+  return e;
 }

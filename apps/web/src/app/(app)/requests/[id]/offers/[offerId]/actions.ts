@@ -5,7 +5,7 @@ import { isPersonError, requireUser, type CurrentUser } from "@/modules/identity
 import { acceptPrice, cancelRequestSchema, chooseOffer, getClientRequest, getNegotiation, offerRefSchema, proposePrice, withdrawPrice } from "@/modules/requests";
 import { action } from "@/platform/action";
 import { AppError, isAppError, type ErrorCode } from "@/platform/errors";
-import { identityInput } from "../../../../_parts/identity-input";
+import { forBuyer, identityInput } from "../../../../_parts/identity-input";
 import { preFailure } from "../../_parts/pre-failure";
 import { acceptSchema, proposeSchema, withdrawSchema } from "./_parts/schema";
 
@@ -36,7 +36,7 @@ export const proposePriceAction = action("app.offer.proposePrice", proposeSchema
   try {
     return await proposePrice(user, { offerId, amountKzt: amount, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
-    if (isPersonError(e)) throw e;
+    if (isPersonError(e)) throw forBuyer(e);
     // «Та же цена» модуль отличает только текстом отказа (ru.requests.errors.sameAmount); прочие отказы проверки — общий текст.
     const same = isAppError(e) && e.code === "VALIDATION" && e.message === ru.requests.errors.sameAmount;
     const validation = same ? t.sameAmount : t.proposeFailed;
@@ -67,7 +67,7 @@ export const acceptPriceAction = action("app.offer.acceptPrice", acceptSchema, a
     if (earlier) return earlier;
     return await acceptPrice(user, { proposalId, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
-    if (isPersonError(e)) throw e;
+    if (isPersonError(e)) throw forBuyer(e);
     if (isAppError(e) && e.code === "CONFLICT") {
       const raced = await acceptedDeal(user, offerId, proposalId).catch(() => null);
       if (raced) return raced;

@@ -24,6 +24,7 @@ vi.mock("@/kit", async (original) => ({ ...(await original<typeof import("@/kit"
 import { AgreeButton, AgreeForm } from "./PreSteps";
 
 const t = ru.identity.clientIdentity;
+const buyer = ru.app.offer.identity;
 const agree = ru.app.buyerPreContract.agree;
 const NONE = { fullName: null, hasIin: false };
 const FULL = { fullName: "Сапаров Ерлан", hasIin: true };
@@ -43,13 +44,13 @@ const button = (label: string) => [...document.querySelectorAll("button")].find(
 
 describe("согласие на оферту после замера", () => {
   it("с ФИО и ИИН — кнопка без окна; отказ IDENTITY_REQUIRED — тост «Укажите ФИО и ИИН» и обновление экрана", async () => {
-    h.agree.mockResolvedValue({ ok: false, code: "VALIDATION", error: t.required, fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] } });
+    h.agree.mockResolvedValue({ ok: false, code: "VALIDATION", error: buyer.required, fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] } });
     mounted = mount(<AgreeButton requestId="r1" device="mobile" identity={FULL} />);
     act(() => button(agree.submit).click());
     await flush();
     await flush();
     expect(h.agree).toHaveBeenCalledWith({ requestId: "r1" });
-    expect(h.toast.error).toHaveBeenCalledWith(t.required);
+    expect(h.toast.error).toHaveBeenCalledWith(buyer.required);
     expect(h.refresh).toHaveBeenCalled();
     expect(fullNameInput()).toBeNull();
   });
@@ -58,7 +59,8 @@ describe("согласие на оферту после замера", () => {
     mounted = mount(<AgreeButton requestId="r1" device="mobile" identity={NONE} />);
     act(() => button(agree.submit).click());
     await flush();
-    expect(document.body.textContent).toContain(t.lead);
+    expect(document.body.textContent).toContain(buyer.lead);
+    expect(document.body.textContent).not.toMatch(/договор/i);
     expect(document.activeElement).toBe(fullNameInput());
     expect(iinInput()).not.toBeNull();
     expect(button(agree.identity.submit)).toBeDefined();
