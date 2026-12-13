@@ -12,6 +12,7 @@ import { FAKE_OTP_CODE, identityFake } from "../../../../../test/stubs/identity"
 import { grantConsentAction } from "../../consent/actions";
 import { recallRole, roleCookieName } from "../../_shell/role-cookie";
 import { chooseRoleAction, requestCodeAction, verifyCodeAction } from "../../login/actions";
+import { requestEmailCodeAction, verifyEmailCodeAction } from "../../email/actions";
 import { nameAction } from "../../welcome/actions";
 import type { Answers } from "./_parts/schema";
 import { initialAnswers } from "./_parts/steps";
@@ -22,6 +23,7 @@ vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => void h.re
 vi.mock("next/headers", async () => (await import("../../../../../test/factories/identity")).nextHeadersMock);
 
 const t = ru.app.masterRegister.errors;
+const person = ru.identity.clientIdentity;
 const IIN = testIin("910803", 3, 21);
 const OTHER_IIN = testIin("880412", 3, 22);
 const BIN = testBin("2101", 16);
@@ -58,20 +60,31 @@ function captureLogs() {
 }
 
 /**
- * Новый человек: вход по номеру, согласие, имя — и ФИО с ИИН, записанные прямо в двойнике identity (как их запишет
- * анкета мастера, Task 4) с проекцией: заказчик, готовый к анкете мастера.
+ * Новый человек: вход по номеру, согласие, имя; по умолчанию — ФИО с ИИН, записанные прямо в двойнике identity (как при
+ * заключении оферты покупателем) с проекцией, и почта, подтверждённая кодом на экране почты: заказчик, готовый к анкете
+ * мастера. `iin: null` — ИИН личности нет (его укажет анкета), `email: false` — почты нет.
  */
-async function buyer(phone: string, iin = IIN) {
+async function buyer(phone: string, { iin = IIN, email = true }: { iin?: string | null; email?: boolean } = {}) {
   await run(requestCodeAction({ phone }));
   await run(verifyCodeAction({ phone, code: FAKE_OTP_CODE, next: "" }));
   await run(grantConsentAction({ agreed: "on", version: CONSENT_DOCUMENTS.PD_PROCESSING.version }));
   await run(nameAction({ name: "Ерлан", next: "" }));
   const sessionToken = cookieValue(sessionCookieName());
   if (!sessionToken) throw new Error("нет сессии");
-  const res = await identityFake.client.recordPerson({ sessionToken, fullName: "Жумабаев Ерлан", iin, idempotencyKey: randomUUID() });
-  if (!res.person) throw new Error("личность не записана");
-  await projectPerson(res.person);
-  return (await getCurrentUser())!;
+  if (iin !== null) {
+    const res = await identityFake.client.recordPerson({ sessionToken, fullName: "Жумабаев Ерлан", iin, idempotencyKey: randomUUID() });
+    if (!res.person) throw new Error("личность не записана");
+    await projectPerson(res.person);
+  }
+  if (email) {
+    const address = `master${phone.slice(-4)}@mail.kz`;
+    const sent = await run(requestEmailCodeAction({ email: address, next: "" }));
+    if (!("ok" in sent) || !sent.ok || !sent.data.shownCode) throw new Error(`код почты не выслан: ${JSON.stringify(sent)}`);
+    await run(verifyEmailCodeAction({ code: sent.data.shownCode, email: address, next: "" }));
+  }
+  const user = (await getCurrentUser())!;
+  expect(user.emailVerified).toBe(email);
+  return user;
 }
 
 const base: Answers = { ...initialAnswers(), city: "Астана", yearsExperience: "7" };
@@ -89,7 +102,7 @@ const profiles = (userId: string) => db.executorProfile.findMany({ where: { user
 const registerCalls = () => identityFake.calls.filter((c) => c.method === "registerParty");
 
 describe("registerMasterAction", () => {
-  it("самозанятый: профиль на проверке по ИИН из знакомства, роль мастера активна, дальше — экран статуса", async () => {
+  it("самозанятый: профиль на проверке по ИИН личности, роль мастера активна, дальше — экран статуса", async () => {
     const user = await buyer("+77000008601");
     expect(await run(registerMasterAction(selfEmployed))).toEqual({ redirect: STATUS });
 
@@ -132,7 +145,7 @@ describe("registerMasterAction", () => {
     expect(await run(registerMasterAction(too))).toEqual({ redirect: STATUS });
 
     freshBrowser({ "user-agent": "vitest" });
-    const other = await buyer("+77000008606", OTHER_IIN);
+    const other = await buyer("+77000008606", { iin: OTHER_IIN });
     const res = await run(registerMasterAction({ ...too, directorIin: testIin("790101", 3, 7) }));
     expect(res).toMatchObject({ ok: false, code: "CONFLICT", error: t.binIinTaken, fieldErrors: { binIin: [t.binIinTaken] } });
     expect(JSON.stringify(res)).not.toContain(BIN);
@@ -177,6 +190,79 @@ describe("registerMasterAction", () => {
     }
     const all = logs.lines.join("\n");
     for (const secret of [BIN, DIRECTOR_IIN, BIN.slice(0, 6), DIRECTOR_IIN.slice(0, 6)]) expect(all, secret).not.toContain(secret);
+  });
+});
+
+describe("registerMasterAction: почта и свой ИИН в анкете", () => {
+  const OWN_IIN = testIin("870304", 3, 61);
+  const bucket = (userId: string) => db.rateLimitBucket.findUnique({ where: { key: `registration:user:${userId}` } });
+
+  it("без подтверждённой почты — общая ошибка «нужна почта», попытка лимита не потрачена, identity не вызывается", async () => {
+    const user = await buyer("+77000008611", { email: false });
+    const res = await run(registerMasterAction(selfEmployed));
+    expect(res).toEqual({ ok: false, code: "VALIDATION", error: t.emailRequired });
+    expect(await bucket(user.id)).toBeNull();
+    expect(registerCalls()).toHaveLength(0);
+    expect(await profiles(user.id)).toHaveLength(0);
+  });
+
+  it("самозанятый без ИИН личности: свой ИИН — в личность, профиль на проверке; полного ИИН нет ни в ответе, ни в аудите, ни в журнале", async () => {
+    const user = await buyer("+77000008612", { iin: null });
+    const logs = captureLogs();
+    let res;
+    try {
+      res = await run(registerMasterAction({ ...selfEmployed, ownIin: `${OWN_IIN.slice(0, 6)} ${OWN_IIN.slice(6)}` }));
+    } finally {
+      logs.stop();
+    }
+    expect(res).toEqual({ redirect: STATUS });
+    expect(JSON.stringify(res)).not.toContain(OWN_IIN.slice(0, 6));
+
+    const [profile] = await profiles(user.id);
+    expect(profile).toMatchObject({ status: "PENDING", legalForm: "SELF_EMPLOYED", binIinLast4: OWN_IIN.slice(-4) });
+    expect(identityFake.personIinOf(user.id)).toBe(OWN_IIN);
+    expect((await getCurrentUser())?.iinLast4).toBe(OWN_IIN.slice(-4));
+
+    const audit = await db.auditEvent.findMany({ where: { action: "executor.registered" } });
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toContain(OWN_IIN);
+    const all = logs.lines.join("\n");
+    for (const secret of [OWN_IIN, OWN_IIN.slice(0, 6)]) expect(all, secret).not.toContain(secret);
+  });
+
+  it("ИП без ИИН личности и без своего ИИН — ошибка у поля ownIin, попытка лимита не потрачена", async () => {
+    const user = await buyer("+77000008613", { iin: null });
+    const ip: Answers = { ...base, legalForm: "IP", legalName: "ИП «Дала»", ownerName: "Жумабаев Ерлан" };
+    const res = await run(registerMasterAction(ip));
+    expect(res).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { ownIin: [person.iinRequired] } });
+    expect(await bucket(user.id)).toBeNull();
+    expect(registerCalls()).toHaveLength(0);
+  });
+
+  it("свой ИИН неверного формата — ошибка у поля схемой действия, identity не вызывается", async () => {
+    await buyer("+77000008614", { iin: null });
+    const res = await run(registerMasterAction({ ...selfEmployed, ownIin: "123456789012" }));
+    expect(res).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { ownIin: [person.iinInvalid] } });
+    expect(identityFake.calls.filter((c) => c.method === "recordPerson")).toHaveLength(0);
+  });
+
+  it("свой ИИН уже в другом профиле — у поля ownIin (не у ИИН директора), номера в ответе нет", async () => {
+    await buyer("+77000008615", { iin: OWN_IIN });
+    freshBrowser({ "user-agent": "vitest" });
+    const user = await buyer("+77000008616", { iin: null });
+
+    const res = await run(registerMasterAction({ ...selfEmployed, ownIin: OWN_IIN }));
+
+    expect(res).toEqual({ ok: false, code: "CONFLICT", error: person.iinTaken, fieldErrors: { ownIin: [person.iinTaken] } });
+    expect(JSON.stringify(res)).not.toContain(OWN_IIN.slice(0, 6));
+    expect(await profiles(user.id)).toHaveLength(0);
+  });
+
+  it("ТОО свой ИИН не вводит: без ИИН личности анкета проходит", async () => {
+    const user = await buyer("+77000008617", { iin: null });
+    expect(await run(registerMasterAction(too))).toEqual({ redirect: STATUS });
+    expect(await profiles(user.id)).toHaveLength(1);
+    expect(identityFake.calls.filter((c) => c.method === "recordPerson")).toHaveLength(0);
   });
 });
 

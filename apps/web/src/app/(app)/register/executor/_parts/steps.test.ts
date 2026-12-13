@@ -4,9 +4,10 @@ import { ru } from "@/i18n/ru";
 import { AppError } from "@/platform/errors";
 import { isAlreadyRegistered, v2Failure } from "./errors";
 import type { Answers } from "./schema";
-import { backOf, guestLoginHref, initialAnswers, parseStep, persistable, prefillSigner, restoreAnswers, stepHref, summaryRows } from "./steps";
+import { addEmailHref, backOf, guestLoginHref, initialAnswers, parseStep, persistable, prefillSigner, restoreAnswers, SECRET_FIELDS, stepHref, summaryRows } from "./steps";
 
 const t = ru.app.masterRegister;
+const OWN_IIN = testIin("910803", 3, 21);
 const BIN = testBin("2101", 16);
 const DIRECTOR_IIN = testIin("800215", 3, 41);
 const too: Answers = {
@@ -51,7 +52,7 @@ describe("начальные значения и черновик вкладки
     expect(initialAnswers({ legalForm: "IP", legalName: "ИП «Дала»" })).toMatchObject({ legalForm: "IP", legalName: "ИП «Дала»" });
   });
 
-  it("ФИО из знакомства — в наименование самозанятого и владельца ИП, только в пустое поле", () => {
+  it("ФИО личности — в наименование самозанятого и владельца ИП, только в пустое поле", () => {
     const empty = initialAnswers();
     expect(prefillSigner({ ...empty, legalForm: "SELF_EMPLOYED" }, "Сапаров Ерлан").legalName).toBe("Сапаров Ерлан");
     expect(prefillSigner({ ...empty, legalForm: "IP" }, "Сапаров Ерлан")).toMatchObject({ legalName: "", ownerName: "Сапаров Ерлан" });
@@ -67,6 +68,19 @@ describe("начальные значения и черновик вкладки
     expect(stored).toContain("ТОО «Ағаш»");
     const back = restoreAnswers(initialAnswers(), { ...JSON.parse(stored), binIin: BIN, directorIin: DIRECTOR_IIN });
     expect(back).toMatchObject({ legalForm: "TOO", legalName: "ТОО «Ағаш»", binIin: "", directorIin: "" });
+  });
+
+  it("свой ИИН (самозанятый и ИП) — в числе номеров, которые браузер не хранит", () => {
+    expect(SECRET_FIELDS).toContain("ownIin");
+    const a: Answers = { ...initialAnswers(), legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан", ownIin: OWN_IIN };
+    const stored = JSON.stringify(persistable(a));
+    expect(stored).not.toContain(OWN_IIN);
+    expect(stored).not.toContain(OWN_IIN.slice(0, 8));
+    expect(restoreAnswers(initialAnswers(), { ...JSON.parse(stored), ownIin: OWN_IIN })).toMatchObject({ legalName: "Сапаров Ерлан", ownIin: "" });
+  });
+
+  it("почта — на экран почты с возвратом на шаг проверки", () => {
+    expect(addEmailHref()).toBe("/email?next=%2Fregister%2Fexecutor%3Fstep%3Dcheck");
   });
 
   it("испорченное и чужое в хранилище отбрасывается", () => {
@@ -85,12 +99,12 @@ describe("сводка последнего шага", () => {
     expect(all).not.toContain(DIRECTOR_IIN.slice(0, 8));
     expect(rows).toContainEqual({ label: t.check.bin, value: `•••• ${BIN.slice(-4)}`, step: "name" });
     expect(rows).toContainEqual({ label: t.check.directorIin, value: `•••• ${DIRECTOR_IIN.slice(-4)}`, step: "name" });
-    // ИИН из знакомства у ТОО не показывается: номер организации — БИН.
+    // ИИН личности у ТОО не показывается: номер организации — БИН.
     expect(all).not.toContain("9999");
     expect(rows.map((r) => r.step)).toEqual(["form", "name", "name", "name", "name", "place", "place"]);
   });
 
-  it("самозанятый: ФИО и ИИН из знакомства (4 цифры); из места — только город; опыт словами", () => {
+  it("самозанятый: ФИО и записанный ИИН личности (4 цифры); из места — только город; опыт словами", () => {
     const rows = summaryRows({ ...initialAnswers(), legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан", yearsExperience: "1" }, "1234");
     expect(rows).toEqual([
       { label: t.check.form, value: t.form.legalForms.SELF_EMPLOYED, step: "form" },
@@ -99,6 +113,16 @@ describe("сводка последнего шага", () => {
       { label: t.check.city, value: t.place.defaultCity, step: "place" },
       { label: t.check.experience, value: "1 год", step: "place" },
     ]);
+  });
+
+  it("ИИН личности ещё нет: строка ИИН — последние 4 цифры введённого в анкете", () => {
+    const a: Answers = { ...initialAnswers(), legalForm: "IP", legalName: "ИП «Дала»", ownerName: "Сапаров Ерлан", ownIin: `${OWN_IIN.slice(0, 6)} ${OWN_IIN.slice(6)}`, yearsExperience: "3" };
+    const rows = summaryRows(a, null);
+    expect(rows).toContainEqual({ label: t.check.ownIin, value: `•••• ${OWN_IIN.slice(-4)}`, step: "name" });
+    expect(JSON.stringify(rows)).not.toContain(OWN_IIN.slice(0, 8));
+    // Записанный ИИН личности главнее введённого (поля в анкете тогда нет).
+    expect(summaryRows(a, "1234")).toContainEqual({ label: t.check.ownIin, value: "•••• 1234", step: "name" });
+    expect(summaryRows({ ...a, ownIin: "" }, null).some((r) => r.label === t.check.ownIin)).toBe(false);
   });
 });
 
@@ -120,10 +144,25 @@ describe("отказы регистрации → тексты и поля v2", 
     expect(mapped(new AppError("CONFLICT", reg.binIinTaken))).toEqual({ code: "CONFLICT", message: t.errors.binIinTaken, fields: { binIin: [t.errors.binIinTaken] } });
   });
 
-  it("неверный номер: у ТОО — БИН, у ИП и самозанятого — ИИН из знакомства", () => {
+  it("неверный номер или нет личности: у ТОО — БИН, у ИП и самозанятого — свой ИИН (поле ownIin, а не скрытый БИН)", () => {
     const e = new AppError("VALIDATION", reg.binIinInvalid, { fieldErrors: { binIin: [reg.binIinInvalid] } });
     expect(mapped(e).fields).toEqual({ binIin: [t.errors.bin] });
-    expect(mapped(e, "IP").fields).toEqual({ binIin: [t.errors.ownIinInvalid] });
+    expect(mapped(e, "IP").fields).toEqual({ ownIin: [t.errors.ownIinInvalid] });
+    const missing = new AppError("VALIDATION", reg.personMissing, { fieldErrors: { binIin: [reg.personMissing] } });
+    expect(mapped(missing, "SELF_EMPLOYED").fields).toEqual({ ownIin: [t.errors.ownIinInvalid] });
+    expect(mapped(missing, "IP").fields).toEqual({ ownIin: [t.errors.ownIinInvalid] });
+  });
+
+  it("ошибки личности (запись своего ИИН) проходят как есть — уже с ключами анкеты", () => {
+    const taken = new AppError("CONFLICT", person.iinTaken, { fieldErrors: { ownIin: [person.iinTaken] }, source: "person" });
+    expect(v2Failure(taken, "IP")).toBe(taken);
+    const name = new AppError("VALIDATION", person.fullNameInvalid, { fieldErrors: { legalName: [person.fullNameInvalid] }, source: "person" });
+    expect(v2Failure(name, "SELF_EMPLOYED")).toBe(name);
+  });
+
+  it("нет подтверждённой почты — общей ошибкой формы, текстом v2", () => {
+    const e = new AppError("VALIDATION", reg.emailRequired, { reason: "EMAIL_REQUIRED" });
+    expect(mapped(e, "IP")).toEqual({ code: "VALIDATION", message: t.errors.emailRequired, fields: null });
   });
 
   it("ФИО подписанта — у поля подписанта своей формы; ИИН подписанта — у ИИН директора", () => {

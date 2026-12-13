@@ -73,14 +73,17 @@ export function signerOf(v: SignerSource): ExecutorSigner {
 }
 
 /**
- * Анкета регистрации исполнителя. Номер вводит только ТОО — свой БИН. ИП и самозанятый работают по ИИН владельца
- * аккаунта, указанному при знакомстве (№26, Ruling U): второй раз его не вводят, identity берёт ИИН личности сам —
- * присланный формой номер не читается, binIin у них пуст.
+ * Анкета регистрации исполнителя. Номер стороны вводит только ТОО — свой БИН. ИП и самозанятый работают по ИИН владельца
+ * аккаунта (№26, Ruling U): номер стороны identity берёт из личности сам — присланный формой не читается, binIin у них
+ * пуст. Если ИИН личности ещё нет, анкета присылает его полем `ownIin` (12 цифр, пробелы убираются; необязателен здесь —
+ * нужен ли он, решает registerExecutor по пользователю): модуль записывает его в личность до реквизитов. У ТОО `ownIin`
+ * отбрасывается.
  */
 export const executorRegistrationSchema = z
   .object({
     legalForm: z.enum(["SELF_EMPLOYED", "IP", "TOO"]),
     legalName: z.string().trim().min(2, t.legalName).max(200, t.legalName),
+    ownIin: digits.optional(),
     binIin: digits.optional(),
     ...addressFields,
     yearsExperience: z.coerce.number({ error: t.experience }).int(t.experience).min(0, t.experience).max(60, t.experience),
@@ -88,11 +91,13 @@ export const executorRegistrationSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.legalForm === "TOO" && !isValidBin(v.binIin ?? "")) ctx.addIssue({ code: "custom", path: ["binIin"], message: v.binIin ? t.bin : t.binRequired });
+    if (v.legalForm !== "TOO" && v.ownIin && !isValidIin(v.ownIin)) ctx.addIssue({ code: "custom", path: ["ownIin"], message: ru.identity.clientIdentity.iinInvalid });
     refineSigner(v, ctx);
   })
-  .transform(({ ownerName, directorName, directorIin, binIin, ...rest }) => ({
+  .transform(({ ownerName, directorName, directorIin, binIin, ownIin, ...rest }) => ({
     ...rest,
     binIin: rest.legalForm === "TOO" ? (binIin ?? "") : "",
+    ...(rest.legalForm !== "TOO" && ownIin ? { ownIin } : {}),
     signer: signerOf({ ...rest, ownerName, directorName, directorIin }),
   }));
 
