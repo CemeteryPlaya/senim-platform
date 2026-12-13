@@ -60,6 +60,8 @@ type seedRow struct {
 	phone, defaultRole string
 	roles              []string
 	createdAt          pgtype.Timestamptz
+	// Имя для обращения (users.display_name); пусто — не меняется.
+	displayName string
 	// Личность (persons); пустое поле — не задано.
 	fullName, iin, instagram, email string
 	// Сторона (parties); nil — не задана.
@@ -308,6 +310,11 @@ func validateSeed(users []*identityv1.SeedUser) ([]seedRow, error) {
 		if u.GetCreatedAt() != nil {
 			row.createdAt = ts(u.GetCreatedAt().AsTime())
 		}
+		if raw := u.GetDisplayName(); raw != "" {
+			if row.displayName, ok = displayName(raw); !ok {
+				return nil, displayNameInvalid()
+			}
+		}
 		if err := validateSeedPerson(u, &row); err != nil {
 			return nil, err
 		}
@@ -368,8 +375,8 @@ func (s *Service) seedMfaFactor(ctx context.Context, q *store.Queries, userID uu
 }
 
 // SeedUsers — upsert пользователей стенда по телефону в одной транзакции: каждый помечается
-// seeded; существующему обновляются роли, роль по умолчанию, created_at (если задан),
-// блокировка снимается; id остаётся прежним. Личность (full_name, iin, instagram, email)
+// seeded; существующему обновляются роли, роль по умолчанию, created_at и имя для обращения
+// (display_name; если заданы), блокировка снимается; id остаётся прежним. Личность (full_name, iin, instagram, email)
 // пишется, если задано хотя бы одно поле; сторона (party) — целиком, со счётом выплаты и
 // состоянием KYC; согласие на обработку ПДн (consent_version и consent_text_sha256) —
 // действующая запись канала seed, если такой версии ещё нет; секрет TOTP оператора или
@@ -396,7 +403,7 @@ func (s *Service) SeedUsers(ctx context.Context, req *identityv1.SeedUsersReques
 		for _, r := range rows {
 			u, err := q.UpsertSeedUser(ctx, store.UpsertSeedUserParams{
 				Phone: r.phone, Roles: r.roles, DefaultRole: r.defaultRole,
-				CreatedAt: r.createdAt, Now: now,
+				DisplayName: text(r.displayName), CreatedAt: r.createdAt, Now: now,
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				// Телефон настоящего пользователя (seeded = false): засеянным он не становится —

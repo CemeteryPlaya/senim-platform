@@ -149,4 +149,5 @@ type User struct {
 	BlockedAt   pgtype.Timestamptz
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	DisplayName pgtype.Text
 }

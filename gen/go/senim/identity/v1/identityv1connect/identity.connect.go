@@ -65,6 +65,9 @@ const (
 	// IdentityServiceUpdateContactsProcedure is the procedure name of the IdentityService's
 	// UpdateContacts RPC.
 	IdentityServiceUpdateContactsProcedure = "/senim.identity.v1.IdentityService/UpdateContacts"
+	// IdentityServiceSetDisplayNameProcedure is the procedure name of the IdentityService's
+	// SetDisplayName RPC.
+	IdentityServiceSetDisplayNameProcedure = "/senim.identity.v1.IdentityService/SetDisplayName"
 	// IdentityServiceRequestEmailCodeProcedure is the procedure name of the IdentityService's
 	// RequestEmailCode RPC.
 	IdentityServiceRequestEmailCodeProcedure = "/senim.identity.v1.IdentityService/RequestEmailCode"
@@ -228,6 +231,13 @@ var (
 			Procedure:  IdentityServiceUpdateContactsProcedure,
 		}
 	})
+	identityServiceSetDisplayNameSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_senim_identity_v1_identity_proto.Services().ByName("IdentityService").Methods().ByName("SetDisplayName"),
+			Procedure:  IdentityServiceSetDisplayNameProcedure,
+		}
+	})
 	identityServiceRequestEmailCodeSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -372,6 +382,7 @@ type IdentityServiceClient interface {
 	// Персональные данные и стороны.
 	RecordPerson(context.Context, *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error)
 	UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error)
+	SetDisplayName(context.Context, *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error)
 	// Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.
 	RequestEmailCode(context.Context, *v1.RequestEmailCodeRequest) (*v1.RequestEmailCodeResponse, error)
 	VerifyEmailCode(context.Context, *v1.VerifyEmailCodeRequest) (*v1.VerifyEmailCodeResponse, error)
@@ -430,6 +441,7 @@ type IdentityServiceHandler interface {
 	// Персональные данные и стороны.
 	RecordPerson(context.Context, *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error)
 	UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error)
+	SetDisplayName(context.Context, *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error)
 	// Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.
 	RequestEmailCode(context.Context, *v1.RequestEmailCodeRequest) (*v1.RequestEmailCodeResponse, error)
 	VerifyEmailCode(context.Context, *v1.VerifyEmailCodeRequest) (*v1.VerifyEmailCodeResponse, error)
@@ -480,6 +492,7 @@ func RegisterIdentityServiceHandler(server *connect.Server, svc IdentityServiceH
 		connect.Method{Spec: identityServiceVerifySecondFactorSpec(), Handler: adapter.verifySecondFactor},
 		connect.Method{Spec: identityServiceRecordPersonSpec(), Handler: adapter.recordPerson},
 		connect.Method{Spec: identityServiceUpdateContactsSpec(), Handler: adapter.updateContacts},
+		connect.Method{Spec: identityServiceSetDisplayNameSpec(), Handler: adapter.setDisplayName},
 		connect.Method{Spec: identityServiceRequestEmailCodeSpec(), Handler: adapter.requestEmailCode},
 		connect.Method{Spec: identityServiceVerifyEmailCodeSpec(), Handler: adapter.verifyEmailCode},
 		connect.Method{Spec: identityServiceGetProfileSpec(), Handler: adapter.getProfile},
@@ -565,6 +578,10 @@ func (UnimplementedIdentityServiceHandler) RecordPerson(context.Context, *v1.Rec
 
 func (UnimplementedIdentityServiceHandler) UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "senim.identity.v1.IdentityService.UpdateContacts is not implemented")
+}
+
+func (UnimplementedIdentityServiceHandler) SetDisplayName(context.Context, *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "senim.identity.v1.IdentityService.SetDisplayName is not implemented")
 }
 
 func (UnimplementedIdentityServiceHandler) RequestEmailCode(context.Context, *v1.RequestEmailCodeRequest) (*v1.RequestEmailCodeResponse, error) {
@@ -762,6 +779,14 @@ func (c *identityServiceClient) RecordPerson(ctx context.Context, req *v1.Record
 func (c *identityServiceClient) UpdateContacts(ctx context.Context, req *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error) {
 	var res v1.UpdateContactsResponse
 	if err := c.client.CallUnary(ctx, identityServiceUpdateContactsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *identityServiceClient) SetDisplayName(ctx context.Context, req *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error) {
+	var res v1.SetDisplayNameResponse
+	if err := c.client.CallUnary(ctx, identityServiceSetDisplayNameSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1091,6 +1116,18 @@ func (h identityServiceHandler) updateContacts(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.UpdateContacts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h identityServiceHandler) setDisplayName(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetDisplayNameRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetDisplayName(ctx, &req)
 	if err != nil {
 		return err
 	}

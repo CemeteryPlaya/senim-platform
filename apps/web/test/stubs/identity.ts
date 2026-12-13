@@ -1504,6 +1504,8 @@ export class FakeIdentity {
         },
       ),
       getSigningKeys: unimplemented,
+      // Имя для обращения — Task 2 плана входа «телефон + имя».
+      setDisplayName: unimplemented,
       startTotpEnrollment: async (req: MessageInitShape<typeof StartTotpEnrollmentRequestSchema>) => {
         let userId = "";
         const res = await this.once(

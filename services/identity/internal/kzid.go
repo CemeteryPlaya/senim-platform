@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -121,6 +122,25 @@ func normalizeFullName(v string) string {
 func validFullName(name string) bool {
 	n := jsLen(name)
 	return n >= 5 && n <= 120 && strings.Contains(name, " ")
+}
+
+// displayNameMax — предел длины имени для обращения в кодовых единицах UTF-16 (как в zod).
+const displayNameMax = 60
+
+// displayName — имя для обращения (SetDisplayName, сид): пробелы по краям убраны, внутри
+// схлопнуты в один (как normalizeFullName; пробельные управляющие — табуляция, перевод строки —
+// становятся пробелом); затем 1–60 кодовых единиц UTF-16 (jsLen), хотя бы одна буква любого
+// алфавита и ни одного управляющего символа (Cc). Не юридическое ФИО: цифры и знаки рядом с
+// буквами допустимы. ok=false — имя неверно.
+func displayName(raw string) (string, bool) {
+	name := normalizeFullName(raw)
+	if n := jsLen(name); n == 0 || n > displayNameMax {
+		return "", false
+	}
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 || strings.IndexFunc(name, unicode.IsLetter) < 0 {
+		return "", false
+	}
+	return name, true
 }
 
 // instagramMax — ограничение Instagram на длину имени пользователя (INSTAGRAM_MAX).

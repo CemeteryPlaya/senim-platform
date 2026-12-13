@@ -207,7 +207,7 @@ func newEmailSender(provider string, log *slog.Logger) (EmailSender, error) {
 //	RequestOtp, VerifyOtp, Authenticate, SignOut, SignOutEverywhere,
 //	SwitchRole, GrantRole, SeedUsers, SeedConsents, ResetStand,
 //	StartTotpEnrollment, ConfirmTotpEnrollment, VerifySecondFactor,
-//	RecordPerson, UpdateContacts, RequestEmailCode, VerifyEmailCode,
+//	RecordPerson, UpdateContacts, SetDisplayName, RequestEmailCode, VerifyEmailCode,
 //	GetProfile, RegisterParty,
 //	ProvisionExecutor, SetPayoutIban, VerifySignerIin,
 //	SubmitKyc, ListKycQueue, ReviewKyc,
