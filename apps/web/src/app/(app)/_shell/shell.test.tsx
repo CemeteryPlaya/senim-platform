@@ -19,13 +19,14 @@ const { DesktopShell } = await import("./DesktopShell");
 const { MobileShell } = await import("./MobileShell");
 const { ThemeSwitch } = await import("./ThemeSwitch");
 const { navFor } = await import("./nav");
+const { initialsOf } = await import("./AvatarMenu");
 
 const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
 const clientNav = navFor({ role: "CLIENT", executor: null }, OFF);
 const guestNav = navFor(null, OFF);
 const focusNav = navFor({ role: "CLIENT", executor: null }, OFF, { focus: true });
 const operatorNav = navFor({ role: "OPERATOR", executor: null }, OFF);
-const client = { fullName: "Айгерим Сапарова" };
+const client = { fullName: "Айгерим Сапарова", displayName: null };
 
 /** Открывающий тег первого элемента, у которого есть атрибут `attr`. */
 const tagWith = (out: string, attr: string): string => {
@@ -316,7 +317,7 @@ describe("DesktopShell", () => {
 
   it("оператор: шапка с названием и меню профиля без разделов; разделы — меню слева по группам", () => {
     const d = html(
-      <DesktopShell nav={operatorNav} user={{ fullName: null }}>
+      <DesktopShell nav={operatorNav} user={{ fullName: null, displayName: null }}>
         x
       </DesktopShell>,
     );
@@ -600,5 +601,29 @@ describe("подвал сайта (SiteFooter): только у гостя, на
 
   it.each(["mobile", "desktop"] as const)("%s: у вошедшего, на первых шагах и у оператора подвала нет", (device) => {
     for (const n of [clientNav, focusNav, operatorNav]) expect(shells[device](n)).not.toContain("data-site-footer");
+  });
+});
+
+describe("initialsOf: монограмма в шапке", () => {
+  it("по ФИО, если оно есть: две буквы", () => {
+    expect(initialsOf({ fullName: "Айгерим Сапарова", displayName: "Айка" })).toBe("АС");
+  });
+
+  it("ФИО нет — по имени для обращения", () => {
+    expect(initialsOf({ fullName: null, displayName: "Ерлан" })).toBe("Е");
+    expect(initialsOf({ fullName: null, displayName: "Анна Мария" })).toBe("АМ");
+  });
+
+  it("ни ФИО, ни имени — null", () => {
+    expect(initialsOf({ fullName: null, displayName: null })).toBeNull();
+  });
+
+  it("в шапке компьютера человек без ФИО — монограмма по имени", () => {
+    const out = html(
+      <DesktopShell nav={clientNav} user={{ fullName: null, displayName: "Ерлан" }}>
+        x
+      </DesktopShell>,
+    );
+    expect(out).toMatch(/<span[^>]*data-monogram[^>]*>Е<\/span>/);
   });
 });

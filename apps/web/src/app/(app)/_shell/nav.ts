@@ -209,7 +209,7 @@ export function moreFor(role: Role, f: NavFeatures): NavItem[] {
  * `options.focus` — у вошедшего есть непройденные первые шаги: сосредоточенная оболочка (см. AppNav.focus).
  */
 export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: boolean } = {}): AppNav {
-  // Первые шаги после входа (согласие, знакомство, почта): человеку нужно пройти их, а не переходить по разделам.
+  // Первые шаги после входа (согласие, имя): человеку нужно пройти их, а не переходить по разделам.
   if (user && options.focus) return { tabs: [], sections: [], guest: false, focus: true };
   if (!user) {
     return {

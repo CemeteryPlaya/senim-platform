@@ -150,7 +150,8 @@ describe("страницы профиля", () => {
     const contacts = await render(ContactsPage);
     expect(contacts.html).toContain(EMAIL);
     expect(contacts.html).toContain(ru.app.profile.contacts.email.confirmed);
-    expect(contacts.html).toContain('href="/email?change=1"');
+    // «Изменить» — экран почты без признаков: возврат по умолчанию — в «Контакты».
+    expect(contacts.html).toContain('href="/email"');
     expect(contacts.html!.split("<h1").length - 1).toBe(1);
     expect(contacts.html!.split("data-primary-action").length - 1).toBe(1);
   });

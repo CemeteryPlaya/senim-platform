@@ -11,6 +11,7 @@ export const ADMIN_MODELS: readonly AdminModel[] = [
       {"name":"role","kind":"enum","type":"Role","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"roles","kind":"enum","type":"Role","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"fullName","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+      {"name":"displayName","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"iinEnc","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"iinHash","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"iinLast4","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},

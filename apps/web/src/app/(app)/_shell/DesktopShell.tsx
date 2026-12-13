@@ -16,7 +16,7 @@ import { SiteFooter } from "./SiteFooter";
 import { TopNav } from "./TopNav";
 
 /** Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. */
-export type DesktopUser = { fullName: string | null };
+export type DesktopUser = { fullName: string | null; displayName: string | null };
 
 export type DesktopShellProps = {
   nav: AppNav;
@@ -79,7 +79,7 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
             <ShellAction action={nav.action} />
             {nav.focus && <LogoutButton variant="secondary" />}
             {user && !nav.focus && <NotificationsLink unread={unread} />}
-            {user && !nav.focus && <AvatarMenu fullName={user.fullName} theme={theme} />}
+            {user && !nav.focus && <AvatarMenu user={user} theme={theme} />}
           </div>
         </div>
       </header>

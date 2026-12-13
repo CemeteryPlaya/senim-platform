@@ -26,6 +26,7 @@ function person(over: Record<string, unknown> = {}): CurrentUser {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -82,14 +83,18 @@ describe("requireV2User: гость и обычная страница", () => {
 
   it.each([
     ["согласия нет", { consents: [] }, "/consent"],
-    ["нет ФИО", { fullName: null }, "/welcome"],
-    ["почта не подтверждена", { emailVerified: false }, "/email"],
+    ["нет ни имени, ни ФИО", { fullName: null }, "/welcome"],
   ])("не пройден шаг (%s) — на него, с возвратом на страницу", async (_name, over, step) => {
     h.user = person(over);
     expect(await target(requireV2User(NEXT))).toBe(`${step}${Q}`);
   });
 
-  it("первым ведёт согласие, даже если не хватает и ФИО, и почты", async () => {
+  it("почта не подтверждена — страница открывается: почта не шаг входа", async () => {
+    h.user = person({ fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false });
+    expect((await requireV2User(NEXT)).id).toBe("u1");
+  });
+
+  it("первым ведёт согласие, даже если не хватает и имени, и почты", async () => {
     h.user = person({ consents: [], fullName: null, iinLast4: null, emailVerified: false });
     expect(await target(requireV2User(NEXT))).toBe(`/consent${Q}`);
   });
@@ -102,22 +107,23 @@ describe("requireV2User: страница шага не уводит сама н
     expect((await requireV2User("/consent")).id).toBe("u1");
   });
 
-  it("знакомство не пройдено, страница знакомства открывается", async () => {
+  it("имени нет, страница имени открывается", async () => {
     h.user = person({ fullName: null, iinLast4: null, emailVerified: false });
     expect((await requireV2User(`/welcome${Q}`)).id).toBe("u1");
   });
 
-  it("почта не подтверждена, страница почты открывается", async () => {
-    h.user = person({ emailVerified: false });
-    expect((await requireV2User(`/email${Q}`)).id).toBe("u1");
+  it("страница почты без имени ведёт на шаг имени с возвратом на саму почту (она не шаг входа)", async () => {
+    h.user = person({ fullName: null, iinLast4: null, emailVerified: false });
+    const email = `/email${Q}`;
+    expect(await target(requireV2User(email))).toBe(`/welcome?next=${encodeURIComponent(email)}`);
   });
 
-  it("страница знакомства без согласия ведёт на согласие, и возврат — не на неё, а туда, куда шли", async () => {
+  it("страница имени без согласия ведёт на согласие, и возврат — не на неё, а туда, куда шли", async () => {
     h.user = person({ consents: [], fullName: null });
     expect(await target(requireV2User(`/welcome${Q}`))).toBe(`/consent${Q}`);
   });
 
-  it("страница согласия у человека с пройденным согласием, но без ФИО, ведёт на знакомство", async () => {
+  it("страница согласия у человека с пройденным согласием, но без имени и ФИО, ведёт на шаг имени", async () => {
     h.user = person({ fullName: null });
     expect(await target(requireV2User(`/consent${Q}`))).toBe(`/welcome${Q}`);
   });

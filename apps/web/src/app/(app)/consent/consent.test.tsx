@@ -37,6 +37,7 @@ function person(over: Record<string, unknown> = {}) {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },

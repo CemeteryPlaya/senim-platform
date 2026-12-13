@@ -12,6 +12,7 @@ function client(over: Partial<StepUser> = {}): StepUser {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -21,7 +22,7 @@ function client(over: Partial<StepUser> = {}): StepUser {
   };
 }
 
-/** Оператор: согласия, ФИО и почты нет — его эти шаги не касаются; второй фактор пройден. */
+/** Оператор: согласия, имени, ФИО и почты нет — его эти шаги не касаются; второй фактор пройден. */
 function operator(over: Partial<StepUser> = {}): StepUser {
   return client({
     role: "OPERATOR",
@@ -75,10 +76,21 @@ describe("nextStepFor", () => {
     ["без согласия — согласие с возвратом", client({ consents: [] }), NEXT, null, `/consent${Q}`],
     ["без согласия и без next — согласие без параметра", client({ consents: [] }), null, null, "/consent"],
     ["согласие прежней редакции — снова согласие", client({ consents: [{ ...CURRENT, version: "2020-01-01" }] }), NEXT, null, `/consent${Q}`],
-    ["без согласия и без ФИО — сначала согласие", client({ consents: [], fullName: null }), NEXT, null, `/consent${Q}`],
-    ["без ФИО — знакомство", client({ fullName: null }), NEXT, null, `/welcome${Q}`],
-    ["без ИИН — знакомство", client({ iinLast4: null }), null, null, "/welcome"],
-    ["почта не подтверждена — почта", client({ emailVerified: false }), NEXT, null, `/email${Q}`],
+    ["без согласия и без имени — сначала согласие", client({ consents: [], fullName: null }), NEXT, null, `/consent${Q}`],
+    ["без имени и ФИО — шаг имени с возвратом", client({ fullName: null, iinLast4: null }), NEXT, null, `/welcome${Q}`],
+    ["без имени и ФИО, без next — шаг имени без параметра", client({ fullName: null, iinLast4: null }), null, null, "/welcome"],
+    ["имя указано, ФИО и ИИН нет — дальше (ФИО и ИИН — при оферте)", client({ fullName: null, iinLast4: null, displayName: "Ерлан" }), NEXT, null, NEXT],
+    ["ФИО есть, имени нет — шаг имени не нужен", client({ displayName: null }), NEXT, null, NEXT],
+    ["почта не подтверждена — не шаг входа", client({ emailVerified: false }), NEXT, null, NEXT],
+    ["новичок без почты после имени — главная", client({ fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false }), null, null, "/"],
+    ["выбрал «Я мастер», имени ещё нет — шаг имени", client({ fullName: null, iinLast4: null }), null, "EXECUTOR", "/welcome"],
+    [
+      "выбрал «Я мастер» — после имени анкета мастера (почта не нужна)",
+      client({ fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false }),
+      null,
+      "EXECUTOR",
+      "/register/executor",
+    ],
     ["всё пройдено и next — next", client(), NEXT, null, NEXT],
     ["всё пройдено, без next — главная заказчика", client(), null, null, "/"],
     ["выбрал «Заказать мебель» — главная", client(), null, "CLIENT", "/"],
@@ -99,7 +111,7 @@ describe("nextStepFor", () => {
       "EXECUTOR",
       "/register/executor",
     ],
-    ["оператор — его раздел; согласие, ФИО и почта его не касаются", operator(), null, null, "/operator"],
+    ["оператор — его раздел; согласие, имя, ФИО и почта его не касаются", operator(), null, null, "/operator"],
     ["оператор с next — next", operator(), NEXT, null, NEXT],
     [
       "оператор без второго фактора — экран кода из приложения v2 с возвратом домой",
@@ -115,7 +127,7 @@ describe("nextStepFor", () => {
       null,
       `/operator/mfa?next=${encodeURIComponent("/operator/money")}`,
     ],
-    ["администратор — его раздел; согласие, ФИО и почта его не касаются", admin(), null, null, "/admin"],
+    ["администратор — его раздел; согласие, имя, ФИО и почта его не касаются", admin(), null, null, "/admin"],
     ["администратор с next — next", admin(), "/admin/data", null, "/admin/data"],
     [
       "администратор без второго фактора — тот же экран кода из приложения v2 с возвратом в админку",

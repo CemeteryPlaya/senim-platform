@@ -29,7 +29,9 @@ model User {
   /// Выданные роли (ADR-004). OPERATOR и MEASURER не совмещаются с другими (CHECK в миграции).
   roles     Role[]
   fullName  String?
-  iinEnc    String? // ИИН, AES-256-GCM (platform/crypto); не пишется с плана 2б (значение — в identity), удаление — план 7
+  /// Имя для обращения («Как к вам обращаться?») — проекция identity (User.display_name); не юридическое ФИО, его можно менять.
+  displayName String?
+  iinEnc   String? // ИИН, AES-256-GCM (platform/crypto); не пишется с плана 2б (значение — в identity), удаление — план 7
   iinHash   String? @unique // HMAC для поиска без расшифровки; не пишется с плана 2б (значение — в identity), удаление — план 7
   iinLast4  String?
   /// Instagram без «@»: виден другой стороне сделки только после заключения оферты (ТЗ п. 3).

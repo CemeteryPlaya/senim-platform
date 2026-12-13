@@ -20,9 +20,18 @@ const THEMES: readonly { value: Theme; label: string }[] = [
   { value: "dark", label: t.theme.dark },
 ];
 
-/** Инициалы для аватара: первые буквы двух первых слов имени («Айгерим Сапарова» → «АС»); без имени — null. */
-export function initialsOf(fullName: string | null): string | null {
-  return monogramOf(fullName);
+/** Кто в шапке: ФИО (если указано) и имя для обращения. */
+export type AvatarUser = { fullName: string | null; displayName: string | null };
+
+/** Имя, из которого строится монограмма и подпись меню: ФИО, если оно есть, иначе имя для обращения. */
+const shownName = (user: AvatarUser): string | null => user.fullName || user.displayName;
+
+/**
+ * Инициалы для аватара: по ФИО, если оно есть (две буквы, «Айгерим Сапарова» → «АС»), иначе по имени для обращения
+ * («Ерлан» → «Е»); ни того, ни другого — null.
+ */
+export function initialsOf(user: AvatarUser): string | null {
+  return monogramOf(shownName(user));
 }
 
 /** Зазор между нижним краем шапки и меню. */
@@ -55,7 +64,8 @@ const itemClass =
  * аватара (transform-origin — точка триггера) масштабом 0,96 → 1 и проявлением, пружина без отскока; закрывается тем
  * же путём; при `prefers-reduced-motion` — только проявление.
  */
-export function AvatarMenu({ fullName, theme = "system" }: { fullName: string | null; theme?: Theme }) {
+export function AvatarMenu({ user, theme = "system" }: { user: AvatarUser; theme?: Theme }) {
+  const name = shownName(user);
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(GAP);
@@ -84,7 +94,7 @@ export function AvatarMenu({ fullName, theme = "system" }: { fullName: string | 
         aria-label={t.profileMenu}
         className="inline-flex size-control shrink-0 cursor-pointer items-center justify-center rounded-full pressable"
       >
-        <Monogram name={fullName} />
+        <Monogram name={name} />
       </DropdownMenu.Trigger>
       <AnimatePresence>
         {open && (
@@ -94,7 +104,7 @@ export function AvatarMenu({ fullName, theme = "system" }: { fullName: string | 
                 className="glass-thick z-50 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-card p-2 text-body text-ink outline-none"
                 {...presence(reduced, { scale: 0.96 })}
               >
-                {fullName && <DropdownMenu.Label className="px-3 py-2 text-sub text-glass-secondary">{fullName}</DropdownMenu.Label>}
+                {name && <DropdownMenu.Label className="px-3 py-2 text-sub text-glass-secondary">{name}</DropdownMenu.Label>}
                 <DropdownMenu.Item asChild className={itemClass}>
                   <Link href={to("/profile")}>
                     <UserRound aria-hidden className="size-5 shrink-0" />

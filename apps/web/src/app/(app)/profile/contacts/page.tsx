@@ -52,7 +52,7 @@ export default async function ContactsPage({ searchParams }: Props) {
             ) : (
               <p className="text-body text-ink">{t.email.notSet}</p>
             )}
-            <TextLink href={emailStepHref("address", null, true)}>{contacts.email ? t.email.change : t.email.add}</TextLink>
+            <TextLink href={emailStepHref("address", null)}>{contacts.email ? t.email.change : t.email.add}</TextLink>
           </Card>
           <ContactsForm initial={contacts.instagram ?? ""} />
         </Stack>

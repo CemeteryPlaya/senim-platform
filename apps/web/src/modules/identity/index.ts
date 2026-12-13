@@ -13,8 +13,6 @@ export {
   needsSecondFactor,
   requireUser,
   requireConsentSubject,
-  requireIntroduced,
-  requireUserPage,
   signOutEverywhere,
   switchRole,
   type CurrentUser,
@@ -33,7 +31,7 @@ export { newSessionToken, sessionCookieName, sessionCookieOptions } from "./sess
 export { STAFF_ROLES, SWITCHABLE_ROLES, SWITCH_ROLE_PATH, canGrant, isStaffRole, parseSwitchableRole, roleToSwitch, switchRoleHref, switchTargets } from "./roles";
 export { requestOtp, verifyOtp, type OtpRequested, type OtpVerified } from "./otp";
 export { needsEmail, requestEmailCode, verifyEmailCode, type EmailCodeRequested } from "./email";
-export { isCodeTooOften, isEmailCodeAlreadySent } from "./remote-errors";
+export { isCodeTooOften, isEmailCodeAlreadySent, isEmailCodeExpired } from "./remote-errors";
 export {
   projectSeedPerson,
   resetStand,
@@ -71,9 +69,10 @@ export {
 } from "./consent";
 export { formatPhone, parsePhone, type Phone } from "./phone";
 export { binIinKindFor, isValidBin, isValidIin, type BinIinKind } from "./kz-id";
-export { givenNameOf, isValidFullName, normalizeFullName, publicSignatureOf } from "./full-name";
+export { firstName, givenNameOf, isValidFullName, normalizeFullName, publicSignatureOf } from "./full-name";
 export { hasClientIdentity, recordOwnIdentity, recordPersonIdentity, requirePersonIdentity, type PersonIdentity } from "./person-identity";
-export { INTRODUCTION_PATH, introductionHref, needsIntroduction } from "./introduction";
+export { needsName } from "./introduction";
+export { DISPLAY_NAME_MAX, displayNameField, nameOf, setOwnDisplayName } from "./display-name";
 export { INSTAGRAM_MAX, contactsInputSchema, emailField, instagramField, type ContactsInput } from "./instagram";
 export { getOwnContacts, updateContacts, type OwnContacts } from "./contacts-profile";
 export { ibanField, normalizeIban, parseKzIban, type IbanCheck } from "./iban";

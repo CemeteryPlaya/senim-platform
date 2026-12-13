@@ -18,8 +18,8 @@ describe("to: путь экрана как есть", () => {
 });
 
 describe("экраны первых шагов — корневые адреса", () => {
-  it("согласие, знакомство, почта, второй шаг входа оператора", () => {
-    expect(ONBOARDING_SCREENS).toEqual(["/consent", "/welcome", "/email", "/operator/mfa"]);
+  it("согласие, имя, второй шаг входа оператора; почта — не шаг входа", () => {
+    expect(ONBOARDING_SCREENS).toEqual(["/consent", "/welcome", "/operator/mfa"]);
   });
 });
 

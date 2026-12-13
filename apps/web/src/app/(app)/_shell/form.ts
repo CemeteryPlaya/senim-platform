@@ -20,7 +20,7 @@ export type Outcome<T> =
 function withNext(screen: string, here: Here): string {
   // Уже на этом экране (вход, согласие): возврат на самого себя дал бы петлю — next опускается.
   if (here.pathname === to(screen)) return to(screen);
-  // На экране первого шага (согласие, знакомство, почта) возврат — его собственный `next`: адрес самого шага вложил бы
+  // На экране первого шага (согласие, имя) возврат — его собственный `next`: адрес самого шага вложил бы
   // `next` в `next`, и после шагов человек вернулся бы на пройденный шаг.
   const next = ONBOARDING_SCREENS.includes(here.pathname)
     ? safeLocalPath(new URLSearchParams(here.search).get("next") ?? "/")

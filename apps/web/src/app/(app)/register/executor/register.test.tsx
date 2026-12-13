@@ -59,6 +59,7 @@ function person(over: Record<string, unknown> = {}) {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -131,7 +132,7 @@ describe("регистрация мастера: кто что видит", () =
     expect(count(out, "data-primary-action")).toBe(1);
   });
 
-  it("не пройдено знакомство — сначала оно с возвратом сюда", async () => {
+  it("нет ни имени, ни ФИО — сначала шаг имени с возвратом сюда", async () => {
     h.user = person({ fullName: null, iinLast4: null });
     expect(await open()).toEqual({ redirect: "/welcome?next=%2Fregister%2Fexecutor" });
   });

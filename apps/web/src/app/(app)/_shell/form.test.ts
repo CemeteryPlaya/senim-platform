@@ -40,19 +40,21 @@ describe("outcomeOf: ответ действия → состояние форм
     });
   });
 
-  it("CONSENT_REQUIRED со знакомства: возврат — next знакомства, а не он сам (next в next не вкладывается)", () => {
+  it("CONSENT_REQUIRED с шага имени: возврат — next шага, а не он сам (next в next не вкладывается)", () => {
     const result: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "x" };
     const next = "/deals/1";
     expect(outcomeOf(result, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
       href: `/consent?next=${encodeURIComponent(next)}`,
     });
-    // Без next — без параметра; чужой next отбрасывается; то же с экрана почты.
+    // Без next — без параметра; чужой next отбрасывается.
     expect(outcomeOf(result, { pathname: "/welcome", search: "" })).toEqual({ kind: "leave", href: "/consent" });
-    expect(outcomeOf(result, { pathname: "/email", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/consent" });
+    expect(outcomeOf(result, { pathname: "/welcome", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/consent" });
+    // Экран почты — не шаг входа: возврат — на него самого (с его next), как с любой страницы.
+    const email = `/email?next=${encodeURIComponent(next)}`;
     expect(outcomeOf(result, { pathname: "/email", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
-      href: `/consent?next=${encodeURIComponent(next)}`,
+      href: `/consent?next=${encodeURIComponent(email)}`,
     });
     const unauth: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
     expect(outcomeOf(unauth, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({

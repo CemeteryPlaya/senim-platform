@@ -59,6 +59,8 @@ export type SeedPerson = {
   roles: Role[];
   createdAt: Date;
   fullName?: string;
+  /** Имя для обращения (User.display_name) — только у покупателя и мастера; сотруднику identity его не примет. */
+  displayName?: string;
   iin?: string;
   email?: string;
   party?: SeedPartyInput;
@@ -112,6 +114,7 @@ export async function seedIdentityUsers(people: SeedPerson[]): Promise<User[]> {
         roles: p.roles.map(roleToProto),
         createdAt: timestampFromDate(p.createdAt),
         fullName: p.fullName ?? "",
+        displayName: p.displayName ?? "",
         iin: p.iin ?? "",
         email: p.email ?? "",
         party: p.party ? seedParty(p.party) : undefined,

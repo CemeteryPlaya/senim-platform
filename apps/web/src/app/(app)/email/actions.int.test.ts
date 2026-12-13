@@ -1,6 +1,5 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
 import { getCurrentUser } from "@/modules/identity";
@@ -13,10 +12,10 @@ import { FAKE_OTP_CODE, identityFake } from "../../../../test/stubs/identity";
 import { recallRole, roleCookieName } from "../_shell/role-cookie";
 import { grantConsentAction } from "../consent/actions";
 import { chooseRoleAction, requestCodeAction, verifyCodeAction } from "../login/actions";
-import { introduceAction } from "../welcome/actions";
+import { nameAction } from "../welcome/actions";
 import { requestEmailCodeAction, verifyEmailCodeAction } from "./actions";
 
-// Шаг первых шагов меняет оболочку (сосредоточенная → с меню): действие просит перерисовать layout.
+// Шаг имени (подготовка) перерисовывает оболочку; экран почты — нет: он не шаг входа.
 const h = vi.hoisted(() => ({ revalidated: [] as unknown[][] }));
 vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => void h.revalidated.push(args) }));
 vi.mock("next/headers", async () => (await import("../../../../test/factories/identity")).nextHeadersMock);
@@ -46,18 +45,7 @@ const callsOf = (method: string) => identityFake.calls.filter((c) => c.method ==
 
 let serial = 0;
 
-/** Тестовый ИИН для номера по порядку: не у всех основ есть контрольная цифра — берётся следующая годная. */
-function iinFor(n: number): string {
-  for (let i = 100 + n * 7; ; i += 1) {
-    try {
-      return testIin("870304", 3, i);
-    } catch {
-      // Для этой основы нет допустимой контрольной цифры.
-    }
-  }
-}
-
-/** Новый номер, согласие, ФИО и ИИН: человек на шаге почты (по желанию — выбравший «Я мастер» на входе). */
+/** Новый номер, согласие и имя (по желанию — выбравший «Я мастер» на входе): человек без почты открыл экран почты. */
 async function atEmail(role: "client" | "executor" | null = null) {
   serial += 1;
   const phone = `+7700000${String(8000 + serial).padStart(4, "0")}`;
@@ -65,9 +53,10 @@ async function atEmail(role: "client" | "executor" | null = null) {
   await run(requestCodeAction({ phone }));
   await run(verifyCodeAction({ phone, code: FAKE_OTP_CODE, next: "" }));
   await run(grantConsentAction({ agreed: "on", version: CONSENT_DOCUMENTS.PD_PROCESSING.version }));
-  await run(introduceAction({ fullName: "Сапаров Ерлан", iin: iinFor(serial), next: "" }));
+  await run(nameAction({ name: "Ерлан", next: "" }));
   const user = (await getCurrentUser())!;
   expect(user.emailVerified).toBe(false);
+  h.revalidated = [];
   return user;
 }
 
@@ -139,7 +128,7 @@ describe("requestEmailCodeAction", () => {
     expect(await run(requestEmailCodeAction({ email: ADDRESS, next: "" }))).toMatchObject({ ok: false, code: "RATE_LIMITED", error: e.tooMany });
   });
 
-  it("почта уже подтверждена в identity (отставшая проекция, другая вкладка) — не ошибка: дальше по nextStepFor", async () => {
+  it("почта уже подтверждена в identity (отставшая проекция, другая вкладка) — не ошибка: дальше, как после кода", async () => {
     const user = await atEmail();
     const code = await sentCode();
     await run(verifyEmailCodeAction({ code, email: ADDRESS, next: "" }));
@@ -151,50 +140,38 @@ describe("requestEmailCodeAction", () => {
     expect((await getCurrentUser())?.emailVerified).toBe(true);
   });
 
-  it("почта уже подтверждена в web (вторая вкладка) — дальше без обращения к identity", async () => {
-    await atEmail();
+  it("без next — после отставшей проекции «Контакты» с тостом «Почта подтверждена»", async () => {
+    const user = await atEmail();
     await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "" }));
-    const before = callsOf("requestEmailCode").length;
-    expect(await run(requestEmailCodeAction({ email: "other@mail.kz", next: NEXT }))).toEqual({ redirect: NEXT });
-    expect(callsOf("requestEmailCode")).toHaveLength(before);
+    await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    identityFake.now = () => new Date(Date.now() + 61_000);
+    expect(await run(requestEmailCodeAction({ email: ADDRESS, next: "" }))).toEqual({ redirect: "/profile/contacts?email=verified" });
   });
 });
 
 describe("verifyEmailCodeAction", () => {
-  it("верный код: почта подтверждена в проекции, выбор роли забыт, переход на next", async () => {
-    const user = await atEmail();
+  it("верный код: почта подтверждена в проекции, переход на next; выбор роли не трогается (почта не шаг входа)", async () => {
+    const user = await atEmail("executor");
     const code = await sentCode();
     expect(await run(verifyEmailCodeAction({ code: `${code.slice(0, 3)} ${code.slice(3)}`, email: ADDRESS, next: NEXT }))).toEqual({ redirect: NEXT });
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerifiedAt).not.toBeNull();
     expect(identityFake.personOf(user.id)).toMatchObject({ email: ADDRESS, emailVerified: true });
-    expect(deletedCookies.map((c) => c.name)).toContain(roleCookieName());
-  });
-
-  it("почта — последний шаг: оболочка перерисовывается (явно, а не только из-за удаления cookie выбора роли)", async () => {
-    await atEmail();
-    await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "" }));
-    expect(h.revalidated).toContainEqual(["/(app)", "layout"]);
-  });
-
-  it("без next — дом покупателя; чужой next отбрасывается", async () => {
-    await atEmail();
-    expect(await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "https://evil.example/x" }))).toEqual({ redirect: "/" });
-  });
-
-  it("выбравший «Я мастер» на входе — на регистрацию мастера; выбор живёт до отправки анкеты", async () => {
-    await atEmail("executor");
-    expect(await recallRole()).toBe("EXECUTOR");
-    expect(await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "" }))).toEqual({ redirect: "/register/executor" });
     expect(deletedCookies.map((c) => c.name)).not.toContain(roleCookieName());
     expect(await recallRole()).toBe("EXECUTOR");
+    expect(h.revalidated).toEqual([]);
   });
 
-  it("выбравший «Заказать мебель» на входе — дом покупателя; выбор забыт, как раньше", async () => {
-    await atEmail("client");
-    expect(await recallRole()).toBe("CLIENT");
-    expect(await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "" }))).toEqual({ redirect: "/" });
-    expect(deletedCookies.map((c) => c.name)).toContain(roleCookieName());
-    expect(await recallRole()).toBeNull();
+  it("первый ввод без next — «Контакты» с тостом «Почта подтверждена»; чужой next отбрасывается", async () => {
+    await atEmail();
+    expect(await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: "https://evil.example/x" }))).toEqual({
+      redirect: "/profile/contacts?email=verified",
+    });
+  });
+
+  it("возврат в анкету мастера (next с параметрами) — как есть, без тоста", async () => {
+    await atEmail("executor");
+    const back = "/register/executor?step=check";
+    expect(await run(verifyEmailCodeAction({ code: await sentCode(), email: ADDRESS, next: back }))).toEqual({ redirect: back });
   });
 
   it("неверный код — у поля, с числом оставшихся попыток", async () => {
@@ -242,7 +219,7 @@ describe("verifyEmailCodeAction", () => {
     expect(callsOf("verifyEmailCode")).toHaveLength(0);
   });
 
-  it("повтор того же кода из второй вкладки — не ошибка: дальше по nextStepFor", async () => {
+  it("повтор того же кода из второй вкладки — не ошибка: дальше в next", async () => {
     await atEmail();
     const code = await sentCode();
     expect(await run(verifyEmailCodeAction({ code, email: ADDRESS, next: NEXT }))).toEqual({ redirect: NEXT });
@@ -256,7 +233,7 @@ describe("кто может", () => {
     expect(await run(verifyEmailCodeAction({ code: "123456", email: ADDRESS, next: "" }))).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
   });
 
-  it("оператор — FORBIDDEN, identity не вызывается (шага почты у сотрудников нет)", async () => {
+  it("оператор — FORBIDDEN, identity не вызывается (почта — у сторон сделки)", async () => {
     await signInAs(await makeOperator());
     expect(await run(requestEmailCodeAction({ email: ADDRESS, next: "" }))).toMatchObject({ ok: false, code: "FORBIDDEN" });
     expect(callsOf("requestEmailCode")).toHaveLength(0);

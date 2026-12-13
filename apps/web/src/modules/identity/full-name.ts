@@ -36,3 +36,18 @@ export function publicSignatureOf(fullName: string | null | undefined, kind: "NA
   if (!name || kind === "NAME") return name;
   return `${Array.from(name)[0]}.`;
 }
+
+/**
+ * Имя для обращения из ФИО «Фамилия Имя Отчество» (как в удостоверении, так просит анкета): второе слово — только когда
+ * слов ровно три. Другое число слов — имени нет (порядок не угадать: «Имя Фамилия» и «Фамилия Имя» не отличить). Слова
+ * ЗАГЛАВНЫМИ приводятся к «Имя»; дефисные части — каждая отдельно. Основа `nameOf` (display-name.ts).
+ */
+export function firstName(fullName: string | null): string | null {
+  const words = (fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  const name = words.length === 3 ? words[1] : undefined;
+  if (!name) return null;
+  return name
+    .split("-")
+    .map((part) => (part === part.toUpperCase() ? part.charAt(0) + part.slice(1).toLowerCase() : part))
+    .join("-");
+}

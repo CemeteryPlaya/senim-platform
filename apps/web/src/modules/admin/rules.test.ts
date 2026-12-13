@@ -12,7 +12,7 @@ type Groups = { hidden?: readonly string[]; readonly?: readonly string[]; editab
 const ACCESS_MAP: Readonly<Record<string, Groups>> = {
   User: {
     hidden: ["iinEnc", "iinHash", "iinLast4"],
-    readonly: ["id", "phone", "role", "roles", "fullName", "instagram", "email", "emailVerifiedAt", "blockedAt", "createdAt", "updatedAt", "sessions", "executorProfile", "requests", "clientDeals", "signatures", "messages", "notifications", "reviews", "disputesOpened", "disputesResolved", "files", "siteMeasurements", "materialPrices", "priceProposals", "handSignatures", "publicConsents", "pushSubscriptions"],
+    readonly: ["id", "phone", "role", "roles", "fullName", "displayName", "instagram", "email", "emailVerifiedAt", "blockedAt", "createdAt", "updatedAt", "sessions", "executorProfile", "requests", "clientDeals", "signatures", "messages", "notifications", "reviews", "disputesOpened", "disputesResolved", "files", "siteMeasurements", "materialPrices", "priceProposals", "handSignatures", "publicConsents", "pushSubscriptions"],
   },
   Session: {
     hidden: ["tokenHash"],

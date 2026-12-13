@@ -9,6 +9,7 @@ type ShellUser = {
   role: "CLIENT" | "EXECUTOR" | "OPERATOR" | "MEASURER";
   roles: string[];
   fullName: string | null;
+  displayName: string | null;
   iinLast4: string | null;
   emailVerified: boolean;
   executor: null;
@@ -69,11 +70,12 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
-/** Человек, прошедший первые шаги (согласие, ФИО и ИИН, почта); поля переопределяет тест. */
+/** Человек, прошедший первые шаги (согласие, ФИО — прежний человек, имя не нужно); поля переопределяет тест. */
 const done = (role: ShellUser["role"], over: Partial<ShellUser> = {}): ShellUser => ({
   role,
   roles: [role],
   fullName: role === "OPERATOR" ? null : "Айгерим",
+  displayName: null,
   iinLast4: "1234",
   emailVerified: true,
   executor: null,
@@ -132,6 +134,14 @@ describe("корневой layout v2", () => {
     expect(htmlTag(out)).toContain('data-device="desktop"');
     expect(out).toContain("data-top-bar");
     expect(out).not.toContain("data-tab-bar");
+  });
+
+  it.each(["mobile", "desktop"] as const)("%s: новичок с именем, без ФИО и почты — обычная оболочка (почта не шаг входа)", async (device) => {
+    h.device = device;
+    h.shell = { user: done("CLIENT", { fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false }), unavailable: false };
+    const out = await render();
+    expect(out).toMatch(/<nav/);
+    expect(out).not.toContain(ru.app.shell.logout);
   });
 
   it.each(["mobile", "desktop"] as const)("%s: пока не пройдены первые шаги — сосредоточенная оболочка, потом обычная", async (device) => {

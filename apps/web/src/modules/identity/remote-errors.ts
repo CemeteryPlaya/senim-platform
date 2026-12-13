@@ -14,6 +14,7 @@ const payout = ru.identity.payout.errors;
 const kyc = ru.identity.kyc;
 const consent = ru.consent.errors;
 const email = ru.app.login.email.errors;
+const displayName = ru.app.onboarding.welcome;
 
 /** Машинная причина отказа email_already_verified (AppError.details.reason): адрес уже подтверждён, код не выдан. */
 export const EMAIL_ALREADY_VERIFIED = "EMAIL_ALREADY_VERIFIED";
@@ -34,6 +35,11 @@ export const EMAIL_CODE_ALREADY_SENT = "EMAIL_CODE_ALREADY_SENT";
 /** Отказ «на этот адрес уже выдан действующий код» (email_code_already_sent). */
 export function isEmailCodeAlreadySent(e: unknown): boolean {
   return e instanceof AppError && e.details?.["reason"] === EMAIL_CODE_ALREADY_SENT;
+}
+
+/** Отказ «код устарел» по коду из письма (email_code_expired): действующего кода на этот адрес нет. */
+export function isEmailCodeExpired(e: unknown): boolean {
+  return e instanceof AppError && e.details?.["reason"] === EMAIL_CODE_EXPIRED;
 }
 
 /** Отказ «код уже отправлен, новый — через минуту» (otp_too_often, email_code_too_often). */
@@ -105,6 +111,8 @@ export const IDENTITY_ERROR_CODES = [
   "email_code_attempts_exhausted",
   "email_already_verified",
   "email_code_already_sent",
+  // Имя для обращения (SetDisplayName).
+  "display_name_invalid",
 ] as const;
 
 export type IdentityErrorCode = (typeof IDENTITY_ERROR_CODES)[number];
@@ -262,6 +270,9 @@ function byCode(code: IdentityErrorCode, params: Record<string, string>): never 
     case "email_already_verified":
       // Этот адрес уже подтверждён: код не выдан, шаг почты не нужен (email.ts обновляет проекцию).
       return fail.conflict(email.alreadyVerified, { reason: EMAIL_ALREADY_VERIFIED });
+    case "display_name_invalid":
+      // Тот же текст, что у проверки web (display-name.ts): правило одно, отказ identity — у поля имени.
+      return fieldInvalid("name", displayName.nameInvalid);
     case "session_token_invalid":
     case "caller_forbidden":
     case "idempotency_key_reused":

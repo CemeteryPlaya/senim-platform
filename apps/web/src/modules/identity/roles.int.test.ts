@@ -7,7 +7,7 @@ import { signInAs } from "../../../test/factories/session";
 import { makeClient, makeExecutor, makeUser } from "../../../test/factories";
 import { identityFake } from "../../../test/stubs/identity";
 import { sessionCookieName } from "./session-cookie";
-import { becomeClient, getCurrentUser, requireUserPage, switchRole } from "./session";
+import { becomeClient, getCurrentUser, switchRole } from "./session";
 
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
 
@@ -21,18 +21,6 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
   );
   if (!(e instanceof AppError)) throw new Error(`ожидалась AppError, получено: ${String(e)}`);
   return e.code;
-}
-
-/** Куда ведёт redirect() из next/navigation (он бросает ошибку с digest). */
-async function redirectTarget(p: Promise<unknown>): Promise<string | null> {
-  try {
-    await p;
-    return null;
-  } catch (e) {
-    const digest = (e as { digest?: string }).digest ?? "";
-    if (!digest.startsWith("NEXT_REDIRECT")) throw e;
-    return digest.split(";")[2];
-  }
 }
 
 /** Исполнитель, который заказывал и как заказчик: обе роли, по умолчанию — исполнитель. */
@@ -117,22 +105,6 @@ describe("switchRole", () => {
     freshBrowser();
     await signInAs(person);
     expect(await getCurrentUser()).toMatchObject({ role: "CLIENT" });
-  });
-});
-
-describe("requireUserPage и роли", () => {
-  it("нужная роль есть, но не активна — страница переключения с возвратом", async () => {
-    const person = await dualRole();
-    await signInAs(person);
-
-    expect(await redirectTarget(requireUserPage("/requests", "CLIENT"))).toBe("/switch-role?to=CLIENT&returnTo=%2Frequests");
-  });
-
-  it("нужной роли нет — вход с пояснением, как раньше", async () => {
-    const client = await makeClient();
-    await signInAs(client);
-
-    expect(await redirectTarget(requireUserPage("/executor/requests", "EXECUTOR"))).toBe("/login?next=%2Fexecutor%2Frequests&reason=role");
   });
 });
 

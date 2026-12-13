@@ -1,17 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testBin, testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
-import { getCurrentUser } from "@/modules/identity";
+import { getCurrentUser, projectPerson, sessionCookieName } from "@/modules/identity";
 import type { ActionResult } from "@/platform/action";
 import { db } from "@/platform/db";
-import { deletedCookies, freshBrowser, setEnv } from "../../../../../test/factories/identity";
+import { cookieValue, deletedCookies, freshBrowser, setEnv } from "../../../../../test/factories/identity";
 import { FAKE_OTP_CODE, identityFake } from "../../../../../test/stubs/identity";
 import { grantConsentAction } from "../../consent/actions";
 import { recallRole, roleCookieName } from "../../_shell/role-cookie";
 import { chooseRoleAction, requestCodeAction, verifyCodeAction } from "../../login/actions";
-import { introduceAction } from "../../welcome/actions";
+import { nameAction } from "../../welcome/actions";
 import type { Answers } from "./_parts/schema";
 import { initialAnswers } from "./_parts/steps";
 import { forgetMasterChoiceAction, registerMasterAction } from "./actions";
@@ -56,12 +57,20 @@ function captureLogs() {
   return { lines, stop: () => spies.forEach((s) => s.mockRestore()) };
 }
 
-/** Новый человек: вход по номеру, согласие, ФИО и ИИН — заказчик, готовый к анкете мастера. */
+/**
+ * Новый человек: вход по номеру, согласие, имя — и ФИО с ИИН, записанные прямо в двойнике identity (как их запишет
+ * анкета мастера, Task 4) с проекцией: заказчик, готовый к анкете мастера.
+ */
 async function buyer(phone: string, iin = IIN) {
   await run(requestCodeAction({ phone }));
   await run(verifyCodeAction({ phone, code: FAKE_OTP_CODE, next: "" }));
   await run(grantConsentAction({ agreed: "on", version: CONSENT_DOCUMENTS.PD_PROCESSING.version }));
-  await run(introduceAction({ fullName: "Жумабаев Ерлан", iin, next: "" }));
+  await run(nameAction({ name: "Ерлан", next: "" }));
+  const sessionToken = cookieValue(sessionCookieName());
+  if (!sessionToken) throw new Error("нет сессии");
+  const res = await identityFake.client.recordPerson({ sessionToken, fullName: "Жумабаев Ерлан", iin, idempotencyKey: randomUUID() });
+  if (!res.person) throw new Error("личность не записана");
+  await projectPerson(res.person);
   return (await getCurrentUser())!;
 }
 

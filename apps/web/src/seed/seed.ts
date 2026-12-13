@@ -46,6 +46,7 @@ import {
   type MeasurementSpec,
   type OfferSpec,
   type PersonRef,
+  type PartyPersonSpec,
   type PersonSpec,
   type RequestSpec,
 } from "./data";
@@ -295,17 +296,18 @@ function seedKycOf(key: ExecutorKey, clock: Clock, files: Map<ExecutorKey, KycFi
 }
 
 /**
- * Все люди сида для identity: роли и дата регистрации — как у них в старой базе; ФИО, ИИН, e-mail и согласие на
+ * Все люди сида для identity: роли и дата регистрации — как у них в старой базе; ФИО, имя для обращения, ИИН, e-mail и согласие на
  * ПДн текущей редакции; у исполнителя — сторона со счётом выплаты и KYC (договор, подпись ЭЦП, выплата и очередь KYC
  * оператора читают их из identity). Сотрудникам — только ФИО: ИИН им не нужен, экран согласия их не касается (Ruling AC).
  */
 function seedPeople(clock: Clock, kycFiles: Map<ExecutorKey, KycFileIds>): SeedPerson[] {
-  const person = (p: PersonSpec, role: Role, roles: Role[] = [role], email?: string): SeedPerson => ({
+  const person = (p: PartyPersonSpec, role: Role, roles: Role[] = [role], email?: string): SeedPerson => ({
     phone: p.phone,
     role,
     roles,
     createdAt: clock.ago(p.joinedDaysAgo),
     fullName: p.fullName,
+    displayName: p.displayName,
     iin: p.iin,
     email,
     consent: pdConsent(),
@@ -329,7 +331,7 @@ function seedPeople(clock: Clock, kycFiles: Map<ExecutorKey, KycFileIds>): SeedP
     { ...staff(OPERATOR, "OPERATOR"), totpSecretBase32: totp.operator },
     // Администратор — сотрудник с одной ролью и своим известным секретом TOTP (вход как у оператора: SMS, затем код).
     { ...staff(ADMIN, "ADMIN"), totpSecretBase32: totp.admin },
-    ...(Object.entries(CLIENTS) as [ClientKey, PersonSpec][]).map(([key, p]) => person(p, "CLIENT", ["CLIENT"], seedEmail(key))),
+    ...(Object.entries(CLIENTS) as [ClientKey, PartyPersonSpec][]).map(([key, p]) => person(p, "CLIENT", ["CLIENT"], seedEmail(key))),
     ...executorsByRegistration().map(executor),
     staff(MEASURER, "MEASURER"),
   ];
