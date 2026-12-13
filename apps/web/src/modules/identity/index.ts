@@ -70,7 +70,17 @@ export {
 export { formatPhone, parsePhone, type Phone } from "./phone";
 export { binIinKindFor, isValidBin, isValidIin, type BinIinKind } from "./kz-id";
 export { firstName, givenNameOf, isValidFullName, normalizeFullName, operatorNameOf, publicSignatureOf } from "./full-name";
-export { hasClientIdentity, recordOwnIdentity, recordPersonIdentity, requirePersonIdentity, type PersonIdentity } from "./person-identity";
+export {
+  CLIENT_IDENTITY_MISSING,
+  IDENTITY_REQUIRED,
+  hasClientIdentity,
+  identityRequired,
+  isPersonError,
+  recordPersonIdentity,
+  requirePersonIdentity,
+  type PersonIdentity,
+  type PersonRefusal,
+} from "./person-identity";
 export { needsName } from "./introduction";
 export { DISPLAY_NAME_MAX, displayNameField, nameOf, setOwnDisplayName } from "./display-name";
 export { INSTAGRAM_MAX, contactsInputSchema, emailField, instagramField, type ContactsInput } from "./instagram";
