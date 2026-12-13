@@ -369,6 +369,19 @@ describe("шаги анкеты: номера и ошибки", () => {
     expect(link.slice(0, link.indexOf("</a>"))).toContain(clientIdentity.supportLink);
   });
 
+  it("«ИИН/БИН занят» у самозанятого и ИП видна на шаге названия: под полем ИИН и плашкой под 4 цифрами", () => {
+    const errors = { ownIin: t.errors.binIinTaken };
+    for (const legalForm of ["SELF_EMPLOYED", "IP"] as const) {
+      const answers = { ...initialAnswers(), legalForm };
+      const withField = html(<NameFields answers={answers} errors={errors} onChange={() => {}} ownIinLast4={null} />);
+      expect(withField).toMatch(/data-field="ownIin"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*data-field="ownIin"/);
+      expect(withField).toContain(t.errors.binIinTaken);
+      const recorded = html(<NameFields answers={answers} errors={errors} onChange={() => {}} ownIinLast4="1234" />);
+      expect(recorded).toContain("•••• 1234");
+      expect(recorded).toContain(t.errors.binIinTaken);
+    }
+  });
+
   it("ТОО: поля своего ИИН нет", () => {
     const out = html(<NameFields answers={too} errors={{}} onChange={() => {}} ownIinLast4={null} />);
     expect(out).not.toContain('name="ownIin"');

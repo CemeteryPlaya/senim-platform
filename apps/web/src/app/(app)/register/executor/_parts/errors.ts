@@ -42,7 +42,8 @@ export function v2Failure(e: unknown, legalForm: LegalForm): unknown {
     case registration.emailRequired:
       return new AppError(e.code, t.emailRequired, { reason: "EMAIL_REQUIRED" });
     case registration.binIinTaken:
-      return atField("binIin", t.binIinTaken);
+      // У ИП и самозанятого номер стороны — их ИИН, поля БИН нет: отказ — у своего ИИН (поле или плашка под 4 цифрами).
+      return atField(legalForm === "TOO" ? "binIin" : "ownIin", t.binIinTaken);
     case registration.binIinInvalid:
     case registration.personMissing:
       // У ТОО — его БИН; у ИП и самозанятого номер стороны — ИИН личности: отказ — у поля своего ИИН (или плашкой под

@@ -140,8 +140,11 @@ describe("отказы регистрации → тексты и поля v2", 
     expect(isAlreadyRegistered(new Error(reg.alreadyRegistered))).toBe(false);
   });
 
-  it("номер занят — у поля БИН текстом v2", () => {
-    expect(mapped(new AppError("CONFLICT", reg.binIinTaken))).toEqual({ code: "CONFLICT", message: t.errors.binIinTaken, fields: { binIin: [t.errors.binIinTaken] } });
+  it("номер занят — у ТОО у поля БИН, у ИП и самозанятого — у своего ИИН (поля БИН у них нет), текстом v2", () => {
+    const taken = new AppError("CONFLICT", reg.binIinTaken);
+    expect(mapped(taken)).toEqual({ code: "CONFLICT", message: t.errors.binIinTaken, fields: { binIin: [t.errors.binIinTaken] } });
+    expect(mapped(taken, "IP")).toEqual({ code: "CONFLICT", message: t.errors.binIinTaken, fields: { ownIin: [t.errors.binIinTaken] } });
+    expect(mapped(taken, "SELF_EMPLOYED")).toEqual({ code: "CONFLICT", message: t.errors.binIinTaken, fields: { ownIin: [t.errors.binIinTaken] } });
   });
 
   it("неверный номер или нет личности: у ТОО — БИН, у ИП и самозанятого — свой ИИН (поле ownIin, а не скрытый БИН)", () => {

@@ -6,8 +6,11 @@ import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
 import { getCurrentUser, projectPerson, sessionCookieName } from "@/modules/identity";
 import type { ActionResult } from "@/platform/action";
+import { decryptPii } from "@/platform/crypto";
 import { db } from "@/platform/db";
+import { makeExecutor } from "../../../../../test/factories";
 import { cookieValue, deletedCookies, freshBrowser, setEnv } from "../../../../../test/factories/identity";
+import { signInAs } from "../../../../../test/factories/session";
 import { FAKE_OTP_CODE, identityFake } from "../../../../../test/stubs/identity";
 import { grantConsentAction } from "../../consent/actions";
 import { recallRole, roleCookieName } from "../../_shell/role-cookie";
@@ -255,6 +258,20 @@ describe("registerMasterAction: почта и свой ИИН в анкете", 
 
     expect(res).toEqual({ ok: false, code: "CONFLICT", error: person.iinTaken, fieldErrors: { ownIin: [person.iinTaken] } });
     expect(JSON.stringify(res)).not.toContain(OWN_IIN.slice(0, 6));
+    expect(await profiles(user.id)).toHaveLength(0);
+  });
+
+  it("ИИН самозанятого уже номер чужой стороны (RegisterParty: «ИИН/БИН занят») — у поля ownIin, а не у скрытого БИН", async () => {
+    const other = await makeExecutor();
+    const taken = decryptPii((await db.executorProfile.findUniqueOrThrow({ where: { id: other.executor.id } })).binIinEnc!);
+    await signInAs(other);
+    freshBrowser({ "user-agent": "vitest" });
+    const user = await buyer("+77000008618", { iin: taken });
+
+    const res = await run(registerMasterAction(selfEmployed));
+
+    expect(res).toEqual({ ok: false, code: "CONFLICT", error: t.binIinTaken, fieldErrors: { ownIin: [t.binIinTaken] } });
+    expect(JSON.stringify(res)).not.toContain(taken.slice(0, 6));
     expect(await profiles(user.id)).toHaveLength(0);
   });
 
