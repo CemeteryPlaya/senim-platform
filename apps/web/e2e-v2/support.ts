@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
+import { DEFAULT_FURNITURE_TYPES, SEGMENT_NAMES } from "@/verticals/furniture";
 
 /**
  * Общее для сценариев и скрипта снимков интерфейса: новые номера и ИИН, открытие страницы после гидратации,
@@ -64,7 +65,7 @@ export async function readShownCode(page: Page, shownCode: (code: string) => str
 
 export type LoginRole = "client" | "executor";
 
-const ONBOARDING_STEPS = ["/consent", "/welcome", "/email"] as const;
+const ONBOARDING_STEPS = ["/consent", "/welcome"] as const;
 const WIZARD_STEP_MS = 30_000;
 
 const primary = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -97,14 +98,13 @@ export async function loginV2(page: Page, phone: string, options: { role?: Login
 export const freshEmail = (): string => `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 
 /**
- * Пройти шаги онбординга, которые есть на пути: согласие → знакомство (ФИО и новый ИИН) → почта (новый адрес и код из
- * плашки на экране). Начинать можно с любого шага (после `loginV2`); шаг, которого нет в адресе, пропускается.
+ * Пройти шаги онбординга, которые есть на пути: согласие → имя («Как к вам обращаться?»). Почта — не шаг входа (её
+ * подтверждает `confirmEmail`). Начинать можно с любого шага (после `loginV2`); шаг, которого нет в адресе, пропускается.
  * Заканчивается, когда адрес вышел за пределы шагов: новый человек — у себя дома (или на `next`).
  */
-export async function passOnboarding(page: Page, options: { fullName?: string; iin?: string; email?: string } = {}): Promise<void> {
+export async function passOnboarding(page: Page, options: { name?: string } = {}): Promise<void> {
   const consent = ru.app.onboarding.consent;
   const welcome = ru.app.onboarding.welcome;
-  const email = ru.app.onboarding.email;
   const pathOf = () => new URL(page.url()).pathname.replace(/\/+$/, "");
 
   for (let guard = 0; guard < ONBOARDING_STEPS.length + 1; guard += 1) {
@@ -114,19 +114,51 @@ export async function passOnboarding(page: Page, options: { fullName?: string; i
       await primary(page, consent.submit).click();
       await page.waitForURL((url) => !url.pathname.startsWith("/consent"), { timeout: WIZARD_STEP_MS });
     } else if (here === "/welcome") {
-      await page.getByLabel(welcome.fullName).fill(options.fullName ?? "Сапаров Ерлан");
-      await page.getByLabel(welcome.iin).fill(options.iin ?? freshIin());
+      await page.getByLabel(welcome.name).fill(options.name ?? "Ерлан");
       await primary(page, welcome.submit).click();
       await page.waitForURL((url) => !url.pathname.startsWith("/welcome"), { timeout: WIZARD_STEP_MS });
-    } else if (here === "/email") {
-      await page.getByLabel(email.address.label).fill(options.email ?? freshEmail());
-      await primary(page, email.address.submit).click();
-      await page.getByLabel(email.code.label).fill(await readShownCode(page, email.code.shownCode));
-      // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-      await page.waitForURL((url) => !url.pathname.startsWith("/email"), { timeout: WIZARD_STEP_MS });
     } else {
       return;
     }
     await page.waitForLoadState("networkidle");
   }
+}
+
+/**
+ * Подтвердить почту на открытом экране `/email` (адрес → код из плашки на экране: у identity стенда заглушка писем).
+ * Заканчивается, когда адрес ушёл с экрана почты: на `next` или в «Контакты» профиля.
+ */
+export async function confirmEmail(page: Page, address: string = freshEmail()): Promise<void> {
+  const email = ru.app.onboarding.email;
+  await page.getByLabel(email.address.label).fill(address);
+  await primary(page, email.address.submit).click();
+  await page.getByLabel(email.code.label).fill(await readShownCode(page, email.code.shownCode));
+  // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
+  await page.waitForURL((url) => !url.pathname.startsWith("/email"), { timeout: WIZARD_STEP_MS });
+  await page.waitForLoadState("networkidle");
+}
+
+/**
+ * Вошедший покупатель публикует заказ-тендер «Комфорта» на кухню в Астане (мастер заказа без фото и описания); возвращает
+ * id заказа (адрес карточки после отправки).
+ */
+export async function publishTender(page: Page): Promise<string> {
+  const w = ru.app.requests.wizard;
+  await open(page, "/requests/new");
+  await page.getByText(DEFAULT_FURNITURE_TYPES[0].name, { exact: true }).click();
+  await primary(page, w.next).click();
+  await page.waitForURL(/step=segment/);
+  await page.getByText(SEGMENT_NAMES.COMFORT, { exact: true }).click();
+  await primary(page, w.next).click();
+  await page.waitForURL(/step=room/);
+  await primary(page, w.next).click();
+  await page.waitForURL(/step=place/);
+  await page.getByLabel(w.place.city, { exact: true }).fill("Астана");
+  await primary(page, w.next).click();
+  await page.waitForURL(/step=send/);
+  await primary(page, w.submit).click();
+  await page.waitForURL(/\/requests\/[^/?]+\?sent=1/);
+  const id = new URL(page.url()).pathname.split("/").at(-1);
+  if (!id) throw new Error("Нет id заказа в адресе карточки");
+  return id;
 }

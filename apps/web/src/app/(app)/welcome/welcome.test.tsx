@@ -137,7 +137,9 @@ describe("экран имени: шаг входа", () => {
     expect(out).not.toMatch(/<input(?=[^>]*name="name")(?=[^>]*value="[^"])[^>]*>/);
     expect(count(out, "<input")).toBe(2); // имя и скрытый next
     expect(out).toMatch(/<form[^>]*method="post"/);
-    for (const old of [t.lead, t.fullName, t.iin, t.explain.label]) expect(text(page)).not.toContain(old);
+    // ФИО и ИИН на входе не спрашиваются (ADR-018): ни их полей, ни строки «Нужны для оферты».
+    const person = ru.identity.clientIdentity;
+    for (const old of [ru.app.offer.identity.lead, person.fullName, person.iin]) expect(text(page)).not.toContain(old);
   });
 
   it("в доке одна кнопка «Продолжить», связанная с формой; «Выйти» на шаге — только в шапке оболочки", async () => {

@@ -85,7 +85,10 @@ export const buyerPreContract = {
     finalPrice: v1.finalPrice,
     payment: v1.paymentTz,
     submit: v1.agree,
-    /** У покупателя без ФИО и ИИН кнопка открывает окно с их полями (строка и подписи — ru.identity.clientIdentity). */
+    /**
+     * У покупателя без ФИО и ИИН кнопка открывает окно с их полями: строка над полями — ru.app.offer.identity.lead, подписи
+     * полей и отказы — ru.identity.clientIdentity.
+     */
     identity: {
       title: "Согласие на оферту",
       submit: "Согласиться",

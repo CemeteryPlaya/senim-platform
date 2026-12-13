@@ -1,18 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ru } from "@/i18n/ru";
-import { freshEmail, freshIin, freshPhone, loginV2, open, readShownCode } from "./support";
+import { confirmEmail, freshEmail, freshPhone, loginV2, open, passOnboarding, readShownCode } from "./support";
 
 /**
- * Почта — последний шаг после входа в новом интерфейсе: адрес → код из письма (код с экрана: у identity стенда заглушка
- * отправки писем). Полный путь нового покупателя до главной и нового мастера до регистрации мастера; существующий человек
- * без почты останавливается на шаге и после подтверждения попадает туда, куда шёл; двойной клик «Получить код» — один
- * запрос; подтверждается ровно адрес, показанный на экране. Номера, ИИН и адреса каждый раз новые: identity стенда помнит
- * их между прогонами. Подписи — только из ru.
+ * Почта — не шаг входа (спека 2026-12-13, п. 5): обычный экран профиля в обычной оболочке, без «Шаг N из M»; адрес → код
+ * из письма (код с экрана: у identity стенда заглушка отправки писем). Новый покупатель после имени — дома без почты;
+ * «Указать почту» в «Контактах» → подтверждение → «Контакты» с тостом «Почта подтверждена»; с `next` — «Назад» и возврат
+ * туда; двойной клик «Получить код» — один запрос; подтверждается ровно адрес, показанный на экране. Номера и адреса каждый
+ * раз новые: identity стенда помнит их между прогонами. Подписи — только из ru.
  */
 
-const consent = ru.app.onboarding.consent;
-const welcome = ru.app.onboarding.welcome;
 const t = ru.app.onboarding.email;
+const profile = ru.app.profile;
 const errors = ru.app.login.email.errors;
 const shell = ru.app.shell;
 
@@ -20,24 +19,18 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { level:
 const primary = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const emailCode = (page: Page) => readShownCode(page, t.code.shownCode);
 
-/** Согласие и знакомство: человек приходит на шаг почты. */
-async function toEmailStep(page: Page) {
-  await page.getByText(consent.agree, { exact: true }).click();
-  await primary(page, consent.submit).click();
-  await expect(heading(page, welcome.title)).toBeVisible();
-  await page.getByLabel(welcome.fullName).fill("Сапаров Ерлан");
-  await page.getByLabel(welcome.iin).fill(freshIin());
-  await primary(page, welcome.submit).click();
-  await expect(heading(page, t.address.title)).toBeVisible();
+/** Новый покупатель после входа (согласие и имя) — дома, почты нет. */
+async function newBuyer(page: Page) {
+  await loginV2(page, freshPhone().typed);
+  await passOnboarding(page);
+  await expect(page).toHaveURL(/\/$/);
   await page.waitForLoadState("networkidle");
 }
 
-/** Адрес → код с экрана → «Подтвердить». */
-async function confirmEmail(page: Page, email = freshEmail()) {
-  await page.getByLabel(t.address.label).fill(email);
-  await primary(page, t.address.submit).click();
-  await page.getByLabel(t.code.label).fill(await emailCode(page));
-  // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
+/** Экран почты (первый ввод): заголовок адреса, после загрузки скриптов. */
+async function openEmail(page: Page, path = "/email") {
+  await open(page, path);
+  await expect(heading(page, t.address.title)).toBeVisible();
 }
 
 /** Ровно один `<h1>` и не больше одного главного действия на экране. */
@@ -50,18 +43,24 @@ test.beforeEach(async ({ context }) => {
   await context.clearCookies();
 });
 
-test("новый покупатель: почта с ошибками у полей, неверный код, подтверждение — главная; шаг больше не открывается", async ({
+test("новый покупатель: почту при входе не спрашивают; «Указать почту» в «Контактах» — ошибки у полей, неверный код, подтверждение — «Контакты» с тостом", async ({
   page,
 }) => {
-  await loginV2(page, freshPhone().typed);
-  await toEmailStep(page);
+  await newBuyer(page);
 
-  // Шаг 3 из 3, сосредоточенная оболочка, в доке одна кнопка.
+  // «Контакты»: почты нет — «Не указана» и ссылка «Указать почту».
+  await open(page, "/profile/contacts");
+  await expect(page.getByText(profile.contacts.email.notSet, { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: profile.contacts.email.add, exact: true }).click();
+  await expect(heading(page, t.address.title)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  // Обычная оболочка: разделы, «Назад» в «Контакты», без счётчика шагов; одно главное действие.
   await expect(page).toHaveURL(/\/email$/);
-  await expect(page.getByText(ru.app.onboarding.step(3, 3))).toBeVisible();
+  await expect(page.getByText(/Анкета: шаг/)).toHaveCount(0);
   await expectScreenRules(page);
-  await expect(page.getByRole("navigation", { name: shell.navLabel })).toHaveCount(0);
-  await expect(page.locator("[data-action-dock]").getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: shell.navLabel })).toBeVisible();
+  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${profile.emailChange.back}` })).toBeVisible();
 
   // «Зачем почта» — по нажатию.
   await page.getByRole("button", { name: t.explain.label }).click();
@@ -90,7 +89,6 @@ test("новый покупатель: почта с ошибками у пол�
   // Повтор до конца отсчёта — строка текста, а не кнопка.
   await expect(page.getByText(new RegExp(`^${t.code.resend} через [01]:[0-5][0-9]$`))).toBeVisible();
   await expect(page.getByRole("button", { name: new RegExp(`^${t.code.resend}`) })).toHaveCount(0);
-  await expect(page.locator("[data-action-dock]").getByRole("button")).toHaveCount(1);
   await expectScreenRules(page);
   const code = await emailCode(page);
 
@@ -106,28 +104,29 @@ test("новый покупатель: почта с ошибками у пол�
   await page.goBack();
   await expect(heading(page, t.code.title)).toBeVisible();
 
-  // Верный код — главная; выбор роли забыт; шаг почты пройден и больше не открывается.
+  // Верный код — «Контакты» с тостом «Почта подтверждена» (первая почта, не смена) и адресом.
   await page.getByLabel(t.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await expect(page).toHaveURL(/\/$/);
-  await expectScreenRules(page);
-  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("senim_login_role");
-  await open(page, "/email");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/profile\/contacts(\?email=verified)?$/);
+  await expect(page.getByText(profile.contacts.emailVerified)).toBeVisible();
+  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByText(profile.contacts.email.confirmed, { exact: true })).toBeVisible();
 });
 
-test("новый мастер: после почты — регистрация мастера", async ({ page }) => {
-  await loginV2(page, freshPhone().typed, { role: "executor" });
-  await toEmailStep(page);
+test("экран почты с next: «Назад» туда, после подтверждения — туда же", async ({ page }) => {
+  await newBuyer(page);
+  const next = "/about";
+  await openEmail(page, `/email?${new URLSearchParams({ next })}`);
+  await expect(page.locator(`main a[href="${next}"]`)).toBeVisible();
   await confirmEmail(page);
-  await expect(page).toHaveURL(/\/register\/executor$/);
+  await expect(page).toHaveURL(new RegExp(`${next}$`));
 });
 
 test("двойной клик «Получить код» — один запрос и один код; перезагрузка шага кода — шаг адреса; повторный запрос не тупик и подтверждает почту", async ({
   page,
 }) => {
-  await loginV2(page, freshPhone().typed);
-  await toEmailStep(page);
+  await newBuyer(page);
+  await openEmail(page);
 
   let actions = 0;
   page.on("request", (request) => {
@@ -160,12 +159,12 @@ test("двойной клик «Получить код» — один запр�
   if (issued === 0) await expect(page.getByText(t.code.alreadySent)).toBeVisible();
   await page.getByLabel(t.code.label).fill(valid);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/profile\/contacts(\?email=verified)?$/);
 });
 
 test("код на A → перезагрузка → B: подтверждается ровно показанный адрес — код от A на экране B не подтверждает ни A, ни B", async ({ page }) => {
-  await loginV2(page, freshPhone().typed);
-  await toEmailStep(page);
+  await newBuyer(page);
+  await openEmail(page);
   const first = freshEmail();
   await page.getByLabel(t.address.label).fill(first);
   await primary(page, t.address.submit).click();
@@ -187,37 +186,15 @@ test("код на A → перезагрузка → B: подтверждает
     await page.getByLabel(t.code.label).fill(codeForFirst);
     // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
     await expect(page.getByLabel(t.code.label)).toHaveAttribute("aria-invalid", "true");
-    await expect(page).not.toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/email\?step=code$/);
   } else {
     await expect(page.getByLabel(t.address.label)).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText(t.code.sentTo(second))).toHaveCount(0);
     await expect(page.getByText(t.code.alreadySent)).toHaveCount(0);
   }
 
-  // Ни A, ни B не подтверждены: шаг почты по-прежнему открывается.
-  await open(page, "/email");
-  await expect(heading(page, t.address.title)).toBeVisible();
-});
-
-test("существующий человек без почты: после входа — шаг почты с сохранённым next, после подтверждения — туда, куда шёл", async ({
-  page,
-}, info) => {
-  // Повторный вход тем же номером возможен через минуту (лимит кода identity) — сценарий идёт на одном устройстве.
-  test.skip(info.project.name !== "desktop", "повторный вход ждёт минуту — достаточно одного устройства");
-  test.setTimeout(180_000);
-  const phone = freshPhone().typed;
-  const firstCodeAt = Date.now();
-  await loginV2(page, phone);
-  await toEmailStep(page);
-  await primary(page, shell.logout).click();
-  await expect(page).toHaveURL(/\/login$/);
-
-  await page.waitForTimeout(Math.max(0, firstCodeAt + 62_000 - Date.now()));
-  const next = "/about";
-  await loginV2(page, phone, { next });
-  await expect(page).toHaveURL(new RegExp(`/email\\?next=${encodeURIComponent(next)}$`));
-  await expect(page.getByText(ru.app.onboarding.step(3, 3))).toBeVisible();
-
-  await confirmEmail(page);
-  await expect(page).toHaveURL(new RegExp(`${next}$`));
+  // Ни A, ни B не подтверждены: экран почты — по-прежнему первый ввод, а в «Контактах» почты нет.
+  await openEmail(page);
+  await open(page, "/profile/contacts");
+  await expect(page.getByText(profile.contacts.email.notSet, { exact: true })).toBeVisible();
 });
