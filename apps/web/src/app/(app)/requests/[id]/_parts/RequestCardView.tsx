@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ActionDock, ButtonLink, Card, List, ListItem, ListRow, Money, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
 import type { Device } from "@/platform/device";
+import type { BuyerIdentity } from "../../../_parts/buyer-identity";
 import { to } from "../../../_shell/paths";
 import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
@@ -168,9 +169,10 @@ function Details({ view }: { view: CardView }) {
  * предложения, справа «Что в заявке». Второстепенное действие открытой заявки («Посмотреть мастеров») — тихой кнопкой-ссылкой
  * под списком предложений, а пока их нет — под «Сейчас». Плашки состояния в шапке нет: его называет «Сейчас». Сценарий до
  * оферты (флаг preContractFlows): под «Сейчас» — блоки шага (итог замера, итоговая стоимость, проект), этапы заявки и
- * «Сделка не состоится»; главная кнопка шага — в доке вместо ссылки карточки.
+ * «Сделка не состоится»; главная кнопка шага — в доке вместо ссылки карточки. `identity` — ФИО и ИИН покупателя: без них
+ * согласие на оферту спрашивает их в окне.
  */
-export function RequestCardView({ view, device }: { view: CardView; device: Device }) {
+export function RequestCardView({ view, device, identity }: { view: CardView; device: Device; identity: BuyerIdentity }) {
   const { now } = view;
   const action = now.primary && (
     <ActionDock>
@@ -210,7 +212,7 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
               {!view.offers.shown && <Secondary link={now.secondary} />}
               {/* Сначала главное действие (компьютер — под «Сейчас»), затем второстепенное «Сделка не состоится». */}
               {device === "desktop" && action}
-              {device === "desktop" && view.pre && <PreStep pre={view.pre} device={device} />}
+              {device === "desktop" && view.pre && <PreStep pre={view.pre} device={device} identity={identity} />}
               {view.pre && <PreSecondary pre={view.pre} device={device} />}
             </Stack>
             {view.pre && <PreSections pre={view.pre} device={device} />}
@@ -222,7 +224,7 @@ export function RequestCardView({ view, device }: { view: CardView; device: Devi
         aside={<Details view={view} />}
       />
       {device === "mobile" && action}
-      {device === "mobile" && view.pre && <PreStep pre={view.pre} device={device} />}
+      {device === "mobile" && view.pre && <PreStep pre={view.pre} device={device} identity={identity} />}
     </Stack>
   );
 }

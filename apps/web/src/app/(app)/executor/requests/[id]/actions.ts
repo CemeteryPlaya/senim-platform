@@ -2,7 +2,7 @@
 
 import type { z } from "zod";
 import { ru } from "@/i18n/ru";
-import { requireUser, type CurrentUser } from "@/modules/identity";
+import { CLIENT_IDENTITY_MISSING, requireUser, type CurrentUser } from "@/modules/identity";
 import {
   acceptPrice,
   completeMeasurement,
@@ -144,7 +144,8 @@ async function acceptedDeal(user: CurrentUser, offerId: string, proposalId: stri
  * Покупатель успел заменить или отозвать его — модуль отвечает CONFLICT, сделки по устаревшей цене нет. Повтор и двойное
  * нажатие: модуль создаёт одну сделку (условные обновления), а этот обработчик отвечает на повтор той же сделкой —
  * сначала до вызова модуля (уже принято), затем после CONFLICT гонки. Предложение цены должно принадлежать предложению
- * мастера `offerId` (иначе NOT_FOUND).
+ * мастера `offerId` (иначе NOT_FOUND). У покупателя нет ФИО и ИИН — сделки нет (CLIENT_IDENTITY_MISSING): мастеру — текст
+ * модуля как есть («Покупатель ещё не указал данные для договора»), а не «экран устарел».
  */
 export const acceptPriceAction = action("app.masterOffer.acceptPrice", acceptSchema, async ({ offerId, proposalId }) => {
   const user = await requireUser("EXECUTOR");
@@ -153,6 +154,7 @@ export const acceptPriceAction = action("app.masterOffer.acceptPrice", acceptSch
     if (earlier) return earlier;
     return await acceptPrice(user, { proposalId });
   } catch (e) {
+    if (isAppError(e) && e.details?.["reason"] === CLIENT_IDENTITY_MISSING.reason) throw e;
     if (isAppError(e) && e.code === "CONFLICT") {
       const raced = await acceptedDeal(user, offerId, proposalId).catch(() => null);
       if (raced) return raced;

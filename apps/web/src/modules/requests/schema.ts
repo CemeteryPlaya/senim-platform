@@ -289,20 +289,37 @@ export const scheduleMeasurementSchema = z.strictObject({ offerId: id, scheduled
 export const completeMeasurementSchema = z.strictObject({ measurementId: id, finalPrice: money, result: optionalText(1000) });
 export const noDealSchema = z.strictObject({ measurementId: id, result: optionalText(1000) });
 
+const person = ru.identity.clientIdentity;
+
 /**
- * ФИО и ИИН заказчика — только если их ещё нет. Формат и контрольную цифру проверяет сервис identity
- * (RecordPerson через identity.recordPersonIdentity): его отказы приходят к полям fullName и iin формы.
+ * ФИО и ИИН покупателя — только если их ещё нет (спека 2026-12-13, п. 7.2): ФИО — без крайних пробелов, 1–120 символов;
+ * ИИН — без пробелов, 12 цифр. Контрольную цифру и дату ИИН, правило ФИО проверяет сервис identity (RecordPerson через
+ * identity.recordPersonIdentity): его отказы приходят к полям fullName и iin формы.
  */
-const clientIdentity = z.strictObject({ fullName: z.string().trim().max(120), iin: z.string().trim().max(20) });
+export const clientIdentitySchema = z.strictObject({
+  fullName: z.string().trim().min(1, person.fullNameRequired).max(120, person.fullNameInvalid),
+  iin: z
+    .string()
+    .max(32, person.iinInvalid)
+    .transform((raw) => raw.replace(/\s/g, ""))
+    // Пустое поле — одна ошибка «Укажите ИИН», без второй о формате.
+    .pipe(z.string().min(1, { error: person.iinRequired, abort: true }).regex(/^\d{12}$/, person.iinInvalid)),
+});
 /** Согласие на договор в сценарии до договора (флаг preContractFlows): цена — из замера или проекта. */
 export const agreeToContractSchema = z.strictObject({
   requestId: id,
-  identity: clientIdentity.optional(),
+  identity: clientIdentitySchema.optional(),
 });
 
-/** Торг (решение 2.2.3): своя цена или встречная — в целых тенге; принять и отозвать — по id предложения. */
-export const proposePriceSchema = z.strictObject({ offerId: id, amountKzt: money });
+/**
+ * Торг (решение 2.2.3): своя цена или встречная — в целых тенге; принять и отозвать — по id предложения. Своя цена и
+ * принятие цены мастера — действия покупателя, после которых оферта может стать обязательной: покупатель без ФИО и ИИН
+ * передаёт их здесь (`identity`, только покупатель).
+ */
+export const proposePriceSchema = z.strictObject({ offerId: id, amountKzt: money, identity: clientIdentitySchema.optional() });
 export type ProposePriceInput = z.output<typeof proposePriceSchema>;
+export const acceptPriceSchema = z.strictObject({ proposalId: id, identity: clientIdentitySchema.optional() });
+export type AcceptPriceInput = z.output<typeof acceptPriceSchema>;
 export const proposalRefSchema = z.strictObject({ proposalId: id });
 
 /** Номер экрана (с нуля); -1 — шаг не экран мастера (материалы). `Request.wizardStep` — сколько экранов уже сохранено. */

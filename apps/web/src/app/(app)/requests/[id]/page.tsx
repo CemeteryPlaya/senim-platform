@@ -5,6 +5,7 @@ import { ru } from "@/i18n/ru";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { buyerIdentityOf } from "../../_parts/buyer-identity";
 import { pageHref, requireBuyer } from "../../_shell/auth";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
@@ -104,5 +105,6 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT" } : null,
     pre,
   };
-  return <RequestCardView view={view} device={device} />;
+  // ФИО и ИИН покупателя (спека 2026-12-13, п. 7.3): без них согласие на оферту спрашивает их в окне.
+  return <RequestCardView view={view} device={device} identity={buyerIdentityOf(user)} />;
 }

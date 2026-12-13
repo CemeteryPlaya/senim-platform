@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireUser, type CurrentUser } from "@/modules/identity";
+import { isPersonError, requireUser, type CurrentUser } from "@/modules/identity";
 import {
   agreeToContract,
   approveProject,
@@ -21,6 +21,8 @@ import {
 } from "@/modules/requests";
 import { action } from "@/platform/action";
 import { isAppError } from "@/platform/errors";
+import { bothOrNeither, identityFields } from "../../_parts/buyer-identity";
+import { identityInput } from "../../_parts/identity-input";
 import { sortHref } from "./_parts/card-view";
 import { preFailure } from "./_parts/pre-failure";
 
@@ -87,18 +89,23 @@ export const measurementNoDealAction = step("app.buyerPre.noDeal", noDealSchema,
   await measurementNoDeal(user, input);
 });
 
-/** Вход согласия — `agreeToContractSchema` модуля без `identity`: ФИО и ИИН покупатель v2 указал при знакомстве. */
-const agreeSchema = z.strictObject({ requestId: cancelRequestSchema.shape.requestId });
+/**
+ * Вход согласия: заявка и — у покупателя без ФИО и ИИН — они же плоскими полями (оба или ни одного; только ИИН — когда ФИО
+ * уже записано). `identity` для модуля (`agreeToContractSchema`) собирает обработчик.
+ */
+const agreeSchema = z.strictObject({ requestId: cancelRequestSchema.shape.requestId, ...identityFields }).superRefine(bothOrNeither);
 
 /**
  * «Согласен, перейти к оферте»: заявка → CONTRACTING, сделку с офертой по итоговой цене создаёт модуль в той же транзакции.
- * ФИО и ИИН покупателя v2 уже есть (знакомство после входа) — полей здесь нет. Повтор после того, как первое согласие
- * прошло (двойное нажатие, обрыв связи), — та же сделка: второй сделки нет.
+ * Покупатель без ФИО и ИИН присылает их здесь же (без них сделка не создаётся); ошибки личности — у полей ФИО и ИИН, не
+ * «шаг изменился» (их пропускает `preFailure`). Повтор после того, как первое согласие прошло (двойное нажатие, обрыв
+ * связи), — та же сделка: второй сделки нет.
  */
-export const agreeToOfferAction = step("app.buyerPre.agree", agreeSchema, async (user, { requestId }) => {
+export const agreeToOfferAction = step("app.buyerPre.agree", agreeSchema, async (user, { requestId, fullName, iin }) => {
   try {
-    return await agreeToContract(user, { requestId });
+    return await agreeToContract(user, { requestId, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
+    if (isPersonError(e)) throw e;
     if (isAppError(e) && e.code === "CONFLICT") {
       const r = await getClientRequest(user, requestId).catch(() => null);
       if (r?.deal && (r.status === "CONTRACTING" || r.status === "CLOSED")) return { dealId: r.deal.id };

@@ -26,6 +26,8 @@ vi.mock("@/modules/requests", () => ({
 vi.mock("@/platform/action", () => ({ action: () => async () => ({ ok: true }) }));
 
 const t = ru.app.requestCard;
+/** ФИО и ИИН покупателя записаны: согласие на оферту — кнопкой, без окна с полями. */
+const IDENTITY = { fullName: "Сапаров Ерлан", hasIin: true };
 
 const offer = (id: string, price: bigint, over: Partial<OfferInput> = {}): OfferInput => ({
   id,
@@ -63,7 +65,7 @@ const h1 = (out: string) => out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1];
 
 describe.each(["mobile", "desktop"] as const)("карточка заявки, %s", (device) => {
   it("один h1 — название заявки, номер вторичной строкой, «Назад: Заявки»", () => {
-    const out = html(<RequestCardView view={view()} device={device} />);
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(count(out, "<h1")).toBe(1);
     expect(h1(out)).toBe("Кухня");
     expect(out).toContain(t.numberLine(18));
@@ -71,7 +73,7 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
   });
 
   it("предложения: карточки-ссылки, «Исполнитель №N», цена; сортировка из трёх сегментов, выбран «Дешевле»", () => {
-    const out = html(<RequestCardView view={view()} device={device} />);
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(out).toContain('href="/requests/r1/offers/3"');
     expect(out).toContain('href="/requests/r1/offers/5"');
     expect(out).toContain("Исполнитель №3");
@@ -84,35 +86,35 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
   });
 
   it("плашки состояния в шапке нет: состояние называет «Сейчас»", () => {
-    const out = html(<RequestCardView view={view()} device={device} />);
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(out).not.toContain(ru.app.requests.state.choose(2));
     expect(out).toContain(ru.app.buyer.home.now.offers.title(2));
   });
 
   it("одно предложение — сортировки нет", () => {
-    const out = html(<RequestCardView view={view({}, [offer("3", 1n)])} device={device} />);
+    const out = html(<RequestCardView view={view({}, [offer("3", 1n)])} device={device} identity={IDENTITY} />);
     expect(out).not.toContain("aria-pressed");
   });
 
   it("главного действия нет (ждём или есть предложения): ни одного data-primary-action", () => {
-    expect(count(html(<RequestCardView view={view()} device={device} />), "data-primary-action")).toBe(0);
+    expect(count(html(<RequestCardView view={view()} device={device} identity={IDENTITY} />), "data-primary-action")).toBe(0);
   });
 
   it("«Посмотреть мастеров» — второстепенная ссылка на общий список с заявкой; главной кнопкой не становится", () => {
-    const out = html(<RequestCardView view={view()} device={device} />);
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(out).toContain(`href="/executors?request=r1">${t.now.executors}</a>`);
     expect(count(out, "data-primary-action")).toBe(0);
     // Есть предложения — ссылка под их списком; нет — под «Сейчас».
     expect(out.indexOf(t.now.executors)).toBeGreaterThan(out.indexOf("Исполнитель №3"));
-    const empty = html(<RequestCardView view={view({}, [])} device={device} />);
+    const empty = html(<RequestCardView view={view({}, [])} device={device} identity={IDENTITY} />);
     expect(count(empty, t.now.executors)).toBe(1);
     expect(empty.indexOf(t.now.executors)).toBeGreaterThan(empty.indexOf(t.now.waiting.title));
     const direct = nowView({ id: "r1", mode: "DIRECT", path: "TZ", state: { kind: "waiting", liveOffers: 0 }, dealId: null, chosenOfferId: null });
-    expect(html(<RequestCardView view={view({ now: direct })} device={device} />)).not.toContain("/executors");
+    expect(html(<RequestCardView view={view({ now: direct })} device={device} identity={IDENTITY} />)).not.toContain("/executors");
   });
 
   it("пусто: только «Сейчас / Дальше» со сроком и уведомлением, без второй карточки-заглушки и без кнопки", () => {
-    const out = html(<RequestCardView view={view({}, [])} device={device} />);
+    const out = html(<RequestCardView view={view({}, [])} device={device} identity={IDENTITY} />);
     expect(out).toContain(t.now.waiting.body);
     expect(out).toContain(t.now.waiting.next);
     expect(out).not.toContain(t.offers.section(0));
@@ -123,7 +125,7 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
   it("сделка: одно главное действие «Открыть сделку» на сделку", () => {
     const request = { id: "r1", status: "CONTRACTING" as const };
     const now = nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: "deal", liveOffers: 0 }, dealId: "d9", chosenOfferId: null });
-    const out = html(<RequestCardView view={view({ now, offers: offersView(request, [offer("3", 1n)], "price"), cancel: null })} device={device} />);
+    const out = html(<RequestCardView view={view({ now, offers: offersView(request, [offer("3", 1n)], "price"), cancel: null })} device={device} identity={IDENTITY} />);
     expect(count(out, "data-primary-action")).toBe(1);
     expect(out).toMatch(/data-primary-action[^>]*href="\/deals\/d9"|href="\/deals\/d9"[^>]*data-primary-action/);
     expect(out).toContain(t.now.deal.action);
@@ -134,23 +136,23 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
   it("у предложения со сделкой — «Цена сделки»; сортировки у закрытой заявки нет", () => {
     const request = { id: "r1", status: "CLOSED" as const };
     const offers = offersView(request, [offer("3", 1_020_000_00n, { status: "ACCEPTED", live: false, withDeal: true }), offer("5", 1n, { status: "DECLINED", live: false })], "price");
-    const out = html(<RequestCardView view={view({ offers, cancel: null })} device={device} />);
+    const out = html(<RequestCardView view={view({ offers, cancel: null })} device={device} identity={IDENTITY} />);
     expect(count(out, t.offers.dealPrice)).toBe(1);
     expect(out).not.toContain("aria-pressed");
   });
 
   it("меню «Действия» только когда отмена разрешена", () => {
-    expect(html(<RequestCardView view={view()} device={device} />)).toContain(`aria-label="${t.actions.menu}"`);
-    expect(html(<RequestCardView view={view({ cancel: null })} device={device} />)).not.toContain(t.actions.menu);
+    expect(html(<RequestCardView view={view()} device={device} identity={IDENTITY} />)).toContain(`aria-label="${t.actions.menu}"`);
+    expect(html(<RequestCardView view={view({ cancel: null })} device={device} identity={IDENTITY} />)).not.toContain(t.actions.menu);
   });
 
   it("разовая плашка отправки", () => {
-    const out = html(<RequestCardView view={view({ sent: { title: t.sent.title, text: t.sent.text, href: "/requests/r1" } })} device={device} />);
+    const out = html(<RequestCardView view={view({ sent: { title: t.sent.title, text: t.sent.text, href: "/requests/r1" } })} device={device} identity={IDENTITY} />);
     expect(out).toContain(t.sent.title);
   });
 
   it("фото — превью с описанием из данных", () => {
-    const out = html(<RequestCardView view={view()} device={device} />);
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(out).toContain('alt="Фото помещения 1 из 1"');
     expect(out).toContain('src="/f/p1"');
   });
@@ -165,7 +167,7 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
       ],
       d,
     );
-    const out = html(<RequestCardView view={view({ design })} device={device} />);
+    const out = html(<RequestCardView view={view({ design })} device={device} identity={IDENTITY} />);
     expect(out).toContain(t.details.design);
     expect(out).toContain('src="/f/a"');
     expect(out).toContain(`alt="${d.photo(1)}"`);
@@ -174,11 +176,11 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
     expect(out).toContain("Дизайн-проект, файл 2 (PDF)");
     expect(out).toContain(d.pdf(3));
     expect(count(out, d.hidden)).toBe(1);
-    expect(html(<RequestCardView view={view()} device={device} />)).not.toContain(t.details.design);
+    expect(html(<RequestCardView view={view()} device={device} identity={IDENTITY} />)).not.toContain(t.details.design);
   });
 
   it("устройство различают классами mobile:/desktop:, без sm:/md:/lg:", () => {
-    expect(html(<RequestCardView view={view()} device={device} />)).not.toMatch(/class="[^"]*(?:^|\s)(?:sm|md|lg|xl):/);
+    expect(html(<RequestCardView view={view()} device={device} identity={IDENTITY} />)).not.toMatch(/class="[^"]*(?:^|\s)(?:sm|md|lg|xl):/);
   });
 });
 
@@ -187,8 +189,8 @@ describe("раскладка по устройствам", () => {
     const request = { id: "r1", status: "CLOSED" as const };
     const now = nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: "deal", liveOffers: 0 }, dealId: "d9", chosenOfferId: null });
     const v = view({ now, offers: offersView(request, [], "price"), cancel: null });
-    const mobile = html(<RequestCardView view={v} device="mobile" />);
-    const desktop = html(<RequestCardView view={v} device="desktop" />);
+    const mobile = html(<RequestCardView view={v} device="mobile" identity={IDENTITY} />);
+    const desktop = html(<RequestCardView view={v} device="desktop" identity={IDENTITY} />);
     expect(mobile.lastIndexOf("data-primary-action")).toBeGreaterThan(mobile.indexOf(t.details.section));
     expect(desktop.indexOf("data-primary-action")).toBeLessThan(desktop.indexOf(t.details.section));
   });
