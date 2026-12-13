@@ -311,6 +311,10 @@ func validateSeed(users []*identityv1.SeedUser) ([]seedRow, error) {
 			row.createdAt = ts(u.GetCreatedAt().AsTime())
 		}
 		if raw := u.GetDisplayName(); raw != "" {
+			// Сотрудникам имя для обращения не задаётся (спека входа «телефон + имя», п. 4).
+			if isStaff(roles) {
+				return nil, invalidRequest()
+			}
 			if row.displayName, ok = displayName(raw); !ok {
 				return nil, displayNameInvalid()
 			}

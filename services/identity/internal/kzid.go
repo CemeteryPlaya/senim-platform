@@ -130,18 +130,23 @@ const displayNameMax = 60
 // displayName — имя для обращения (SetDisplayName, сид): пробелы по краям убраны, внутри
 // схлопнуты в один (как normalizeFullName; пробельные управляющие — табуляция, перевод строки —
 // становятся пробелом); затем 1–60 кодовых единиц UTF-16 (jsLen), хотя бы одна буква любого
-// алфавита и ни одного управляющего символа (Cc). Не юридическое ФИО: цифры и знаки рядом с
-// буквами допустимы. ok=false — имя неверно.
+// алфавита и ни одного управляющего (Cc) или форматного (Cf) символа: имя видит вторая сторона
+// сделки, а невидимые символы и смена направления текста (U+200B, U+202A–202E, U+2066–2069)
+// позволяют визуально подменить имя. Не юридическое ФИО: цифры и знаки рядом с буквами
+// допустимы. ok=false — имя неверно.
 func displayName(raw string) (string, bool) {
 	name := normalizeFullName(raw)
 	if n := jsLen(name); n == 0 || n > displayNameMax {
 		return "", false
 	}
-	if strings.IndexFunc(name, unicode.IsControl) >= 0 || strings.IndexFunc(name, unicode.IsLetter) < 0 {
+	if strings.IndexFunc(name, hiddenRune) >= 0 || strings.IndexFunc(name, unicode.IsLetter) < 0 {
 		return "", false
 	}
 	return name, true
 }
+
+// hiddenRune — управляющий (Cc) или форматный (Cf) символ Unicode.
+func hiddenRune(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }
 
 // instagramMax — ограничение Instagram на длину имени пользователя (INSTAGRAM_MAX).
 const instagramMax = 30

@@ -1468,7 +1468,8 @@ type SeedUser struct {
 	// иначе invalid_request. Пусто — фактор не меняется.
 	TotpSecretBase32 string `protobuf:"bytes,13,opt,name=totp_secret_base32,json=totpSecretBase32,proto3" json:"totp_secret_base32,omitempty"`
 	// Имя для обращения (User.display_name) по правилу SetDisplayName, иначе
-	// display_name_invalid. Пусто — имя не меняется.
+	// display_name_invalid; у сотрудника (оператор, замерщик, администратор) — invalid_request.
+	// Пусто — имя не меняется.
 	DisplayName   string `protobuf:"bytes,14,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3070,7 +3071,8 @@ func (x *RecordPersonResponse) GetPerson() *Person {
 // SetDisplayNameRequest — имя для обращения своего аккаунта (шаг входа «Как к вам
 // обращаться?» и смена из профиля). Только у ролей CLIENT и EXECUTOR (иначе role_forbidden).
 // Пробелы по краям убираются, внутри схлопываются; затем 1–60 кодовых единиц UTF-16, хотя бы
-// одна буква, без управляющих символов — иначе display_name_invalid. Имя можно менять; то же
+// одна буква, без управляющих (Cc) и форматных (Cf) символов Unicode — иначе
+// display_name_invalid. Имя можно менять; то же
 // имя ещё раз — тот же ответ без записи и аудита. Аудит — user.display_name_changed без
 // значения.
 type SetDisplayNameRequest struct {

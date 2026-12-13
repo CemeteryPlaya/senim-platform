@@ -112,7 +112,7 @@ func TestSetDisplayNameKeyReused(t *testing.T) {
 }
 
 // Правило имени: 1–60 кодовых единиц UTF-16 после нормализации, хотя бы одна буква, без
-// управляющих символов; иначе display_name_invalid и база не трогается. Пустой ключ —
+// управляющих (Cc) и форматных (Cf) символов; иначе display_name_invalid и база не трогается. Пустой ключ —
 // invalid_request.
 func TestSetDisplayNameInvalid(t *testing.T) {
 	h := newHarness(t, nil)
@@ -145,6 +145,9 @@ func TestSetDisplayNameInvalid(t *testing.T) {
 		"Асель\u0007",
 		"Ас\u007fель",
 		"Асель\u0085",
+		"Ас\u200bель", // нулевой ширины (Cf)
+		"\u202eлесА",  // смена направления текста (Cf)
+		"Асель\u2066", // изоляция направления (Cf)
 	} {
 		_, err := h.setDisplayName(token, bad, h.key())
 		h.wantRefusal(err, connect.CodeInvalidArgument, "display_name_invalid")
@@ -264,7 +267,8 @@ func TestAuthenticateReturnsDisplayName(t *testing.T) {
 }
 
 // SeedUsers пишет display_name (нормализованным, по правилу имени); повтор без имени
-// записанное имя не стирает; неверное имя — display_name_invalid.
+// записанное имя не стирает; неверное имя — display_name_invalid; имя сотруднику —
+// invalid_request.
 func TestSeedUsersWritesDisplayName(t *testing.T) {
 	h := newHarness(t, nil)
 	su := seedUser(newPhone(), roleClient, roleClient)
@@ -299,6 +303,16 @@ func TestSeedUsersWritesDisplayName(t *testing.T) {
 	bad.DisplayName = "123"
 	_, err = h.seed(bad)
 	h.wantRefusal(err, connect.CodeInvalidArgument, "display_name_invalid")
+
+	// Сотрудникам имя не задаётся (спека п. 4): сид оператора с именем — invalid_request.
+	staff := seedUser(newPhone(), roleOperator, roleOperator)
+	staff.DisplayName = "Оператор"
+	_, err = h.seed(staff)
+	h.wantRefusal(err, connect.CodeInvalidArgument, "invalid_request")
+	staff.DisplayName = ""
+	if _, err := h.seed(staff); err != nil {
+		t.Fatalf("сид оператора без имени: %v", err)
+	}
 }
 
 func TestValidDisplayName(t *testing.T) {
@@ -315,6 +329,10 @@ func TestValidDisplayName(t *testing.T) {
 		{"", "", false},
 		{"42", "", false},
 		{"Ас\x1bель", "", false},
+		{"Ас\u200bель", "", false},
+		{"\u202eлесА", "", false},
+		{"Ас\u202aель", "", false},
+		{"Ас\u2069ель", "", false},
 	} {
 		got, ok := displayName(c.raw)
 		if ok != c.ok || (ok && got != c.want) {
