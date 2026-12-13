@@ -2,7 +2,7 @@ import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
 import { isFreshIncoming } from "@/features/executor-requests/incoming";
 import { ru } from "@/i18n/ru";
 import { getExecutorFinance, listDeals, monthOf, nextStepsOf, type NextStep } from "@/modules/deal-core";
-import { getOwnKyc, getOwnPayout, type CurrentUser } from "@/modules/identity";
+import { getOwnKyc, getOwnPayout, nameOf, type CurrentUser } from "@/modules/identity";
 import { getNegotiation, listIncomingRequests, listMyOffers } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
@@ -13,7 +13,6 @@ import { dealCover } from "../_parts/deal-cover";
 import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
 import { MasterGate } from "../executor/_parts/MasterGate";
-import { firstName } from "./buyer-home";
 import { MasterHomeView, type MasterHomeData } from "./MasterHomeView";
 import { masterFirstSteps, masterHome, shownDeals, SHOWN_REQUESTS, type MasterCounterInput, type MasterDocsInput, type MasterHomeInput } from "./master-home";
 
@@ -70,7 +69,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
     ]);
     return { incoming, allDeals, finance, counters: offers.counters, offered: offers.offered, docs };
   });
-  const name = firstName(user.fullName);
+  const name = nameOf(user);
   if ("gate" in read) {
     // Неодобренного мастера `/` направляет на регистрацию; сюда — только гонка: сессия говорит «одобрен», база — уже нет.
     return <MasterGate status={read.gate} title={ru.app.masterRequests.home.title(name)} device={device} />;

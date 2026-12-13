@@ -86,7 +86,7 @@ function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
       <Card padded={false}>
         <KeyValueList
           items={[
-            { label: c.client, value: <Party name={deal.clientName ?? t.none} phone={deal.clientPhone} /> },
+            { label: c.client, value: <Party name={deal.clientName ?? ru.operator.nameNotSet} phone={deal.clientPhone} /> },
             { label: c.executor, value: <Party name={c.executorValue(deal.executorNumber, deal.executorName)} phone={deal.executorPhone} /> },
             { label: c.offer, value: deal.signedAt ? c.offerSigned : c.offerNotSigned },
             { label: c.price, value: <Money tiyn={deal.priceTiyn} /> },

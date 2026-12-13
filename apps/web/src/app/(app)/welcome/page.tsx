@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
-import { needsName } from "@/modules/identity";
+import { nameOf, needsName } from "@/modules/identity";
 import { nextStepFor, requireV2User, safeNext, stepWithNext } from "../_shell/auth";
 import { onboardingPosition } from "../_shell/onboarding";
 import { to } from "../_shell/paths";
@@ -29,7 +29,7 @@ export default async function WelcomePage({ searchParams }: Props) {
   const change = one(params.change) === "1";
   const next = change ? null : safeNext(one(params.next));
   const user = await requireV2User(stepWithNext("/welcome", change ? MY_DATA : next), "CLIENT", "EXECUTOR");
-  if (change) return <WelcomeForm mode={{ kind: "change", back: MY_DATA }} next={null} defaultName={user.displayName} />;
+  if (change) return <WelcomeForm mode={{ kind: "change", back: MY_DATA }} next={null} defaultName={nameOf(user)} />;
   if (!needsName(user)) redirect(nextStepFor(user, next, await recallRole()));
 
   const { step, total } = onboardingPosition("welcome");

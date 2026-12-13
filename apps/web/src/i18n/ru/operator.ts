@@ -16,6 +16,8 @@ export const operator = {
   registration: { PENDING: "На проверке", APPROVED: "Подтверждён", REJECTED: "Отклонён" },
   noSegment: "Сегмент не присвоен",
   none: "—",
+  /** Человек без ФИО и без имени для обращения (очереди и карточки оператора). */
+  nameNotSet: "не указано",
 
   errors: {
     alreadyReviewed: "Регистрацию уже рассмотрели. Обновите страницу",

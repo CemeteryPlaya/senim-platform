@@ -8,7 +8,7 @@ import { to } from "../../_shell/paths";
 import { SUPPORT_HREF } from "../../_shell/support";
 import { emailStepHref } from "../../email/steps";
 import { ContactsForm } from "./ContactsForm";
-import { EmailChangedToast } from "./EmailChangedToast";
+import { EmailToast } from "./EmailToast";
 
 const t = ru.app.profile.contacts;
 
@@ -56,7 +56,7 @@ export default async function ContactsPage({ searchParams }: Props) {
           </Card>
           <ContactsForm initial={contacts.instagram ?? ""} />
         </Stack>
-        {params.email === "changed" && <EmailChangedToast href={to("/profile/contacts")} />}
+        {(params.email === "verified" || params.email === "changed") && <EmailToast href={to("/profile/contacts")} kind={params.email} />}
       </Stack>
     </Narrow>
   );

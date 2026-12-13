@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { formatShortDate } from "@/features/format/format";
 import type { BuyerHistory, BuyerHistoryState } from "@/modules/requests";
 import type { StatusTone } from "@/kit";
-import { formatPhone, isStaffRole, switchTargets, type CurrentUser } from "@/modules/identity";
+import { formatPhone, isStaffRole, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
 import { masterStatusOf, switchRoleTo } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 
@@ -76,7 +76,7 @@ export type ProfileModel = {
   history: HistoryModel | null;
 };
 
-type ProfileUser = Pick<CurrentUser, "role" | "roles" | "fullName" | "phone"> & Partial<Pick<CurrentUser, "executor">>;
+type ProfileUser = Pick<CurrentUser, "role" | "roles" | "fullName" | "displayName" | "phone"> & Partial<Pick<CurrentUser, "executor">>;
 
 const isParty = (role: Role): boolean => role === "CLIENT" || role === "EXECUTOR";
 
@@ -122,7 +122,7 @@ export function profileModel(user: ProfileUser, history?: BuyerHistory, more: re
   sections.push({ label: t.rows.notifications, href: to("/notifications") });
   if (!isStaffRole(user.role)) sections.push({ label: t.rows.help, href: to("/help") });
   return {
-    name: user.fullName ?? t.nameMissing,
+    name: nameOf(user) ?? user.fullName ?? t.nameMissing,
     phone: formatPhone(user.phone),
     roleLine: switchTargets(user).length > 0 ? t.roleLine(t.roleNames[user.role]) : null,
     work: user.role === "EXECUTOR" ? masterLinks(user.executor) : [],

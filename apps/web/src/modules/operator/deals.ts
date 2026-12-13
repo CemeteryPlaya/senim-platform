@@ -1,5 +1,5 @@
 import type { DealStatus, MoneyTransactionStatus, MoneyTransactionType, PaymentProviderKind } from "@/generated/prisma/enums";
-import type { CurrentUser } from "@/modules/identity";
+import { operatorNameOf, type CurrentUser } from "@/modules/identity";
 import { isTestProvider, moneyView, type MoneyBlock } from "@/modules/payments";
 import { db, Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
@@ -165,7 +165,7 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
       payoutTiyn: true,
       platformIncomeTiyn: true,
       signedAt: true,
-      client: { select: { fullName: true, phone: true } },
+      client: { select: { fullName: true, displayName: true, phone: true } },
       executor: { select: { publicNumber: true, legalName: true, user: { select: { phone: true } } } },
       request: { select: { number: true } },
       documents: { orderBy: [{ createdAt: "asc" }, { version: "asc" }], select: documentSelect },
@@ -206,7 +206,7 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
       payoutTiyn: deal.payoutTiyn,
       platformIncomeTiyn: deal.platformIncomeTiyn,
       signedAt: deal.signedAt,
-      clientName: deal.client.fullName,
+      clientName: operatorNameOf(deal.client),
       clientPhone: deal.client.phone,
       executorPhone: deal.executor.user.phone,
       executorNumber: deal.executor.publicNumber,

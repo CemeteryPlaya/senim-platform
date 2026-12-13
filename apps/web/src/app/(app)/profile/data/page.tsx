@@ -34,9 +34,23 @@ export default async function MyDataPage() {
         <Section title={t.personTitle}>
           <Card padded={false}>
             <List>
-              {view.person.map((row) => (
-                <ListRow key={row.label} label={row.label} value={row.value} stacked={row.stacked} />
-              ))}
+              {view.person.map((row) =>
+                row.change ? (
+                  <ListRow
+                    key={row.label}
+                    label={row.label}
+                    value={
+                      <>
+                        {row.value}
+                        <span className="block text-sub text-accent">{row.change.label}</span>
+                      </>
+                    }
+                    href={row.change.href}
+                  />
+                ) : (
+                  <ListRow key={row.label} label={row.label} value={row.value} stacked={row.stacked} />
+                ),
+              )}
             </List>
           </Card>
         </Section>

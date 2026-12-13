@@ -51,7 +51,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
       createdAt: true,
       resolvedAt: true,
       openedBy: { select: { role: true } },
-      resolvedBy: { select: { fullName: true } },
+      resolvedBy: { select: { fullName: true, displayName: true } },
       attachments: {
         select: { id: true, contentType: true, size: true, sha256: true, createdAt: true, provider: true, storageKey: true },
         orderBy: { sortOrder: "asc" },
@@ -66,7 +66,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
           buyerTotalTiyn: true,
           payoutTiyn: true,
           paymentProvider: true,
-          client: { select: { fullName: true } },
+          client: { select: { fullName: true, displayName: true } },
           executor: { select: { publicNumber: true, legalName: true } },
         },
       },

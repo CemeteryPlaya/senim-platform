@@ -15,7 +15,10 @@ import { MAIN_ID, SkipLink, UnavailableNotice } from "./ShellParts";
 import { SiteFooter } from "./SiteFooter";
 import { TopNav } from "./TopNav";
 
-/** Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. */
+/**
+ * Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. В клиентское меню аватара уходит
+ * только это (объект собирается заново): всё, что передано клиентскому компоненту, попадает в RSC-поток.
+ */
 export type DesktopUser = { fullName: string | null; displayName: string | null };
 
 export type DesktopShellProps = {
@@ -79,7 +82,7 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
             <ShellAction action={nav.action} />
             {nav.focus && <LogoutButton variant="secondary" />}
             {user && !nav.focus && <NotificationsLink unread={unread} />}
-            {user && !nav.focus && <AvatarMenu user={user} theme={theme} />}
+            {user && !nav.focus && <AvatarMenu user={{ fullName: user.fullName, displayName: user.displayName }} theme={theme} />}
           </div>
         </div>
       </header>

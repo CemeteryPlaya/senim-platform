@@ -79,7 +79,7 @@ export type ExecutorNameSource = {
   legalName: string;
   signerFullName: string | null;
   /** Профиль владельца учётной записи (User). */
-  user: { fullName: string | null };
+  user: { fullName: string | null; displayName?: string | null };
 };
 
 /**
@@ -98,7 +98,7 @@ export function signerNameOf(p: Pick<ExecutorNameSource, "legalForm" | "legalNam
  */
 export function maskPublicText(text: string, p: ExecutorNameSource): { text: string; masked: boolean } {
   const contacts = maskContacts(text);
-  const names = [signerNameOf(p), p.user.fullName].filter(Boolean).join(" ");
+  const names = [signerNameOf(p), p.user.fullName, p.user.displayName].filter(Boolean).join(" ");
   const clean = maskNameWords(maskIdentity(contacts.text, p.legalName), names);
   return { text: clean, masked: contacts.masked || clean !== contacts.text };
 }

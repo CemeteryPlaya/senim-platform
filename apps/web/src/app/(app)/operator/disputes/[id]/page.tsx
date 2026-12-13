@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
+import { operatorNameOf } from "@/modules/identity";
 import { Card, KeyValueList, List, ListRow, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
 import { getDisputeCard } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
@@ -66,7 +67,7 @@ function Decision({ d, mobile, justResolved }: { d: Card_; mobile: boolean; just
             { label: r.outcome, value: d.outcome ? t.disputes.outcomes[d.outcome] : t.none },
             ...(d.masterShareTiyn !== null ? [{ label: r.masterShare, value: <Money tiyn={d.masterShareTiyn} /> }] : []),
             { label: r.rationale, value: <span className="whitespace-pre-line">{d.rationale ?? t.none}</span> },
-            ...(d.resolvedAt ? [{ label: r.resolvedAt, value: r.resolvedBy(formatDateTime(d.resolvedAt), d.resolvedBy?.fullName ?? null) }] : []),
+            ...(d.resolvedAt ? [{ label: r.resolvedAt, value: r.resolvedBy(formatDateTime(d.resolvedAt), d.resolvedBy ? operatorNameOf(d.resolvedBy) : null) }] : []),
           ]}
         />
       </Card>
@@ -123,7 +124,7 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
             <Section title={c.parties} id="parties">
               <Card padded={false}>
                 <List>
-                  <ListRow label={c.client} value={deal.client.fullName ?? t.none} stacked />
+                  <ListRow label={c.client} value={operatorNameOf(deal.client) ?? ru.operator.nameNotSet} stacked />
                   <ListRow label={c.executor} value={c.executorValue(deal.executor.publicNumber, deal.executor.legalName)} stacked />
                   <ListRow label={c.price} value={<Money tiyn={deal.priceTiyn} />} stacked />
                   {/* ADR-015: покупатель платит ровно цену; строка — только у старых сделок с защитой сделки 2 %. */}

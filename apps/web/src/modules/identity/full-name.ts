@@ -51,3 +51,11 @@ export function firstName(fullName: string | null): string | null {
     .map((part) => (part === part.toUpperCase() ? part.charAt(0) + part.slice(1).toLowerCase() : part))
     .join("-");
 }
+
+/**
+ * Имя человека для оператора (очереди, карточки сделок и споров): ФИО, как записано в identity; нет ФИО — имя для обращения;
+ * нет ничего — `null` (экран пишет «не указано»). Только для экранов сотрудников: юридические места берут одно ФИО.
+ */
+export function operatorNameOf(person: { fullName: string | null; displayName: string | null }): string | null {
+  return person.fullName || person.displayName || null;
+}

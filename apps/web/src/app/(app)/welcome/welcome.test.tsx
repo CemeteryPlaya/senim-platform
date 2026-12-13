@@ -176,4 +176,11 @@ describe("экран имени: смена из «Моих данных» (?cha
     expect(out).toMatch(/<input(?=[^>]*name="change")(?=[^>]*value="1")[^>]*>/);
     expect(count(out, "data-primary-action")).toBe(1);
   });
+
+  it("у человека с ФИО без имени в поле — имя из ФИО (nameOf), с двумя словами ФИО — пусто", async () => {
+    h.user = person({ fullName: "Сапарова Айгерим Маратовна" });
+    expect(html(await pageOf({ change: "1" }))).toMatch(/<input(?=[^>]*name="name")(?=[^>]*value="Айгерим")[^>]*>/);
+    h.user = person({ fullName: "Айгерим Сапарова" });
+    expect(html(await pageOf({ change: "1" }))).not.toMatch(/<input(?=[^>]*name="name")(?=[^>]*value=)[^>]*>/);
+  });
 });

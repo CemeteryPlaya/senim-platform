@@ -1,6 +1,6 @@
 import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
 import { listDeals, nextStepsOf, type DealListItem, type NextStep } from "@/modules/deal-core";
-import type { CurrentUser } from "@/modules/identity";
+import { nameOf, type CurrentUser } from "@/modules/identity";
 import { listMyRequests, myOfferStates } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
@@ -9,7 +9,7 @@ import { dealCover, type DealCover } from "../_parts/deal-cover";
 import { payWaitingMaster } from "../_parts/pay-waits";
 import { offersByRequest, withChoosable } from "../_parts/request-state";
 import { BuyerHomeView } from "./BuyerHomeView";
-import { buyerHome, firstName, type HomeDealInput, type HomeRequestInput } from "./buyer-home";
+import { buyerHome, type HomeDealInput, type HomeRequestInput } from "./buyer-home";
 
 /**
  * Главная покупателя. Данные читает здесь (страница не знает про модули), показ — в `BuyerHomeView`. «Что дальше» —
@@ -51,7 +51,7 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
   // Обложка карточки-героя — последнее фото отчёта хода работ этой сделки (если есть).
   const cover = shown ? await dealCover(user, shown) : null;
   const inWork = shown && !cover ? await inWorkWithCover(user, mine, shown.id) : null;
-  return <BuyerHomeView view={view} name={firstName(user.fullName)} deal={shown} cover={cover} inWork={inWork} device={device} />;
+  return <BuyerHomeView view={view} name={nameOf(user)} deal={shown} cover={cover} inWork={inWork} device={device} />;
 }
 
 /** Статусы «в работе»: мастер делает мебель или сдал её — у такой сделки бывают отчёты с фото. */

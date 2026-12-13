@@ -4,6 +4,7 @@ import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { z } from "zod";
 import { ConsentKind, RevocationStatus, type ConsentRevocation } from "@/gen/senim/identity/v1/identity_pb";
 import { ru } from "@/i18n/ru";
+import { db } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { parseInput } from "@/platform/validation";
@@ -126,6 +127,8 @@ export type ActiveConsent = { id: string; kind: ConsentKindName; version: string
 export type MyData = {
   phone: string;
   fullName: string | null;
+  /** Имя для обращения (проекция): человек указал его при входе. */
+  displayName: string | null;
   iinLast4: string | null;
   instagram: string | null;
   email: string | null;
@@ -163,6 +166,7 @@ export async function getMyData(user: CurrentUser): Promise<MyData> {
   return {
     phone: user.phone,
     fullName: person?.fullName || null,
+    displayName: user.displayName,
     iinLast4: person?.iinLast4 || null,
     instagram: person?.instagram || null,
     email: person?.email || null,
@@ -193,7 +197,8 @@ export const revocationDecisionSchema = z
   });
 export type RevocationDecision = z.input<typeof revocationDecisionSchema>;
 
-export type RevocationQueueItem = RevocationView & { userId: string; fullName: string | null; iinLast4: string | null };
+/** Очередь отзывов: ФИО и ИИН (последние 4) — из identity; имя для обращения — из проекции web, когда ФИО ещё нет. */
+export type RevocationQueueItem = RevocationView & { userId: string; fullName: string | null; displayName: string | null; iinLast4: string | null };
 
 function requireOperator(user: CurrentUser): void {
   if (user.role !== "OPERATOR") fail.forbidden();
@@ -212,9 +217,12 @@ export async function consentRevocationQueue(operator: CurrentUser): Promise<Rev
   } catch (e) {
     return identityFailure(e);
   }
+  // Имени для обращения в Person нет (proto очереди не меняется): оно лежит в проекции web — один запрос на всю очередь.
+  const names = await db.user.findMany({ where: { id: { in: res.revocations.map((r) => r.userId) } }, select: { id: true, displayName: true } });
+  const displayNames = new Map(names.map((u) => [u.id, u.displayName]));
   return res.revocations.map((r, i) => {
     const person = res.people[i];
-    return { ...revocationView(r), userId: r.userId, fullName: person?.fullName || null, iinLast4: person?.iinLast4 || null };
+    return { ...revocationView(r), userId: r.userId, fullName: person?.fullName || null, displayName: displayNames.get(r.userId) || null, iinLast4: person?.iinLast4 || null };
   });
 }
 

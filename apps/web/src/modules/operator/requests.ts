@@ -25,7 +25,7 @@ export async function listStaleRequests(user: CurrentUser, input: { hours: numbe
       customType: true,
       publishedAt: true,
       furnitureType: { select: { name: true } },
-      client: { select: { fullName: true, phone: true } },
+      client: { select: { fullName: true, displayName: true, phone: true } },
       _count: { select: { offers: { where: { status: "DECLINED" } } } },
     },
   });

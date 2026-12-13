@@ -47,6 +47,7 @@ export function WelcomeForm({ mode, next, defaultName }: Props) {
               autoCapitalize="words"
               autoCorrect="off"
               spellCheck={false}
+              // Шире правила (60), чтобы показать ошибку, а не обрезать ввод молча.
               maxLength={120}
               defaultValue={defaultName ?? undefined}
               error={form.fieldErrors.name}

@@ -497,4 +497,13 @@ describe("maskPublicText: единая маска публичных текст�
   it("невидимые символы внутри имени не помогают", () => {
     expect(maskPublicText("Ер​лан сделал", ip()).text).toBe(`${MASK} сделал`);
   });
+
+  it("имя для обращения владельца скрывается так же, как ФИО", () => {
+    const p = ip({ signerFullName: null, legalName: "ИП Тестовый", user: { fullName: null, displayName: "Руслан" } });
+    expect(maskPublicText("Спасибо Руслану за кухню", p).text).toBe(`Спасибо ${MASK} за кухню`);
+    expect(maskPublicText("Руслан сделал кухню", p)).toEqual({ text: `${MASK} сделал кухню`, masked: true });
+    // Имя и фамилия подряд (ФИО и имя владельца) — одна маска.
+    const both = ip({ user: { fullName: "Жумабаев Ерлан", displayName: "Ерлан" } });
+    expect(maskPublicText("Работал Ерлан Жумабаев", both).text).toBe(`Работал ${MASK}`);
+  });
 });

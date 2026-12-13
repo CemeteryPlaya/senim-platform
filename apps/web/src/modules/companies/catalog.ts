@@ -35,7 +35,7 @@ export const VISIBLE_ITEM = {
 } satisfies Prisma.PortfolioItemWhereInput;
 
 /** Поля для маски имени мастера в текстах: только для maskPublicText, в публичные представления не попадают. */
-export const NAME_MASK_SELECT = { legalForm: true, legalName: true, signerFullName: true, user: { select: { fullName: true } } } as const satisfies Prisma.ExecutorProfileSelect;
+export const NAME_MASK_SELECT = { legalForm: true, legalName: true, signerFullName: true, user: { select: { fullName: true, displayName: true } } } as const satisfies Prisma.ExecutorProfileSelect;
 
 /**
  * Выбор покупателя сделки для работы из неё: стоимость и показ места (DealShowcase), место — город заявки.
