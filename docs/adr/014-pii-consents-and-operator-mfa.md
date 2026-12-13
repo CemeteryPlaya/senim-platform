@@ -65,7 +65,7 @@
 
 Спека и план — `docs/superpowers/specs/2026-11-20-admin-panel-design.md`, `docs/superpowers/plans/2026-11-20-admin-panel.md`.
 
-- `ADMIN` (`ROLE_ADMIN = 5`) — сотрудник, как `OPERATOR` и `MEASURER`: только эта роль (CHECK `users_staff_role_alone` в `identity`, `User_staff_alone` в `apps/web`), короткая сессия 8 ч, экраны согласия, знакомства и почты его не касаются.
+- `ADMIN` (`ROLE_ADMIN = 5`) — сотрудник, как `OPERATOR` и `MEASURER`: только эта роль (CHECK `users_staff_role_alone` в `identity`, `User_staff_alone` в `apps/web`), короткая сессия 8 ч, экраны согласия, знакомства и почты его не касаются (с 13.12.2026 шаги входа — согласие и имя, ФИО и ИИН — при оферте, почта — в профиле: ADR-018; сотрудников они тоже не касаются).
 - Второй фактор (п. 7) обязателен и для `ADMIN`: `needsMfa(role)` — `OPERATOR` или `ADMIN`; сессия администратора отдаёт `mfa_required = true`, без пройденного TOTP `web` ведёт его на тот же экран `/v2/operator/mfa`, а действия отвечают `MFA_REQUIRED`. Решения KYC и по отзыву согласий остаются только за `OPERATOR` (`role_forbidden` для `ADMIN`); `RevealPartyDetails` без пройденного второго фактора у `ADMIN` — `mfa_required`.
 - Роль выдаётся только командой `identity grant-admin --phone <E.164>` из терминала (рабочая роль базы, одна транзакция: `RoleGranted` в outbox и аудит `user.role_granted`, `actor_kind = cli`) и сидом стенда (`SeedUsers` с известным секретом TOTP — `ADMIN_TOTP_SECRET`, только `APP_ENV` dev или staging). `GrantRole` её не выдаёт; ни переменной окружения, ни экрана нет.
 - Человек, созданный командой `grant-admin`, не получает `UserRegistered` (событие — «первый вход нового пользователя», а он ещё не входил): только `RoleGranted`.
