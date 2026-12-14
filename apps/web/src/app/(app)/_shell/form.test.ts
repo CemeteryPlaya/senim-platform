@@ -63,6 +63,14 @@ describe("outcomeOf: ответ действия → состояние форм
     });
   });
 
+  it("смена имени (/welcome?change=1): сессия истекла или нужно согласие — после входа возврат в «Мои данные»", () => {
+    const here = { pathname: "/welcome", search: "?change=1" };
+    const unauth: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
+    expect(outcomeOf(unauth, here)).toEqual({ kind: "leave", href: `/login?next=${encodeURIComponent("/profile/data")}` });
+    const consent: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "x" };
+    expect(outcomeOf(consent, here)).toEqual({ kind: "leave", href: `/consent?next=${encodeURIComponent("/profile/data")}` });
+  });
+
   it("уже на экране входа: next не добавляется (нет петли)", () => {
     const result: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
     expect(outcomeOf(result, { pathname: "/login", search: "?next=%2Fdeals" })).toEqual({ kind: "leave", href: "/login" });

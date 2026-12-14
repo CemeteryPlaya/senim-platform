@@ -8,10 +8,14 @@ import { AppError, isAppError } from "@/platform/errors";
  * откажет IDENTITY_REQUIRED, если у покупателя нет ФИО и ИИН. Пришёл только ИИН (ФИО уже записано, форма показала его
  * текстом) — ФИО берётся из пользователя: RecordPerson без ФИО отвечает full_name_invalid. ФИО нет ни в форме, ни у
  * пользователя — IDENTITY_REQUIRED у поля ФИО (ошибка личности: обёртки действий пропускают её к полю).
+ *
+ * Отказ «нужны ФИО и ИИН» отсюда приходит раньше отказа шага только при подделанном запросе: честная форма показывает
+ * поле ФИО, если оно не записано, и поле ИИН, пока ИИН не записан. Записи личности при этом нет.
  */
 export function identityInput(user: Pick<CurrentUser, "fullName">, fields: { fullName?: string | undefined; iin?: string | undefined }): PersonIdentity | undefined {
   if (fields.fullName === undefined && fields.iin === undefined) return undefined;
   const fullName = fields.fullName ?? user.fullName;
+  // Только подделанный запрос: форма без ФИО (когда оно не записано) или без ИИН; записи личности нет.
   if (!fullName || fields.iin === undefined) throw identityRequired({ fullName: !fullName, iin: fields.iin === undefined });
   return { fullName, iin: fields.iin };
 }

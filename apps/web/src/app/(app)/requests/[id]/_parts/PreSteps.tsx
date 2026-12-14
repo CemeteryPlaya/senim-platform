@@ -187,7 +187,7 @@ export function AgreeForm({
   const form = useActionForm(agreeToOfferAction, { onSuccess: ({ dealId }) => router.push(dealHref(dealId)) });
   const shown = useIdentityFields(identity, form.fieldErrors);
   return (
-    <form ref={formRef} onSubmit={form.onSubmit} noValidate>
+    <form method="post" ref={formRef} onSubmit={form.onSubmit} noValidate>
       <Stack>
         <HiddenField name="requestId" value={requestId} />
         <IdentityFields identity={identity} shown={shown} errors={form.fieldErrors} />

@@ -1,4 +1,5 @@
 import { ru } from "@/i18n/ru";
+import type { ActionResult } from "@/platform/action";
 import { to } from "../../../_shell/paths";
 import { digitsOf, STEPS, type AnswerField, type Answers, type LegalForm, type RegisterStep } from "./schema";
 
@@ -118,4 +119,17 @@ export function summaryRows(a: Answers, ownIinLast4: string | null): SummaryRow[
     { label: c.experience, value: c.experienceValue(Number(a.yearsExperience.trim())), step: "place" },
   ];
   return rows.filter((row): row is SummaryRow => row !== null);
+}
+
+/**
+ * Отправка анкеты, после отказа обновляющая страницу (`router.refresh`): identity мог записать ИИН личности, а дальше шаг
+ * отказал — серверные данные страницы (`needsOwnIin`, 4 цифры ИИН) устарели, и без обновления человек правил бы поле,
+ * которое сервер уже игнорирует. Уход (сессия истекла, нужно согласие) страницу не обновляет — он и так уводит.
+ */
+export function refreshAfterFailure<I, T>(submit: (input: I) => Promise<ActionResult<T>>, refresh: () => void): (input: I) => Promise<ActionResult<T>> {
+  return async (input) => {
+    const result = await submit(input);
+    if (!result.ok && result.code !== "UNAUTHENTICATED" && result.code !== "CONSENT_REQUIRED") refresh();
+    return result;
+  };
 }

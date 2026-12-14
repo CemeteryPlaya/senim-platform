@@ -22,9 +22,10 @@ function withNext(screen: string, here: Here): string {
   if (here.pathname === to(screen)) return to(screen);
   // На экране первого шага (согласие, имя) возврат — его собственный `next`: адрес самого шага вложил бы
   // `next` в `next`, и после шагов человек вернулся бы на пройденный шаг.
-  const next = ONBOARDING_SCREENS.includes(here.pathname)
-    ? safeLocalPath(new URLSearchParams(here.search).get("next") ?? "/")
-    : safeLocalPath(here.pathname + here.search);
+  const query = new URLSearchParams(here.search);
+  // Смена имени (`/welcome?change=1`) своего `next` не несёт: человек после входа возвращается в «Мои данные».
+  const onboardingNext = here.pathname === to("/welcome") && query.get("change") === "1" ? to("/profile/data") : (query.get("next") ?? "/");
+  const next = ONBOARDING_SCREENS.includes(here.pathname) ? safeLocalPath(onboardingNext) : safeLocalPath(here.pathname + here.search);
   return next === "/" ? to(screen) : `${to(screen)}?${new URLSearchParams({ next })}`;
 }
 

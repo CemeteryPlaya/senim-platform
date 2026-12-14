@@ -72,7 +72,7 @@ export function AcceptForm({
   const form = useActionForm(acceptPriceAction, { onSuccess: ({ dealId }) => router.push(dealHref(dealId)) });
   const shown = useIdentityFields(identity, form.fieldErrors);
   return (
-    <form ref={formRef} onSubmit={form.onSubmit} noValidate>
+    <form method="post" ref={formRef} onSubmit={form.onSubmit} noValidate>
       <Stack>
         <HiddenField name="offerId" value={offerId} />
         <HiddenField name="proposalId" value={proposalId} />
@@ -127,7 +127,7 @@ export function ProposeForm({
   // Сколько заплатит покупатель по введённой цене: цена без доплат (ADR-015) — тот же расчёт, что у сделки.
   const total = tiyn !== null && tiyn > 0n && tiyn <= MAX_PRICE_TIYN ? computeDealMoney(tiyn).buyerTotalTiyn : null;
   return (
-    <form ref={formRef} onSubmit={form.onSubmit} noValidate>
+    <form method="post" ref={formRef} onSubmit={form.onSubmit} noValidate>
       <Stack>
         <HiddenField name="offerId" value={offerId} />
         <MoneyField

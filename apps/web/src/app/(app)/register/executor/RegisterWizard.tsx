@@ -9,7 +9,7 @@ import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { forgetMasterChoiceAction, registerMasterAction } from "./actions";
 import { errorsOf, firstInvalidStep, stepIssues, stepOfField, STEP_FIELDS, STEPS, type AnswerField, type Answers, type RegisterStep } from "./_parts/schema";
-import { addEmailHref, backOf, initialAnswers, persistable, prefillSigner, restoreAnswers, stepHref, type Origin } from "./_parts/steps";
+import { addEmailHref, backOf, initialAnswers, persistable, prefillSigner, refreshAfterFailure, restoreAnswers, stepHref, type Origin } from "./_parts/steps";
 import { CheckSummary, FormFields, NameFields, PlaceFields, StepExplain, type StepErrors } from "./RegisterSteps";
 
 const t = ru.app.masterRegister;
@@ -117,7 +117,7 @@ export function RegisterWizard({
   const formEl = useRef<HTMLFormElement>(null);
   // Ошибки проверки в браузере и ответа сервера — одни (`form.fieldErrors`): фокус на первое поле и снятие ошибки при
   // правке поля делает useActionForm.
-  const form = useActionForm(registerMasterAction, { formRef: formEl, toInput: () => answers });
+  const form = useActionForm(refreshAfterFailure(registerMasterAction, () => router.refresh()), { formRef: formEl, toInput: () => answers });
 
   // Восстановление после гидратации, в следующем кадре: на сервере хранилища нет, и подставь его первый проход — разметка
   // разошлась бы с серверной.

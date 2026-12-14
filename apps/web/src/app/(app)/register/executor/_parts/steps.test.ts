@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { testBin, testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { AppError } from "@/platform/errors";
 import { isAlreadyRegistered, v2Failure } from "./errors";
 import type { Answers } from "./schema";
-import { addEmailHref, backOf, guestLoginHref, initialAnswers, parseStep, persistable, prefillSigner, restoreAnswers, SECRET_FIELDS, stepHref, summaryRows } from "./steps";
+import { addEmailHref, backOf, guestLoginHref, initialAnswers, parseStep, persistable, prefillSigner, refreshAfterFailure, restoreAnswers, SECRET_FIELDS, stepHref, summaryRows } from "./steps";
 
 const t = ru.app.masterRegister;
 const OWN_IIN = testIin("910803", 3, 21);
@@ -184,5 +184,22 @@ describe("отказы регистрации → тексты и поля v2", 
     expect(v2Failure(other, "IP")).toBe(other);
     const crash = new Error("x");
     expect(v2Failure(crash, "IP")).toBe(crash);
+  });
+});
+
+describe("refreshAfterFailure: страница обновляется после отказа отправки анкеты", () => {
+  it("отказ (ошибка у поля ИИН) — router.refresh вызван, ответ тот же", async () => {
+    const refresh = vi.fn();
+    const fail = { ok: false as const, code: "VALIDATION" as const, error: "x", fieldErrors: { ownIin: ["занят"] } };
+    expect(await refreshAfterFailure(async () => fail, refresh)("in")).toBe(fail);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("успех и уход (сессия истекла, нужно согласие) — без обновления", async () => {
+    const refresh = vi.fn();
+    expect(await refreshAfterFailure(async () => ({ ok: true as const, data: 1 }), refresh)("in")).toEqual({ ok: true, data: 1 });
+    await refreshAfterFailure(async () => ({ ok: false as const, code: "UNAUTHENTICATED" as const, error: "x" }), refresh)("in");
+    await refreshAfterFailure(async () => ({ ok: false as const, code: "CONSENT_REQUIRED" as const, error: "x" }), refresh)("in");
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
