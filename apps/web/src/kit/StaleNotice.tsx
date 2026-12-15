@@ -25,17 +25,22 @@ export function StaleNotice() {
   );
 }
 
-/** Что рисует граница ошибок: `deciding` — ничего (решение ещё не принято или идёт перезагрузка), `stale` — `StaleNotice`, `error` — свой экран. */
+/** Что рисует граница ошибок: `deciding` — ничего (устаревшее действие: решение ещё не принято или идёт перезагрузка), `stale` — `StaleNotice`, `error` — свой экран. */
 export type StaleRecovery = "deciding" | "stale" | "error";
 
 /**
  * Граница ошибок (`error.tsx`, `global-error.tsx`) и устаревшее действие: ошибку `<form action={…}>` и `startTransition`
  * без `catch` Next отдаёт сюда. После монтирования — `recoverStaleAction`: перезагрузка (рисовать нечего), иначе
  * `stale` для устаревшего действия (перезагрузка была только что; «Повторить» бы не помог — `retry()` не перезагружает
- * страницу) или `error` для прочих. До решения — `deciding`, без мигания экрана ошибки. `deps` подменяют тесты.
+ * страницу) или `error` для прочих. `deps` подменяют тесты.
+ *
+ * Начальное состояние считается сразу: прочая ошибка — `error` уже в первой отрисовке (экран сбоя с «На главную» есть
+ * в HTML до гидратации и без JS — у `global-error` это последний рубеж); `deciding` — только для устаревшего действия,
+ * чтобы экран ошибки не мигнул перед перезагрузкой. Устаревшее действие бывает только в браузере, поэтому серверная
+ * и первая клиентская отрисовки совпадают.
  */
 export function useStaleRecovery(error: unknown, deps?: StaleDeps): StaleRecovery {
-  const [state, setState] = useState<StaleRecovery>("deciding");
+  const [state, setState] = useState<StaleRecovery>(() => (isStaleAction(error) ? "deciding" : "error"));
   useEffect(() => {
     // Решение — только в браузере (sessionStorage, перезагрузка), поэтому после монтирования, а не при отрисовке.
     // eslint-disable-next-line react-hooks/set-state-in-effect

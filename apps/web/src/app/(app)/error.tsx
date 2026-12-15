@@ -17,7 +17,8 @@ const t = shell;
  *
  * Вкладка устарела (сайт выложен заново, `<form action={…}>` или `startTransition` без `catch` отдали ошибку сюда):
  * страница перезагружается; если перезагрузка была только что — «Сайт обновился» с кнопкой «Обновить» вместо этого
- * экрана (`retry()` страницу не перезагружает). Пока решение не принято — ничего (`useStaleRecovery`).
+ * экрана (`retry()` страницу не перезагружает). Пока решение не принято — ничего (`useStaleRecovery`); прочая ошибка
+ * рисует экран сбоя сразу, уже в HTML.
  */
 export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
   const shown = useStaleRecovery(error);

@@ -23,8 +23,15 @@ afterEach(() => {
 });
 
 describe("error.tsx группы (app)", () => {
-  it("до решения (отрисовка на сервере, эффекта ещё нет) — ничего: экран ошибки не мигает", () => {
-    expect(html(<AppError error={new Error("сбой")} retry={() => {}} />)).toBe("");
+  it("прочая ошибка — экран сбоя уже в HTML (отрисовка на сервере, эффекта ещё нет): не пустая страница до гидратации", () => {
+    const out = html(<AppError error={new Error("сбой")} retry={() => {}} />);
+    expect(out).toContain(t.errorTitle);
+    expect(out).toContain(t.errorRetry);
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/"[^>]*>${t.errorHome}</a>`));
+  });
+
+  it("устаревшее действие до решения (на сервере) — ничего: экран ошибки не мигает перед перезагрузкой", () => {
+    expect(html(<AppError error={new UnrecognizedActionError("Server Action was not found on the server")} retry={() => {}} />)).toBe("");
   });
 
   describe("обычная ошибка — прежний экран", () => {

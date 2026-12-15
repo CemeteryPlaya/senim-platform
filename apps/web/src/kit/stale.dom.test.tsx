@@ -67,8 +67,12 @@ function Boundary({ error, deps }: { error: unknown; deps: StaleDeps }) {
 describe("useStaleRecovery: граница ошибок и устаревшее действие", () => {
   const shownOf = (m: Mounted) => m.container.querySelector("p")?.dataset.shown;
 
-  it("до решения — deciding (на сервере эффекта нет: экран ошибки не мигает)", () => {
+  it("устаревшее действие до решения — deciding (на сервере эффекта нет: экран ошибки не мигает)", () => {
     expect(html(<Boundary error={stale()} deps={{}} />)).toContain('data-shown="deciding"');
+  });
+
+  it("прочая ошибка — error уже в первой отрисовке (без эффекта: экран сбоя есть в HTML до гидратации)", () => {
+    expect(html(<Boundary error={new Error("сбой")} deps={{}} />)).toContain('data-shown="error"');
   });
 
   it("устаревшее действие — перезагрузка, рисовать нечего", () => {

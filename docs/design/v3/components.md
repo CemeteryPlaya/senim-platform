@@ -491,7 +491,7 @@ const device = await getDevice();
 
 ### `StaleNotice`
 
-«Сайт обновился. Обновите страницу» и второстепенная кнопка «Обновить» (48 px, `location.reload()`) на плашке `Notice tone="warn" live`. Без пропсов. Рисуют её поле ошибки формы (`FormError` узнаёт текст через `isStaleText`), `ConfirmDialog`, границы ошибок (`error.tsx`, `global-error.tsx` — через `useStaleRecovery(error)`: `deciding` — ничего, `stale` — плашка, `error` — свой экран) и экраны с тихим опросом.
+«Сайт обновился. Обновите страницу» и второстепенная кнопка «Обновить» (48 px, `location.reload()`) на плашке `Notice tone="warn" live`. Без пропсов. Рисуют её поле ошибки формы (`FormError` узнаёт текст через `isStaleText`), `ConfirmDialog`, границы ошибок (`error.tsx`, `global-error.tsx` — через `useStaleRecovery(error)`: `deciding` — ничего (только для устаревшего действия, до решения или во время перезагрузки), `stale` — плашка, `error` — свой экран; прочая ошибка — `error` уже в первой отрисовке, экран сбоя есть в HTML до гидратации) и экраны с тихим опросом.
 
 ### `HiddenField`
 
