@@ -31,6 +31,7 @@ import {
 } from "@/kit";
 import type { PartyContacts } from "@/modules/companies";
 import type { Device } from "@/platform/device";
+import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
 import type { DealCover } from "../../../_parts/deal-cover";
@@ -126,28 +127,31 @@ const running = (steps: DealStepsView): steps is Extract<DealStepsView, { kind: 
 /**
  * Ход сделки — только у идущей сделки (у остановленной и завершённой о состоянии говорят «Сейчас» и деньги). Компьютер —
  * полная шкала. Телефон — компактно: «Шаг N из 5» с полосой, полная шкала — по нажатию; подписи шага нет, когда она уже на
- * обложке (`captionOnCover`).
+ * обложке (`captionOnCover`). Пройденные этапы видны без нажатия: на компьютере — галочки шкалы, на телефоне — заполненные
+ * деления полосы. Карточка — цель подсказки «Путь сделки» (`deal-path`).
  */
 function Progression({ steps, device, captionOnCover = false }: { steps: DealStepsView; device: Device; captionOnCover?: boolean }) {
   const label = t.steps.section;
   if (!running(steps)) return null;
   return (
     <Section title={label}>
-      <Card>
-        {device === "desktop" ? (
-          <Steps label={label} items={steps.items} />
-        ) : (
-          <Stack gap="tight">
-            {!captionOnCover && <p className="text-body text-ink">{steps.caption}</p>}
-            <Progress value={steps.done} max={steps.total} label={label} segmented />
-            <More label={t.steps.all}>
-              <div className="pt-3">
-                <Steps label={label} items={steps.items} />
-              </div>
-            </More>
-          </Stack>
-        )}
-      </Card>
+      <div data-guide="deal-path" className="rounded-card">
+        <Card>
+          {device === "desktop" ? (
+            <Steps label={label} items={steps.items} />
+          ) : (
+            <Stack gap="tight">
+              {!captionOnCover && <p className="text-body text-ink">{steps.caption}</p>}
+              <Progress value={steps.done} max={steps.total} label={label} segmented />
+              <More label={t.steps.all}>
+                <div className="pt-3">
+                  <Steps label={label} items={steps.items} />
+                </div>
+              </More>
+            </Stack>
+          )}
+        </Card>
+      </div>
     </Section>
   );
 }
@@ -176,8 +180,9 @@ function Money({ view, device }: { view: CardView; device: Device }) {
   const label = view.side === "EXECUTOR" ? tm.money.explain.label : t.money.explain.label;
   const explain = m.explain && { label, title: m.explain.title, body: <p>{m.explain.body}</p> };
   const atRow = m.rows.some((row) => row.explain);
+  // Блок денег — цель подсказки «Где ваши деньги» (`deal-money`); скругление — для «окна» подсказки по краю панели.
   return (
-    <section aria-labelledby="deal-money" className="flex min-w-0 flex-col gap-stack-group">
+    <section aria-labelledby="deal-money" data-guide="deal-money" className="flex min-w-0 flex-col gap-stack-group rounded-card">
       <h2 id="deal-money" className="sr-only">
         {t.money.section}
       </h2>
@@ -506,22 +511,35 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   );
   const nowBlock: ReactNode = showNow && (
     <Stack>
-      {/* Компьютер: главное действие внутри карточки «Сейчас» (разбор 3.6); телефон — в доке в конце экрана. */}
-      <NowNext
-        now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }}
-        {...(now.next ? { next: now.next } : {})}
-        action={device === "desktop" && primary ? <ActionDock>{primary}</ActionDock> : null}
-      />
+      {/* Компьютер: главное действие внутри карточки «Сейчас» (разбор 3.6); телефон — в доке в конце экрана. Карточка — цель
+          подсказки «Что происходит сейчас» (`deal-now`). */}
+      <div data-guide="deal-now" className="rounded-card">
+        <NowNext
+          now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }}
+          {...(now.next ? { next: now.next } : {})}
+          action={device === "desktop" && primary ? <ActionDock>{primary}</ActionDock> : null}
+        />
+      </div>
       {link}
     </Stack>
   );
   const hasActions = view.actions.cancelText !== null || view.actions.disputeHref !== null;
+  // «Как это работает» (спека 2026-12-15, §4.4) — на телефоне в строке заголовка рядом с «…»; без подсказок у человека
+  // кнопка ничего не рисует. На компьютере она в шапке оболочки.
+  const how = device === "mobile" ? <HowItWorksButton variant="compact" /> : null;
   // «…» — в строке заголовка справа от названия (разбор 3.7), без стекла: строка заголовка в покое не плавает.
   const header = (
     <PageTitle
       title={view.title}
       back={{ href: to("/deals"), label: t.back }}
-      trailing={hasActions && <DealActions dealId={view.id} cancelText={view.actions.cancelText} disputeHref={view.actions.disputeHref} device={device} />}
+      trailing={
+        (how || hasActions) && (
+          <>
+            {how}
+            {hasActions && <DealActions dealId={view.id} cancelText={view.actions.cancelText} disputeHref={view.actions.disputeHref} device={device} />}
+          </>
+        )
+      }
       lead={
         <span className="flex flex-col items-start gap-2">
           <span className="flex items-center gap-1">

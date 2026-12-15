@@ -123,3 +123,15 @@ describe("ChatRoom: тихий опрос ленты и устаревшая в�
     expect(mounted.container.textContent).not.toContain(ru.app.kit.stale.text);
   });
 });
+
+describe("ChatRoom: цель подсказки «buyer-chat»", () => {
+  it("поле сообщения — цель chat-input (строка поля и кнопки, внутри неё — само поле); писать нельзя — цели нет", () => {
+    mounted = mount(<ChatRoom offerId="o1" initial={initial} side="CLIENT" device="mobile" maxLength={2000} maxAttachments={5} />);
+    const targets = mounted.container.querySelectorAll('[data-guide="chat-input"]');
+    expect(targets).toHaveLength(1);
+    expect(targets[0]?.querySelector("textarea")).not.toBeNull();
+    mounted.unmount();
+    mounted = mount(<ChatRoom offerId="o1" initial={{ ...initial, canWrite: false, closedReason: "Закрыт" }} side="CLIENT" device="mobile" maxLength={2000} maxAttachments={5} />);
+    expect(mounted.container.querySelector('[data-guide="chat-input"]')).toBeNull();
+  });
+});

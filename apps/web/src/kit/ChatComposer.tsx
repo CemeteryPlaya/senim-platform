@@ -24,6 +24,8 @@ export type ChatComposerProps = {
   onAttach?: () => void;
   /** Можно отправить и без текста (к сообщению приложено фото). */
   allowEmpty?: boolean;
+  /** Цель подсказки экрана (`data-guide`) — на строке поля и кнопок, а не на прилипающей полосе. */
+  guide?: string;
 };
 
 /**
@@ -33,7 +35,7 @@ export type ChatComposerProps = {
  * цвета фона от края до края экрана (`composer-bar`, `rail-bleed`), над ней лента растворяется. На компьютере стоит в
  * потоке под лентой. Клиентский компонент.
  */
-export function ChatComposer({ onSend, pending = false, maxLength, device, label, placeholder, onAttach, allowEmpty = false }: ChatComposerProps) {
+export function ChatComposer({ onSend, pending = false, maxLength, device, label, placeholder, onAttach, allowEmpty = false, guide }: ChatComposerProps) {
   const t = kit.chat;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,7 +74,7 @@ export function ChatComposer({ onSend, pending = false, maxLength, device, label
       }}
       className="flex flex-col gap-2 mobile:sticky mobile:z-10 mobile:mt-auto mobile:composer-bar mobile:dock-above-bar mobile:rail-bleed mobile:py-2"
     >
-      <div className="flex items-end gap-2">
+      <div data-guide={guide} className="flex items-end gap-2">
         {onAttach && (
           <Button variant="quiet" flush aria-label={t.attach} className="min-w-control" onClick={onAttach}>
             <Paperclip aria-hidden className="size-6" />

@@ -195,3 +195,20 @@ describe("раскладка по устройствам", () => {
     expect(desktop.indexOf("data-primary-action")).toBeLessThan(desktop.indexOf(t.details.section));
   });
 });
+
+describe.each(["mobile", "desktop"] as const)("карточка заявки: цели подсказок, %s", (device) => {
+  it("список цен — offers-list; первая цена списка (по сортировке) — offer-card, одна", () => {
+    const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
+    expect(count(out, 'data-guide="offers-list"')).toBe(1);
+    expect(count(out, 'data-guide="offer-card"')).toBe(1);
+    // «Дешевле»: первая — цена мастера №5; цель — на её ссылке, внутри списка.
+    expect(out).toMatch(/<a [^>]*data-guide="offer-card"[^>]*href="\/requests\/r1\/offers\/5"|<a [^>]*href="\/requests\/r1\/offers\/5"[^>]*data-guide="offer-card"/);
+    expect(out.indexOf('data-guide="offers-list"')).toBeLessThan(out.indexOf('data-guide="offer-card"'));
+  });
+
+  it("цен нет — целей нет", () => {
+    const out = html(<RequestCardView view={view({}, [])} device={device} identity={IDENTITY} />);
+    expect(out).not.toContain('data-guide="offers-list"');
+    expect(out).not.toContain('data-guide="offer-card"');
+  });
+});

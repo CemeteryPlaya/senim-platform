@@ -9,6 +9,9 @@ import { getDealAddress, getFlowProgress, getIncomingRequest, type FlowProgress 
 import { getDevice, type Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
+import { GuideMount } from "../../../_guides/GuideMount";
+import { pendingMilestones } from "../../../_guides/milestones";
+import { guideProps } from "../../../_guides/screen";
 import { pageHref, requireV2User } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
@@ -117,7 +120,8 @@ export default async function DealPage({ params, searchParams }: Props) {
   const user = await requireV2User(pageHref(`/deals/${encodeURIComponent(id)}`, sp));
   // Сделку уже прочитали ворота (layout.tsx) — то же чтение из `cache`, второго запроса нет.
   const { deal, side } = await partyDealOnce(user, id);
-  const [documents, contacts, bank, place, showcase, flow, portfolio, device] = await Promise.all([
+  const device = await getDevice();
+  const [documents, contacts, bank, place, showcase, flow, portfolio, guides] = await Promise.all([
     readDealDocuments(user, deal.id),
     dealContacts(user, deal.id),
     // Отметки «Передача данных банку» есть только до оплаты. Сбой чтения не роняет карточку: кнопка оплаты остаётся
@@ -138,13 +142,22 @@ export default async function DealPage({ params, searchParams }: Props) {
       : Promise.resolve(null),
     flowOf(user, deal),
     portfolioOf(user, deal, side),
-    getDevice(),
+    // Подсказки покупателя (спека 2026-12-15, §4.2, §4.5): сценарий `buyer-deal` и «Готово» по этой сделке. Сторона —
+    // активная роль (`partyDeal`).
+    side === "CLIENT"
+      ? guideProps(user, { device, scenario: "buyer-deal", milestones: (state) => pendingMilestones(user, state, { role: "CLIENT", dealId: deal.id }) })
+      : Promise.resolve(null),
   ]);
   const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
   // «Фото в портфолио»: мастеру — по ответу модуля (`portfolioOf`), покупателю — пока он не выбирал, что показать.
   const buyerAsk = side === "CLIENT" && isEnabled("dealPortfolio") && deal.status === "SPLIT_PAYOUT" ? buyerPortfolioStep(deal.id, showcase) : null;
   const step = side === "EXECUTOR" ? portfolioStep(deal.id, portfolio) : buyerAsk;
-  return <DealCardView view={{ ...view, flow: flowView(flow), portfolio: step }} device={device} />;
+  return (
+    <>
+      <DealCardView view={{ ...view, flow: flowView(flow), portfolio: step }} device={device} />
+      {guides && <GuideMount {...guides} />}
+    </>
+  );
 }
 
 /**

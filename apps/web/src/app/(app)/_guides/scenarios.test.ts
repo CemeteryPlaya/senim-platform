@@ -30,8 +30,12 @@ const FILES = (() => {
   return all.map((full) => ({ rel: path.relative(SRC, full).split(path.sep).join("/"), text: readFileSync(full, "utf8") }));
 })();
 
-/** Файлы, где на разметке стоит `data-guide="<цель>"`. */
-const filesWith = (target: string) => FILES.filter((f) => f.text.includes(`data-guide="${target}"`)).map((f) => f.rel);
+/**
+ * Файлы, где на разметке стоит цель: `data-guide="<цель>"`, условно — `data-guide={… "<цель>" …}`, или проп `guide`
+ * компонента kit, который кладёт его в `data-guide` (`guide="<цель>"`, `guide: "<цель>"`).
+ */
+const targetPattern = (target: string) => new RegExp(String.raw`\b(?:data-)?guide(?:=\{[^}\n]*|=|: )"${target}"`);
+const filesWith = (target: string) => FILES.filter((f) => targetPattern(target).test(f.text)).map((f) => f.rel);
 
 describe("сценарии подсказок", () => {
   it("9 сценариев, id совпадают с перечнем ключей", () => {
@@ -54,6 +58,12 @@ describe("сценарии подсказок", () => {
       }
       expect(new Set(s.steps.map((step) => step.target)).size, s.id).toBe(s.steps.length);
     }
+  });
+
+  it("цель на разметке: атрибут, условный атрибут и проп guide; похожие имена и другие строки не в счёт", () => {
+    const re = targetPattern("deal-now");
+    for (const yes of ['data-guide="deal-now"', 'data-guide={on ? "deal-now" : undefined}', 'guide="deal-now"', 'back={{ ...b, guide: "deal-now" }}']) expect(re.test(yes), yes).toBe(true);
+    for (const no of ['data-guide="deal-now-extra"', 'title="deal-now"', 'data-guide={x}\nconst s = "deal-now"', 'guided="deal-now"']) expect(re.test(no), no).toBe(false);
   });
 
   it("обход видит экраны и kit, а не пустое множество", () => {

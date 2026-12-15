@@ -89,6 +89,15 @@ export function chatRoomModel(view: ChatView, now: Date = new Date(), side: Deal
   };
 }
 
+/**
+ * Сценарий подсказок диалога (спека 2026-12-15, §4.2): «buyer-chat» — только покупателю, пока оферта не заключена и писать
+ * можно (цель — поле сообщения). После оферты контакты открыты, и шаг «телефоны пока скрыты» стал бы неправдой; у мастера
+ * сценария диалога нет.
+ */
+export function chatGuide(side: DealSide, model: Pick<ChatRoomModel, "beforeOffer" | "canWrite">): "buyer-chat" | null {
+  return side === "CLIENT" && model.beforeOffer && model.canWrite ? "buyer-chat" : null;
+}
+
 /** К чему относится диалог: сделка, если она есть, иначе предложение (данные диалога от модуля). */
 export type ChatContext = { kind: "deal"; dealId: string } | { kind: "offer"; requestId: string; offerId: string };
 

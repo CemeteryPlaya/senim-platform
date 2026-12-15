@@ -5,6 +5,9 @@ import { listMyRequests, myOfferStates } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
+import { GuideMount } from "../_guides/GuideMount";
+import { pendingMilestones } from "../_guides/milestones";
+import { guideProps } from "../_guides/screen";
 import { dealCover, type DealCover } from "../_parts/deal-cover";
 import { payWaitingMaster } from "../_parts/pay-waits";
 import { offersByRequest, withChoosable } from "../_parts/request-state";
@@ -13,10 +16,17 @@ import { buyerHome, type HomeDealInput, type HomeRequestInput } from "./buyer-ho
 
 /**
  * Главная покупателя. Данные читает здесь (страница не знает про модули), показ — в `BuyerHomeView`. «Что дальше» —
- * из лёгкого `nextStepsOf` (то же правило, что на экране сделки), без ограничения числа сделок.
+ * из лёгкого `nextStepsOf` (то же правило, что на экране сделки), без ограничения числа сделок. Подсказки (спека
+ * 2026-12-15, §4.1–§4.5): первая главная роли — знакомство, «Готово» по всем сделкам покупателя и сценарий `buyer-home`;
+ * отметки читаются одним запросом вместе с остальным.
  */
 export async function BuyerHome({ user, device }: { user: CurrentUser; device: Device }) {
-  const [requests, allDeals, offerStates] = await Promise.all([listMyRequests(user), listDeals(user), myOfferStates(user)]);
+  const [requests, allDeals, offerStates, guides] = await Promise.all([
+    listMyRequests(user),
+    listDeals(user),
+    myOfferStates(user),
+    guideProps(user, { device, scenario: "buyer-home", intro: true, milestones: (state) => pendingMilestones(user, state, { role: "CLIENT" }) }),
+  ]);
   const mine = allDeals.filter((d) => d.myRole === "CLIENT");
   const reviews = isEnabled("reviews");
   // «Что дальше» нужно по идущим сделкам и (при включённых отзывах) по завершённым: отзыв ждёт и завершённая сделка.
@@ -51,7 +61,12 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
   // Обложка карточки-героя — последнее фото отчёта хода работ этой сделки (если есть).
   const cover = shown ? await dealCover(user, shown) : null;
   const inWork = shown && !cover ? await inWorkWithCover(user, mine, shown.id) : null;
-  return <BuyerHomeView view={view} name={nameOf(user)} deal={shown} cover={cover} inWork={inWork} device={device} />;
+  return (
+    <>
+      <BuyerHomeView view={view} name={nameOf(user)} deal={shown} cover={cover} inWork={inWork} device={device} />
+      {guides && <GuideMount {...guides} />}
+    </>
+  );
 }
 
 /** Статусы «в работе»: мастер делает мебель или сдал её — у такой сделки бывают отчёты с фото. */

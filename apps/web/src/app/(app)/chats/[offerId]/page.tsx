@@ -5,11 +5,14 @@ import { BackLink, Explain, PageTitle, TextLink } from "@/kit";
 import { CHAT_MAX_ATTACHMENTS, CHAT_MAX_LENGTH, chatSideOf, getChat, listChats } from "@/modules/companies";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { GuideMount } from "../../_guides/GuideMount";
+import { HowItWorksButton } from "../../_guides/HowItWorksButton";
+import { guideProps } from "../../_guides/screen";
 import { requireParty, switchRoleTo } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 import type { DealSide } from "../../_shell/side";
 import { ChatPanes } from "../_parts/ChatList";
-import { chatHref, chatRoomModel, chatRows, contextLink, contextOf, counterpartOf } from "../_parts/chat-view";
+import { chatGuide, chatHref, chatRoomModel, chatRows, contextLink, contextOf, counterpartOf } from "../_parts/chat-view";
 import { ChatRoom } from "./ChatRoom";
 
 const t = ru.app.chat.room;
@@ -43,6 +46,10 @@ export default async function ChatPage({ params }: Props) {
   });
   const model = chatRoomModel(view, new Date(), side);
   const device = await getDevice();
+  // Подсказки (спека 2026-12-15, §4.2): «buyer-chat» — только покупателю до оферты; после неё сценарий не монтируется.
+  const scenario = chatGuide(side, model);
+  const guides = scenario ? await guideProps(user, { device, scenario }) : null;
+  const mount = guides && <GuideMount {...guides} />;
   const link = contextLink(contextOf(view), view.title, side);
   const counterpart = counterpartOf(view.counterpart, side);
   const back = { href: to("/chats"), label: t.back };
@@ -72,12 +79,15 @@ export default async function ChatPage({ params }: Props) {
     // крупный шрифт), а поле прилипает к её низу (Chat fill).
     const rows = chatRows(await listChats(user), new Date(), side);
     return (
-      <ChatPanes rows={rows} side={side} current={offerId} heading={<h2 className="text-balance text-title text-ink">{ru.app.chat.list.title}</h2>}>
-        <div className="shrink-0">
-          <PageTitle title={counterpart} back={back} lead={lead} />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">{room}</div>
-      </ChatPanes>
+      <>
+        <ChatPanes rows={rows} side={side} current={offerId} heading={<h2 className="text-balance text-title text-ink">{ru.app.chat.list.title}</h2>}>
+          <div className="shrink-0">
+            <PageTitle title={counterpart} back={back} lead={lead} />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col">{room}</div>
+        </ChatPanes>
+        {mount}
+      </>
     );
   }
 
@@ -86,15 +96,20 @@ export default async function ChatPage({ params }: Props) {
   // «к чему относится» и «Почему?» прокручиваются вместе с лентой. Длинная переписка открывается внизу — видна короткая
   // шапка (~84 px), а не вся (~240 px). На стекле шапки — только ink и glass-secondary (BackLink onGlass).
   return (
-    <div className="flex min-w-0 flex-col gap-stack-section">
-      <div data-chat-bar className="sticky-head glass-bar flex items-center gap-3">
-        <BackLink {...back} onGlass />
-        <span aria-hidden className="compact-title min-w-0 flex-1 truncate text-headline text-ink">
-          {counterpart}
-        </span>
+    <>
+      <div className="flex min-w-0 flex-col gap-stack-section">
+        <div data-chat-bar className="sticky-head glass-bar flex items-center gap-3">
+          <BackLink {...back} onGlass />
+          <span aria-hidden className="compact-title min-w-0 flex-1 truncate text-headline text-ink">
+            {counterpart}
+          </span>
+          {/* «Как это работает» — справа в строке «Назад», только на экране со сценарием (спека 2026-12-15, §4.4). */}
+          {scenario && <HowItWorksButton variant="compact" />}
+        </div>
+        <PageTitle title={counterpart} lead={lead} />
+        <div className="flex min-w-0 flex-1 flex-col">{room}</div>
       </div>
-      <PageTitle title={counterpart} lead={lead} />
-      <div className="flex min-w-0 flex-1 flex-col">{room}</div>
-    </div>
+      {mount}
+    </>
   );
 }

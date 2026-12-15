@@ -374,3 +374,46 @@ describe("«Сдача работы» — фото результата и ме�
     expect(html(<DealCardView view={view({ delivery: null })} device="mobile" />)).not.toContain(t.delivery.section);
   });
 });
+
+describe.each(["mobile", "desktop"] as const)("карточка сделки: цели подсказок и путь сделки, %s", (device) => {
+  const target = (out: string, name: string) => count(out, `data-guide="${name}"`);
+  const going = () => view({ steps: dealStepsView("IN_PROGRESS", false, null, "CLIENT") }, held, { next: { action: "waitReady", mine: false } });
+
+  it("идущая сделка: «Сейчас» — deal-now, блок денег — deal-money, ход сделки — deal-path; по одной цели", () => {
+    const out = html(<DealCardView view={going()} device={device} />);
+    expect(target(out, "deal-now")).toBe(1);
+    expect(target(out, "deal-money")).toBe(1);
+    expect(target(out, "deal-path")).toBe(1);
+    // Цели — вокруг своих блоков: в deal-now — заголовок «Сейчас», в deal-money — сумма блока денег, в deal-path — шкала.
+    const after = (name: string) => out.slice(out.indexOf(`data-guide="${name}"`));
+    expect(after("deal-now").indexOf(t.now.waitReady.title)).toBeLessThan(after("deal-now").indexOf("</section>"));
+    expect(after("deal-money")).toContain(t.money.section);
+    expect(after("deal-path").indexOf('role="progressbar"') >= 0 || after("deal-path").indexOf("<ol") >= 0).toBe(true);
+  });
+
+  it("завершённая сделка: «Сейчас» и хода нет — нет и их целей; блок денег остаётся целью", () => {
+    const out = html(<DealCardView view={view({ steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
+    expect(target(out, "deal-now")).toBe(0);
+    expect(target(out, "deal-path")).toBe(0);
+    expect(target(out, "deal-money")).toBe(1);
+  });
+
+  it("путь сделки: отметки пройденных этапов видны без нажатия (телефон — заполненные деления полосы, компьютер — галочки шкалы)", () => {
+    const v = going();
+    if (v.steps.kind !== "steps") throw new Error("ожидалась шкала");
+    const { done } = v.steps;
+    expect(done).toBeGreaterThan(0);
+    const out = html(<DealCardView view={v} device={device} />);
+    const path = out.slice(out.indexOf('data-guide="deal-path"'));
+    const shown = path.slice(0, path.includes("<details") ? path.indexOf("<details") : undefined);
+    if (device === "mobile") {
+      expect(shown).toContain("data-segmented");
+      expect(shown).toContain(`aria-valuenow="${done}"`);
+      expect(count(shown, '<div class="h-full w-full bg-accent"></div>')).toBe(done);
+    } else {
+      expect(path).not.toContain("<details");
+      expect(count(shown, `, ${ru.app.kit.steps.done.toLowerCase()}`)).toBe(done);
+      expect(count(shown, "lucide-check")).toBe(done);
+    }
+  });
+});

@@ -5,11 +5,13 @@ import { ru } from "@/i18n/ru";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { GuideMount } from "../../_guides/GuideMount";
+import { guideProps } from "../../_guides/screen";
 import { buyerIdentityOf } from "../../_parts/buyer-identity";
 import { pageHref, requireBuyer } from "../../_shell/auth";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
-import { detailRows, draftHref, invitationRows, nowView, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
+import { detailRows, draftHref, invitationRows, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
 import { buyerPreView, withPre } from "./_parts/pre-view";
 import { RequestCardView, type CardView } from "./_parts/RequestCardView";
 
@@ -48,15 +50,18 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   if (request.status === "DRAFT") redirect(draftHref(id));
 
   const sort = parseSort(one(sp.sort));
+  const device = await getDevice();
+  // Подсказки (спека 2026-12-15, §4.2): сценарий «buyer-offers» — только пока заявка ждёт цен (`offersGuide`).
+  const scenario = offersGuide(request.status);
   // Фото помещения и мастер прямой заявки приходят от модуля вместе с «черновиком» (то же чтение своей заявки); действующие
   // цены и состояние предложений — лёгким чтением `myOfferStates` (цена торга или сделки, а не первая цена отклика).
-  const [offers, own, states, invitations] = await Promise.all([
+  const [offers, own, states, invitations, guides] = await Promise.all([
     orNotFound(listOffers(user, { requestId: id, sort })),
     orNotFound(getDraft(user, id)),
     orNotFound(myOfferStates(user, { requestId: id })),
     orNotFound(listInvitations(user, id)),
+    scenario ? guideProps(user, { device, scenario }) : Promise.resolve(null),
   ]);
-  const device = await getDevice();
 
   // Сценарий до оферты (флаг preContractFlows; без флага модуль `pre` не отдаёт): торга нет, предложение действует, пока
   // его можно выбрать — отправлено и заявка открыта.
@@ -106,5 +111,10 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     pre,
   };
   // ФИО и ИИН покупателя (спека 2026-12-13, п. 7.3): без них согласие на оферту спрашивает их в окне.
-  return <RequestCardView view={view} device={device} identity={buyerIdentityOf(user)} />;
+  return (
+    <>
+      <RequestCardView view={view} device={device} identity={buyerIdentityOf(user)} />
+      {guides && <GuideMount {...guides} />}
+    </>
+  );
 }

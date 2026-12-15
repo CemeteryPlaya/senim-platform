@@ -2,6 +2,7 @@ import { ru } from "@/i18n/ru";
 import { ChevronRight } from "lucide-react";
 import { ActionDock, ButtonLink, Card, IntentLink, List, ListItem, ListRow, Money, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
 import type { Device } from "@/platform/device";
+import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import type { BuyerIdentity } from "../../../_parts/buyer-identity";
 import { to } from "../../../_shell/paths";
 import type { DesignView } from "../../../_parts/design-files";
@@ -61,45 +62,49 @@ function Offers({ view }: { view: CardView }) {
           />
         </form>
       )}
-      <Card padded={false}>
-        <List>
-          {offers.rows.map((row) => (
-            <ListItem key={row.id}>
-              <IntentLink
-                href={row.href}
-                className="flex w-full items-center gap-3 px-card py-3 text-body no-underline transition-colors duration-100 hover:bg-canvas active:bg-line"
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  {/* Имя и цена в одной строке; условия — отдельной строкой под ними: цены сравниваются взглядом по правому краю. */}
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 text-headline wrap-break-word text-ink">{row.label}</span>
-                    {/* У предложения со сделкой — цена сделки с подписью под ней; у остальных — действующая цена мастера. */}
-                    <span className="flex shrink-0 flex-col items-end">
-                      <Money tiyn={row.priceTiyn} />
-                      {row.priceLabel && <span className="text-sub text-muted">{row.priceLabel}</span>}
-                    </span>
-                  </span>
-                  <Rating value={row.rating.value} count={row.rating.count} />
-                  <span className="flex flex-wrap gap-x-3 text-sub text-muted">
-                    {row.terms.map((part) => (
-                      <span key={part} className="whitespace-nowrap">
-                        {part}
+      {/* Цели подсказки «buyer-offers» (спека 2026-12-15, §4.2): список цен и первая цена списка. */}
+      <div data-guide="offers-list" className="rounded-card">
+        <Card padded={false}>
+          <List>
+            {offers.rows.map((row, index) => (
+              <ListItem key={row.id}>
+                <IntentLink
+                  href={row.href}
+                  data-guide={index === 0 ? "offer-card" : undefined}
+                  className="flex w-full items-center gap-3 px-card py-3 text-body no-underline transition-colors duration-100 hover:bg-canvas active:bg-line"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    {/* Имя и цена в одной строке; условия — отдельной строкой под ними: цены сравниваются взглядом по правому краю. */}
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 text-headline wrap-break-word text-ink">{row.label}</span>
+                      {/* У предложения со сделкой — цена сделки с подписью под ней; у остальных — действующая цена мастера. */}
+                      <span className="flex shrink-0 flex-col items-end">
+                        <Money tiyn={row.priceTiyn} />
+                        {row.priceLabel && <span className="text-sub text-muted">{row.priceLabel}</span>}
                       </span>
-                    ))}
-                  </span>
-                  {row.measurement && <span className="text-sub wrap-break-word text-muted">{row.measurement}</span>}
-                  {row.chip && (
-                    <span>
-                      <StatusChip tone={row.chip.tone}>{row.chip.text}</StatusChip>
                     </span>
-                  )}
-                </span>
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-muted" />
-              </IntentLink>
-            </ListItem>
-          ))}
-        </List>
-      </Card>
+                    <Rating value={row.rating.value} count={row.rating.count} />
+                    <span className="flex flex-wrap gap-x-3 text-sub text-muted">
+                      {row.terms.map((part) => (
+                        <span key={part} className="whitespace-nowrap">
+                          {part}
+                        </span>
+                      ))}
+                    </span>
+                    {row.measurement && <span className="text-sub wrap-break-word text-muted">{row.measurement}</span>}
+                    {row.chip && (
+                      <span>
+                        <StatusChip tone={row.chip.tone}>{row.chip.text}</StatusChip>
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight aria-hidden className="size-5 shrink-0 text-muted" />
+                </IntentLink>
+              </ListItem>
+            ))}
+          </List>
+        </Card>
+      </div>
       {/* «Посмотреть мастеров» — после пришедших предложений: сначала то, что уже прислали, потом — искать ещё. */}
       <Secondary link={view.now.secondary} />
     </Section>
@@ -185,6 +190,8 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
           <PageTitle
             title={view.title}
             back={{ href: to("/requests"), label: t.back }}
+            // «Как это работает» (спека 2026-12-15, §4.4): на телефоне — в строке заголовка; на компьютере — в шапке оболочки.
+            trailing={device === "mobile" ? <HowItWorksButton variant="compact" /> : undefined}
             lead={
               view.pre?.sizes ? (
                 <span className="flex flex-col items-start gap-2">

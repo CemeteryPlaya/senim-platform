@@ -19,6 +19,8 @@ import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
 import { suggestSegment } from "@/verticals/furniture";
+import { GuideMount } from "../../_guides/GuideMount";
+import { guideProps } from "../../_guides/screen";
 import { pageHref, requireBuyer } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 import { choicePhotos } from "./choice-photos";
@@ -109,22 +111,26 @@ export default async function NewRequestPage({ searchParams }: Props) {
   const selfMeasure = path !== TZ_PATH && flowRules(path).selfMeasure;
 
   if (screen === "start" || !draft) {
-    const types = await listFurnitureTypes();
+    // Подсказки (спека 2026-12-15, §4.2): сценарий «buyer-request-new» — только на первом шаге, его цели стоят там.
+    const [types, guides] = await Promise.all([listFurnitureTypes(), getDevice().then((device) => guideProps(user, { device, scenario: "buyer-request-new" }))]);
     return (
-      <WizardStart
-        key={key}
-        base={base}
-        types={types}
-        photos={choicePhotos()}
-        initial={{
-          type: typeChoice(types, { furnitureTypeId: draft?.furnitureTypeId ?? like?.furnitureTypeId ?? null, customType: draft?.customType ?? null }),
-          style: draft?.style ?? like?.style ?? null,
-          advanced: selfMeasure ? selfMeasureAdvanced(advancedFrom(draft?.details ?? {})) : advancedFrom(draft?.details ?? {}),
-        }}
-        selfMeasure={selfMeasure}
-        calculator={isEnabled("materialsCalculator")}
-        assist={draft && ai ? <DescribeAssistant draftId={draft.id} types={types} applied={assisted !== null} /> : undefined}
-      />
+      <>
+        <WizardStart
+          key={key}
+          base={base}
+          types={types}
+          photos={choicePhotos()}
+          initial={{
+            type: typeChoice(types, { furnitureTypeId: draft?.furnitureTypeId ?? like?.furnitureTypeId ?? null, customType: draft?.customType ?? null }),
+            style: draft?.style ?? like?.style ?? null,
+            advanced: selfMeasure ? selfMeasureAdvanced(advancedFrom(draft?.details ?? {})) : advancedFrom(draft?.details ?? {}),
+          }}
+          selfMeasure={selfMeasure}
+          calculator={isEnabled("materialsCalculator")}
+          assist={draft && ai ? <DescribeAssistant draftId={draft.id} types={types} applied={assisted !== null} /> : undefined}
+        />
+        {guides && <GuideMount {...guides} />}
+      </>
     );
   }
   const device = await getDevice();

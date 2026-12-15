@@ -7,6 +7,7 @@ import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { requests as requestsTexts } from "@/i18n/ru/requests";
 import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
+import { HowItWorksButton } from "../../_guides/HowItWorksButton";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { useStepMemory } from "./wizard-memory";
 import {
@@ -133,7 +134,8 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
   const typeError = e.furnitureTypeId;
 
   return (
-    <WizardFrame base={base} title={t.title} form={form} footer={assist} {...(selfMeasure ? { lead: sm.lead } : {})}>
+    // «Как это работает» — в строке заголовка первого шага (на телефоне; на компьютере кнопка в шапке оболочки).
+    <WizardFrame base={base} title={t.title} form={form} footer={assist} action={<HowItWorksButton variant="compact" />} {...(selfMeasure ? { lead: sm.lead } : {})}>
       <PhotoChoiceGroup legend={t.typeLegend} error={type.main === OTHER ? undefined : typeError}>
         {popular.map((item) => (
           <PhotoChoice

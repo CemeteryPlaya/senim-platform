@@ -206,6 +206,8 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
         maxLength={maxLength}
         label={words.composerLabel}
         placeholder={words.composerPlaceholder}
+        // Цель подсказки «buyer-chat» (спека 2026-12-15, §4.2); сценарий монтирует экран только до оферты (`chatGuide`).
+        guide="chat-input"
       />
     </>
   ) : (
