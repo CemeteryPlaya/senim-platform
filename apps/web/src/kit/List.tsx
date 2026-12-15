@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "./cn";
 import { HiddenField } from "./HiddenField";
@@ -57,6 +58,13 @@ export type ListRowProps = {
   /** Скрытые поля формы строки-действия (например, `{ id }`). */
   fields?: Readonly<Record<string, string>>;
   /**
+   * Строка-кнопка: вместо ссылки — `<button type="button">` с этим обработчиком (открыть лист, окно). Вид, фокус и шеврон —
+   * как у строки-ссылки. Обработчик — функция: такую строку рисует клиентский компонент. Не сочетается с `href` и `action`.
+   */
+  onSelect?: () => void;
+  /** Строка-кнопка открывает окно (лист, диалог): `aria-haspopup="dialog"`. */
+  opensDialog?: boolean;
+  /**
    * Слева от подписи: миниатюра 56 px (`photo-frame size-thumb rounded-thumb` с фото) или `Monogram size="md"`. Строка
    * тогда не ниже 56 px, а разделитель начинается от текста, а не от края.
    */
@@ -72,9 +80,10 @@ const ROW = "flex min-h-control w-full items-center justify-between px-card text
  * Строка «подпись — значение» (разбор 3.6, «Списки»): [миниатюра или монограмма] + подпись + вторая строка + справа
  * значение и шеврон 16 px muted. Значение — muted; сумма (`Money`) задаёт свой цвет ink сама.
  */
-export function ListRow({ label, value, href, chevron = true, stacked = false, action, fields, leading, detail }: ListRowProps) {
-  // Шеврон строки-ссылки сменяется индикатором, пока идёт переход по ней (RowChevron, useLinkStatus).
-  const arrow = href && chevron && <RowChevron />;
+export function ListRow({ label, value, href, chevron = true, stacked = false, action, fields, onSelect, opensDialog = false, leading, detail }: ListRowProps) {
+  // Шеврон строки-ссылки сменяется индикатором, пока идёт переход по ней (RowChevron, useLinkStatus); у строки-кнопки
+  // перехода нет — обычный шеврон.
+  const arrow = chevron && (href ? <RowChevron /> : onSelect ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" /> : null);
   let labelPart: ReactNode;
   let valuePart: ReactNode;
   if (stacked) {
@@ -126,6 +135,20 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
   // одним шевроном не переносим: шеврон остаётся справа от подписи.
   const wraps = leading === undefined && !stacked && value !== undefined;
   const rowClass = cn(ROW, leading !== undefined ? "min-h-14 gap-3 py-2" : wraps ? "flex-wrap gap-x-4 gap-y-1 py-3" : "gap-4 py-3");
+  if (onSelect) {
+    return (
+      <ListItem inset={inset}>
+        <button
+          type="button"
+          aria-haspopup={opensDialog ? "dialog" : undefined}
+          onClick={onSelect}
+          className={cn(rowClass, "cursor-pointer text-left transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}
+        >
+          {content}
+        </button>
+      </ListItem>
+    );
+  }
   if (action) {
     return (
       <ListItem inset={inset}>

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Card, FirstSteps, HelpBlock, List, ListRow, NowNext, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
 import type { DealListItem } from "@/modules/deal-core";
 import type { Device } from "@/platform/device";
+import { HowItWorksButton } from "../_guides/HowItWorksButton";
 import { to } from "../_shell/paths";
 import { HELP_ANCHORS } from "../help/anchors";
 import { helpItem } from "../help/questions";
@@ -136,7 +137,9 @@ export function BuyerHomeView({
         </Stack>
       )}
       {view.requests.length > 0 && <RequestsSection requests={view.requests} />}
-      <HelpBlock items={[helpItem(HELP_ANCHORS.how), helpItem(HELP_ANCHORS.price)]} supportEmail={brand.support.email} />
+      {/* Вопрос «Как это работает» заменён пунктом, который открывает тот же лист, что кнопка оболочки (спека 2026-12-15,
+          §4.4); подпись другая — на странице нет двух одинаковых имён. Раздел how на /help остаётся. */}
+      <HelpBlock action={<HowItWorksButton variant="row" />} items={[helpItem(HELP_ANCHORS.price)]} supportEmail={brand.support.email} />
       {device === "mobile" && action}
     </Stack>
   );

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { count, html, text } from "@/kit/test-utils";
 import type { DealListItem } from "@/modules/deal-core";
 import type { Device } from "@/platform/device";
+import { GuideProvider } from "../_guides/GuideContext";
 import { BuyerHomeView } from "./BuyerHomeView";
 import { buyerHome, type HomeDealInput, type HomeInput, type HomeRequestInput } from "./buyer-home";
 
@@ -96,6 +97,21 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
   it("справа или в конце — «Помощь»", () => {
     const out = render({ deals: [], requests: [] }, device);
     expect(out).toContain(ru.app.kit.help.title);
+  });
+
+  it("в «Помощи» первая строка — «Подсказки и знакомство с сервисом» (открывает лист «Как это работает»), вопроса how нет", () => {
+    const out = html(
+      <GuideProvider role="CLIENT" device={device}>
+        <BuyerHomeView view={buyerHome({ deals: [], requests: [] })} name="Иван" deal={null} device={device} />
+      </GuideProvider>,
+    );
+    const help = out.slice(out.indexOf(ru.app.kit.help.title));
+    expect(help).toContain(ru.app.guides.helpItem);
+    expect(help.indexOf(ru.app.guides.helpItem)).toBeLessThan(help.indexOf('href="/help#price"'));
+    expect(out).not.toContain('href="/help#how"');
+    // Пункт открывает лист, а не ведёт на /help; цель подсказки how-it-works — только у кнопки оболочки.
+    expect(help).toContain('aria-haspopup="dialog"');
+    expect(help).not.toContain("data-guide");
   });
 
   it("карточка-герой сделки: название ссылкой, ход, сумма под защитой из данных крупно; пометок «тестовый» нет", () => {

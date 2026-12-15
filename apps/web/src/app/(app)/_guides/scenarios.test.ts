@@ -74,4 +74,10 @@ describe("сценарии подсказок", () => {
     }
     expect(new Set(PENDING_TARGETS).size).toBe(PENDING_TARGETS.length);
   });
+
+  it("цель how-it-works — только на кнопке «Как это работает» (оболочка и строка «Назад»), не в HelpBlock", () => {
+    expect(filesWith("how-it-works")).toEqual(["app/(app)/_guides/HowItWorksButton.tsx"]);
+    const helpBlock = FILES.find((f) => f.rel === "kit/HelpBlock.tsx");
+    expect(helpBlock?.text).not.toContain("data-guide");
+  });
 });

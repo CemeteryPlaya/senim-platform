@@ -1,0 +1,113 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
+import { guides as text } from "@/i18n/ru/app/guides";
+import { Dialog, handleActionError, isStaleAction, List, ListRow, Sheet, toast, toastActionError } from "@/kit";
+import { logger } from "@/platform/logger";
+import { to } from "../_shell/paths";
+import { guidesStateAction, markGuideAction, unmarkGuidesOffAction } from "./actions";
+import { useGuides } from "./GuideContext";
+import type { GuideShow } from "./queue";
+import type { GuideRuntimeProps } from "./runtime";
+
+export type HowItWorksSheetProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Кнопка, открывшая лист: на неё возвращается фокус (лист открыт программно, без `trigger`). */
+  returnFocusTo: RefObject<HTMLElement | null>;
+};
+
+/** Ручной запуск из листа: что показать и код `runtime`; `id` — новый показ (новый `key`), даже того же сценария. */
+type Launch = { id: number; show: GuideShow; Runtime: ComponentType<GuideRuntimeProps> };
+
+/**
+ * Лист «Как это работает» (спека 2026-12-15, §4.4, R10). Код листа грузится при первом нажатии на кнопку. Пункты:
+ * 1. «Показать подсказки этого экрана» — если у экрана есть сценарий (контекст подсказок): запуск без учёта отметок;
+ * 2. «Как работает сервис» — знакомство роли;
+ * 3. «Помощь и вопросы» — `/help`;
+ * 4. «Не показывать подсказки» / «Показывать подсказки снова» — настройка человека (отметка `guides:off`).
+ *
+ * Пункты 1 и 2: лист закрывается, `runtime` (`import()`) ждёт, пока лист уйдёт из DOM, — двух окон сразу не бывает.
+ * Пункт 4 на экране без `GuideMount` появляется после ответа `guidesStateAction`; сбой — пункт молча не показывается.
+ * Переключатель — действие человека: сбой через `handleActionError` (устаревшая вкладка — перезагрузка). Переход на
+ * другой адрес закрывает лист.
+ */
+export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWorksSheetProps) {
+  const guides = useGuides();
+  const pathname = usePathname();
+  const openedAt = useRef(pathname);
+  const [fetchedOff, setFetchedOff] = useState<boolean | null>(null);
+  const [pending, setPending] = useState(false);
+  const [launch, setLaunch] = useState<Launch | null>(null);
+  const known = guides !== null && (guides.screen !== null || guides.offChoice !== null);
+
+  // Лист открыт на одном адресе, а человек ушёл на другой («Помощь и вопросы», «Назад»): лист закрывается.
+  useEffect(() => {
+    if (open && pathname !== openedAt.current) onOpenChange(false);
+    if (!open) openedAt.current = pathname;
+  }, [open, pathname, onOpenChange]);
+
+  // Экран без подсказок: что показать в пункте 4, спрашиваем у сервера (один вызов на открытие).
+  useEffect(() => {
+    if (!open || known) return;
+    let alive = true;
+    guidesStateAction().then(
+      (result) => {
+        if (alive && result.ok) setFetchedOff(result.data.off);
+      },
+      (error: unknown) => {
+        // Пункт 4 просто не появится. Устаревшая вкладка — даже без записи в журнал.
+        if (!isStaleAction(error)) logger.warn("guides.state_action.failed", { error });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open, known]);
+
+  if (!guides) return null;
+  const off: boolean | null = guides.offChoice ?? guides.screen?.off ?? fetchedOff;
+  const scenario = guides.screen?.scenario ?? null;
+
+  const start = (show: GuideShow) => {
+    onOpenChange(false);
+    import("./runtime").then(
+      ({ GuideRuntime }) => setLaunch((was) => ({ id: (was?.id ?? 0) + 1, show, Runtime: GuideRuntime })),
+      (error: unknown) => logger.warn("guides.runtime.load_failed", { error }),
+    );
+  };
+
+  const toggle = async () => {
+    if (pending || off === null) return;
+    const next = !off;
+    setPending(true);
+    try {
+      const result = next ? await markGuideAction("guides:off") : await unmarkGuidesOffAction();
+      if (result.ok) guides.setOffChoice(next);
+      else toast.error(result.error);
+    } catch (error) {
+      // Устаревшая вкладка: перезагрузка (`null`) или, если она была только что, тост с «Обновить»; прочее — «Не удалось…».
+      const view = handleActionError(error);
+      if (view) toastActionError(view);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const body = (
+    <List>
+      {scenario && <ListRow label={text.sheet.screen} onSelect={() => start({ kind: "scenario", scenario, manual: true })} />}
+      <ListRow label={text.sheet.intro} onSelect={() => start({ kind: "intro", role: guides.role, manual: true })} opensDialog />
+      <ListRow label={text.sheet.help} href={to("/help")} />
+      {off !== null && <ListRow label={off ? text.sheet.on : text.sheet.off} onSelect={() => void toggle()} chevron={false} />}
+    </List>
+  );
+  const common = { open, onOpenChange, title: text.sheet.title, returnFocusTo };
+  return (
+    <>
+      {guides.device === "mobile" ? <Sheet {...common}>{body}</Sheet> : <Dialog {...common}>{body}</Dialog>}
+      {launch && <launch.Runtime key={launch.id} device={guides.device} role={guides.role} show={launch.show} />}
+    </>
+  );
+}

@@ -627,3 +627,75 @@ describe("initialsOf: монограмма в шапке", () => {
     expect(out).toMatch(/<span[^>]*data-monogram[^>]*>Е<\/span>/);
   });
 });
+
+describe("«Как это работает» в оболочке (спека 2026-12-15, §4.4)", () => {
+  const HOW = 'data-guide="how-it-works"';
+  const executorNav = navFor({ role: "EXECUTOR", executor: { status: "APPROVED" } }, OFF);
+  const measurerNav = navFor({ role: "MEASURER", executor: null }, OFF);
+  const adminNav = navFor({ role: "ADMIN", executor: null }, OFF);
+  const page = (
+    <>
+      <PageTitle title="Главная" />
+      <p>x</p>
+    </>
+  );
+
+  it("компьютер: покупатель и мастер — кнопка справа в шапке, перед действием роли; 48 px, иконка и подпись", () => {
+    for (const roleNav of [clientNav, executorNav]) {
+      const out = html(
+        <DesktopShell nav={roleNav} user={client}>
+          x
+        </DesktopShell>,
+      );
+      expect(count(out, HOW)).toBe(1);
+      const header = out.slice(out.indexOf("data-top-bar"), out.indexOf("</header>"));
+      expect(header).toContain(HOW);
+      const button = tagWith(out, HOW);
+      expect(hasClass(button, "min-h-control")).toBe(true);
+      expect(button).toContain('aria-haspopup="dialog"');
+      expect(out).toContain(ru.app.guides.button);
+    }
+    const desk = html(
+      <DesktopShell nav={clientNav} user={client}>
+        x
+      </DesktopShell>,
+    );
+    expect(desk.indexOf(HOW)).toBeLessThan(desk.indexOf('href="/requests/new"'));
+  });
+
+  it("компьютер: гость, оператор, замерщик, администратор и шаги анкеты — кнопки нет", () => {
+    for (const roleNav of [guestNav, operatorNav, focusNav, measurerNav, adminNav]) {
+      const out = html(
+        <DesktopShell nav={roleNav} user={roleNav.guest ? null : client}>
+          x
+        </DesktopShell>,
+      );
+      expect(out).not.toContain(HOW);
+      expect(out).not.toContain(ru.app.guides.button);
+    }
+  });
+
+  it("телефон, корневой экран вкладки: кнопка в строке заголовка перед колокольчиком", () => {
+    nav.pathname = "/";
+    const out = html(<MobileShell nav={clientNav} unread={1}>{page}</MobileShell>);
+    expect(count(out, HOW)).toBe(1);
+    expect(out.indexOf(HOW)).toBeGreaterThan(out.indexOf("<h1"));
+    expect(out.indexOf(HOW)).toBeLessThan(out.indexOf('href="/notifications"'));
+    nav.pathname = "/executor/requests";
+    expect(count(html(<MobileShell nav={executorNav} unread={0}>{page}</MobileShell>), HOW)).toBe(1);
+  });
+
+  it("телефон: вложенный экран (кнопку кладёт сам экран), гость, шаги анкеты, сотрудники — оболочка кнопку не ставит", () => {
+    nav.pathname = "/deals/7";
+    expect(html(<MobileShell nav={clientNav} unread={1}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/";
+    expect(html(<MobileShell nav={guestNav}>{page}</MobileShell>)).not.toContain(HOW);
+    expect(html(<MobileShell nav={focusNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/measurer";
+    expect(html(<MobileShell nav={measurerNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/admin";
+    expect(html(<MobileShell nav={adminNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/operator";
+    expect(html(<MobileShell nav={operatorNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+  });
+});

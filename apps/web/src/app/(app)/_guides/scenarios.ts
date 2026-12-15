@@ -90,7 +90,6 @@ export function scenarioTargets(): string[] {
  * в списке не было лишних: цель появилась на разметке — убрать её отсюда. Последний коммит B5 удаляет список целиком.
  */
 export const PENDING_TARGETS: readonly string[] = [
-  "how-it-works",
   "home-primary",
   "first-steps",
   "request-step",
