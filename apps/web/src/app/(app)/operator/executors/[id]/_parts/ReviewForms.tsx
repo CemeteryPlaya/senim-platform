@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useRef, type ReactNode, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { Button, Card, HiddenField, RadioCard, RadioGroup, Stack } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../_shell/FormError";
@@ -11,7 +11,7 @@ import { useOperatorForm } from "../../../_parts/form";
 import { ReasonWindow } from "../../../_parts/ReasonWindow";
 import { reviewRegistrationAction } from "../../actions";
 
-const q = ru.app.operatorQueues;
+const q = operatorQueues;
 const c = q.executors.card;
 const SEGMENTS = ["ECONOMY", "COMFORT", "PREMIUM"] as const;
 /** Форма подтверждения: кнопка в доке телефона связана с ней через `form=`. */

@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ru } from "@/i18n/ru";
+import { operatorDeals } from "@/i18n/ru/app/operator-deals";
 import { Button, HiddenField, Stack, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { createReleaseReceiptAction } from "./actions";
 
-const r = ru.app.operatorDeals.release;
+const r = operatorDeals.release;
 
 /**
  * «Сформировать расписку»: documents выпускает PDF по суммам раскрытия в журнале. После выпуска экран обновляется — на месте

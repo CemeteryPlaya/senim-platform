@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { Button, HiddenField } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -10,7 +10,7 @@ import { useOperatorForm } from "../../_parts/form";
 import { ReasonWindow } from "../../_parts/ReasonWindow";
 import { resolveRevocationAction } from "../actions";
 
-const t = ru.app.operatorQueues.consents;
+const t = operatorQueues.consents;
 
 /**
  * Решение по заявке на отзыв: «Отзыв исполнен» (вторичная кнопка — карточки равноправны) и рядом, в одну строку, тихая
