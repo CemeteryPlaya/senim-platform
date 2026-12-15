@@ -806,7 +806,20 @@ function resolveImport(fromRel: string, spec: string, known: ReadonlySet<string>
   return [`${base}.ts`, `${base}.tsx`, base, `${base}/index.ts`, `${base}/index.tsx`].find((candidate) => known.has(candidate)) ?? null;
 }
 
-/** Файл сам разбирает сбой действия: общий помощник, распознавание устаревшей вкладки, форма или окно подтверждения kit. */
+/**
+ * Файл сам разбирает сбой действия: общий помощник, распознавание устаревшей вкладки, форма или окно подтверждения kit.
+ *
+ * Сторож смотрит файл, а не вызов: файл с одним из этих имён проходит целиком, даже если какой-то вызов в нём ошибку
+ * не разбирает. Такие вызовы (на 15.12.2026) намеренно уходят в границу ошибок (`(app)/error.tsx`: перезагрузка или
+ * «Сайт обновился»), а в `ERROR_BOUNDARY_ONLY` не записаны, потому что файл проходит за счёт соседнего вызова:
+ * - `src/app/(app)/login/LoginFlow.tsx` — `haveAccountAction` в `HaveAccount` (`startTransition` без `catch`; отказ
+ *   сервера — тостом), файл проходит за счёт `useActionForm`;
+ * - `src/app/(app)/register/executor/RegisterWizard.tsx` — `forgetMasterChoiceAction` (`startTransition` без `catch`),
+ *   проходит за счёт `useActionForm`;
+ * - `src/app/(app)/operator/disputes/[id]/ResolveForm.tsx` — `previewSplitAction` (`try/finally` без `catch`),
+ *   проходит за счёт `ConfirmDialog`.
+ * Новый такой вызов — тоже сюда, с файлом и причиной.
+ */
 const HANDLES_ACTION_ERROR = /\b(?:handleActionError|isStaleAction|useActionForm|ConfirmDialog)\b/;
 
 /**
@@ -956,6 +969,54 @@ describe("правило 16: next/link импортируют только kit �
     expectClean(
       "Правило 16: экран берёт IntentLink (предзагрузка по намерению) или ссылку kit (ButtonLink, BackLink, ListRow, TextLink), а не next/link.",
       scan(outside, findLinkImport),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 17. Распознавание устаревшего действия — только в клиентском модуле (спека 2026-12-15, §3.1)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 17. Упоминание `unstable_isUnrecognizedActionError` в коде (импорт, реэкспорт, вызов; комментарий — не в счёт).
+ * `next/navigation` запрещает его в графе серверных компонентов, а `check` проект не собирает: ошибку увидит только
+ * `next build` (так она дожила от A1 до A4). Поэтому модуль, который его упоминает, — только с `"use client"`; чистые
+ * проверки для серверной отрисовки (`isStaleText`) — в модуле без директивы (`kit/network.ts`).
+ */
+export function findUnrecognizedActionApi(src: string): Hit[] {
+  return matchLines(stripComments(src), /\bunstable_isUnrecognizedActionError\b/);
+}
+
+/** Нарушители правила 17: файлы без `"use client"`, где код упоминает `unstable_isUnrecognizedActionError`. */
+export function findServerReachableStaleApi(files: SourceFile[]): string[] {
+  return scan(
+    files.filter((f) => directiveOf(f.text) !== "client"),
+    findUnrecognizedActionApi,
+  );
+}
+
+describe("правило 17: unstable_isUnrecognizedActionError — только в модулях с \"use client\"", () => {
+  it("самопроверка", () => {
+    const file = (rel: string, text: string): SourceFile => ({ rel, ext: ".ts", text });
+    const client = file("src/kit/a.ts", '"use client";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const shared = file("src/kit/b.ts", 'import { unstable_isUnrecognizedActionError as known } from "next/navigation";');
+    const reexport = file("src/kit/c.ts", 'export { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const server = file("src/kit/d.ts", '"use server";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const comment = file("src/kit/e.ts", "// unstable_isUnrecognizedActionError — только в клиентском модуле\nexport const x = 1;");
+    const late = file("src/kit/f.ts", 'import "x";\n"use client";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    expect(findServerReachableStaleApi([client, shared, reexport, server, comment, late]).map((v) => v.split(":")[0])).toEqual([
+      "src/kit/b.ts",
+      "src/kit/c.ts",
+      "src/kit/d.ts",
+      "src/kit/f.ts",
+    ]);
+  });
+  it("в src без тестов модуль, упоминающий unstable_isUnrecognizedActionError, начинается с \"use client\"", () => {
+    // Обход видит настоящее использование (kit/stale-action.ts), а не пустое множество.
+    expect(ALL_SRC.filter((f) => findUnrecognizedActionApi(f.text).length > 0).map((f) => f.rel)).toContain("src/kit/stale-action.ts");
+    expectClean(
+      'Правило 17: unstable_isUnrecognizedActionError — только в модуле с "use client" (kit/stale-action.ts); чистую проверку для серверной отрисовки кладите в модуль без директивы (kit/network.ts).',
+      findServerReachableStaleApi(ALL_SRC),
     );
   });
 });
