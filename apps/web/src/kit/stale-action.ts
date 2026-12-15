@@ -6,7 +6,9 @@ import { failureOf } from "./network";
 
 // Модуль клиентский: `next/navigation` запрещает импорт `unstable_isUnrecognizedActionError` в граф серверных
 // компонентов. Сервер через баррель `@/kit` получает лишь клиентские ссылки и эти функции не вызывает;
-// вызывают их клиентские обработчики.
+// вызывают их клиентские обработчики. Чистые проверки, которые нужны и серверной отрисовке (`isStaleText` для
+// `FormError`), живут в `network.ts` без директивы (сторож «unstable_isUnrecognizedActionError — только в
+// клиентских модулях» в guards.test.ts).
 
 /** Ключ в `sessionStorage`: когда вкладка перезагружалась из-за устаревшего действия (мс от эпохи). */
 export const STALE_RELOAD_KEY = "senim:stale-reload";
@@ -30,11 +32,6 @@ export type ActionErrorView = { text: string; stale: boolean };
  */
 export function isStaleAction(error: unknown): boolean {
   return unstable_isUnrecognizedActionError(error);
-}
-
-/** Текст «Сайт обновился…»: так поле ошибки формы узнаёт, что вместо обычной плашки нужна `StaleNotice`. */
-export function isStaleText(text: string | null | undefined): boolean {
-  return text === kit.stale.text;
 }
 
 /**

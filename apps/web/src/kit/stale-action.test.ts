@@ -1,7 +1,8 @@
 import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
-import { handleActionError, isStaleAction, isStaleText, recoverStaleAction, STALE_RELOAD_KEY, type StaleDeps } from "./stale-action";
+import { isStaleText } from "./network";
+import { handleActionError, isStaleAction, recoverStaleAction, STALE_RELOAD_KEY, type StaleDeps } from "./stale-action";
 
 /** Хранилище в памяти, часы и перезагрузка, которая записывает, что лежало в хранилище в момент вызова. */
 function fake(start = 1_000_000) {
