@@ -13,6 +13,8 @@ export { moneyKey, RETRIABLE_TYPES, type RetriableType } from "./keys";
 // Журнал: запись, итог, проекции
 export { recordOperation, settle, trySettle, moneyFactsOf, moneyHistory, moneyView, ledgerEntries, LEDGER_INCLUDE, toLedgerEntry, type BankConfirmation, type Outcome, type RecordInput } from "./ledger";
 export { moneyFacts, moneyHistoryOf, projectMoney, retryCheck, type RetryCheck, type LedgerEntry, type MoneyBlock, type MoneyFacts, type MoneyHistoryItem, type MoneyView } from "./projection";
+// События журнала для «Готово» (подсказки и прогресс): проведённые операции стороны в окне по времени
+export { MONEY_EVENT_TYPES, settledMoneyEvents, type MoneyEventType, type MoneyParty, type SettledMoneyEvent, type SettledMoneyEventsOptions } from "./events";
 
 // Провайдеры и исполнение
 export { isTestProvider, newDealProviderKind, providerFor, providerKindOf } from "./providers";
