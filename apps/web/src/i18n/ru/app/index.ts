@@ -1,16 +1,19 @@
 // Тексты нового интерфейса (v2). Каждая часть — свой файл в этой папке.
 import { admin } from "./admin";
 import { buyer } from "./buyer";
+import { buyerGuides } from "./buyer-guides";
 import { buyerPreContract } from "./buyer-pre-contract";
 import { chat } from "./chat";
 import { deal } from "./deal";
 import { guest } from "./guest";
+import { guides } from "./guides";
 import { kit } from "./kit";
 import { login } from "./login";
 import { measurer } from "./measurer";
 import { master } from "./master";
 import { masterDeal } from "./master-deal";
 import { masterDispute } from "./master-dispute";
+import { masterGuides } from "./master-guides";
 import { masterMoney } from "./master-money";
 import { masterOffer } from "./master-offer";
 import { masterPreContract } from "./master-pre-contract";
@@ -38,16 +41,19 @@ import { shell } from "./shell";
 export const app = {
   admin,
   buyer,
+  buyerGuides,
   buyerPreContract,
   chat,
   deal,
   guest,
+  guides,
   kit,
   login,
   measurer,
   master,
   masterDeal,
   masterDispute,
+  masterGuides,
   masterMoney,
   masterOffer,
   masterPreContract,
