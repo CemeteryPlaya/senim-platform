@@ -30,6 +30,14 @@
 10. `button-styles` импортируют только файлы kit.
 11. Вне `src/kit` (и в тестах) kit импортируется только как `@/kit`; исключения — `@/kit/theme`, `@/kit/fonts`, `@/kit/tokens`, а в тестах ещё `@/kit/test-utils`.
 12. В `src/app/(app)/**` нет отрицательных полей (`-ml-6`, `-mx-4`, `mobile:-mt-2`): выход за поле — дело компонента kit (`TextLink`, `Chips`), а не обхода в разметке экрана. Сдвиги `-translate-x-…` не поля.
+13. Поля денег, телефона, ИИН/БИН и IBAN — только своим компонентом: в `src/app/(app)/**` нет голого `TextField` с `name` `price`, `amount`, `phone`, `iin`, `bin`, `iban` и подобными — `MoneyField`, `PhoneField`, `IinField`, `IbanField`.
+
+Правила 14–17 (спека 2026-12-15, §3.1–3.2) читают весь `src` без тестов:
+
+14. Текст сбоя связи — только через `handleActionError`: вызовы `failureOf(` и `networkFailureText(` есть лишь в `kit/network.ts` и `kit/stale-action.ts`.
+15. Каждый клиентский файл, который импортирует модуль `"use server"`, разбирает сбой действия: `handleActionError`, `isStaleAction`, `useActionForm` или `ConfirmDialog` в самом файле, обёртка из `HANDLED_BY` или запись в `ERROR_BOUNDARY_ONLY` с причиной. Сторож смотрит файл, а не вызов: вызовы, которые проходят за счёт соседнего и уходят в границу ошибок, перечислены в комментарии у `HANDLES_ACTION_ERROR`.
+16. `next/link` импортируют только kit и оболочка `_shell`: экран берёт `IntentLink` или ссылку kit (`ButtonLink`, `BackLink`, `ListRow`, `TextLink`). `useLinkStatus` и типы — можно.
+17. `unstable_isUnrecognizedActionError` упоминает только модуль с `"use client"` (`kit/stale-action.ts`): `next/navigation` запрещает его в графе серверных компонентов, а `check` проект не собирает. Чистая проверка для серверной отрисовки (`isStaleText`) — в модуле без директивы (`kit/network.ts`).
 
 Отдельно: анимируются только `transform` и `opacity`; размеры текста, радиусы, тени, цвета — токены; контролы не ниже 48 px (на компьютере вторичные `sm` — 36 px).
 
@@ -549,6 +557,16 @@ const device = await getDevice();
 `href`, `children`, `external?`. Тихая навигационная ссылка в потоке текста: `ink`, вес 500, шеврон 16 px, высота касания 48 px. Текст стоит по левой линии содержимого — без боковых отступов и отрицательных полей (для вторичного перехода вместо тихой кнопки с `-ml-6`). Наведение — подчёркивание.
 
 `external` — файл (PDF оферты, выписка) или чужая страница в новой вкладке: обычная ссылка `<a>` без перехода и предзагрузки роутера, `target="_blank"` и `rel="noopener noreferrer"`; вместо шеврона — значок внешней ссылки, для диктора после подписи скрытый текст «(откроется в новой вкладке)» из `ru.app.kit.externalHint`. Не собирайте такую ссылку вручную на экране.
+
+### `IntentLink` (клиентский)
+
+Пропсы `next/link`, кроме `prefetch`. Ссылка, которая предзагружает адрес только по намерению: до первого наведения, касания (`pointerenter`) или фокуса — `prefetch={false}`, после — обычная предзагрузка Next (рецепт `02-guides/prefetching.md` Next 16). Переданные `onPointerEnter` и `onFocus` вызываются. Стоит внутри `ListRow`, `WorkCard`, `TextLink`, `Chips`, `FilterList`, `Pagination`, `FirstSteps`; своя ссылка в экране — тоже `IntentLink` (правило 16), вид — классами экрана. Главной кнопке (`ButtonLink`), «Назад» (`BackLink`), вкладкам и меню он не нужен: они предзагружаются сразу. Функции из серверного компонента в пропсы не передавайте (их нельзя сериализовать).
+
+```tsx
+<IntentLink href={to(`/deals/${deal.id}`)} className="…">
+  {deal.title}
+</IntentLink>
+```
 
 ### `Rating`
 
