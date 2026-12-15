@@ -113,7 +113,7 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
   );
   // Подсказки покупателя и мастера (спека 2026-12-15, §4.3): лёгкий контекст вокруг оболочки, слой грузится лениво.
   return nav.guides ? (
-    <GuideProvider role={nav.guides} device="desktop">
+    <GuideProvider role={nav.guides.role} device="desktop" owner={nav.guides.owner}>
       {shell}
     </GuideProvider>
   ) : (

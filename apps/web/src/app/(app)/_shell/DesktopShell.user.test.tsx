@@ -22,7 +22,7 @@ vi.mock("./theme-actions", () => ({ chooseTheme: vi.fn(async () => undefined) })
 const { DesktopShell } = await import("./DesktopShell");
 const { navFor } = await import("./nav");
 
-const nav = navFor({ role: "CLIENT", executor: null }, { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false });
+const nav = navFor({ id: "u-1", role: "CLIENT", executor: null }, { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false });
 
 describe("DesktopShell: что уходит в меню аватара", () => {
   it("только ФИО и имя: id, телефон, роли, ИИН и согласия в клиентский компонент не попадают", () => {

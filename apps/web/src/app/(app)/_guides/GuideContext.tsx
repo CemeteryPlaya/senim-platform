@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { ScenarioId } from "@/modules/guides";
 import type { Device } from "@/platform/device";
+import { bindTabMemory } from "./memory";
 import type { GuideRole } from "./queue";
 
 /**
@@ -31,8 +32,15 @@ export type GuideContextValue = {
 
 const GuideContext = createContext<GuideContextValue | null>(null);
 
-/** Подсказки роли: оболочка ставит провайдер только покупателю и мастеру и не на шагах анкеты (R5, §4.4). */
-export function GuideProvider({ role, device, children }: { role: GuideRole; device: Device; children: ReactNode }) {
+/**
+ * Подсказки роли: оболочка ставит провайдер только покупателю и мастеру и не на шагах анкеты (R5, §4.4). `owner` — id
+ * вошедшего: память вкладки (закрытое) — его. Выход не перезагружает вкладку, и следующий человек иначе унаследовал бы
+ * закрытое прежним (I1 ревью B3).
+ */
+export function GuideProvider({ role, device, owner, children }: { role: GuideRole; device: Device; owner: string; children: ReactNode }) {
+  // До эффектов экранов: `GuideMount` спрашивает память в `useEffect`, а эффекты макета родителя идут раньше любых
+  // обычных эффектов. Смена человека без смены оболочки (тот же провайдер) — тоже здесь, по `owner`.
+  useLayoutEffect(() => bindTabMemory(owner), [owner]);
   const [current, setCurrent] = useState<{ token: symbol; screen: GuideScreen } | null>(null);
   const [offChoice, setOffChoice] = useState<boolean | null>(null);
   // Постоянные функции: экран регистрируется в эффекте, и новая ссылка на них зациклила бы регистрацию.

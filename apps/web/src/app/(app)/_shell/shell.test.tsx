@@ -22,10 +22,10 @@ const { navFor } = await import("./nav");
 const { initialsOf } = await import("./AvatarMenu");
 
 const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
-const clientNav = navFor({ role: "CLIENT", executor: null }, OFF);
+const clientNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF);
 const guestNav = navFor(null, OFF);
-const focusNav = navFor({ role: "CLIENT", executor: null }, OFF, { focus: true });
-const operatorNav = navFor({ role: "OPERATOR", executor: null }, OFF);
+const focusNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF, { focus: true });
+const operatorNav = navFor({ id: "u-1", role: "OPERATOR", executor: null }, OFF);
 const client = { fullName: "Айгерим Сапарова", displayName: null };
 
 /** Открывающий тег первого элемента, у которого есть атрибут `attr`. */
@@ -630,9 +630,9 @@ describe("initialsOf: монограмма в шапке", () => {
 
 describe("«Как это работает» в оболочке (спека 2026-12-15, §4.4)", () => {
   const HOW = 'data-guide="how-it-works"';
-  const executorNav = navFor({ role: "EXECUTOR", executor: { status: "APPROVED" } }, OFF);
-  const measurerNav = navFor({ role: "MEASURER", executor: null }, OFF);
-  const adminNav = navFor({ role: "ADMIN", executor: null }, OFF);
+  const executorNav = navFor({ id: "u-1", role: "EXECUTOR", executor: { status: "APPROVED" } }, OFF);
+  const measurerNav = navFor({ id: "u-1", role: "MEASURER", executor: null }, OFF);
+  const adminNav = navFor({ id: "u-1", role: "ADMIN", executor: null }, OFF);
   const page = (
     <>
       <PageTitle title="Главная" />

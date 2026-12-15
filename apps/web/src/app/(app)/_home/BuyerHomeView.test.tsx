@@ -101,7 +101,7 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
 
   it("в «Помощи» первая строка — «Подсказки и знакомство с сервисом» (открывает лист «Как это работает»), вопроса how нет", () => {
     const out = html(
-      <GuideProvider role="CLIENT" device={device}>
+      <GuideProvider role="CLIENT" device={device} owner="user-a">
         <BuyerHomeView view={buyerHome({ deals: [], requests: [] })} name="Иван" deal={null} device={device} />
       </GuideProvider>,
     );

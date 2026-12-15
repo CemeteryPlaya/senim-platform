@@ -53,7 +53,7 @@ const screenProps = (over: Partial<GuideMountProps> = {}): GuideMountProps => ({
 
 async function render(children: ReactNode, device: Device = "mobile", role: "CLIENT" | "EXECUTOR" = "CLIENT") {
   mounted = mount(
-    <GuideProvider role={role} device={device}>
+    <GuideProvider role={role} device={device} owner="user-a">
       <main>
         <p data-screen>Экран</p>
         {children}
@@ -215,7 +215,7 @@ describe("лист «Как это работает»", () => {
     addTarget("deal-now");
     act(() =>
       mounted?.root.render(
-        <GuideProvider role="CLIENT" device="mobile">
+        <GuideProvider role="CLIENT" device="mobile" owner="user-a">
           <GuideMount key="b" {...screenProps({ scenario: "buyer-deal", marks: [] })} />
           <HowItWorksButton variant="title" />
         </GuideProvider>,
@@ -304,7 +304,7 @@ describe("лист «Как это работает»", () => {
     nav.pathname = "/help";
     act(() =>
       mounted?.root.render(
-        <GuideProvider role="CLIENT" device="desktop">
+        <GuideProvider role="CLIENT" device="desktop" owner="user-a">
           <HowItWorksButton variant="nav" />
         </GuideProvider>,
       ),

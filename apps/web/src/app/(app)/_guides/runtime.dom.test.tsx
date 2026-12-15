@@ -164,13 +164,13 @@ describe("очередь показа", () => {
       return null;
     }
     mounted = mount(
-      <GuideProvider role="CLIENT" device="desktop">
+      <GuideProvider role="CLIENT" device="desktop" owner="user-a">
         <TurnOff />
       </GuideProvider>,
     );
     await settle();
     mounted.root.render(
-      <GuideProvider role="CLIENT" device="desktop">
+      <GuideProvider role="CLIENT" device="desktop" owner="user-a">
         <TurnOff />
         <GuideMount {...props({ milestones: [MILESTONE] })} />
       </GuideProvider>,
@@ -285,7 +285,7 @@ describe("регистрация экрана в контексте", () => {
       return null;
     }
     const tree = (screens: ReactNode) => (
-      <GuideProvider role="CLIENT" device="mobile">
+      <GuideProvider role="CLIENT" device="mobile" owner="user-a">
         <Probe />
         {screens}
       </GuideProvider>
@@ -314,5 +314,63 @@ describe("регистрация экрана в контексте", () => {
     act(() => mounted?.root.render(tree(null)));
     await settle();
     expect(seen.value?.screen).toBeNull();
+  });
+});
+
+describe("память вкладки — у человека (выход без перезагрузки, I1 ревью B3)", () => {
+  /** Человек закрыл сценарий главной в своей оболочке; затем оболочка ушла (выход — server action, вкладка жива). */
+  async function closedBy(owner: string) {
+    mounted = mount(
+      <GuideProvider role="CLIENT" device="desktop" owner={owner}>
+        <p>Экран</p>
+      </GuideProvider>,
+    );
+    await settle();
+    closeInTab("guide:buyer-home");
+    mounted.unmount();
+    mounted = null;
+  }
+
+  async function screenOf(owner: string) {
+    mounted = mount(
+      <GuideProvider role="CLIENT" device="desktop" owner={owner}>
+        <GuideMount {...props()} />
+      </GuideProvider>,
+    );
+    await settle();
+  }
+
+  it("закрыто человеком A → в той же вкладке вошёл B: сценарий показан", async () => {
+    addTarget("home-primary");
+    await closedBy("user-a");
+    await screenOf("user-b");
+    expect(guideCard()).not.toBeNull();
+  });
+
+  it("закрыто человеком A → оболочка A смонтирована снова: сценарий закрыт", async () => {
+    addTarget("home-primary");
+    await closedBy("user-a");
+    await screenOf("user-a");
+    expect(guideCard()).toBeNull();
+  });
+
+  it("человек сменился без смены оболочки (тот же провайдер, новый owner): память чужая", async () => {
+    addTarget("home-primary");
+    mounted = mount(
+      <GuideProvider role="CLIENT" device="desktop" owner="user-a">
+        <p>Экран</p>
+      </GuideProvider>,
+    );
+    await settle();
+    closeInTab("guide:buyer-home");
+    act(() =>
+      mounted?.root.render(
+        <GuideProvider role="CLIENT" device="desktop" owner="user-b">
+          <GuideMount {...props()} />
+        </GuideProvider>,
+      ),
+    );
+    await settle();
+    expect(guideCard()).not.toBeNull();
   });
 });

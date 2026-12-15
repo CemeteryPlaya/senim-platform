@@ -63,3 +63,62 @@ describe("memory", () => {
     expect(memory.closedInTab("guide:buyer-home")).toBe(true);
   });
 });
+
+describe("memory: память принадлежит человеку (выход — без перезагрузки вкладки)", () => {
+  const OWNER = "senim:guides-owner";
+
+  it("закрыто человеком A → вкладку занял B: ключ не закрыт, sessionStorage очищен и помечен B", async () => {
+    const memory = await fresh();
+    memory.bindTabMemory("user-a");
+    memory.closeInTab("guide:buyer-home");
+    memory.bindTabMemory("user-b");
+    expect(memory.closedInTab("guide:buyer-home")).toBe(false);
+    expect(JSON.parse(sessionStorage.getItem(KEY) ?? "[]")).toEqual([]);
+    expect(sessionStorage.getItem(OWNER)).toBe("user-b");
+    // A вернулся после B: память вкладки уже не его (отметки придут с сервера).
+    memory.bindTabMemory("user-a");
+    expect(memory.closedInTab("guide:buyer-home")).toBe(false);
+  });
+
+  it("тот же человек — память остаётся, и после перезагрузки вкладки тоже", async () => {
+    const memory = await fresh();
+    memory.bindTabMemory("user-a");
+    memory.closeInTab("guide:buyer-home");
+    memory.bindTabMemory("user-a");
+    expect(memory.closedInTab("guide:buyer-home")).toBe(true);
+    const reloaded = await fresh();
+    reloaded.bindTabMemory("user-a");
+    expect(reloaded.closedInTab("guide:buyer-home")).toBe(true);
+  });
+
+  it("после перезагрузки вкладку занял другой: закрытое прежним не читается", async () => {
+    const memory = await fresh();
+    memory.bindTabMemory("user-a");
+    memory.closeInTab("guide:buyer-home");
+    const reloaded = await fresh();
+    reloaded.bindTabMemory("user-b");
+    expect(reloaded.closedInTab("guide:buyer-home")).toBe(false);
+  });
+
+  it("память без владельца (старая запись вкладки) — чужая для первого же человека", async () => {
+    sessionStorage.setItem(KEY, JSON.stringify(["guide:buyer-home"]));
+    const memory = await fresh();
+    memory.bindTabMemory("user-a");
+    expect(memory.closedInTab("guide:buyer-home")).toBe(false);
+  });
+
+  it("sessionStorage недоступен: смена человека всё равно чистит память модуля", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    const memory = await fresh();
+    memory.bindTabMemory("user-a");
+    memory.closeInTab("guide:buyer-home");
+    expect(memory.closedInTab("guide:buyer-home")).toBe(true);
+    expect(() => memory.bindTabMemory("user-b")).not.toThrow();
+    expect(memory.closedInTab("guide:buyer-home")).toBe(false);
+  });
+});

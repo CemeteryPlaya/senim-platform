@@ -55,9 +55,10 @@ export type AppNav = {
   operator?: OperatorNav;
   /**
    * Подсказки и кнопка «Как это работает» (спека 2026-12-15, R5, §4.4): роль покупателя или мастера вне шагов анкеты.
-   * Нет — у гостя, оператора, замерщика, администратора и в сосредоточенной оболочке.
+   * Нет — у гостя, оператора, замерщика, администратора и в сосредоточенной оболочке. `owner` — id вошедшего: чья память
+   * вкладки (закрытые подсказки) — выход не перезагружает вкладку.
    */
-  guides?: "CLIENT" | "EXECUTOR";
+  guides?: { role: "CLIENT" | "EXECUTOR"; owner: string };
 };
 
 /** Группа разделов оператора: подпись и пункты. */
@@ -72,6 +73,8 @@ export type OperatorNav = { home: NavItem; groups: NavGroup[]; profile: NavItem 
 
 /** Ровно то, что нужно навигации от текущего пользователя (подмножество CurrentUser из identity). */
 export type NavUser = {
+  /** Id пользователя — владелец памяти подсказок во вкладке (`AppNav.guides.owner`). */
+  id: string;
   role: Role;
   executor: { status: "PENDING" | "APPROVED" | "REJECTED" } | null;
   /**
@@ -229,7 +232,7 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
   const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
-  const guides = user.role === "CLIENT" || user.role === "EXECUTOR" ? user.role : undefined;
+  const guides = user.role === "CLIENT" || user.role === "EXECUTOR" ? { role: user.role, owner: user.id } : undefined;
   return { tabs, sections: tabs, guest: false, focus: false, ...(action ? { action } : {}), ...(guides ? { guides } : {}) };
 }
 

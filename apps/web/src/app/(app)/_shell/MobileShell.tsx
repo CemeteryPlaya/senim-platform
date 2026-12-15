@@ -96,7 +96,7 @@ export function MobileShell({ nav, unavailable = false, unread = null, children 
   // Подсказки покупателя и мастера (спека 2026-12-15, §4.3): лёгкий контекст — сценарий экрана и «Не показывать»;
   // слой, сценарии и тексты грузятся лениво. У гостя, сотрудников и на шагах анкеты (`nav.guides` нет) — без него.
   return nav.guides ? (
-    <GuideProvider role={nav.guides} device="mobile">
+    <GuideProvider role={nav.guides.role} device="mobile" owner={nav.guides.owner}>
       {shell}
     </GuideProvider>
   ) : (

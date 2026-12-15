@@ -1063,3 +1063,60 @@ describe("правило 18: Guide, Intro и Milestone импортируют т
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 19. Слой подсказок и лист «Как это работает» — только лениво (спека 2026-12-15, §4.3; m2 ревью B3)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Модули, которые грузятся только `import()` (или `next/dynamic`): слой подсказок с текстами и kit-слоем и лист «Как
+ * это работает». Статический импорт с экрана или из оболочки втянул бы их в JS каждой страницы, а `check-chunks` смотрит
+ * только `/login`. `import type` стирается при сборке — разрешён. Статически их берут только собственные тесты.
+ */
+const LAZY_ONLY = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/HowItWorksSheet.tsx"];
+/** Кому статический импорт можно: собственные тесты ленивых модулей и сам сторож (образцы самопроверки — в строках). */
+const LAZY_OWN_TESTS = ["src/app/(app)/_guides/runtime.dom.test.tsx", "src/app/(app)/_guides/HowItWorksSheet.dom.test.tsx", "src/kit/guards.test.ts"];
+
+/** Весь src вместе с тестами: правило 19 смотрит и тесты (кроме собственных тестов ленивых модулей). */
+const ALL_SRC_WITH_TESTS = collect(readdirSync(SRC), true);
+const ALL_SRC_KNOWN = new Set(ALL_SRC_WITH_TESTS.map((f) => f.rel));
+
+/** Статические импорты значений: `import … from`, `export … from` (без `import type`) и `import "x"` ради побочного эффекта. */
+export function staticImports(src: string): string[] {
+  const bare = [...stripComments(src).matchAll(/\bimport\s+["']([^"']+)["']/g)].map((m) => m[1] ?? "");
+  return [...valueImports(src), ...bare];
+}
+
+/** 19. Какие ленивые модули файл `fromRel` импортирует статически (`known` — известные файлы для разрешения путей). */
+export function findEagerLazyImport(fromRel: string, src: string, known: ReadonlySet<string>): string[] {
+  return staticImports(src)
+    .map((spec) => resolveImport(fromRel, spec, known))
+    .filter((target): target is string => target !== null && LAZY_ONLY.includes(target));
+}
+
+describe("правило 19: _guides/runtime и HowItWorksSheet — только через import()", () => {
+  it("самопроверка", () => {
+    const known = new Set([...LAZY_ONLY, "src/app/(app)/_guides/runtime-extra.ts"]);
+    const mountRel = "src/app/(app)/_guides/GuideMount.tsx";
+    const shellRel = "src/app/(app)/_shell/TitleBell.tsx";
+    expect(findEagerLazyImport(mountRel, 'import { GuideRuntime } from "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findEagerLazyImport(mountRel, 'import "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findEagerLazyImport(shellRel, 'export { HowItWorksSheet } from "../_guides/HowItWorksSheet";', known)).toEqual([LAZY_ONLY[1]]);
+    expect(findEagerLazyImport(shellRel, 'import { HowItWorksSheet } from "@/app/(app)/_guides/HowItWorksSheet";', known)).toEqual([LAZY_ONLY[1]]);
+    expect(findEagerLazyImport(mountRel, 'const m = await import("./runtime");', known)).toEqual([]);
+    expect(findEagerLazyImport(shellRel, 'const Sheet = dynamic(() => import("../_guides/HowItWorksSheet"));', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, 'import type { GuideRuntimeProps } from "./runtime";', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, 'import { x } from "./runtime-extra";', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, '// import { GuideRuntime } from "./runtime";', known)).toEqual([]);
+  });
+  it("в src (с тестами) runtime и лист статически импортируют только их собственные тесты", () => {
+    const eager = (f: SourceFile) => findEagerLazyImport(f.rel, f.text, ALL_SRC_KNOWN);
+    // Обход разрешает настоящие пути: import() в GuideMount и в кнопке ведёт ровно к ленивым модулям.
+    const lazyTargets = ALL_SRC_WITH_TESTS.flatMap((f) =>
+      [...stripComments(f.text).matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => resolveImport(f.rel, m[1] ?? "", ALL_SRC_KNOWN)),
+    );
+    for (const target of LAZY_ONLY) expect(lazyTargets).toContain(target);
+    const violations = ALL_SRC_WITH_TESTS.filter((f) => !LAZY_OWN_TESTS.includes(f.rel)).flatMap((f) => eager(f).map((target) => `${f.rel} → ${target}`));
+    expectClean("Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic (import type можно).", violations);
+  });
+});
