@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { profile } from "@/i18n/ru/app/profile";
 import { ActionDock, Button, Card, InstagramField, Stack, toast } from "@/kit";
 import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { saveContactsAction } from "./actions";
 
-const t = ru.app.profile.contacts;
+const t = profile.contacts;
 const FORM = "contacts-form";
 
 /**

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { ru } from "@/i18n/ru";
+import { profile } from "@/i18n/ru/app/profile";
 import { toast } from "@/kit";
 
-const t = ru.app.profile.contacts;
+const t = profile.contacts;
 
 /** После какого действия с почтой пришли: подтверждена впервые или изменена (`?email=verified` / `?email=changed`). */
 export type EmailToastKind = "verified" | "changed";
