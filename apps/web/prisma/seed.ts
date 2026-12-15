@@ -2,6 +2,8 @@
 // Что делать — решает seedPlan (src/seed/plan.ts): пустая база вне prod — заполняется; непустая — пересоздаётся (сброс
 // стенда в identity и TRUNCATE) только при явном APP_ENV dev или staging; при prod данные стенда не пишутся никогда.
 // С флагом --if-empty (сборка на Vercel, `vercel-build`) непустая база не трогается, а при prod сид пропускается.
+// Засеянным людям свежий сид (seed, reseed) ставит «Не показывать подсказки» (src/seed/guides.ts, R10); пропуск непустой
+// базы (на VPS `senim up` идёт через него) отметок не ставит: живые люди стенда подсказки видят.
 import "dotenv/config";
 import { isDatabaseEmpty, reseedStand, seedStand } from "../src/seed/seed";
 import { markLocalStorageIfNew, pruneLocalStorage, pruneRefusalHint } from "../src/modules/files";

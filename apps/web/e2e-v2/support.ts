@@ -1,7 +1,9 @@
 import { expect, type Page } from "@playwright/test";
+import { Client } from "pg";
 import { testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { DEFAULT_FURNITURE_TYPES, SEGMENT_NAMES } from "@/verticals/furniture";
+import { assertSafeDatabase } from "./safe-database";
 
 /**
  * Общее для сценариев и скрипта снимков интерфейса: новые номера и ИИН, открытие страницы после гидратации,
@@ -65,6 +67,50 @@ export async function readShownCode(page: Page, shownCode: (code: string) => str
 
 export type LoginRole = "client" | "executor";
 
+/**
+ * Номер к виду `User.phone` (`+7XXXXXXXXXX`): спеки передают его по-разному — «+7 777 123 45 67», «7771234567»,
+ * «+77000000101». Не казахстанский мобильный — ошибка.
+ */
+export function userPhone(phone: string): string {
+  const national = nationalPart(phone);
+  if (!/^7\d{9}$/.test(national)) throw new Error(`Номер «${phone}» не похож на казахстанский мобильный`);
+  return `+7${national}`;
+}
+
+/** Национальная часть: с «+» — после кода страны 7; без него — 10 цифр как есть, у 11 цифр с первой 7 или 8 — без неё. */
+function nationalPart(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (phone.trim().startsWith("+")) return digits.startsWith("7") ? digits.slice(1) : "";
+  return digits.length === 11 && /^[78]/.test(digits) ? digits.slice(1) : digits;
+}
+
+/**
+ * «Не показывать подсказки» человеку с этим номером в базе e2e (спека 2026-12-15, R10): сценарии идут без знакомства и
+ * подсказок. `true` — строка `User` есть (отметка стоит), `false` — номера в базе ещё нет, `null` — базы e2e нет
+ * (`vps-smoke` на стенде: там отметки ставит сид). Повтор безопасен.
+ */
+async function markGuidesOff(phone: string): Promise<boolean | null> {
+  const url = process.env.E2E_DATABASE_URL;
+  if (!url) return null;
+  assertSafeDatabase(url);
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  try {
+    const user = await db.query<{ id: string }>(`select id from "User" where phone = $1`, [userPhone(phone)]);
+    const userId = user.rows[0]?.id;
+    if (!userId) return false;
+    await db.query(`insert into "GuideMark" ("userId", key, "createdAt") values ($1, 'guides:off', now()) on conflict do nothing`, [userId]);
+    return true;
+  } finally {
+    await db.end();
+  }
+}
+
+/** «Не показывать подсказки» человеку с этим номером в базе e2e; без `E2E_DATABASE_URL` или без строки `User` — ничего. */
+export async function guidesOff(phone: string): Promise<void> {
+  await markGuidesOff(phone);
+}
+
 const ONBOARDING_STEPS = ["/consent", "/welcome"] as const;
 const WIZARD_STEP_MS = 30_000;
 
@@ -75,9 +121,12 @@ const primary = (page: Page, name: string) => page.getByRole("button", { name, e
  * (по умолчанию «Я покупатель»; у уже заведённого человека выбор ничего не меняет). Возвращается, когда адрес ушёл с экрана
  * входа: новый номер — на первый шаг онбординга, известный — туда, где он остановился. `phone` — в любом виде, который
  * принимает поле («+7 777 123 45 67» или «7771234567»).
+ * `guides` (по умолчанию `"off"`) — подсказки и знакомство выключены (R10): известному номеру — до входа, новому — сразу
+ * после входа (строка `User` появляется при входе), до шагов анкеты. `"on"` — только для e2e самих подсказок.
  */
-export async function loginV2(page: Page, phone: string, options: { role?: LoginRole; next?: string } = {}): Promise<void> {
+export async function loginV2(page: Page, phone: string, options: { role?: LoginRole; next?: string; guides?: "off" | "on" } = {}): Promise<void> {
   const t = login;
+  const guidesOffLater = options.guides !== "on" && (await markGuidesOff(phone)) === false;
   await open(page, options.next ? `/login?${new URLSearchParams({ next: options.next })}` : "/login");
   if (options.role === "executor") await page.getByText(t.role.executor, { exact: true }).click();
   // Нажатие до гидратации теряется (шаг роли — клиентский): повторяем, пока не откроется шаг телефона.
@@ -92,6 +141,7 @@ export async function loginV2(page: Page, phone: string, options: { role?: Login
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: WIZARD_STEP_MS });
   await page.waitForLoadState("networkidle");
+  if (guidesOffLater && (await markGuidesOff(phone)) !== true) throw new Error(`После входа нет строки User для номера «${phone}» в базе e2e`);
 }
 
 /** Новый адрес почты (строчными — так его показывает экран после нормализации). */
