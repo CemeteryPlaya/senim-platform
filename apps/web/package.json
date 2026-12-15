@@ -24,6 +24,7 @@
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset --force && prisma db seed",
     "check": "npm run typecheck && npm run lint && npm test",
+    "check:chunks": "node scripts/check-chunks.mjs",
     "quality:crap": "node scripts/quality/crap.mjs",
     "quality:dup": "jscpd --config .jscpd.json",
     "quality:mutate": "stryker run stryker.config.mjs",
