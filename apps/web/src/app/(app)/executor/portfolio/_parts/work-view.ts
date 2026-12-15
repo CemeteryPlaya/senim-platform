@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import type { OwnPortfolioItem } from "@/modules/companies";
 import { STYLES, type StyleKey } from "@/verticals/furniture";
 import { cardsMedia, toTiyn } from "../../../_parts/work-card";
@@ -7,7 +7,7 @@ import { to } from "../../../_shell/paths";
 // Портфолио мастера: чистая сборка того, что показывают экраны (список, форма). Деньги — цена «от» в тиынах из целых
 // тенге модуля (`toTiyn`); ничего не считается.
 
-const t = ru.app.masterPortfolio;
+const t = masterPortfolio;
 
 export type WorkRow = {
   id: string;

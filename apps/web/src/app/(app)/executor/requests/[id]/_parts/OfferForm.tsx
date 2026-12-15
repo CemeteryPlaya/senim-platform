@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { masterOffer } from "@/i18n/ru/app/master-offer";
+import { masterPreContract } from "@/i18n/ru/app/master-pre-contract";
 import { ActionDock, Button, Card, HiddenField, MoneyField, Money, Section, Select, Stack, TextArea, TextField, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../_shell/FormError";
@@ -14,8 +15,8 @@ import { MasterMoney } from "./MasterMoney";
 import { COMMENT_MAX, MEASUREMENT_TERMS } from "./schema";
 import { kztToTiyn } from "@/modules/payments/client";
 
-const t = ru.app.masterOffer;
-const pc = ru.app.masterPreContract.offer;
+const t = masterOffer;
+const pc = masterPreContract.offer;
 
 type Terms = (typeof MEASUREMENT_TERMS)[number];
 /** Условия замера по умолчанию — из профиля мастера (сценарии до оферты, флаг preContractFlows). */

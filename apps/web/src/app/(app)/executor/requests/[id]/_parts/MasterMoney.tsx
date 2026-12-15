@@ -1,9 +1,9 @@
-import { ru } from "@/i18n/ru";
+import { masterOffer } from "@/i18n/ru/app/master-offer";
 import { MoneyPanel, Stack } from "@/kit";
 import type { Device } from "@/platform/device";
 import type { MoneyView } from "./request-view";
 
-const t = ru.app.masterOffer.money;
+const t = masterOffer.money;
 
 /**
  * Смета мастера: «Вы получите» крупно, цена, «Гарантия оплаты и клиента (6%)» с пояснением, итог. Суммы приходят готовыми

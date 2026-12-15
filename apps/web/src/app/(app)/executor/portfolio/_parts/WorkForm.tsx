@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { ActionDock, Button, Card, Checkbox, Explain, MoneyField, Notice, RadioCard, RadioGroup, Select, Stack, TextArea, TextField, toast, Uploader } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import type { Device } from "@/platform/device";
@@ -17,7 +17,7 @@ import { createWorkAction, updateWorkAction } from "../actions";
 import { DESCRIPTION_MAX, PLACE_MAX, TITLE_MAX, type WorkInput } from "./work-schema";
 import { STYLE_OPTIONS, toPrice, workHref, type WorkValues } from "./work-view";
 
-const t = ru.app.masterPortfolio.form;
+const t = masterPortfolio.form;
 const FORM = "work-form";
 
 type Props = {

@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 import type { UploaderItem } from "@/kit";
 
 // Документы проверки: что показывает экран и как проверяется вход действия (без React и сервера).
 
-const t = ru.app.masterCompany.kyc;
+const t = masterCompany.kyc;
 
 /** Пределы — те же, что у `KYC_MAX_FILES` модуля identity (сверяет `profile.int.test.ts`). */
 export const KYC_MAX = 4;
@@ -74,7 +74,7 @@ export function documentItems(items: readonly UploaderItem[]): UploaderItem[] {
   });
 }
 
-const fileId = z.guid(ru.app.masterCompany.kyc.form.errors.reupload);
+const fileId = z.guid(masterCompany.kyc.form.errors.reupload);
 const m = t.form.errors;
 
 /** Вход действия: id загруженных файлов; хотя бы один в каждом разделе, не больше `KYC_MAX` (как схема модуля). */

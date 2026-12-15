@@ -2,14 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { ConfirmDialog, handleActionError, Menu, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { useSettle } from "../../../_shell/settle";
 import { to } from "../../../_shell/paths";
 import { deleteWorkAction, setWorkPublishedAction } from "../actions";
 
-const t = ru.app.masterPortfolio;
+const t = masterPortfolio;
 
 /**
  * «Действия с работой» за кнопкой «три точки» (статус — чипом под заголовком экрана): опубликовать или скрыть из каталога (сразу) и удалить

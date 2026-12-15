@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { guest } from "@/i18n/ru/app/guest";
 import { Button, Dialog, handleActionError, RadioCard, RadioGroup, Sheet, Stack, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { useClientKey } from "../../../_shell/client-key";
@@ -10,7 +10,7 @@ import { useSettle } from "../../../_shell/settle";
 import { inviteExecutorAction } from "../actions";
 import type { InviteView } from "./invite";
 
-const t = ru.app.guest.executor.invite;
+const t = guest.executor.invite;
 
 /**
  * Отправка приглашения: одна за раз (повторное нажатие, пока идёт запрос, игнорируется); повтор после сбоя — с тем же

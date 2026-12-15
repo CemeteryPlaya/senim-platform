@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { masterOffer } from "@/i18n/ru/app/master-offer";
 import { Button, ConfirmDialog, Dialog, HiddenField, Menu, Money, MoneyField, Sheet, Stack, TextArea, toast } from "@/kit";
 import { INVITATION_REASON } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
@@ -14,7 +14,7 @@ import { to } from "../../../../_shell/paths";
 import { acceptPriceAction, declineInvitationAction, proposePriceAction, withdrawOfferAction, withdrawPriceAction } from "../actions";
 import { liveMoney } from "./live-money";
 
-const t = ru.app.masterOffer;
+const t = masterOffer;
 
 export type AcceptButtonProps = {
   device: Device;

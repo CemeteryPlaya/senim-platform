@@ -1,9 +1,9 @@
-import { ru } from "@/i18n/ru";
+import { masterOffer } from "@/i18n/ru/app/master-offer";
 import { computeDealMoney, kztToTiyn } from "@/modules/payments/client";
 import type { MoneyView } from "./request-view";
 import { parsePriceKzt } from "./schema";
 
-const t = ru.app.masterOffer.money;
+const t = masterOffer.money;
 
 /** Деньги мастера по введённой цене: цена по оферте X, гарантия 6% (вниз до тиына), «Вы получите». Тиыны. */
 export type LiveMoney = { priceTiyn: bigint; guaranteeTiyn: bigint; youGetTiyn: bigint };
