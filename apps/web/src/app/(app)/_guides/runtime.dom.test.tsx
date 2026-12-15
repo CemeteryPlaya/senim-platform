@@ -210,7 +210,8 @@ describe("отметки", () => {
   it.each([
     ["«Пропустить»", () => click(buttonNamed(t.skip))],
     ["Esc", () => act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))],
-    ["крестик", () => click(buttonNamed(t.close))],
+    // Крестик — у окна `Dialog`, его имя — общее `kit.close`.
+    ["крестик", () => click(buttonNamed(kit.close))],
   ])("закрытие Intro (%s) → fireMark(intro:CLIENT) один раз", async (_name, close) => {
     await show({ intro: true });
     expect(introShown()).toBe(true);

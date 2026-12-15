@@ -535,7 +535,8 @@ describe("Intro", () => {
   it("крестик → onClose один раз", () => {
     const onClose = vi.fn();
     show(<Intro device="desktop" cards={CARDS} onClose={onClose} />);
-    click(buttonIn(dialog(), t.close));
+    // Крестик — у окна `Dialog`, его имя — общее `kit.close`.
+    click(buttonIn(dialog(), kit.close));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
