@@ -6,6 +6,7 @@ import { guides as text } from "@/i18n/ru/app/guides";
 import { Button, ListRow } from "@/kit";
 import { logger } from "@/platform/logger";
 import { useGuides } from "./GuideContext";
+import { GuideSafe } from "./GuideSafe";
 import type { HowItWorksSheetProps } from "./HowItWorksSheet";
 
 /**
@@ -90,7 +91,12 @@ export function HowItWorksButton({ variant }: { variant: HowItWorksVariant }) {
       (error: unknown) => logger.warn("guides.sheet.load_failed", { error }),
     );
   };
-  const sheet = Sheet && <Sheet open={open} onOpenChange={setOpen} returnFocusTo={ref} />;
+  // Сбой отрисовки листа — листа нет, экран на месте (R8); следующее нажатие пробует снова.
+  const sheet = Sheet && (
+    <GuideSafe where="sheet" resetKey={open} onError={() => setOpen(false)}>
+      <Sheet open={open} onOpenChange={setOpen} returnFocusTo={ref} />
+    </GuideSafe>
+  );
 
   if (variant === "row") {
     return (

@@ -8,6 +8,7 @@ import { logger } from "@/platform/logger";
 import { to } from "../_shell/paths";
 import { guidesStateAction, markGuideAction, unmarkGuidesOffAction } from "./actions";
 import { useGuides } from "./GuideContext";
+import { GuideSafe } from "./GuideSafe";
 import type { GuideShow } from "./queue";
 import type { GuideRuntimeProps } from "./runtime";
 
@@ -107,7 +108,11 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
   return (
     <>
       {guides.device === "mobile" ? <Sheet {...common}>{body}</Sheet> : <Dialog {...common}>{body}</Dialog>}
-      {launch && <launch.Runtime key={launch.id} device={guides.device} role={guides.role} show={launch.show} />}
+      {launch && (
+        <GuideSafe key={launch.id} where="launch">
+          <launch.Runtime device={guides.device} role={guides.role} show={launch.show} />
+        </GuideSafe>
+      )}
     </>
   );
 }

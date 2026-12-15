@@ -5,6 +5,7 @@ import type { GuideKey, ScenarioId } from "@/modules/guides";
 import type { Device } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { guidesOff, useGuides } from "./GuideContext";
+import { GuideSafe } from "./GuideSafe";
 import { closedInTab } from "./memory";
 import { pickShow, type GuideRole, type GuideShow, type PendingMilestone } from "./queue";
 import type { GuideRuntimeProps } from "./runtime";
@@ -68,5 +69,10 @@ export function GuideMount({ device, scenario, role, marks, intro, milestones }:
 
   if (!shown) return null;
   const { Runtime, show } = shown;
-  return <Runtime device={device} role={role} show={show} />;
+  // Сбой отрисовки знакомства, «Готово» или сценария — ничего не показано, экран на месте (R8).
+  return (
+    <GuideSafe where="screen">
+      <Runtime device={device} role={role} show={show} />
+    </GuideSafe>
+  );
 }
