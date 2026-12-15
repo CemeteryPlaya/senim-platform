@@ -261,6 +261,9 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
   const onDoneEvent = useEffectEvent((reason: GuideDoneReason) => done(reason));
   const onLost = useEffectEvent(() => lost());
   const onMeasure = useEffectEvent((target: HTMLElement) => measure(target));
+  // Шаги читаются через событие эффекта: новый массив шагов при перерисовке вызывающего не перезапускает показ шага
+  // (иначе фокус прыгал бы на заголовок, а inert снимался и ставился заново).
+  const targetOf = useEffectEvent((index: number) => findTarget(document, steps[index].target));
 
   // Запуск: окна над страницей нет — сразу; есть — автопоказ откладывается до следующего раза, ручной ждёт по кадрам.
   useEffect(() => {
@@ -295,7 +298,7 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
     if (stepIndex < 0) return;
     const cleanups: (() => void)[] = [];
     try {
-      const target = findTarget(document, steps[stepIndex].target);
+      const target = targetOf(stepIndex);
       const layer = layerRef.current;
       if (!target || !layer) {
         // Цель пропала между отрисовкой и показом (DOM вне React): следующий шаг или закрытие без отметки.
@@ -357,7 +360,7 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
       for (const cleanup of cleanups) cleanup();
       session.release();
     };
-  }, [stepIndex, steps, session]);
+  }, [stepIndex, session]);
 
   if (view === null) return null;
   const step = steps[view.index];

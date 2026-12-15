@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { FileText, HandCoins, MessageSquare, ShieldCheck } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { act, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kit } from "@/i18n/ru/app/kit";
 import { logger } from "@/platform/logger";
 import { Guide, type GuideStep } from "./Guide";
+import { Intro, type IntroCard } from "./Intro";
+import { CHECK_IN, Milestone } from "./Milestone";
 import { mount, type Mounted } from "./test-utils";
 
 vi.mock("@/platform/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
@@ -313,6 +316,20 @@ describe("Guide", () => {
     }
   });
 
+  it("12. перерисовка вызывающего с новым массивом шагов не перезапускает шаг: фокус и inert на месте", () => {
+    addTarget("first");
+    const onDone = vi.fn();
+    const onAbort = vi.fn();
+    show(<Guide steps={[...STEPS]} onDone={onDone} onAbort={onAbort} />);
+    const skip = buttonNamed(t.skip);
+    skip.focus();
+    act(() => mounted?.root.render(<Guide steps={[...STEPS]} onDone={onDone} onAbort={onAbort} />));
+    expect(document.activeElement).toBe(skip);
+    expect(inert(before)).toBe(true);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onAbort).not.toHaveBeenCalled();
+  });
+
   it("11b. без reduced-motion карточка появляется анимацией (из прозрачности)", () => {
     addTarget("first");
     show(
@@ -321,5 +338,133 @@ describe("Guide", () => {
       </MotionConfig>,
     );
     expect(card()?.style.opacity).toBe("0");
+  });
+});
+
+const CARDS: IntroCard[] = [
+  { icon: FileText, title: "Опишите задачу", body: "Расскажите, что нужно сделать." },
+  { icon: MessageSquare, title: "Мастера назовут цены", body: "Вы выбираете сами." },
+  { icon: ShieldCheck, title: "Платите один раз", body: "Деньги в банке под защитой." },
+  { icon: HandCoins, title: "Принимаете работу", body: "Мастер получает оплату." },
+];
+
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const buttonIn = (root: ParentNode | null, name: string): HTMLButtonElement => {
+  const found = [...(root?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+  if (!found) throw new Error(`нет кнопки «${name}»`);
+  return found;
+};
+const escape = () =>
+  act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+
+describe("Intro", () => {
+  it.each(["desktop", "mobile"] as const)("4 карточки: «Дальше», на последней — «Начать», точки и «2 из 4» (%s)", (device) => {
+    show(<Intro device={device} cards={CARDS} onClose={vi.fn()} />);
+    const win = dialog();
+    expect(win?.textContent).toContain(t.introLabel);
+    expect(win?.textContent).toContain("Опишите задачу");
+    expect(win?.textContent).toContain(t.of(1, 4));
+    expect(win?.querySelectorAll("[data-intro-dot]")).toHaveLength(4);
+    expect(buttonIn(win, t.skip)).toBeInstanceOf(HTMLButtonElement);
+
+    click(buttonIn(win, t.next));
+    expect(dialog()?.textContent).toContain("Мастера назовут цены");
+    expect(dialog()?.textContent).toContain(t.of(2, 4));
+    expect(document.activeElement?.textContent).toBe("Мастера назовут цены");
+    expect(dialog()?.querySelectorAll("[data-intro-dot][data-current]")).toHaveLength(1);
+
+    click(buttonIn(dialog(), t.next));
+    click(buttonIn(dialog(), t.next));
+    expect(dialog()?.textContent).toContain(t.of(4, 4));
+    expect(buttonIn(dialog(), t.start)).toBeInstanceOf(HTMLButtonElement);
+    expect([...(dialog()?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.trim() === t.next)).toBe(false);
+  });
+
+  it("при открытии фокус на заголовке карточки", () => {
+    show(<Intro device="desktop" cards={CARDS} onClose={vi.fn()} />);
+    expect(document.activeElement?.textContent).toBe("Опишите задачу");
+  });
+
+  it("«Начать» → onClose один раз (повторное нажатие не повторяет)", () => {
+    const onClose = vi.fn();
+    show(<Intro device="desktop" cards={CARDS} onClose={onClose} />);
+    for (let i = 0; i < 3; i++) click(buttonIn(dialog(), t.next));
+    const start = buttonIn(dialog(), t.start);
+    click(start);
+    click(start);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["desktop", "mobile"] as const)("«Пропустить» → onClose один раз (%s)", (device) => {
+    const onClose = vi.fn();
+    show(<Intro device={device} cards={CARDS} onClose={onClose} />);
+    const skip = buttonIn(dialog(), t.skip);
+    click(skip);
+    click(skip);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["desktop", "mobile"] as const)("Esc → onClose один раз (%s)", (device) => {
+    const onClose = vi.fn();
+    show(<Intro device={device} cards={CARDS} onClose={onClose} />);
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("крестик → onClose один раз", () => {
+    const onClose = vi.fn();
+    show(<Intro device="desktop" cards={CARDS} onClose={onClose} />);
+    click(buttonIn(dialog(), t.close));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Milestone", () => {
+  it.each(["desktop", "mobile"] as const)("галочка, заголовок, «что дальше», «Понятно» → onClose (%s)", (device) => {
+    const onClose = vi.fn();
+    show(<Milestone device={device} title="Работа принята" next="Мастер получит оплату." onClose={onClose} />);
+    const win = dialog();
+    expect(win?.querySelector("[data-milestone-check]")).not.toBeNull();
+    expect(win?.textContent).toContain("Работа принята");
+    expect(win?.textContent).toContain("Мастер получит оплату.");
+    const ok = buttonIn(win, t.done);
+    click(ok);
+    click(ok);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc → onClose один раз", () => {
+    const onClose = vi.fn();
+    show(<Milestone device="desktop" title="Профиль готов" next="Покупатели видят ваш профиль." onClose={onClose} />);
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("анимация галочки не дольше 400 мс; без reduced-motion галочка появляется из прозрачности", () => {
+    expect(CHECK_IN.duration).toBeLessThanOrEqual(0.4);
+    show(
+      <MotionConfig reducedMotion="never">
+        <Milestone device="desktop" title="Профиль готов" next="Покупатели видят ваш профиль." onClose={vi.fn()} />
+      </MotionConfig>,
+    );
+    expect(dialog()?.querySelector<HTMLElement>("[data-milestone-check]")?.style.opacity).toBe("0");
+  });
+
+  it("reduced-motion → галочка без анимации, сразу в конечном виде", () => {
+    show(
+      <MotionConfig reducedMotion="always">
+        <Milestone device="desktop" title="Профиль готов" next="Покупатели видят ваш профиль." onClose={vi.fn()} />
+      </MotionConfig>,
+    );
+    const check = dialog()?.querySelector<HTMLElement>("[data-milestone-check]");
+    expect(check?.style.opacity === "" || check?.style.opacity === "1").toBe(true);
+    expect(check?.style.transform ?? "").toMatch(/^(none)?$/);
+  });
+
+  it("в окне нет цифр, сумм и процентов (только переданные тексты и кнопки)", () => {
+    show(<Milestone device="mobile" title="Деньги в банке под защитой" next="Мастер начнёт работу." onClose={vi.fn()} />);
+    const out = dialog()?.textContent ?? "";
+    expect(out).toContain("Деньги в банке под защитой");
+    expect(out).not.toMatch(/[0-9%₸]/);
   });
 });
