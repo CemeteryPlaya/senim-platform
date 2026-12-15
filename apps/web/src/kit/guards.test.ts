@@ -1069,13 +1069,22 @@ describe("правило 18: Guide, Intro и Milestone импортируют т
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Модули, которые грузятся только `import()` (или `next/dynamic`): слой подсказок с текстами и kit-слоем и лист «Как
- * это работает». Статический импорт с экрана или из оболочки втянул бы их в JS каждой страницы, а `check-chunks` смотрит
- * только `/login`. `import type` стирается при сборке — разрешён. Статически их берут только собственные тесты.
+ * Модули, которые грузятся только `import()` (или `next/dynamic`): слой подсказок с текстами и kit-слоем, лист «Как
+ * это работает» и сценарии экранов с текстами ролей (их берёт только ленивый `runtime`; Minor 2 итогового ревью B).
+ * Статический импорт с экрана или из оболочки втянул бы их в JS каждой страницы, а `check-chunks` смотрит только
+ * `/login`. `import type` стирается при сборке — разрешён.
  */
-const LAZY_ONLY = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/HowItWorksSheet.tsx"];
-/** Кому статический импорт можно: собственные тесты ленивых модулей и сам сторож (образцы самопроверки — в строках). */
-const LAZY_OWN_TESTS = ["src/app/(app)/_guides/runtime.dom.test.tsx", "src/app/(app)/_guides/HowItWorksSheet.dom.test.tsx", "src/kit/guards.test.ts"];
+const LAZY_ONLY = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/HowItWorksSheet.tsx", "src/app/(app)/_guides/scenarios.ts"];
+/** Точки входа: их грузит `import()` (обход проверяет, что так и есть). `scenarios` приходит вместе с `runtime`. */
+const LAZY_ENTRIES = LAZY_ONLY.slice(0, 2);
+/** Кому статический импорт ленивого модуля можно: его собственные тесты и ленивый модуль, который его законно берёт. */
+const LAZY_ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  "src/app/(app)/_guides/runtime.tsx": ["src/app/(app)/_guides/runtime.dom.test.tsx"],
+  "src/app/(app)/_guides/HowItWorksSheet.tsx": ["src/app/(app)/_guides/HowItWorksSheet.dom.test.tsx"],
+  "src/app/(app)/_guides/scenarios.ts": ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/scenarios.test.ts"],
+};
+/** Сам сторож: образцы самопроверки — в строках. */
+const LAZY_OWN_TESTS = ["src/kit/guards.test.ts"];
 
 /** Весь src вместе с тестами: правило 19 смотрит и тесты (кроме собственных тестов ленивых модулей). */
 const ALL_SRC_WITH_TESTS = collect(readdirSync(SRC), true);
@@ -1094,7 +1103,13 @@ export function findEagerLazyImport(fromRel: string, src: string, known: Readonl
     .filter((target): target is string => target !== null && LAZY_ONLY.includes(target));
 }
 
-describe("правило 19: _guides/runtime и HowItWorksSheet — только через import()", () => {
+/** 19. Статические импорты ленивых модулей, которые файлу `fromRel` не разрешены (`LAZY_ALLOWED`). */
+export function findLazyViolations(fromRel: string, src: string, known: ReadonlySet<string>): string[] {
+  if (LAZY_OWN_TESTS.includes(fromRel)) return [];
+  return findEagerLazyImport(fromRel, src, known).filter((target) => !(LAZY_ALLOWED[target] ?? []).includes(fromRel));
+}
+
+describe("правило 19: _guides/runtime, HowItWorksSheet и scenarios — только через import()", () => {
   it("самопроверка", () => {
     const known = new Set([...LAZY_ONLY, "src/app/(app)/_guides/runtime-extra.ts"]);
     const mountRel = "src/app/(app)/_guides/GuideMount.tsx";
@@ -1108,15 +1123,29 @@ describe("правило 19: _guides/runtime и HowItWorksSheet — только
     expect(findEagerLazyImport(mountRel, 'import type { GuideRuntimeProps } from "./runtime";', known)).toEqual([]);
     expect(findEagerLazyImport(mountRel, 'import { x } from "./runtime-extra";', known)).toEqual([]);
     expect(findEagerLazyImport(mountRel, '// import { GuideRuntime } from "./runtime";', known)).toEqual([]);
+    // Сценарии с текстами ролей: экран и оболочка — нарушение; ленивый runtime и тест сценариев — можно.
+    const scenarios = "src/app/(app)/_guides/scenarios.ts";
+    expect(findLazyViolations(mountRel, 'import { scenarioOf } from "./scenarios";', known)).toEqual([scenarios]);
+    expect(findLazyViolations("src/app/(app)/_home/MasterHomeView.tsx", 'import { SCENARIOS } from "@/app/(app)/_guides/scenarios";', known)).toEqual([scenarios]);
+    expect(findLazyViolations("src/app/(app)/_guides/runtime.tsx", 'import { scenarioOf } from "./scenarios";', known)).toEqual([]);
+    expect(findLazyViolations("src/app/(app)/_guides/scenarios.test.ts", 'import { SCENARIOS } from "./scenarios";', known)).toEqual([]);
+    expect(findLazyViolations(mountRel, 'import type { Scenario } from "./scenarios";', known)).toEqual([]);
+    // Разрешение — для своего модуля: тест сценариев не может статически брать runtime.
+    expect(findLazyViolations("src/app/(app)/_guides/scenarios.test.ts", 'import { GuideRuntime } from "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findLazyViolations("src/app/(app)/_guides/runtime.dom.test.tsx", 'import { GuideRuntime } from "./runtime";', known)).toEqual([]);
   });
-  it("в src (с тестами) runtime и лист статически импортируют только их собственные тесты", () => {
-    const eager = (f: SourceFile) => findEagerLazyImport(f.rel, f.text, ALL_SRC_KNOWN);
+  it("в src (с тестами) runtime, лист и сценарии статически импортируют только разрешённые файлы", () => {
     // Обход разрешает настоящие пути: import() в GuideMount и в кнопке ведёт ровно к ленивым модулям.
     const lazyTargets = ALL_SRC_WITH_TESTS.flatMap((f) =>
       [...stripComments(f.text).matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => resolveImport(f.rel, m[1] ?? "", ALL_SRC_KNOWN)),
     );
-    for (const target of LAZY_ONLY) expect(lazyTargets).toContain(target);
-    const violations = ALL_SRC_WITH_TESTS.filter((f) => !LAZY_OWN_TESTS.includes(f.rel)).flatMap((f) => eager(f).map((target) => `${f.rel} → ${target}`));
-    expectClean("Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic (import type можно).", violations);
+    for (const target of LAZY_ENTRIES) expect(lazyTargets).toContain(target);
+    // Обход не пуст: runtime статически берёт сценарии — это разрешённый, а не пропущенный импорт.
+    expect(findEagerLazyImport("src/app/(app)/_guides/runtime.tsx", ALL_SRC_WITH_TESTS.find((f) => f.rel === LAZY_ONLY[0])?.text ?? "", ALL_SRC_KNOWN)).toContain(LAZY_ONLY[2]);
+    const violations = ALL_SRC_WITH_TESTS.flatMap((f) => findLazyViolations(f.rel, f.text, ALL_SRC_KNOWN).map((target) => `${f.rel} → ${target}`));
+    expectClean(
+      "Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic, _guides/scenarios.ts — только из runtime.tsx (import type можно).",
+      violations,
+    );
   });
 });

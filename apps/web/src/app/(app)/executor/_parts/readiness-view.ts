@@ -1,3 +1,4 @@
+import "server-only";
 import { masterGuides } from "@/i18n/ru/app/master-guides";
 import type { GuideKey } from "@/modules/guides";
 import type { GuideMountProps } from "../../_guides/screen";
@@ -7,7 +8,8 @@ const t = masterGuides.readiness;
 
 /**
  * Готовность профиля для показа: тексты собраны на сервере, клиентский `ReadinessBlock` их только рисует — словарь
- * подсказок мастера не попадает в JS экрана (спека 2026-12-15, §4.3). Подпись и полоса — из одного расчёта
+ * подсказок мастера не попадает в JS экрана (спека 2026-12-15, §4.3). Модуль только серверный (`server-only`): клиент
+ * берёт отсюда лишь тип (`import type`). Подпись и полоса — из одного расчёта
  * (`masterReadiness`): `label(done, total)` даёт тот же процент, что `percent`.
  */
 export type ReadinessView = {
