@@ -87,16 +87,28 @@ describe("pendingMilestones: покупатель", () => {
 
   it("acceptedAt после первой отметки → milestone:accepted:<id>; до неё → нет; порядок — по времени события", async () => {
     const f = await makeDeal();
+    const g = await makeDeal({ client: f.client });
     const old = await makeDeal({ client: f.client });
     await mark(f.client.id, ["intro:CLIENT"], at(5));
     await op(f.dealId, "HOLD", at(6));
-    await db.deal.update({ where: { id: f.dealId }, data: { acceptedAt: at(8) } });
+    await db.deal.update({ where: { id: f.dealId }, data: { acceptedAt: at(7) } });
+    await op(g.dealId, "HOLD", at(8));
     await db.deal.update({ where: { id: old.dealId }, data: { acceptedAt: at(3) } });
     const list = await pendingMilestones(f.client, await guideState(f.client.id), { role: "CLIENT" });
     expect(list).toEqual([
-      { key: `milestone:paid:${f.dealId}`, ...buyerGuides.milestones.paid },
       { key: `milestone:accepted:${f.dealId}`, ...buyerGuides.milestones.accepted },
+      { key: `milestone:paid:${g.dealId}`, ...buyerGuides.milestones.paid },
     ]);
+  });
+
+  it("HOLD и приёмка после первой отметки → только accepted: «Деньги в банке под защитой» по принятой сделке — неправда (I3)", async () => {
+    const f = await makeDeal();
+    await mark(f.client.id, ["intro:CLIENT"], at(5));
+    await op(f.dealId, "HOLD", at(6));
+    await db.deal.update({ where: { id: f.dealId }, data: { acceptedAt: at(8) } });
+    const state = await guideState(f.client.id);
+    expect(keys(await pendingMilestones(f.client, state, { role: "CLIENT" }))).toEqual([`milestone:accepted:${f.dealId}`]);
+    expect(keys(await pendingMilestones(f.client, state, { role: "CLIENT", dealId: f.dealId }))).toEqual([`milestone:accepted:${f.dealId}`]);
   });
 
   it("уже стоит milestone:paid:<id> → не повторяется", async () => {
@@ -124,10 +136,7 @@ describe("pendingMilestones: покупатель", () => {
     await db.deal.update({ where: { id: b.dealId }, data: { acceptedAt: at(8) } });
     const state = await guideState(a.client.id);
     expect(keys(await pendingMilestones(a.client, state, { role: "CLIENT", dealId: a.dealId }))).toEqual([`milestone:paid:${a.dealId}`]);
-    expect(keys(await pendingMilestones(a.client, state, { role: "CLIENT", dealId: b.dealId }))).toEqual([
-      `milestone:paid:${b.dealId}`,
-      `milestone:accepted:${b.dealId}`,
-    ]);
+    expect(keys(await pendingMilestones(a.client, state, { role: "CLIENT", dealId: b.dealId }))).toEqual([`milestone:accepted:${b.dealId}`]);
   });
 
   it("чужая сделка не даёт «Готово»", async () => {
@@ -220,8 +229,8 @@ describe("pendingMilestones: мастер", () => {
     await op(f.dealId, "HOLD", at(6));
     await op(f.dealId, "SPLIT_MASTER", at(7));
     await db.deal.update({ where: { id: f.dealId }, data: { acceptedAt: at(7) } });
+    // Сделка принята — у покупателя только accepted (paid по принятой сделке не выдаётся, I3).
     expect(keys(await pendingMilestones(f.client, await guideState(f.client.id), { role: "CLIENT", profileReady: true }))).toEqual([
-      `milestone:paid:${f.dealId}`,
       `milestone:accepted:${f.dealId}`,
     ]);
     expect(keys(await pendingMilestones(f.executor, await guideState(f.executor.id), { role: "EXECUTOR" }))).toEqual([
