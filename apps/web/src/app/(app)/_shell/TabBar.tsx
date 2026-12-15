@@ -78,6 +78,8 @@ export function TabBar({ items }: { items: readonly NavItem[] }) {
 
   return (
     <nav ref={bar} data-tab-nav aria-label={shellText.navLabel} className="pointer-events-none sticky dock-bottom z-20 dock-inline">
+      {/* Контракт с kit: слой подсказок `kit/Guide.tsx` находит нижнее меню по `[data-tab-bar]` и ставит карточку над ним.
+          Переименовать атрибут — только вместе с `readViewport` в `Guide.tsx`. */}
       <ul
         ref={list}
         data-tab-bar

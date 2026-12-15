@@ -90,13 +90,25 @@ export function Guide(props: GuideProps) {
     session.release();
     if (!session.finish()) return;
     logger.error("kit.guide: render failed", { error });
-    onAbort();
+    callerSafely(onAbort);
   };
   return (
     <GuideBoundary onError={failed}>
       <GuideLayer {...props} session={session} />
     </GuideBoundary>
   );
+}
+
+/**
+ * Колбэк вызывающего (`onDone`, `onAbort`): его ошибка не должна пропасть молча и не должна уйти дальше — слой к этому
+ * моменту уже закрыт, `inert` снят. Ошибка — в `logger.error`.
+ */
+function callerSafely(callback: () => void): void {
+  try {
+    callback();
+  } catch (error) {
+    logger.error("kit.guide: caller callback failed", { error });
+  }
 }
 
 /** Граница ошибок слоя: ошибка отрисовки — слой размонтируется (его эффекты снимают `inert`) и закрывается без отметки. */
@@ -123,12 +135,17 @@ type Geometry = {
   card: { top: number; left: number } | "bottom";
   cardWidth: number;
   viewportWidth: number;
+  /** Наибольшая высота карточки: экран без нижнего меню и полей сверху и снизу — верх карточки не уходит за экран. */
+  cardMaxHeight: number;
   bottomInset: number;
 };
 /** `order` — номера шагов, у которых была цель при показе; `index` — текущий шаг. */
 type View = { order: number[]; index: number; geometry: Geometry | null };
 
-/** Размер экрана и высота нижнего меню (панель вкладок телефона, `data-tab-bar`). Ширина — по корню документа. */
+/**
+ * Размер экрана и высота нижнего меню (панель вкладок телефона). Ширина — по корню документа. Меню — по атрибуту
+ * `data-tab-bar` оболочки (`_shell/TabBar.tsx`, там же названа эта связь).
+ */
 function readViewport() {
   const width = document.documentElement.getBoundingClientRect().width;
   const height = window.innerHeight;
@@ -172,17 +189,31 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
     if (!session.finish()) return;
     if (error !== undefined) logger.error("kit.guide: layer failed", { error });
     setView(null);
-    onAbort();
+    callerSafely(onAbort);
   };
 
-  /** Человек закрыл сценарий: `inert` снят, фокус — туда, где был (кроме нажатия на цель: там действует сама цель). */
-  const done = (reason: GuideDoneReason) => {
+  /**
+   * Человек закрыл сценарий: `inert` снят, фокус — туда, где был. При нажатии на цель фокусом распоряжается сама цель
+   * (переход, окно); если же фокус упал на `body` (Safari не даёт кнопке фокус по нажатию, а заголовок карточки
+   * размонтирован), через кадр он переводится на цель.
+   */
+  const done = (reason: GuideDoneReason, pressed?: HTMLElement) => {
     session.release();
     if (!session.finish()) return;
     setView(null);
     const back = returnTo.current;
     if (reason !== "target-pressed" && back?.isConnected) back.focus({ preventScroll: true });
-    onDone(reason);
+    if (pressed) {
+      requestAnimationFrame(() => {
+        try {
+          const active = document.activeElement;
+          if ((active === null || active === document.body) && pressed.isConnected) pressed.focus({ preventScroll: true });
+        } catch (error) {
+          logger.error("kit.guide: focus after press failed", { error });
+        }
+      });
+    }
+    callerSafely(() => onDone(reason));
   };
 
   /**
@@ -246,6 +277,7 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
       card: placeCard(rect, { width: cardWidth, height: cardHeight }, viewport),
       cardWidth,
       viewportWidth: viewport.width,
+      cardMaxHeight: Math.max(0, viewport.height - viewport.bottomInset - 2 * EDGE),
       bottomInset: viewport.bottomInset,
     };
     setView((current) => (current && !sameGeometry(current.geometry, geometry) ? { ...current, geometry } : current));
@@ -258,7 +290,7 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
     setView({ order, index: order[0], geometry: null });
   });
   const onAbortEvent = useEffectEvent((error?: unknown) => abort(error));
-  const onDoneEvent = useEffectEvent((reason: GuideDoneReason) => done(reason));
+  const onDoneEvent = useEffectEvent((reason: GuideDoneReason, pressed?: HTMLElement) => done(reason, pressed));
   const onLost = useEffectEvent(() => lost());
   const onMeasure = useEffectEvent((target: HTMLElement) => measure(target));
   // Шаги читаются через событие эффекта: новый массив шагов при перерисовке вызывающего не перезапускает показ шага
@@ -274,9 +306,19 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
       if (!waitForOverlays) return;
       const started = performance.now();
       let frame = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Окно ушло из DOM — старт ещё через одну задачу: FocusScope Radix возвращает фокус на кнопку, открывшую окно, в
+      // setTimeout(0) после размонтирования. Так слой запоминает эту кнопку, а не `body`, и после «Понятно» вернёт фокус туда.
+      const start = () => {
+        try {
+          onStart();
+        } catch (error) {
+          onAbortEvent(error);
+        }
+      };
       const tick = () => {
         try {
-          if (!overlayOpen(document)) onStart();
+          if (!overlayOpen(document)) timer = setTimeout(start, 0);
           else if (performance.now() - started >= OVERLAY_WAIT_MS) onAbortEvent();
           else frame = requestAnimationFrame(tick);
         } catch (error) {
@@ -284,7 +326,10 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
         }
       };
       frame = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+      };
     } catch (error) {
       onAbortEvent(error);
     }
@@ -335,7 +380,7 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
       // Нажатие на цель: сценарий закрыт с отметкой, действие цели выполняется (событие не гасится).
       const pressed = () => {
         try {
-          onDoneEvent("target-pressed");
+          onDoneEvent("target-pressed", target);
         } catch (error) {
           onAbortEvent(error);
         }
@@ -375,8 +420,9 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
             left: Math.max(0, (geometry.viewportWidth - geometry.cardWidth) / 2),
             bottom: geometry.bottomInset + EDGE,
             width: geometry.cardWidth,
+            maxHeight: geometry.cardMaxHeight,
           }
-        : { top: geometry.card.top, left: geometry.card.left, width: geometry.cardWidth };
+        : { top: geometry.card.top, left: geometry.card.left, width: geometry.cardWidth, maxHeight: geometry.cardMaxHeight };
   // Меньше движения — без анимации вовсе: слой сразу в конечном виде.
   const fade = reduced ? { initial: false as const } : { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: FADE };
   const rise = reduced ? { initial: false as const } : presence(false, { y: 8 });
@@ -409,18 +455,21 @@ function GuideLayer({ steps, onDone, onAbort, waitForOverlays = false, session }
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         data-guide-card
-        className="pointer-events-auto fixed flex max-h-11/12 flex-col overflow-y-auto rounded-card bg-raised p-4 text-body text-ink shadow-overlay"
+        className="pointer-events-auto fixed flex max-h-11/12 flex-col rounded-card bg-raised p-4 text-body text-ink shadow-overlay"
         style={cardStyle}
         {...rise}
       >
-        <p className="text-sub text-muted">{kit.guide.step(position + 1, view.order.length)}</p>
-        <h2 ref={titleRef} id={titleId} tabIndex={-1} className="mt-1 text-headline text-ink outline-none">
-          {step.title}
-        </h2>
-        <p id={bodyId} className="mt-2 text-body text-ink">
-          {step.body}
-        </p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {/* При крупном шрифте прокручивается текст, а ряд кнопок закреплён внизу карточки: «Пропустить» видна всегда. */}
+        <div data-guide-scroll className="min-h-0 shrink overflow-y-auto">
+          <p className="text-sub text-muted">{kit.guide.step(position + 1, view.order.length)}</p>
+          <h2 ref={titleRef} id={titleId} tabIndex={-1} className="mt-1 text-headline text-ink outline-none">
+            {step.title}
+          </h2>
+          <p id={bodyId} className="mt-2 text-body text-ink">
+            {step.body}
+          </p>
+        </div>
+        <div data-guide-actions className="mt-4 flex shrink-0 flex-wrap justify-end gap-2">
           <Button variant="quiet" onClick={skip}>
             {kit.guide.skip}
           </Button>

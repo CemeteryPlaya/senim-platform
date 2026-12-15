@@ -339,6 +339,127 @@ describe("Guide", () => {
     );
     expect(card()?.style.opacity).toBe("0");
   });
+
+  it("13a. onDone вызывающего бросает → ошибка в logger.error, наружу не идёт, inert снят", () => {
+    addTarget("first");
+    const onDone = vi.fn(() => {
+      throw new Error("caller failed");
+    });
+    const onAbort = vi.fn();
+    show(<Guide steps={STEPS} onDone={onDone} onAbort={onAbort} />);
+    click(buttonNamed(t.skip));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(onAbort).not.toHaveBeenCalled();
+    expect(card()).toBeNull();
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+  });
+
+  it("13b. onAbort вызывающего бросает → ошибка в logger.error, наружу не идёт", () => {
+    const onAbort = vi.fn(() => {
+      throw new Error("caller failed");
+    });
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={onAbort} />);
+    expect(onAbort).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+  });
+
+  it("14. нажатие на цель, фокус упал на body (Safari) → фокус на цели", async () => {
+    const first = addTarget("first");
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={vi.fn()} />);
+    click(first.el);
+    // Карточка с заголовком в фокусе размонтирована, кнопка по нажатию фокус не получила (как в Safari).
+    expect(document.activeElement).toBe(document.body);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(first.el);
+  });
+
+  it("14b. нажатие на цель, действие цели само взяло фокус → фокус не перехватывается", async () => {
+    const first = addTarget("first");
+    first.el.addEventListener("click", () => other.setAttribute("tabindex", "-1"));
+    first.el.addEventListener("click", () => other.focus());
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={vi.fn()} />);
+    click(first.el);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("15. крупный шрифт: карточка внизу не выше экрана над нижним меню, кнопки вне прокрутки", () => {
+    vi.stubGlobal("innerHeight", 600);
+    const bar = document.createElement("ul");
+    bar.setAttribute("data-tab-bar", "");
+    bar.getBoundingClientRect = () => ({ top: 510, left: 0, width: 360, height: 90, bottom: 600, right: 360, x: 0, y: 510, toJSON: () => ({}) }) as DOMRect;
+    document.body.append(bar);
+    addTarget("first", { top: 100, left: 20, width: 200, height: 400 });
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={vi.fn()} />);
+    const layer = card();
+    if (!layer) throw new Error("карточки нет");
+    // Низ — над меню (90 + 16), высота — не больше экрана без меню и полей: верх карточки не уходит за экран.
+    expect(layer.style.bottom).toBe("106px");
+    expect(layer.style.maxHeight).toBe(`${600 - 90 - 2 * 16}px`);
+    // Прокручивается текст, ряд кнопок закреплён: «Пропустить» видна без прокрутки.
+    const scroll = layer.querySelector("[data-guide-scroll]");
+    const actions = layer.querySelector("[data-guide-actions]");
+    expect(scroll?.className).toContain("overflow-y-auto");
+    expect(actions).not.toBeNull();
+    expect(scroll?.contains(actions)).toBe(false);
+    expect(actions?.textContent).toContain(t.skip);
+    expect(layer.className).not.toContain("overflow-y-auto");
+  });
+
+  it("16a. вызывающий размонтировал слой во время показа (переход) → inert снят, колбэков нет", () => {
+    addTarget("first");
+    const onDone = vi.fn();
+    const onAbort = vi.fn();
+    show(<Guide steps={STEPS} onDone={onDone} onAbort={onAbort} />);
+    expect(inert(before)).toBe(true);
+    mounted?.unmount();
+    mounted = null;
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+    expect(card()).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onAbort).not.toHaveBeenCalled();
+  });
+
+  it("16b. размонтирован во время ожидания окна → ожидание отменено, onAbort не вызван", () => {
+    vi.useFakeTimers();
+    addTarget("first");
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("data-state", "open");
+    document.body.append(sheet);
+    const onAbort = vi.fn();
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={onAbort} waitForOverlays />);
+    mounted?.unmount();
+    mounted = null;
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(onAbort).not.toHaveBeenCalled();
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+  });
+
+  it("17. ручной запуск: фокус, который окно вернуло после закрытия (setTimeout 0), запоминается — после «Пропустить» он там же", () => {
+    vi.useFakeTimers();
+    addTarget("first");
+    const trigger = document.createElement("button");
+    trigger.textContent = "Как это работает";
+    page.append(trigger);
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("data-state", "closed");
+    document.body.append(sheet);
+    (document.activeElement as HTMLElement | null)?.blur();
+    // Окно уходит из DOM в кадре раньше слоя; фокус на кнопку оно возвращает в setTimeout(0) (как FocusScope Radix).
+    requestAnimationFrame(() => {
+      sheet.remove();
+      setTimeout(() => trigger.focus(), 0);
+    });
+    show(<Guide steps={STEPS} onDone={vi.fn()} onAbort={vi.fn()} waitForOverlays />);
+    act(() => void vi.advanceTimersByTime(100));
+    expect(card()).not.toBeNull();
+    click(buttonNamed(t.skip));
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 const CARDS: IntroCard[] = [

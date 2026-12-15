@@ -1025,3 +1025,39 @@ describe("правило 17: unstable_isUnrecognizedActionError — только
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 18. Слой подсказок — только из ленивого runtime и витрины (спека 2026-12-15, §4.3, R8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Кто может брать `@/kit/Guide`, `@/kit/Intro`, `@/kit/Milestone` (правило 11 разрешает их как прямые модули): ленивый
+ * `runtime` подсказок (его грузят `import()` из `GuideMount` и листа «Как это работает») и витрина `/ui-kit`. Статический
+ * импорт с экрана или из оболочки тихо втянул бы слой в общий чанк каждой страницы — маркер `check-chunks` ловит тексты,
+ * а не код kit.
+ */
+const GUIDE_LAYER_HOMES = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/ui-kit/"];
+
+/** 18. Импорт слоя подсказок (`from`, `import()`, `export … from`; `@/kit/…` и относительный путь в kit). */
+export function findGuideLayerImport(src: string): Hit[] {
+  return matchLines(stripComments(src), /["'`](?:@\/kit\/|(?:\.{1,2}\/)+(?:[^"'`]*\/)?kit\/)(?:Guide|Intro|Milestone)["'`]/);
+}
+
+describe("правило 18: Guide, Intro и Milestone импортируют только _guides/runtime.tsx и /ui-kit", () => {
+  it("самопроверка", () => {
+    expect(findGuideLayerImport('import { Guide } from "@/kit/Guide";')).toHaveLength(1);
+    expect(findGuideLayerImport('const { Intro } = await import("@/kit/Intro");')).toHaveLength(1);
+    expect(findGuideLayerImport('export { Milestone } from "../../../kit/Milestone";')).toHaveLength(1);
+    expect(findGuideLayerImport('import type { GuideStep } from "@/kit/Guide";')).toHaveLength(1);
+    expect(findGuideLayerImport('import { Guidelines } from "@/kit/Guidelines";')).toHaveLength(0);
+    expect(findGuideLayerImport('import { Button } from "@/kit";')).toHaveLength(0);
+    expect(findGuideLayerImport('// import { Guide } from "@/kit/Guide";')).toHaveLength(0);
+  });
+  it("вне src/kit (без тестов) слой подсказок берут только runtime подсказок и витрина", () => {
+    const outside = OUTSIDE_KIT.filter((f) => !GUIDE_LAYER_HOMES.some((home) => f.rel === home || (home.endsWith("/") && f.rel.startsWith(home))));
+    expectClean(
+      "Правило 18: Guide, Intro и Milestone — только из src/app/(app)/_guides/runtime.tsx (лениво) и /ui-kit; экран подключает подсказки через GuideMount.",
+      scan(outside, findGuideLayerImport),
+    );
+  });
+});
