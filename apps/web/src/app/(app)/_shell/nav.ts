@@ -53,6 +53,11 @@ export type AppNav = {
   focus: boolean;
   /** Меню оператора (только у оператора): слева по группам на компьютере, «Меню» шторкой на телефоне. */
   operator?: OperatorNav;
+  /**
+   * Подсказки и кнопка «Как это работает» (спека 2026-12-15, R5, §4.4): роль покупателя или мастера вне шагов анкеты.
+   * Нет — у гостя, оператора, замерщика, администратора и в сосредоточенной оболочке.
+   */
+  guides?: "CLIENT" | "EXECUTOR";
 };
 
 /** Группа разделов оператора: подпись и пункты. */
@@ -224,7 +229,8 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
   const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
-  return action ? { tabs, sections: tabs, action, guest: false, focus: false } : { tabs, sections: tabs, guest: false, focus: false };
+  const guides = user.role === "CLIENT" || user.role === "EXECUTOR" ? user.role : undefined;
+  return { tabs, sections: tabs, guest: false, focus: false, ...(action ? { action } : {}), ...(guides ? { guides } : {}) };
 }
 
 /**

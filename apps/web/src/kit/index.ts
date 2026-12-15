@@ -48,6 +48,9 @@ export { failureOf, isStaleText, networkFailureText } from "./network";
 export { handleActionError, isStaleAction, recoverStaleAction, STALE_RELOAD_KEY } from "./stale-action";
 export type { ActionErrorView, StaleDeps } from "./stale-action";
 export { StaleNotice, useStaleRecovery } from "./StaleNotice";
+// Проверка «открыто ли окно над страницей» — чистая функция слоя подсказок (несколько строк). Сам слой (`Guide`,
+// `Intro`, `Milestone`) из бочки не выходит: он грузится лениво (`_guides/runtime.tsx`).
+export { overlayOpen } from "./guide-logic";
 export type { StaleRecovery } from "./StaleNotice";
 export { presence, SPRING } from "./motion";
 export { NavLens } from "./NavLens";

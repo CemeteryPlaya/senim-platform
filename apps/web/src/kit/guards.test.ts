@@ -1054,6 +1054,8 @@ describe("правило 18: Guide, Intro и Milestone импортируют т
     expect(findGuideLayerImport('// import { Guide } from "@/kit/Guide";')).toHaveLength(0);
   });
   it("вне src/kit (без тестов) слой подсказок берут только runtime подсказок и витрина", () => {
+    // Обход видит настоящий импорт (ленивый runtime), а не пустое множество.
+    expect(OUTSIDE_KIT.filter((f) => findGuideLayerImport(f.text).length > 0).map((f) => f.rel)).toContain("src/app/(app)/_guides/runtime.tsx");
     const outside = OUTSIDE_KIT.filter((f) => !GUIDE_LAYER_HOMES.some((home) => f.rel === home || (home.endsWith("/") && f.rel.startsWith(home))));
     expectClean(
       "Правило 18: Guide, Intro и Milestone — только из src/app/(app)/_guides/runtime.tsx (лениво) и /ui-kit; экран подключает подсказки через GuideMount.",

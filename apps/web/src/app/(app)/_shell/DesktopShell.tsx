@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { cn, NavHistory } from "@/kit";
 import type { Theme } from "@/kit/theme";
+import { GuideProvider } from "../_guides/GuideContext";
 import { AvatarMenu } from "./AvatarMenu";
 import { LogoutButton } from "./LogoutButton";
 import type { AppNav } from "./nav";
@@ -60,7 +61,7 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
       {children}
     </>
   );
-  return (
+  const shell = (
     // min-w-shell (1024px): в узком окне шапка и содержимое не сжимаются по слову в строке — страница прокручивается вбок
     // (спека, раздел 5; разбор 3.9).
     <div data-desktop-shell className="flex min-h-dvh min-w-shell flex-col">
@@ -106,5 +107,13 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
       {/* Подвал гостя — после main, в колонке содержимого (на лендинге тоже: его main во всю ширину, подвал — нет). */}
       {nav.guest && <SiteFooter device="desktop" />}
     </div>
+  );
+  // Подсказки покупателя и мастера (спека 2026-12-15, §4.3): лёгкий контекст вокруг оболочки, слой грузится лениво.
+  return nav.guides ? (
+    <GuideProvider role={nav.guides} device="desktop">
+      {shell}
+    </GuideProvider>
+  ) : (
+    shell
   );
 }

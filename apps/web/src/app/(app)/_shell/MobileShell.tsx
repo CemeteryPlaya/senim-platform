@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { NavHistory } from "@/kit";
+import { GuideProvider } from "../_guides/GuideContext";
 import { LogoutButton } from "./LogoutButton";
 import type { AppNav } from "./nav";
 import { NetworkStatus } from "./NetworkStatus";
@@ -38,10 +39,13 @@ export type MobileShellProps = {
  * Оператор (`nav.operator`, спека, раздел 5): вкладок нет — узкая шапка, как у сосредоточенной оболочки: название (ссылка
  * на главную оператора) слева, колокольчик и «Меню» справа; «Меню» открывает шторку со всеми разделами по группам. Док
  * главного действия — у нижнего края.
+ *
+ * Покупатель и мастер (`nav.guides`, спека 2026-12-15, §4.3–§4.4): контекст подсказок вокруг оболочки; «Как это
+ * работает» — рядом с колокольчиком на корневых экранах вкладок (TitleBell), на вложенных — в шапке экрана.
  */
 export function MobileShell({ nav, unavailable = false, unread = null, children }: MobileShellProps) {
   const operator = nav.focus ? undefined : nav.operator;
-  return (
+  const shell = (
     <div data-mobile-shell data-has-tabs={nav.tabs.length > 0 ? "" : undefined} className="flex min-h-dvh flex-col">
       <SkipLink />
       <NavHistory />
@@ -88,5 +92,14 @@ export function MobileShell({ nav, unavailable = false, unread = null, children 
       <div aria-hidden data-bar-underlay className="bar-underlay z-0" />
       {nav.tabs.length > 0 && <TabBar items={nav.tabs} />}
     </div>
+  );
+  // Подсказки покупателя и мастера (спека 2026-12-15, §4.3): лёгкий контекст — сценарий экрана и «Не показывать»;
+  // слой, сценарии и тексты грузятся лениво. У гостя, сотрудников и на шагах анкеты (`nav.guides` нет) — без него.
+  return nav.guides ? (
+    <GuideProvider role={nav.guides} device="mobile">
+      {shell}
+    </GuideProvider>
+  ) : (
+    shell
   );
 }

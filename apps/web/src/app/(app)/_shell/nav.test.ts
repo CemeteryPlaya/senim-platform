@@ -319,3 +319,18 @@ describe("isTabRoot: корневой экран вкладки", () => {
     expect(isTabRoot([], "/")).toBe(false);
   });
 });
+
+describe("navFor: подсказки и «Как это работает» (спека 2026-12-15, R5, §4.4)", () => {
+  it("покупатель и мастер (в том числе неодобренный и идущий к профилю мастера) — роль подсказок", () => {
+    expect(navFor(client, OFF).guides).toBe("CLIENT");
+    expect(navFor({ ...client, becomingMaster: true }, OFF).guides).toBe("CLIENT");
+    expect(navFor(executor("APPROVED"), OFF).guides).toBe("EXECUTOR");
+    expect(navFor(executor("PENDING"), OFF).guides).toBe("EXECUTOR");
+  });
+  it("гость, оператор, замерщик, администратор и шаги анкеты — без подсказок", () => {
+    expect(navFor(null, OFF).guides).toBeUndefined();
+    for (const user of [operator, measurer, admin]) expect(navFor(user, ON).guides).toBeUndefined();
+    expect(navFor(client, OFF, { focus: true }).guides).toBeUndefined();
+    expect(navFor(executor("APPROVED"), OFF, { focus: true }).guides).toBeUndefined();
+  });
+});
