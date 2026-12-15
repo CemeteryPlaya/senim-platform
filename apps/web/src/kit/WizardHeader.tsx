@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { BackLink, type BackLinkProps } from "./BackLink";
 import { Progress } from "./Progress";
 import { TitleAction } from "./TitleAction";
@@ -15,7 +15,7 @@ export type WizardHeaderProps = {
 /** Шапка шага мастера: «Шаг N из M», полоса и единственный `<h1>` экрана (PageTitle рядом не нужен). */
 export function WizardHeader({ step, total, title, back, headingLevel = 1 }: WizardHeaderProps) {
   const Heading = headingLevel === 2 ? "h2" : "h1";
-  const t = ru.app.kit.wizard;
+  const t = kit.wizard;
   const hasSteps = Number.isFinite(total) && total > 0;
   const current = hasSteps ? Math.min(Math.max(Math.round(step) || 1, 1), total) : 0;
   return (

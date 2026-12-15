@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 
 export type RatingProps = {
   /** Средняя оценка 1…5; `null` — отзывов нет. */
@@ -12,7 +12,7 @@ export type RatingProps = {
  * отзывов» — тем же кеглем, `muted`. Серверный компонент.
  */
 export function Rating({ value, count }: RatingProps) {
-  const t = ru.app.kit.rating;
+  const t = kit.rating;
   if (value === null || !(count > 0)) return <span className="text-body text-muted">{t.none}</span>;
   return <span className="text-body text-ink">{t.summary(value, count)}</span>;
 }

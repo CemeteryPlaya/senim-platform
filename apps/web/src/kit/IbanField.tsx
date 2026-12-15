@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FocusEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { afterPress } from "./after-press";
 import type { FieldProps } from "./fields";
 import { checkIban, type IdCheck } from "./id-check";
@@ -15,7 +15,7 @@ export type IbanFieldProps = FieldProps & {
   onBlur?: (event: FocusEvent<HTMLInputElement>) => void;
 };
 
-const t = ru.app.kit.fields;
+const t = kit.fields;
 
 function problemOf(check: IdCheck): string | null {
   if (check === "short") return t.ibanShort;

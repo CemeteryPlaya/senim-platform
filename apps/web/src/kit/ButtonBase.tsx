@@ -2,7 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import type { ButtonHTMLAttributes, Ref } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { lookClasses, primaryMark, type StyleOptions } from "./button-styles";
 import { cn } from "./cn";
 
@@ -52,7 +52,7 @@ export function Button({
       {pending && (
         <>
           <Loader2 aria-hidden className="absolute size-5 animate-spin" />
-          <span className="sr-only">{`, ${ru.app.kit.pending.toLowerCase()}`}</span>
+          <span className="sr-only">{`, ${kit.pending.toLowerCase()}`}</span>
         </>
       )}
     </button>

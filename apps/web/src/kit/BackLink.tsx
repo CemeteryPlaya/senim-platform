@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { navMemory, shouldGoBack } from "./back-nav";
 import { cn } from "./cn";
 
@@ -45,7 +45,7 @@ export function BackLink({ href, label, onGlass = false }: BackLinkProps) {
       )}
     >
       <ChevronLeft aria-hidden className="size-5 shrink-0" />
-      <span className="sr-only">{`${ru.app.kit.back}: `}</span>
+      <span className="sr-only">{`${kit.back}: `}</span>
       {label}
     </Link>
   );

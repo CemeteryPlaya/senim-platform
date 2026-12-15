@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import Image from "next/image";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 import { mosaicShape, stepIndex, swipeDelta } from "./gallery-logic";
 import { useReturnFocus } from "./overlay-state";
@@ -90,7 +90,7 @@ export function PhotoGallery({ photos, layout, label, sizes, overlay }: PhotoGal
     const big = (
       <>
         <div aria-hidden className="scrim-photo" />
-        <span className="glass-clear absolute bottom-3 left-3 rounded-chip px-3 py-1 text-body">{ru.app.kit.gallery.all(photos.length)}</span>
+        <span className="glass-clear absolute bottom-3 left-3 rounded-chip px-3 py-1 text-body">{kit.gallery.all(photos.length)}</span>
       </>
     );
     tiles = (
@@ -139,7 +139,7 @@ export function PhotoGallery({ photos, layout, label, sizes, overlay }: PhotoGal
             onCloseAutoFocus={returnFocus}
             className="gallery-in fixed inset-0 z-50 flex flex-col bg-scrim text-on-photo outline-none"
           >
-            <DialogPrimitive.Title className="sr-only">{ru.app.kit.gallery.title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="sr-only">{kit.gallery.title}</DialogPrimitive.Title>
             {current && index !== null && <Viewer photo={current} position={index + 1} total={total} onStep={go} />}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
@@ -167,9 +167,9 @@ function Viewer({ photo, position, total, onStep }: { photo: GalleryPhoto; posit
     <>
       <div className="flex items-center justify-between gap-3 safe-gutter pt-3">
         <p aria-live="polite" className="glass-clear rounded-chip px-3 py-1 text-body tabular-nums">
-          {ru.app.kit.gallery.counter(position, total)}
+          {kit.gallery.counter(position, total)}
         </p>
-        <DialogPrimitive.Close aria-label={ru.app.kit.close} className={ROUND}>
+        <DialogPrimitive.Close aria-label={kit.close} className={ROUND}>
           <X aria-hidden className="size-6" />
         </DialogPrimitive.Close>
       </div>
@@ -189,10 +189,10 @@ function Viewer({ photo, position, total, onStep }: { photo: GalleryPhoto; posit
         />
         {total > 1 && (
           <>
-            <button type="button" aria-label={ru.app.kit.gallery.prev} onClick={() => onStep(-1)} className={cn(ROUND, "absolute top-1/2 left-3 -translate-y-1/2")}>
+            <button type="button" aria-label={kit.gallery.prev} onClick={() => onStep(-1)} className={cn(ROUND, "absolute top-1/2 left-3 -translate-y-1/2")}>
               <ChevronLeft aria-hidden className="size-6" />
             </button>
-            <button type="button" aria-label={ru.app.kit.gallery.next} onClick={() => onStep(1)} className={cn(ROUND, "absolute top-1/2 right-3 -translate-y-1/2")}>
+            <button type="button" aria-label={kit.gallery.next} onClick={() => onStep(1)} className={cn(ROUND, "absolute top-1/2 right-3 -translate-y-1/2")}>
               <ChevronRight aria-hidden className="size-6" />
             </button>
           </>

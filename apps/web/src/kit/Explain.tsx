@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import { Button } from "./Button";
 import { cn } from "./cn";
@@ -53,7 +53,7 @@ export function Explain({ label, title, device, onGlass = false, children }: Exp
     <Sheet trigger={trigger} title={title} open={open} onOpenChange={setOpen}>
       <div className="text-muted">{children}</div>
       <Button full className="mt-6" onClick={() => setOpen(false)}>
-        {ru.app.kit.understood}
+        {kit.understood}
       </Button>
     </Sheet>
   );

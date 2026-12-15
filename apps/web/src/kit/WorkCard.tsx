@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Card } from "./Card";
 import { cn } from "./cn";
 import { IntentLink } from "./IntentLink";
@@ -51,7 +51,7 @@ export function WorkCard({ href, title, meta, byline, priceFrom, media = "none",
   const price =
     priceFrom !== undefined ? (
       <>
-        {ru.app.kit.workCard.priceFrom} <Money tiyn={priceFrom} tone={priceOnPhoto ? "inherit" : "ink"} />
+        {kit.workCard.priceFrom} <Money tiyn={priceFrom} tone={priceOnPhoto ? "inherit" : "ink"} />
       </>
     ) : null;
   const text = (

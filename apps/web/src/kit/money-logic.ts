@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { MAX_PRICE_KZT } from "@/modules/requests/client";
 import type { Mask } from "./mask-logic";
 
@@ -28,7 +28,7 @@ export function tiynOfDigits(digits: string, kztToTiyn: (kzt: number) => bigint)
 }
 
 /** Слова после числа (русские — из `ru`, где живут все слова языка): «1,2 млн», «500 тыс», «1.5k». */
-const words = ru.app.kit.fields.moneyWords;
+const words = kit.fields.moneyWords;
 const MULTIPLIERS: readonly [readonly string[], number][] = [
   [[...words.billion, "mlrd", "bn", "b"], 9],
   [[...words.million, "mln", "m"], 6],

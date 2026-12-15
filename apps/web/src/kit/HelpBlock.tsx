@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Card } from "./Card";
 import { List, ListItem, ListRow } from "./List";
 
@@ -12,7 +12,7 @@ export type HelpBlockProps = {
  * (17 px / 600, как блок 6 в docs/design/v3/reference/hints.html): верх карточки совпадает с верхом соседней колонки.
  */
 export function HelpBlock({ items, supportEmail }: HelpBlockProps) {
-  const t = ru.app.kit.help;
+  const t = kit.help;
   return (
     <Card as="section" padded={false}>
       <h2 className="px-card pt-4 text-headline text-ink">{t.title}</h2>

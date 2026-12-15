@@ -2,7 +2,7 @@
 
 import { Paperclip, SendHorizontal } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import { Button } from "./Button";
 import { canSend, composerKeyAction, counterVisible } from "./chat-logic";
@@ -34,7 +34,7 @@ export type ChatComposerProps = {
  * потоке под лентой. Клиентский компонент.
  */
 export function ChatComposer({ onSend, pending = false, maxLength, device, label, placeholder, onAttach, allowEmpty = false }: ChatComposerProps) {
-  const t = ru.app.kit.chat;
+  const t = kit.chat;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const counterId = useId();

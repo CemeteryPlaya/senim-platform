@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { Button } from "./Button";
@@ -94,7 +94,7 @@ export function Dialog({
                   )}
                   {children && <div className="mt-5">{children}</div>}
                   <DialogPrimitive.Close
-                    aria-label={ru.app.kit.close}
+                    aria-label={kit.close}
                     disabled={!dismissible}
                     className="absolute top-3 right-3 inline-flex size-control items-center justify-center rounded-control text-muted pressable hover:bg-fill disabled:opacity-50"
                   >
@@ -151,7 +151,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = ru.app.kit.cancel,
+  cancelLabel = kit.cancel,
   tone = "primary",
   onConfirm,
   trigger,

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { Drawer } from "vaul";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 import { useOpenState, useReturnFocus } from "./overlay-state";
 
@@ -126,7 +126,7 @@ export function Sheet({
           {/* Для диктора и клавиатуры; видна только в фокусе с клавиатуры. Esc закрывает так же. */}
           {dismissible && (
             <Drawer.Close className="sr-only rounded-control px-4 text-sub text-ink focus-visible:not-sr-only focus-visible:absolute focus-visible:top-3 focus-visible:right-3 focus-visible:min-h-control focus-visible:bg-fill">
-              {ru.app.kit.close}
+              {kit.close}
             </Drawer.Close>
           )}
         </Drawer.Content>

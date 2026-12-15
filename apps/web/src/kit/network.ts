@@ -1,5 +1,5 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 
 /** Знает ли браузер, что сеть есть (на сервере — да). */
 const browserOnline = (): boolean => typeof navigator === "undefined" || navigator.onLine;
@@ -11,7 +11,7 @@ const browserOnline = (): boolean => typeof navigator === "undefined" || navigat
  * «Не удалось отправить». Чистая функция: состояние сети передаётся аргументом (по умолчанию — из браузера).
  */
 export function networkFailureText(online: boolean = browserOnline()): string {
-  return online ? ru.app.kit.network.failed : ru.app.kit.network.offline;
+  return online ? kit.network.failed : kit.network.offline;
 }
 
 /**

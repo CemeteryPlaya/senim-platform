@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import type { FieldProps } from "./fields";
 import { MaskedField } from "./MaskedField";
@@ -34,7 +34,7 @@ export function MoneyField({ defaultTiyn, onValueChange, under, enterKeyHint, ..
       mask={MONEY_MASK}
       defaultValue={defaultTiyn == null ? "" : (defaultTiyn / 100n).toString()}
       onValueChange={onValueChange && ((digits) => onValueChange(tiynOfDigits(digits, kztToTiyn)))}
-      suffix={ru.app.kit.fields.currency}
+      suffix={kit.fields.currency}
       inputMode="numeric"
       autoComplete="off"
       enterKeyHint={enterKeyHint}

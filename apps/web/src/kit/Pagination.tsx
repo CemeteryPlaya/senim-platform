@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { buttonClasses } from "./button-styles";
 import { cn } from "./cn";
 import { IntentLink } from "./IntentLink";
@@ -13,7 +13,7 @@ export type PaginationProps = {
   label: string;
 };
 
-const t = ru.app.kit.pagination;
+const t = kit.pagination;
 
 /**
  * Кнопка шага: тихая 36 px на компьютере; на телефоне — серая на всю оставшуюся ширину, 48 px. `buttonClasses` (quiet, sm)

@@ -2,7 +2,7 @@
 
 import { Camera, FileText, ImagePlus, RotateCw, X } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Button } from "./Button";
 import { cn } from "./cn";
 import { progressPercent, sortFiles } from "./uploader-logic";
@@ -84,7 +84,7 @@ function Preview({ item, className, showName = true }: { item: UploaderItem; cla
  * Клиентский компонент.
  */
 export function Uploader({ items, onAdd, onRemove, onRetry, onReject, max, accept = "image/*", capture, label, name }: UploaderProps) {
-  const t = ru.app.kit.uploader;
+  const t = kit.uploader;
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);

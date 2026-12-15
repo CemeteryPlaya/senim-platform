@@ -2,7 +2,6 @@
 
 import { Loader2 } from "lucide-react";
 import { Toaster as Sonner, toast, type ToastClassnames } from "sonner";
-import { ru } from "@/i18n/ru";
 import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import type { ActionErrorView } from "./stale-action";
@@ -57,7 +56,7 @@ export function Toaster({ device }: { device: Device }) {
   return (
     <Sonner
       position={device === "mobile" ? "top-center" : "bottom-right"}
-      customAriaLabel={ru.app.kit.notifications}
+      customAriaLabel={kit.notifications}
       icons={{
         // Свой индикатор: цвет из токенов; при меньшем движении он пульсирует (app.css), а не замирает,
         // как индикатор sonner (тот под prefers-reduced-motion получает animation: none).
@@ -65,7 +64,7 @@ export function Toaster({ device }: { device: Device }) {
       }}
       toastOptions={{
         unstyled: true,
-        closeButtonAriaLabel: ru.app.kit.close,
+        closeButtonAriaLabel: kit.close,
         classNames: { ...toastClassNames, toast: `${toastClassNames.toast} ${TOAST_MATERIAL[device]}` },
       }}
     />

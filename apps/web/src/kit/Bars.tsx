@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { barPercents } from "./bars-logic";
 import { cn } from "./cn";
 import { Money } from "./Money";
@@ -34,7 +34,7 @@ export type BarsProps = {
  * tokens.css. Серверный компонент.
  */
 export function Bars({ label, items, layout = "rows" }: BarsProps) {
-  const t = ru.app.kit.bars;
+  const t = kit.bars;
   const columns = layout === "columns";
   const percents = barPercents(items.map((item) => item.value));
   return (
