@@ -125,7 +125,8 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
         </Card>
       )}
       <ActionDock>
-        <Button type="submit" form={FORM_ID} pending={form.pending}>
+        {/* Цель подсказки «Назовите цену» (`name-price`, сценарий master-request). */}
+        <Button type="submit" form={FORM_ID} pending={form.pending} data-guide="name-price">
           {t.form.submit}
         </Button>
       </ActionDock>

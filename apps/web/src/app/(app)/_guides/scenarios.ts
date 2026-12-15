@@ -84,14 +84,3 @@ export function scenarioOf(id: ScenarioId, role: GuideRole): Scenario | null {
 export function scenarioTargets(): string[] {
   return [...new Set(SCENARIOS.flatMap((s) => s.steps.map((item) => item.target)))];
 }
-
-/**
- * Цели, которые ставит на разметку задача B5 (мастер; цели покупателя и общие `deal-now`, `deal-money` поставила B4). Тест
- * сценариев пропускает их и следит, чтобы в списке не было лишних: цель появилась на разметке — убрать её отсюда. Последний
- * коммит B5 удаляет список целиком.
- */
-export const PENDING_TARGETS: readonly string[] = [
-  "name-price",
-  "work-report",
-  "portfolio",
-];

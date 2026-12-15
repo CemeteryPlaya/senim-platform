@@ -16,6 +16,8 @@ const t = ru.app.profile;
 type User = Parameters<typeof profileModel>[0];
 const client: User = { role: "CLIENT", roles: ["CLIENT"], fullName: "Сапаров Ерлан", displayName: null, phone: "+77001234567" };
 const render = (user: User, device: Device, history?: BuyerHistory) => html(<ProfileView model={profileModel(user, history)} theme="system" device={device} />);
+const { masterReadiness } = await import("../../_home/master-home");
+const { readinessView } = await import("../../executor/_parts/readiness-view");
 
 describe("profileModel", () => {
   it("имя как записано, телефон форматированный; активная роль строкой — только когда ролей две", () => {
@@ -118,6 +120,26 @@ describe("разделы мастера", () => {
     expect(count(out, "data-primary-action")).toBe(0);
     expect(count(out, "<h1")).toBe(1);
     expect(render(client, device)).not.toContain(ru.app.masterProfile.sectionsTitle);
+  });
+});
+
+describe.each(["mobile", "desktop"] as const)("готовность профиля мастера во вкладке «Профиль» (%s)", (device) => {
+  const r = masterReadiness({ docs: { kyc: "VERIFIED", payoutSet: true }, about: "", publishedWorks: 0, offered: false, primaryHref: null });
+  const view = r && readinessView(r);
+  const withReadiness = () => html(<ProfileView model={profileModel(master("APPROVED"))} theme="system" device={device} readiness={view} />);
+
+  it("блок готовности — над разделами мастера; строка «Портфолио» — цель подсказки; главного действия нет", () => {
+    const out = withReadiness();
+    expect(out).toContain(ru.app.masterGuides.readiness.label(2, 5));
+    expect(out.indexOf('data-guide="readiness"')).toBeGreaterThan(-1);
+    expect(out.indexOf('data-guide="readiness"')).toBeLessThan(out.indexOf(`>${ru.app.masterProfile.sectionsTitle}</h2>`));
+    expect(out).toMatch(/<a [^>]*href="\/executor\/portfolio"[^>]*data-guide="portfolio"|<a [^>]*data-guide="portfolio"[^>]*href="\/executor\/portfolio"/);
+    expect(count(out, "data-primary-action")).toBe(0);
+  });
+
+  it("без готовности (100%, сбой чтения, не мастер) — блока нет", () => {
+    expect(render(master("APPROVED"), device)).not.toContain('data-guide="readiness"');
+    expect(render(client, device)).not.toContain('data-guide="readiness"');
   });
 });
 

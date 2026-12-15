@@ -139,6 +139,17 @@ describe("ListRow: строка-кнопка (onSelect)", () => {
   });
 });
 
+describe("ListRow: цель подсказки (guide)", () => {
+  it("data-guide — на самой строке (ссылка, кнопка, строка-действие, простая строка); без guide атрибута нет", () => {
+    const tagOf = (out: string, tag: string) => out.slice(out.indexOf(`<${tag}`), out.indexOf(">", out.indexOf(`<${tag}`)) + 1);
+    expect(tagOf(html(<ListRow label="Портфолио" href="/executor/portfolio" guide="portfolio" />), "a")).toContain('data-guide="portfolio"');
+    expect(tagOf(html(<ListRow label="Лист" onSelect={() => undefined} guide="x" />), "button")).toContain('data-guide="x"');
+    expect(tagOf(html(<ListRow label="Отправить" action={async () => undefined} guide="y" />), "button")).toContain('data-guide="y"');
+    expect(html(<ListRow label="Город" value="Астана" guide="z" />)).toContain('data-guide="z"');
+    expect(html(<ListRow label="Портфолио" href="/executor/portfolio" />)).not.toContain("data-guide");
+  });
+});
+
 describe("WizardHeader", () => {
   it("action — справа в строке заголовка, после h1", () => {
     const out = html(<WizardHeader step={1} total={3} title="Почта" action={<span data-help-button>?</span>} />);

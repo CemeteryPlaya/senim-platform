@@ -391,6 +391,17 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки: ц
     expect(after("deal-path").indexOf('role="progressbar"') >= 0 || after("deal-path").indexOf("<ol") >= 0).toBe(true);
   });
 
+  it("ход работ: у мастера — цель work-report вокруг раздела (с «Добавить отчёт»); у покупателя и без раздела — цели нет", () => {
+    const items = reportsView([{ id: "r1", title: "Корпус готов", text: "Собрал", createdAt: new Date("2026-11-12T10:00:00Z"), photos: [] }]);
+    const master = html(<DealCardView view={{ ...going(), side: "EXECUTOR", reports: { items, addHref: "/deals/d1/progress" } }} device={device} />);
+    expect(target(master, "work-report")).toBe(1);
+    const block = master.slice(master.indexOf('data-guide="work-report"'));
+    expect(block.indexOf(`>${t.reports.section}<`)).toBeGreaterThan(-1);
+    expect(block.indexOf('href="/deals/d1/progress"')).toBeLessThan(block.indexOf("</section>"));
+    expect(target(html(<DealCardView view={{ ...going(), reports: { items, addHref: null } }} device={device} />), "work-report")).toBe(0);
+    expect(target(html(<DealCardView view={{ ...going(), side: "EXECUTOR", reports: null }} device={device} />), "work-report")).toBe(0);
+  });
+
   it("завершённая сделка: «Сейчас» и хода нет — нет и их целей; блок денег остаётся целью", () => {
     const out = html(<DealCardView view={view({ steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
     expect(target(out, "deal-now")).toBe(0);

@@ -13,14 +13,19 @@ import { makePortfolioItem } from "../../../test/factories/companies";
 import { makeDraft, makeExecutorWithTerms, makeFurnitureType, makeOpenRequest, offerInput } from "../../../test/factories/requests";
 import { signInAs } from "../../../test/factories/session";
 import V2Home from "./(home)/page";
+import { pendingMilestones } from "./_guides/milestones";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
-// Сбой чтения документов (identity): обёртка над настоящей функцией.
+// Сбой чтения документов (identity) и «Готово» главной мастера: обёртки над настоящими функциями.
 vi.mock("@/modules/identity", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/modules/identity")>();
   return { ...mod, getOwnKyc: vi.fn(mod.getOwnKyc) };
+});
+vi.mock("./_guides/milestones", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("./_guides/milestones")>();
+  return { ...mod, pendingMilestones: vi.fn(mod.pendingMilestones) };
 });
 
 const t = ru.app.buyer.home;
@@ -206,7 +211,7 @@ describe("главная для мастера", () => {
   });
 
   describe("профиль готов на 100%", () => {
-    /** Документы проверены (ответ identity), счёт, «О себе», 3 опубликованные работы и первая цена. */
+    /** Документы проверены (ответ identity), счёт, «О себе», 3 опубликованные работы и первая цена; готовность уже видели меньше 100%. */
     async function readyMaster() {
       const executor = await master({ segment: "COMFORT" });
       await db.executorProfile.update({ where: { id: executor.executor.id }, data: { about: "Кухни на заказ", payoutIbanLast4: "1234" } });
@@ -214,23 +219,38 @@ describe("главная для мастера", () => {
       // Один справочник типов на обе фабрики: у фабрик заявок и портфолио свои счётчики slug.
       const type = await makeFurnitureType();
       for (let i = 0; i < 3; i += 1) await makePortfolioItem(executor, { furnitureTypeId: type.id });
+      await db.guideMark.createMany({ data: [{ userId: executor.id, key: "intro:EXECUTOR" }, { userId: executor.id, key: "progress:profile-partial" }] });
       await signInAs(executor);
       return executor;
     }
-    it("блока готовности нет", async () => {
+    const lastMilestones = async () => {
+      const results = vi.mocked(pendingMilestones).mock.results;
+      return (await results[results.length - 1]?.value) as Awaited<ReturnType<typeof pendingMilestones>>;
+    };
+
+    // Хук в фигурных скобках: возвращённая функция стала бы «уборкой» после теста (vitest вызвал бы саму подделку).
+    beforeEach(() => {
+      vi.mocked(pendingMilestones).mockClear();
+    });
+
+    it("блока нет; «Профиль готов» — в «Готово» главной", async () => {
       await readyMaster();
       vi.mocked(getOwnKyc).mockResolvedValueOnce({ state: "VERIFIED" } as Awaited<ReturnType<typeof getOwnKyc>>);
       const out = await render();
       expect(out).not.toContain('data-guide="readiness"');
+      expect(vi.mocked(pendingMilestones).mock.calls.at(-1)?.[2]).toEqual({ role: "EXECUTOR", profileReady: true });
+      expect((await lastMilestones()).map((x) => x.key)).toContain("milestone:profile-ready");
     });
 
-    it("сбой чтения документов: главная рисуется без блока готовности", async () => {
+    it("сбой чтения документов: главная рисуется без блока готовности и без «Профиль готов»", async () => {
       await readyMaster();
       vi.mocked(getOwnKyc).mockRejectedValueOnce(new Error("identity недоступен"));
       const out = await render();
       expect(out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1]).toMatch(/^Здравствуйте/);
       expect(out).not.toContain('data-guide="readiness"');
       expect(out).not.toMatch(/Профиль готов на/);
+      expect(vi.mocked(pendingMilestones).mock.calls.at(-1)?.[2]).toEqual({ role: "EXECUTOR", profileReady: false });
+      expect((await lastMilestones()).map((x) => x.key)).not.toContain("milestone:profile-ready");
     });
   });
 });

@@ -200,6 +200,19 @@ describe("pendingMilestones: мастер", () => {
     expect(await pendingMilestones(master, await guideState(master.id), { role: "EXECUTOR", profileReady: true })).toEqual([]);
   });
 
+  it("главная мастера: «Первая оплата за работу» и «Профиль готов» — из одного вызова; guides:off → ни того, ни другого", async () => {
+    const f = await makeDeal();
+    const master = f.executor;
+    await mark(master.id, ["intro:EXECUTOR", "progress:profile-partial"], at(5));
+    await op(f.dealId, "SPLIT_MASTER", at(6));
+    expect(keys(await pendingMilestones(master, await guideState(master.id), { role: "EXECUTOR", profileReady: true }))).toEqual([
+      `milestone:first-payout:${f.dealId}`,
+      "milestone:profile-ready",
+    ]);
+    await mark(master.id, ["guides:off"], at(7));
+    expect(await pendingMilestones(master, await guideState(master.id), { role: "EXECUTOR", profileReady: true })).toEqual([]);
+  });
+
   it("покупатель не получает «Готово» мастера и наоборот", async () => {
     const f = await makeDeal();
     await mark(f.client.id, ["intro:CLIENT", "progress:profile-partial"], at(5));

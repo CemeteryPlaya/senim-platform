@@ -71,6 +71,8 @@ export type ListRowProps = {
   leading?: ReactNode;
   /** Вторая строка под подписью (15 px, muted): «Шаг 2 из 5», «21 окт». Не больше двух строк. */
   detail?: ReactNode;
+  /** Цель подсказки экрана (`data-guide`) — на самой строке (ссылке, кнопке), например «Портфолио» во вкладке «Профиль». */
+  guide?: string;
 };
 
 /** Поля строки по бокам — как у карточки, 16 px в px (`px-card`): при шрифте 200 % растёт текст, а не поля. */
@@ -80,7 +82,7 @@ const ROW = "flex min-h-control w-full items-center justify-between px-card text
  * Строка «подпись — значение» (разбор 3.6, «Списки»): [миниатюра или монограмма] + подпись + вторая строка + справа
  * значение и шеврон 16 px muted. Значение — muted; сумма (`Money`) задаёт свой цвет ink сама.
  */
-export function ListRow({ label, value, href, chevron = true, stacked = false, action, fields, onSelect, opensDialog = false, leading, detail }: ListRowProps) {
+export function ListRow({ label, value, href, chevron = true, stacked = false, action, fields, onSelect, opensDialog = false, leading, detail, guide }: ListRowProps) {
   // Шеврон строки-ссылки сменяется индикатором, пока идёт переход по ней (RowChevron, useLinkStatus); у строки-кнопки
   // перехода нет — обычный шеврон.
   const arrow = chevron && (href ? <RowChevron /> : onSelect ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" /> : null);
@@ -141,6 +143,7 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
         <button
           type="button"
           aria-haspopup={opensDialog ? "dialog" : undefined}
+          data-guide={guide}
           onClick={onSelect}
           className={cn(rowClass, "cursor-pointer text-left transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}
         >
@@ -156,7 +159,7 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
           {Object.entries(fields ?? {}).map(([name, fieldValue]) => (
             <HiddenField key={name} name={name} value={fieldValue} />
           ))}
-          <button type="submit" className={cn(rowClass, "cursor-pointer text-left transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
+          <button type="submit" data-guide={guide} className={cn(rowClass, "cursor-pointer text-left transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
             {content}
           </button>
         </form>
@@ -166,11 +169,13 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
   return (
     <ListItem inset={inset}>
       {href ? (
-        <IntentLink href={href} className={cn(rowClass, "no-underline transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
+        <IntentLink href={href} data-guide={guide} className={cn(rowClass, "no-underline transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
           {content}
         </IntentLink>
       ) : (
-        <div className={rowClass}>{content}</div>
+        <div data-guide={guide} className={rowClass}>
+          {content}
+        </div>
       )}
     </ListItem>
   );

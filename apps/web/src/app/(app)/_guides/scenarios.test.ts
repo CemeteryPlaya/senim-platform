@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SCENARIO_IDS } from "@/modules/guides";
-import { PENDING_TARGETS, SCENARIOS, scenarioTargets } from "./scenarios";
+import { SCENARIOS, scenarioTargets } from "./scenarios";
 
 /**
  * Таблица сценариев подсказок (спека 2026-12-15, §4.2, §4.3) и цели на разметке: у каждой цели есть хотя бы один
@@ -71,18 +71,16 @@ describe("сценарии подсказок", () => {
     expect(FILES.some((f) => f.rel.startsWith("app/(app)/ui-kit/"))).toBe(false);
   });
 
-  it("у каждой цели есть data-guide на разметке (кроме PENDING_TARGETS — их ставят B4 и B5)", () => {
-    const missing = scenarioTargets().filter((target) => !PENDING_TARGETS.includes(target) && filesWith(target).length === 0);
+  it("у каждой цели есть data-guide на разметке", () => {
+    const missing = scenarioTargets().filter((target) => filesWith(target).length === 0);
     expect(missing, "цель без data-guide в src/app или src/kit").toEqual([]);
   });
 
-  it("PENDING_TARGETS: нет лишних — только цели сценариев и только те, которых на разметке ещё нет", () => {
-    const targets = scenarioTargets();
-    for (const target of PENDING_TARGETS) {
-      expect(targets, `${target}: не цель сценария`).toContain(target);
-      expect(filesWith(target), `${target}: уже на разметке — убрать из PENDING_TARGETS`).toEqual([]);
-    }
-    expect(new Set(PENDING_TARGETS).size).toBe(PENDING_TARGETS.length);
+  it("master-deal: шаги без обещаний по состоянию сделки — верны до оплаты, после неё и после возврата (М3 ревью B1)", () => {
+    const deal = SCENARIOS.find((s) => s.id === "master-deal");
+    const money = deal?.steps.find((step) => step.target === "deal-money");
+    expect(money?.body).toContain("Гарантия оплаты и клиента (6%)");
+    for (const step of deal?.steps ?? []) expect(step.body, step.target).not.toMatch(/получите|после приёмки|спокойнее ждать/);
   });
 
   it("цель how-it-works — только на кнопке «Как это работает» (оболочка и строка «Назад»), не в HelpBlock", () => {

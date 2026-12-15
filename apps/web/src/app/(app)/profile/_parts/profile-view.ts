@@ -10,8 +10,8 @@ import { to } from "../../_shell/paths";
 const t = ru.app.profile;
 const m = ru.app.masterProfile.rows;
 
-/** Строка раздела: подпись и адрес v2. */
-export type ProfileLink = { label: string; href: string };
+/** Строка раздела: подпись и адрес v2; `guide` — цель подсказки экрана на строке. */
+export type ProfileLink = { label: string; href: string; guide?: string };
 
 /** Строка истории: заголовок, статус с тоном (только у законченных; у идущего — `null`), мастер, цена (тиыны), дата и адрес v2. */
 export type HistoryRowModel = {
@@ -103,7 +103,8 @@ export function masterLinks(executor: CurrentUser["executor"] | undefined): Prof
     { label: m.company, href: to("/executor/profile") },
     { label: m.documents, href: to("/executor/profile/kyc") },
     { label: m.payout, href: to("/executor/profile/payout") },
-    { label: m.portfolio, href: to("/executor/portfolio") },
+    // Цель подсказки «Ваши работы» сценария `master-profile` (спека 2026-12-15, §4.2).
+    { label: m.portfolio, href: to("/executor/portfolio"), guide: "portfolio" },
   ];
   if (status !== "approved" || !executor) return [...links, { label: m.status, href: to("/register/executor") }];
   return [...links, { label: m.finance, href: to("/executor/finance") }];

@@ -210,3 +210,6 @@ export function masterReadiness({ docs, about, publishedWorks, offered, primaryH
     next: item === undefined ? null : { item, href: href === primaryHref ? null : href },
   };
 }
+
+/** Профиль готов на 100% — для «Профиль готов» (B4: `pendingMilestones`, `profileReady`); чтение не удалось — нет. */
+export const profileReady = (input: ReadinessInput): boolean => masterReadiness({ ...input, primaryHref: null })?.percent === 100;

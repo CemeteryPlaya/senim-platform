@@ -142,11 +142,14 @@ export default async function DealPage({ params, searchParams }: Props) {
       : Promise.resolve(null),
     flowOf(user, deal),
     portfolioOf(user, deal, side),
-    // Подсказки покупателя (спека 2026-12-15, §4.2, §4.5): сценарий `buyer-deal` и «Готово» по этой сделке. Сторона —
-    // активная роль (`partyDeal`).
-    side === "CLIENT"
-      ? guideProps(user, { device, scenario: "buyer-deal", milestones: (state) => pendingMilestones(user, state, { role: "CLIENT", dealId: deal.id }) })
-      : Promise.resolve(null),
+    // Подсказки (спека 2026-12-15, §4.2, §4.5): сценарий стороны (`buyer-deal` / `master-deal`) и «Готово» по этой сделке
+    // («Деньги в банке», «Работа принята» — покупателю; «Первая оплата за работу» — мастеру). Сторона — активная роль
+    // (`partyDeal`).
+    guideProps(user, {
+      device,
+      scenario: side === "CLIENT" ? "buyer-deal" : "master-deal",
+      milestones: (state) => pendingMilestones(user, state, { role: side, dealId: deal.id }),
+    }),
   ]);
   const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
   // «Фото в портфолио»: мастеру — по ответу модуля (`portfolioOf`), покупателю — пока он не выбирал, что показать.

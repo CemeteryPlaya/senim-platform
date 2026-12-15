@@ -352,43 +352,46 @@ function Party({ view, device }: { view: CardView; device: Device }) {
 /**
  * «Ход работ»: отчёты мастера свежими сверху (название, время, текст, лента фото 4 : 3 — по нажатию снимок открывается на весь
  * экран, листается) — обеим сторонам; мастеру ещё ссылка на экран нового отчёта и пустое состояние (покупателю пустой блок
- * не показывается). Фото обложки (`coverId` — её отчёт) в ленте второй раз не показывается: оно уже вверху экрана.
+ * не показывается). Фото обложки (`coverId` — её отчёт) в ленте второй раз не показывается: оно уже вверху экрана. У мастера
+ * раздел — цель подсказки «Покажите ход работ» (`work-report`, сценарий master-deal).
  */
-function Reports({ reports, coverId }: { reports: NonNullable<CardView["reports"]>; coverId: string | null }) {
+function Reports({ reports, coverId, master }: { reports: NonNullable<CardView["reports"]>; coverId: string | null; master: boolean }) {
   const r = tm.reports;
   return (
-    <Section title={t.reports.section}>
-      {reports.items.length === 0 ? (
-        <Card>
-          <p className="text-body text-muted">{r.empty}</p>
-        </Card>
-      ) : (
-        <Card padded={false}>
-          <List>
-            {reports.items.map((report) => {
-              const photos = report.id === coverId ? report.photos.slice(1) : report.photos;
-              return (
-                <ListItem key={report.id}>
-                  <div className="flex flex-col gap-2 px-card py-3">
-                    <h3 className="text-headline text-ink wrap-break-word">{report.title}</h3>
-                    <p className="text-sub text-muted">{report.time}</p>
-                    {report.text && <p className="text-body whitespace-pre-line text-ink wrap-break-word">{report.text}</p>}
-                    {photos.length > 0 && (
-                      <PhotoGallery
-                        layout="strip"
-                        label={report.title}
-                        photos={photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(report) }))}
-                      />
-                    )}
-                  </div>
-                </ListItem>
-              );
-            })}
-          </List>
-        </Card>
-      )}
-      {reports.addHref && <TextLink href={reports.addHref}>{r.add}</TextLink>}
-    </Section>
+    <div data-guide={master ? "work-report" : undefined} className="min-w-0">
+      <Section title={t.reports.section}>
+        {reports.items.length === 0 ? (
+          <Card>
+            <p className="text-body text-muted">{r.empty}</p>
+          </Card>
+        ) : (
+          <Card padded={false}>
+            <List>
+              {reports.items.map((report) => {
+                const photos = report.id === coverId ? report.photos.slice(1) : report.photos;
+                return (
+                  <ListItem key={report.id}>
+                    <div className="flex flex-col gap-2 px-card py-3">
+                      <h3 className="text-headline text-ink wrap-break-word">{report.title}</h3>
+                      <p className="text-sub text-muted">{report.time}</p>
+                      {report.text && <p className="text-body whitespace-pre-line text-ink wrap-break-word">{report.text}</p>}
+                      {photos.length > 0 && (
+                        <PhotoGallery
+                          layout="strip"
+                          label={report.title}
+                          photos={photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(report) }))}
+                        />
+                      )}
+                    </div>
+                  </ListItem>
+                );
+              })}
+            </List>
+          </Card>
+        )}
+        {reports.addHref && <TextLink href={reports.addHref}>{r.add}</TextLink>}
+      </Section>
+    </div>
   );
 }
 
@@ -553,7 +556,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   );
   const fromCover = coverReport(view);
   const cover = view.cover && <Cover cover={view.cover} steps={view.steps} report={fromCover} />;
-  const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} />;
+  const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} master={view.side === "EXECUTOR"} />;
   const delivery = view.delivery && <Delivery delivery={view.delivery} />;
   const flow = view.flow && <Flow flow={view.flow} />;
 
