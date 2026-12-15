@@ -65,8 +65,21 @@ async function walkGuide(page: Page): Promise<number> {
   return total;
 }
 
-/** Ни знакомства, ни подсказки: страница загрузилась, и за время показа окно не появилось. */
+/**
+ * Клиентская часть страницы ожила: React гидратировал кнопку «Как это работает» (у узла есть внутренний ключ React). После
+ * гидратации `GuideMount` уже решил, что показать, и начал `import()` слоя. Лист для проверки не открываем: открытое окно
+ * само отменило бы автопоказ (`overlayOpen`) — получился бы ложный зелёный.
+ */
+async function waitHydrated(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-guide="how-it-works"]');
+    return button !== null && Object.keys(button).some((key) => key.startsWith("__reactFiber$"));
+  });
+}
+
+/** Ни знакомства, ни подсказки: страница ожила, слой успел бы загрузиться, и за время показа окно не появилось. */
 async function expectNothingShown(page: Page): Promise<void> {
+  await waitHydrated(page);
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(SETTLE_MS);
   await expect(introDialog(page)).toHaveCount(0);
@@ -81,9 +94,10 @@ async function openHowItWorks(page: Page) {
   return sheet;
 }
 
-test("покупатель: знакомство один раз, подсказки главной, запуск из листа и «Не показывать подсказки»", async ({ page }) => {
+test("покупатель: знакомство один раз, подсказки главной, запуск из листа и «Не показывать подсказки»", async ({ page, context }) => {
   test.setTimeout(240_000);
-  await loginV2(page, freshPhone().typed, { guides: "on" });
+  const phone = freshPhone().typed;
+  await loginV2(page, phone, { guides: "on" });
   await passOnboarding(page, { name: "Айжан" });
   await expect(page).toHaveURL(/\/$/);
 
@@ -99,9 +113,13 @@ test("покупатель: знакомство один раз, подсказ
   expect(await walkGuide(page)).toBeGreaterThanOrEqual(2);
   await expect(introDialog(page)).toHaveCount(0);
 
-  // Перезагрузка: ни знакомства, ни подсказок.
-  await page.reload();
-  await expectNothingShown(page);
+  // Отметки дошли до сервера; новая вкладка (своя память вкладки, та же сессия) берёт их с сервера: ни знакомства, ни подсказок.
+  const buyerId = await userIdOf(phone);
+  await expect.poll(() => marksOf(buyerId)).toEqual(expect.arrayContaining(["intro:CLIENT", "guide:buyer-home"]));
+  const fresh = await context.newPage();
+  await open(fresh, "/");
+  await expectNothingShown(fresh);
+  await fresh.close();
 
   // «Как это работает» → «Показать подсказки этого экрана»: те же подсказки снова, «Пропустить» закрывает все шаги.
   let sheet = await openHowItWorks(page);
@@ -156,6 +174,15 @@ async function resetSamat(): Promise<SavedMaster> {
   });
 }
 
+/** id строки `User` по номеру в базе e2e. */
+async function userIdOf(phone: string): Promise<string> {
+  return withDb(async (db) => {
+    const id = (await db.query<{ id: string }>(`select id from "User" where phone = $1`, [userPhone(phone)])).rows[0]?.id;
+    if (!id) throw new Error(`В базе e2e нет человека с номером ${phone}`);
+    return id;
+  });
+}
+
 /** Отметки человека в базе e2e. */
 async function marksOf(userId: string): Promise<string[]> {
   return withDb(async (db) => (await db.query<{ key: string }>(`select key from "GuideMark" where "userId" = $1`, [userId])).rows.map((m) => m.key));
@@ -177,7 +204,9 @@ test("мастер: знакомство, готовность профиля и
   const saved = await resetSamat();
   try {
     await loginV2(page, SAMAT, { role: "executor", guides: "on" });
-    await open(page, "/");
+    // Вход уже привёл на главную. Повторный `goto` оборвал бы фоновую отметку готовности, которую блок отправил при первом
+    // показе: ключ остался бы в памяти вкладки, а до сервера не дошёл.
+    if (new URL(page.url()).pathname !== "/") await open(page, "/");
 
     await walkIntro(page, master.intro);
 
