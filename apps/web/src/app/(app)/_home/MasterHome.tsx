@@ -2,7 +2,7 @@ import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
 import { isFreshIncoming } from "@/features/executor-requests/incoming";
 import { ru } from "@/i18n/ru";
 import { getExecutorFinance, listDeals, monthOf, nextStepsOf, type NextStep } from "@/modules/deal-core";
-import { getOwnKyc, getOwnPayout, nameOf, type CurrentUser } from "@/modules/identity";
+import { nameOf, type CurrentUser } from "@/modules/identity";
 import { getNegotiation, listIncomingRequests, listMyOffers } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
@@ -13,20 +13,18 @@ import { dealCover } from "../_parts/deal-cover";
 import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
 import { MasterGate } from "../executor/_parts/MasterGate";
+import { readinessInput } from "../executor/_parts/readiness";
+import { readinessView } from "../executor/_parts/readiness-view";
 import { MasterHomeView, type MasterHomeData } from "./MasterHomeView";
-import { masterFirstSteps, masterHome, shownDeals, SHOWN_REQUESTS, type MasterCounterInput, type MasterDocsInput, type MasterHomeInput } from "./master-home";
+import { masterHome, masterReadiness, shownDeals, SHOWN_REQUESTS, type MasterCounterInput, type MasterHomeInput } from "./master-home";
 
 /** Сколько отправленных предложений проверяем на встречную цену покупателя (свежие первыми): чтение — по одному на каждое. */
 const COUNTER_CHECKED = 8;
 
-/** Мои предложения за один вызов модуля: встречные цены покупателя и «хоть одно предложение отправлено» (первый шаг). */
-async function offersOf(user: CurrentUser): Promise<{ counters: MasterCounterInput[]; offered: boolean }> {
-  const all = await listMyOffers(user);
-  return { counters: await countersOf(user, all), offered: all.length > 0 };
-}
+type MyOffers = Awaited<ReturnType<typeof listMyOffers>>;
 
 /** Встречные цены покупателя по моим отправленным предложениям: торг идёт, открытое предложение — покупателя. */
-async function countersOf(user: CurrentUser, all: Awaited<ReturnType<typeof listMyOffers>>): Promise<MasterCounterInput[]> {
+async function countersOf(user: CurrentUser, all: MyOffers): Promise<MasterCounterInput[]> {
   const offers = all.filter((o) => o.status === "SENT").slice(0, COUNTER_CHECKED);
   const states = await Promise.all(
     offers.map((o) =>
@@ -43,31 +41,23 @@ async function countersOf(user: CurrentUser, all: Awaited<ReturnType<typeof list
   });
 }
 
-/** Проверка документов и счёт для выплат; сбой чтения — «неизвестно» (`null`), главная остаётся. */
-async function docsOf(user: CurrentUser): Promise<MasterDocsInput | null> {
-  try {
-    const [kyc, payout] = await Promise.all([getOwnKyc(user), getOwnPayout(user)]);
-    return { kyc: kyc.state, payoutSet: payout.last4 !== null };
-  } catch (error) {
-    logger.warn("home documents failed", { error });
-    return null;
-  }
-}
-
 /**
  * Главная одобренного мастера. Данные читает здесь (страница не знает про модули), показ — в `MasterHomeView`. «Что дальше»
- * по сделкам — из лёгкого `nextStepsOf` (то же правило, что на экране сделки); документы и счёт читаются всегда (нужны и «Сейчас», и первым шагам; через identity). Нет одобрения — экран статуса.
+ * по сделкам — из лёгкого `nextStepsOf` (то же правило, что на экране сделки). Документы и счёт (identity) и свои
+ * предложения (`listMyOffers`) читаются по одному разу: их берут и «Сейчас», и встречные цены, и готовность профиля
+ * (`readinessInput`, спека 2026-12-15, §4.5). Нет одобрения — экран статуса.
  */
 export async function MasterHome({ user, status, device }: { user: CurrentUser; status: MasterStatus; device: Device }) {
   const read = await readForMaster(user, status, async () => {
-    const [incoming, allDeals, finance, offers, docs] = await Promise.all([
+    const offers = listMyOffers(user);
+    const [incoming, allDeals, finance, counters, ready] = await Promise.all([
       listIncomingRequests(user),
       listDeals(user),
       getExecutorFinance(user),
-      offersOf(user),
-      docsOf(user),
+      offers.then((all) => countersOf(user, all)),
+      readinessInput(user, { offers }),
     ]);
-    return { incoming, allDeals, finance, counters: offers.counters, offered: offers.offered, docs };
+    return { incoming, allDeals, finance, counters, ready };
   });
   const name = nameOf(user);
   if ("gate" in read) {
@@ -75,7 +65,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
     return <MasterGate status={read.gate} title={ru.app.masterRequests.home.title(name)} device={device} />;
   }
 
-  const { incoming, allDeals, finance, counters, offered, docs } = read.data;
+  const { incoming, allDeals, finance, counters, ready } = read.data;
   const mine = allDeals.filter((d) => d.myRole === "EXECUTOR");
   const running = mine.filter((d) => ACTIVE_DEAL.has(d.status));
   const nexts = await nextStepsOf(
@@ -92,12 +82,11 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
     deals: mine.map((d) => ({ id: d.id, title: d.title, status: d.status, hasOpenDispute: d.hasOpenDispute, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id) })),
     counters,
     freshCount: fresh.length,
-    docs,
+    docs: ready.docs,
   };
   const view = masterHome(input);
-  // Предложение было, если оно есть в списке или по нему уже идёт сделка.
-  const anyOffer = offered || mine.length > 0;
-  const firstSteps = masterFirstSteps({ docs, offered: anyOffer, primaryHref: view.primary?.href ?? null });
+  // Готовность — с главным действием экрана: следующий шаг, на который уже ведёт кнопка, без ссылки (действие одно).
+  const readiness = masterReadiness({ ...ready, primaryHref: view.primary?.href ?? null });
 
   const { shown, more } = shownDeals(running, view.now.deal?.id ?? null);
   const month = monthOf(new Date());
@@ -105,8 +94,8 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
   const cover = view.now.deal ? await dealCover(user, view.now.deal) : null;
   const data: MasterHomeData = {
     view,
-    firstSteps,
-    showHowTo: !anyOffer,
+    // На 100% блока нет (§4.5).
+    readiness: readiness && readiness.percent < 100 ? readinessView(readiness) : null,
     deals: shown.map((d) => ({ item: d, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id) })),
     moreDeals: more,
     fresh: fresh.slice(0, SHOWN_REQUESTS),

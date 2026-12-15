@@ -4,6 +4,7 @@ import { makeClient, makeExecutor } from "../../../test/factories";
 import { makeFurnitureType, makePortfolioItem, makeUploadedFile } from "../../../test/factories/companies";
 import {
   attachPortfolioPhotos,
+  countOwnPublishedWorks,
   createPortfolioItem,
   deletePortfolioItem,
   getOwnPortfolioItem,
@@ -77,6 +78,24 @@ describe("портфолио: своё", () => {
     const off = await makeFurnitureType({ active: false });
     await expect(createPortfolioItem(executor, await input({ furnitureTypeId: off.id }))).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(createPortfolioItem(executor, await input({ style: "gothic" as PortfolioInput["style"] }))).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+});
+
+describe("портфолио: счёт опубликованных (готовность профиля)", () => {
+  it("считает только свои опубликованные работы; снятая с публикации и чужая не в счёт", async () => {
+    const executor = await makeExecutor();
+    const other = await makeExecutor();
+    expect(await countOwnPublishedWorks(executor)).toBe(0);
+    await makePortfolioItem(executor);
+    await makePortfolioItem(executor);
+    await makePortfolioItem(executor, { published: false });
+    await makePortfolioItem(other);
+    expect(await countOwnPublishedWorks(executor)).toBe(2);
+    expect(await countOwnPublishedWorks(other)).toBe(1);
+  });
+
+  it("не мастер — отказ, как у остальных функций портфолио", async () => {
+    await expect(countOwnPublishedWorks(await makeClient())).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
 

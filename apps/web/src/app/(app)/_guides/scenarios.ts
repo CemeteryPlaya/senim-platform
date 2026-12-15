@@ -91,8 +91,6 @@ export function scenarioTargets(): string[] {
  * коммит B5 удаляет список целиком.
  */
 export const PENDING_TARGETS: readonly string[] = [
-  "readiness",
-  "request-feed",
   "name-price",
   "work-report",
   "portfolio",

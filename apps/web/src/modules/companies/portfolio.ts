@@ -114,6 +114,15 @@ export async function listOwnPortfolio(user: CurrentUser): Promise<OwnPortfolioI
   return Promise.all(rows.map(toOwnItem));
 }
 
+/**
+ * Сколько своих работ опубликовано — для готовности профиля мастера (спека 2026-12-15, §4.5). Только `count`: фото и
+ * адреса их не подписываются.
+ */
+export async function countOwnPublishedWorks(user: CurrentUser): Promise<number> {
+  const { executorId } = requireExecutor(user);
+  return db.portfolioItem.count({ where: { executorId, published: true } });
+}
+
 export async function getOwnPortfolioItem(user: CurrentUser, itemId: string): Promise<OwnPortfolioItem> {
   const { executorId } = requireExecutor(user);
   const row = await db.portfolioItem.findFirst({ where: { id: itemId, executorId }, select: ITEM_SELECT });

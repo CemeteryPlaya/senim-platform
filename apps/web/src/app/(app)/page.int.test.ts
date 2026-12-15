@@ -2,18 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, Fragment, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ru } from "@/i18n/ru";
+import { masterGuides } from "@/i18n/ru/app/master-guides";
+import { getOwnKyc } from "@/modules/identity";
 import { sendOffer } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeAdmin, makeClient, makeExecutor, makeOperator, makeUser } from "../../../test/factories";
 import { dealAt } from "../../../test/factories/deal";
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
-import { makeDraft, makeExecutorWithTerms, makeOpenRequest, offerInput } from "../../../test/factories/requests";
+import { makePortfolioItem } from "../../../test/factories/companies";
+import { makeDraft, makeExecutorWithTerms, makeFurnitureType, makeOpenRequest, offerInput } from "../../../test/factories/requests";
 import { signInAs } from "../../../test/factories/session";
 import V2Home from "./(home)/page";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
+// Сбой чтения документов (identity): обёртка над настоящей функцией.
+vi.mock("@/modules/identity", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("@/modules/identity")>();
+  return { ...mod, getOwnKyc: vi.fn(mod.getOwnKyc) };
+});
 
 const t = ru.app.buyer.home;
 
@@ -181,20 +189,49 @@ describe("главная для мастера", () => {
     expect(await where()).toBe("/register/executor");
   });
 
-  it("первые шаги: документы и счёт не готовы — список с прогрессом, главное действие одно; первое предложение отмечается сделанным", async () => {
-    const steps = ru.app.masterProfile.steps;
+  it("готовность профиля вместо первых шагов: новый мастер — 0%, после первой цены — 20%; главное действие одно, «Как взять заказ» нет", async () => {
+    const r = masterGuides.readiness;
     const executor = await master({ segment: "COMFORT" });
     const requestId = await makeOpenRequest(await buyer(), { segment: "COMFORT" });
     await signInAs(executor);
     const before = await render();
-    expect(before).toContain(ru.app.kit.firstSteps.progressLabel);
-    for (const label of [steps.profile, steps.documents, steps.payout, steps.offer]) expect(before).toContain(label);
-    expect(before).not.toContain(`${steps.offer}<span class="sr-only">`);
+    expect(before).toContain('data-guide="readiness"');
+    expect(before).toContain(r.label(0, 5));
+    expect(before).not.toContain(ru.app.kit.firstSteps.progressLabel);
+    expect(before).not.toContain(`>${m.howTo.title}</h2>`);
     expect(primaries(before)).toHaveLength(1);
 
     await sendOffer(executor, offerInput(requestId));
-    const after = await render();
-    expect(after).toContain(`${steps.offer}<span class="sr-only">`);
+    expect(await render()).toContain(r.label(1, 5));
+  });
+
+  describe("профиль готов на 100%", () => {
+    /** Документы проверены (ответ identity), счёт, «О себе», 3 опубликованные работы и первая цена. */
+    async function readyMaster() {
+      const executor = await master({ segment: "COMFORT" });
+      await db.executorProfile.update({ where: { id: executor.executor.id }, data: { about: "Кухни на заказ", payoutIbanLast4: "1234" } });
+      await sendOffer(executor, offerInput(await makeOpenRequest(await buyer(), { segment: "COMFORT" })));
+      // Один справочник типов на обе фабрики: у фабрик заявок и портфолио свои счётчики slug.
+      const type = await makeFurnitureType();
+      for (let i = 0; i < 3; i += 1) await makePortfolioItem(executor, { furnitureTypeId: type.id });
+      await signInAs(executor);
+      return executor;
+    }
+    it("блока готовности нет", async () => {
+      await readyMaster();
+      vi.mocked(getOwnKyc).mockResolvedValueOnce({ state: "VERIFIED" } as Awaited<ReturnType<typeof getOwnKyc>>);
+      const out = await render();
+      expect(out).not.toContain('data-guide="readiness"');
+    });
+
+    it("сбой чтения документов: главная рисуется без блока готовности", async () => {
+      await readyMaster();
+      vi.mocked(getOwnKyc).mockRejectedValueOnce(new Error("identity недоступен"));
+      const out = await render();
+      expect(out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1]).toMatch(/^Здравствуйте/);
+      expect(out).not.toContain('data-guide="readiness"');
+      expect(out).not.toMatch(/Профиль готов на/);
+    });
   });
 });
 

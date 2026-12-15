@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
+import { masterGuides } from "@/i18n/ru/app/master-guides";
 import { formatMoney } from "@/kit";
 import { count, html, text } from "@/kit/test-utils";
 import type { DealListItem } from "@/modules/deal-core";
 import type { IncomingListItem } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { MasterHomeView, type MasterHomeData } from "./MasterHomeView";
-import { masterFirstSteps, masterHome, type MasterHomeInput } from "./master-home";
+import { readinessView } from "../executor/_parts/readiness-view";
+import { masterHome, masterReadiness, type MasterHomeInput, type ReadinessInput } from "./master-home";
 
 const t = ru.app.masterRequests.home;
 
@@ -45,7 +47,7 @@ const fresh = (id: string): IncomingListItem => ({
 
 function data(input: Partial<MasterHomeInput>, over: Partial<MasterHomeData> = {}): MasterHomeData {
   const view = masterHome({ deals: [], counters: [], freshCount: 0, docs: { kyc: "VERIFIED", payoutSet: true }, ...input });
-  return { view, firstSteps: null, showHowTo: false, deals: [], moreDeals: 0, fresh: [], stats: { fresh: 0, earnedTiyn: 0n }, ...over };
+  return { view, readiness: null, deals: [], moreDeals: 0, fresh: [], stats: { fresh: 0, earnedTiyn: 0n }, ...over };
 }
 
 const render = (d: MasterHomeData, device: Device) => html(<MasterHomeView data={d} name="Ерлан" device={device} />);
@@ -133,30 +135,25 @@ describe.each(["mobile", "desktop"] as const)("главная мастера (%s
     expect(render(more, device)).toMatch(new RegExp(`>${t.requests.section}</h2><a [^>]*href="/executor/requests"`));
   });
 
-  it("первые шаги: список с прогрессом и ссылками; главное действие по-прежнему одно; когда всё сделано — списка нет", () => {
+  it("готовность профиля: «Профиль готов на N%», следующий шаг ссылкой; главное действие по-прежнему одно; блока «Первые шаги» и «Как взять заказ» нет", () => {
     const docs = { kyc: "NOT_SUBMITTED", payoutSet: false } as const;
-    const input: Partial<MasterHomeInput> = { docs, freshCount: 2 };
     const view = masterHome({ deals: [], counters: [], freshCount: 2, docs });
-    const withSteps = data(input, { firstSteps: masterFirstSteps({ docs, offered: false, primaryHref: view.primary?.href ?? null }) });
-    const out = render(withSteps, device);
-    expect(out).toContain(ru.app.kit.firstSteps.left(3));
-    for (const label of Object.values(ru.app.masterProfile.steps)) expect(out).toContain(label);
+    const ready: ReadinessInput = { docs, about: "", publishedWorks: 0, offered: false };
+    const readiness = masterReadiness({ ...ready, primaryHref: view.primary?.href ?? null });
+    const out = render(data({ docs, freshCount: 2 }, { readiness: readiness && readinessView(readiness) }), device);
+    expect(out).toContain('data-guide="readiness"');
+    expect(out).toContain(masterGuides.readiness.label(0, 5));
+    // Главное действие — «Новые заявки»; следующий шаг готовности (документы) — ссылкой.
     expect(out).toContain('href="/executor/profile/kyc"');
     expect(count(out, "data-primary-action")).toBe(1);
-    expect(render(data({ freshCount: 2 }), device)).not.toContain(ru.app.kit.firstSteps.progressLabel);
+    expect(out).not.toContain(ru.app.kit.firstSteps.progressLabel);
+    expect(out).not.toContain(`>${ru.app.masterRequests.howTo.title}</h2>`);
+    expect(render(data({ freshCount: 2 }), device)).not.toContain('data-guide="readiness"');
   });
 
-  it("«Как взять заказ» — пока предложений не было, под «Сейчас» и первыми шагами, без строки о проверке; главное действие одно", () => {
-    const howTo = ru.app.masterRequests.howTo;
-    const docs = { kyc: "NOT_SUBMITTED", payoutSet: false } as const;
-    const view = masterHome({ deals: [], counters: [], freshCount: 0, docs });
-    const shown = render(data({ docs }, { showHowTo: true, firstSteps: masterFirstSteps({ docs, offered: false, primaryHref: view.primary?.href ?? null }) }), device);
-    expect(shown).toContain(`>${howTo.title}</h2>`);
-    for (const step of howTo.steps) expect(shown).toContain(step);
-    expect(shown).not.toContain(howTo.beforeApproval);
-    expect(shown.indexOf(ru.app.kit.firstSteps.progressLabel)).toBeLessThan(shown.indexOf(howTo.title));
-    expect(count(shown, "data-primary-action")).toBe(1);
-    expect(render(data({ docs }, { showHowTo: false }), device)).not.toContain(howTo.title);
+  it("цель «Новые заявки» (request-feed) — на списке новых заявок; нет заявок — нет цели", () => {
+    expect(count(render(SCREENS[1]!.data, device), 'data-guide="request-feed"')).toBe(1);
+    expect(render(SCREENS[2]!.data, device)).not.toContain('data-guide="request-feed"');
   });
 
   it("ссылка «Замеры» — только когда её дала главная (флаг preContractFlows), и без главного действия", () => {
