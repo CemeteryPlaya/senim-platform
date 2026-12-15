@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { masterGuides } from "@/i18n/ru/app/master-guides";
 import { mount, type Mounted } from "@/kit/test-utils";
 
 vi.mock("../../_guides/actions", () => ({ markGuideAction: vi.fn(async () => ({ ok: true, data: undefined })) }));
+vi.mock("@/platform/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
 import { markGuideAction } from "../../_guides/actions";
-import { closedInTab } from "../../_guides/memory";
 import { masterReadiness, type ReadinessInput } from "../../_home/master-home";
 import { ReadinessBlock } from "./ReadinessBlock";
 import { readinessView } from "./readiness-view";
@@ -28,27 +29,48 @@ afterEach(() => {
   mounted = null;
 });
 
-// Порядок важен: память вкладки — модульная, отметка из первого показа остаётся до конца файла.
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  mark.mockReset();
+  mark.mockResolvedValue({ ok: true, data: undefined });
+});
+
 describe("ReadinessBlock", () => {
   it("100% — блока нет и отметки нет", () => {
-    mounted = mount(<ReadinessBlock view={view({ publishedWorks: 3, offered: true })} />);
+    mounted = mount(<ReadinessBlock view={view({ publishedWorks: 3, offered: true })} seen={false} />);
     expect(mounted.container.innerHTML).toBe("");
     expect(mark).not.toHaveBeenCalled();
-    expect(closedInTab("progress:profile-partial")).toBe(false);
   });
 
-  it("отметка — после показа, один раз за вкладку", () => {
-    mounted = mount(<ReadinessBlock view={view()} />);
+  it("сервер отметку подтвердил (seen=true) — вызова нет, блок показан (лишнего вызова в каждой вкладке нет)", () => {
+    mounted = mount(<ReadinessBlock view={view()} seen />);
+    expect(mark).not.toHaveBeenCalled();
+    expect(mounted.container.querySelector('[data-guide="readiness"]')).not.toBeNull();
+  });
+
+  it("сервер отметку не подтвердил (seen=false) — отметка после показа, одна за загрузку экрана", () => {
+    mounted = mount(<ReadinessBlock view={view()} seen={false} />);
     expect(mark).toHaveBeenCalledTimes(1);
     expect(mark).toHaveBeenCalledWith("progress:profile-partial");
-    expect(closedInTab("progress:profile-partial")).toBe(true);
-    mounted.unmount();
-    mounted = mount(<ReadinessBlock view={view({ about: "" })} />);
+    // Та же загрузка экрана (новые данные, router.refresh) — второй отметки нет.
+    act(() => mounted?.root.render(<ReadinessBlock view={view({ about: "" })} seen={false} />));
     expect(mark).toHaveBeenCalledTimes(1);
+  });
+
+  it("I2: отклонённый вызов → следующий показ блока (новая загрузка экрана) шлёт отметку снова; память вкладки не мешает", async () => {
+    mark.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    mounted = mount(<ReadinessBlock view={view()} seen={false} />);
+    await flush();
+    expect(mark).toHaveBeenCalledTimes(1);
+    mounted.unmount();
+    // Сервер отметку не получил — экран пришёл снова с seen=false.
+    mounted = mount(<ReadinessBlock view={view()} seen={false} />);
+    expect(mark).toHaveBeenCalledTimes(2);
   });
 
   it("подпись «Профиль готов на N%» и полоса из одного расчёта; следующий шаг — одной строкой со ссылкой", () => {
-    mounted = mount(<ReadinessBlock view={view()} />);
+    mounted = mount(<ReadinessBlock view={view()} seen />);
     const c = mounted.container;
     const block = c.querySelector('[data-guide="readiness"]');
     expect(block).not.toBeNull();
@@ -65,7 +87,7 @@ describe("ReadinessBlock", () => {
   });
 
   it("следующий шаг совпадает с главным действием экрана — строка без ссылки", () => {
-    mounted = mount(<ReadinessBlock view={view({ docs: { kyc: "NOT_SUBMITTED", payoutSet: true } }, "/executor/profile/kyc")} />);
+    mounted = mount(<ReadinessBlock view={view({ docs: { kyc: "NOT_SUBMITTED", payoutSet: true } }, "/executor/profile/kyc")} seen />);
     const c = mounted.container;
     expect(c.querySelector("a")).toBeNull();
     expect(c.textContent).toContain(`${t.nextStep} ${t.items.documents.action} — ${t.items.documents.gain}`);

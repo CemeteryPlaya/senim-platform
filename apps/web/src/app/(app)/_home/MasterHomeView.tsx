@@ -21,6 +21,8 @@ export type MasterHomeData = {
   view: View;
   /** Готовность профиля (спека 2026-12-15, §4.5); `null` — не показывать (100% или данные не прочитались). */
   readiness: ReadinessView | null;
+  /** Сервер уже подтвердил отметку `progress:profile-partial` — блок её не шлёт (I2 итогового ревью B). */
+  readinessSeen: boolean;
   /** До двух идущих сделок: сделка, «что дальше» по ней и отметка «нет согласия для банка». */
   deals: { item: DealListItem; next: NextStep | null; consentMissing: boolean }[];
   /** Сколько идущих сделок осталось за пределами блока. */
@@ -173,7 +175,7 @@ export function MasterHomeView({ data, name, device }: { data: MasterHomeData; n
           {secondary}
         </>
       )}
-      {data.readiness && <ReadinessBlock view={data.readiness} />}
+      {data.readiness && <ReadinessBlock view={data.readiness} seen={data.readinessSeen} />}
     </Stack>
   );
   return (

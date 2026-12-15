@@ -1,4 +1,6 @@
 import { masterGuides } from "@/i18n/ru/app/master-guides";
+import type { GuideKey } from "@/modules/guides";
+import type { GuideMountProps } from "../../_guides/screen";
 import { READINESS_ITEMS, READINESS_TOTAL, type MasterReadiness } from "../../_home/master-home";
 
 const t = masterGuides.readiness;
@@ -29,4 +31,15 @@ export function readinessView(r: MasterReadiness): ReadinessView {
     label: t.label(done, READINESS_TOTAL),
     next: r.next && item ? { text: `${t.nextStep} ${item.action} — ${item.gain}`, href: r.next.href } : null,
   };
+}
+
+/** Отметка «человек видел готовность меньше 100%» (R11): экран просит её в `guideProps({ keep })`. */
+export const READINESS_MARK: GuideKey = "progress:profile-partial";
+
+/**
+ * Сервер уже подтвердил отметку готовности (`seen` для `ReadinessBlock`, I2 итогового ревью B). Подсказки не прочитались
+ * (`null`) — не подтвердил: блок пошлёт отметку, повтор на сервере безопасен.
+ */
+export function readinessSeen(guides: Pick<GuideMountProps, "marks"> | null): boolean {
+  return guides?.marks.includes(READINESS_MARK) ?? false;
 }

@@ -12,7 +12,7 @@ import { masterStatusOf, requireV2User } from "../../_shell/auth";
 import { moreFor } from "../../_shell/nav";
 import { to } from "../../_shell/paths";
 import { readinessInput } from "../../executor/_parts/readiness";
-import { readinessView } from "../../executor/_parts/readiness-view";
+import { READINESS_MARK, readinessSeen, readinessView } from "../../executor/_parts/readiness-view";
 import { ProfileView } from "../_parts/ProfileView";
 import { profileModel } from "../_parts/profile-view";
 
@@ -39,6 +39,7 @@ export default async function ProfilePage() {
       ? guideProps(user, {
           device,
           scenario: "master-profile",
+          keep: [READINESS_MARK],
           milestones: async (state) => pendingMilestones(user, state, { role: "EXECUTOR", profileReady: profileReady(await readiness) }),
         })
       : null,
@@ -52,6 +53,7 @@ export default async function ProfilePage() {
         theme={theme}
         device={device}
         readiness={r && r.percent < 100 ? readinessView(r) : null}
+        readinessSeen={readinessSeen(guides)}
       />
       {guides && <GuideMount {...guides} />}
     </>

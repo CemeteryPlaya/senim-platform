@@ -47,7 +47,7 @@ const fresh = (id: string): IncomingListItem => ({
 
 function data(input: Partial<MasterHomeInput>, over: Partial<MasterHomeData> = {}): MasterHomeData {
   const view = masterHome({ deals: [], counters: [], freshCount: 0, docs: { kyc: "VERIFIED", payoutSet: true }, ...input });
-  return { view, readiness: null, deals: [], moreDeals: 0, fresh: [], stats: { fresh: 0, earnedTiyn: 0n }, ...over };
+  return { view, readiness: null, readinessSeen: false, deals: [], moreDeals: 0, fresh: [], stats: { fresh: 0, earnedTiyn: 0n }, ...over };
 }
 
 const render = (d: MasterHomeData, device: Device) => html(<MasterHomeView data={d} name="Ерлан" device={device} />);

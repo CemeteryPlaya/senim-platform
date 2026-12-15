@@ -63,6 +63,15 @@ describe("guideProps", () => {
     expect(props).toEqual({ device: "mobile", scenario: null, role: "EXECUTOR", marks: [], intro: false, milestones: [] });
   });
 
+  it("keep: ключи, нужные экрану сверх подсказок (готовность профиля), уходят в marks, если стоят", async () => {
+    const master = await makeExecutor();
+    await markAll(master.id, ["progress:profile-partial", "guide:master-profile"]);
+    const props = await guideProps(master, { device: "mobile", scenario: null, keep: ["progress:profile-partial"] });
+    expect(props?.marks).toEqual(["progress:profile-partial"]);
+    const other = await makeExecutor();
+    expect((await guideProps(other, { device: "mobile", scenario: null, keep: ["progress:profile-partial"] }))?.marks).toEqual([]);
+  });
+
   it("одно чтение отметок на экран", async () => {
     const client = await makeClient();
     await guideProps(client, { device: "mobile", scenario: "buyer-deal", milestones: async () => [] });

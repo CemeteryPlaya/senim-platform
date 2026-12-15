@@ -16,12 +16,14 @@ export type GuideScreenOptions = {
   intro?: boolean;
   /** «Готово» экрана по уже прочитанным отметкам (B4: `pendingMilestones`); отметки повторно не читаются. */
   milestones?: (state: GuideState) => Promise<PendingMilestone[]>;
+  /** Ключи, нужные экрану сверх подсказок (готовность профиля мастера: `progress:profile-partial`), — в `marks`, если стоят. */
+  keep?: GuideKey[];
 };
 
 /**
  * Пропсы `GuideMount` для экрана (спека 2026-12-15, §4.3): одно чтение отметок (`guideState`) в серверном компоненте
  * экрана. В `marks` уходят только ключи, нужные экрану: `guide:<сценарий>`, `intro:<роль>` (если экран показывает
- * знакомство), `guides:off` и ключи «Готово» экрана — остальное в RSC-поток не попадает.
+ * знакомство), `guides:off`, ключи «Готово» экрана и `keep` — остальное в RSC-поток не попадает.
  *
  * `null` — подсказок нет: роль не покупатель и не мастер (R5) или отметки не прочитались (сбой — в `logger.warn`, экран
  * рисуется как обычно). Сбой «Готово» — тоже `logger.warn`, но подсказки экрана остаются, «Готово» в этот раз нет.
@@ -45,7 +47,7 @@ export async function guideProps(user: CurrentUser, opts: GuideScreenOptions): P
     }
   }
   const intro = opts.intro ?? false;
-  const wanted = new Set<GuideKey>(["guides:off", ...milestones.map((m) => m.key)]);
+  const wanted = new Set<GuideKey>(["guides:off", ...milestones.map((m) => m.key), ...(opts.keep ?? [])]);
   if (opts.scenario) wanted.add(`guide:${opts.scenario}`);
   if (intro) wanted.add(`intro:${role}`);
   const marks = [...state.marks].filter((key) => wanted.has(key));

@@ -17,7 +17,7 @@ import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
 import { MasterGate } from "../executor/_parts/MasterGate";
 import { readinessInput } from "../executor/_parts/readiness";
-import { readinessView } from "../executor/_parts/readiness-view";
+import { READINESS_MARK, readinessSeen, readinessView } from "../executor/_parts/readiness-view";
 import { MasterHomeView, type MasterHomeData } from "./MasterHomeView";
 import { masterHome, masterReadiness, profileReady, shownDeals, SHOWN_REQUESTS, type MasterCounterInput, type MasterHomeInput } from "./master-home";
 
@@ -66,6 +66,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
         device,
         scenario: "master-home",
         intro: true,
+        keep: [READINESS_MARK],
         milestones: async (state) => pendingMilestones(user, state, { role: "EXECUTOR", profileReady: profileReady(await readiness) }),
       }),
     ]);
@@ -108,6 +109,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
     view,
     // На 100% блока нет (§4.5).
     readiness: readiness && readiness.percent < 100 ? readinessView(readiness) : null,
+    readinessSeen: readinessSeen(guides),
     deals: shown.map((d) => ({ item: d, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id) })),
     moreDeals: more,
     fresh: fresh.slice(0, SHOWN_REQUESTS),

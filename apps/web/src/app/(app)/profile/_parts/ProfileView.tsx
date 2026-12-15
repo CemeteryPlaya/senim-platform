@@ -19,7 +19,20 @@ const t = ru.app.profile;
  * «Роль» и выход. У одобренного мастера над его разделами — готовность профиля (спека 2026-12-15, §4.5; `readiness`, на 100%
  * блока нет).
  */
-export function ProfileView({ model, theme, device, readiness = null }: { model: ProfileModel; theme: Theme; device: Device; readiness?: ReadinessView | null }) {
+export function ProfileView({
+  model,
+  theme,
+  device,
+  readiness = null,
+  readinessSeen = false,
+}: {
+  model: ProfileModel;
+  theme: Theme;
+  device: Device;
+  readiness?: ReadinessView | null;
+  /** Сервер уже подтвердил отметку `progress:profile-partial` — блок её не шлёт (I2 итогового ревью B). */
+  readinessSeen?: boolean;
+}) {
   const who = (
     <Card>
       <p className="text-headline wrap-anywhere text-ink">{model.name}</p>
@@ -27,7 +40,7 @@ export function ProfileView({ model, theme, device, readiness = null }: { model:
       {model.roleLine && <p className="text-body text-muted">{model.roleLine}</p>}
     </Card>
   );
-  const ready = readiness && <ReadinessBlock view={readiness} />;
+  const ready = readiness && <ReadinessBlock view={readiness} seen={readinessSeen} />;
   const work = model.work.length > 0 && (
     <Section title={ru.app.masterProfile.sectionsTitle}>
       <nav aria-label={ru.app.masterProfile.sectionsLabel}>
