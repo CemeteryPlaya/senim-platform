@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
 import { assertSafeDatabase } from "./safe-database";
-import { freshPhone, loginV2, open, passOnboarding, readShownCode } from "./support";
+import { freshPhone, guidesOff, loginV2, open, passOnboarding, readShownCode } from "./support";
 
 /**
  * Первые шаги после входа в новом интерфейсе: согласие на обработку данных → имя («Как к вам обращаться?»). Почта — не шаг
@@ -32,16 +32,21 @@ const heading = (page: Page, name: string) =>
 const primary = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
-/** Вход новым номером с шага номера: код с экрана → «Войти». Заканчивается на экране согласия. */
+/**
+ * Вход новым номером с шага номера: код с экрана → «Войти». Заканчивается на экране согласия. Сразу после входа —
+ * «Не показывать подсказки» (R10, как в `loginV2`): знакомство на первой главной закрыло бы её окном.
+ */
 async function signInNewcomer(page: Page, path = "/login?step=phone") {
+  const phone = freshPhone().typed;
   await open(page, path);
-  await page.getByLabel(login.phone.label).fill(freshPhone().typed);
+  await page.getByLabel(login.phone.label).fill(phone);
   await primary(page, login.phone.submit).click();
   const code = await readShownCode(page);
   await page.getByLabel(login.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
   await page.waitForURL(/\/consent/);
   await page.waitForLoadState("networkidle");
+  await guidesOff(phone);
 }
 
 test.beforeEach(async ({ context }) => {
