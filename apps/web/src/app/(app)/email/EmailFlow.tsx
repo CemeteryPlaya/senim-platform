@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { onboarding } from "@/i18n/ru/app/onboarding";
+import { profile } from "@/i18n/ru/app/profile";
 import { ActionDock, Button, CodeField, EmailField, Explain, HiddenField, Notice, PageTitle, Stack, TextLink } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../_shell/FormError";
@@ -12,8 +13,8 @@ import { ShownCode } from "../_shell/ShownCode";
 import { requestEmailCodeAction, verifyEmailCodeAction } from "./actions";
 import { EMAIL_RESEND_SECONDS, emailStepHref, type EmailStep } from "./steps";
 
-const t = ru.app.onboarding.email;
-const c = ru.app.profile.emailChange;
+const t = onboarding.email;
+const c = profile.emailChange;
 
 /**
  * id форм: кнопки стоят вне форм и связаны с ними атрибутом `form`. У всех форм `method="post"`: нажатие до загрузки

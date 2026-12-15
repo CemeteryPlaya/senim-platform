@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { chat as chatTexts } from "@/i18n/ru/app/chat";
+import { masterDeal } from "@/i18n/ru/app/master-deal";
 import { Chat, ChatComposer, handleActionError, isStaleAction, Notice, StaleNotice, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { randomKey } from "../../_shell/client-key";
@@ -15,8 +16,8 @@ import { ClientPhone } from "../_parts/ClientPhone";
 import { mergeRoom, type RoomState } from "../_parts/room-state";
 import { createGate, shouldPoll } from "../_parts/single-flight";
 
-const t = ru.app.chat.room;
-const tm = ru.app.masterDeal.chat.room;
+const t = chatTexts.room;
+const tm = masterDeal.chat.room;
 
 /** Как часто обновлять ленту, пока вкладка видна (как в v1). */
 export const POLL_MS = 5_000;

@@ -18,31 +18,6 @@ const FORBIDDEN = [path.join(SRC, "i18n", "ru.ts"), path.join(SRC, "i18n", "ru",
  * Список только сокращается: перевод файла на листовой модуль убирает его отсюда. Лишняя запись — ошибка теста.
  */
 const KNOWN_VIOLATORS: readonly string[] = [
-  "app/(app)/_parts/IdentityFields.tsx",
-  "app/(app)/_parts/buyer-identity.ts",
-  "app/(app)/_upload/usePhotoUploads.ts",
-  "app/(app)/chats/[offerId]/ChatRoom.tsx",
-  "app/(app)/chats/_parts/ClientPhone.tsx",
-  "app/(app)/consent/ConsentForm.tsx",
-  "app/(app)/email/EmailFlow.tsx",
-  "app/(app)/error.tsx",
-  "app/(app)/inspiration/[id]/FeatureToggle.tsx",
-  "app/(app)/login/LoginFlow.tsx",
-  "app/(app)/measurer/[id]/_parts/VisitForm.tsx",
-  "app/(app)/notifications/PushPanel.tsx",
-  "app/(app)/register/executor/RegisterSteps.tsx",
-  "app/(app)/register/executor/RegisterWizard.tsx",
-  "app/(app)/register/executor/_parts/schema.ts",
-  "app/(app)/register/executor/_parts/steps.ts",
-  "app/(app)/switch-role/SwitchRoleForm.tsx",
-  "app/(app)/ui-kit/BuyerLive.tsx",
-  "app/(app)/ui-kit/FormSample.tsx",
-  "app/(app)/ui-kit/MaskSamples.tsx",
-  "app/(app)/ui-kit/MasterLive.tsx",
-  "app/(app)/ui-kit/OperatorLive.tsx",
-  "app/(app)/ui-kit/OverlaySamples.tsx",
-  "app/(app)/welcome/WelcomeForm.tsx",
-  "app/global-error.tsx",
 ];
 
 const rel = (file: string) => path.relative(SRC, file).split(path.sep).join("/");

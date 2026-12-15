@@ -1,6 +1,6 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { profile } from "@/i18n/ru/app/profile";
 import { ActionDock, Button, HiddenField } from "@/kit";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
@@ -20,7 +20,7 @@ export function SwitchRoleForm({ role, returnTo }: { role: "CLIENT" | "EXECUTOR"
       </form>
       <ActionDock>
         <Button type="submit" form={FORM} pending={form.pending}>
-          {ru.app.profile.switchRole.action[role]}
+          {profile.switchRole.action[role]}
         </Button>
       </ActionDock>
     </>

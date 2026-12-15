@@ -1,14 +1,15 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import { identity as identityTexts } from "@/i18n/ru/identity";
 import { isValidBin, isValidFullName, isValidIin } from "@/modules/identity/client";
 
 // Анкета мастера v2: поля, шаги и проверка (без React и сервера — её берут и форма в браузере, и действие на сервере).
-// Правила те же, что у схемы модуля (`executorRegistrationSchema`), тексты — v2 (`ru.app.masterRegister.errors`); всё, что
+// Правила те же, что у схемы модуля (`executorRegistrationSchema`), тексты — v2 (`masterRegister.errors`); всё, что
 // пропускает эта схема, пропускает и схема модуля (schema.test.ts сверяет обе).
 
-const t = ru.app.masterRegister.errors;
+const t = masterRegister.errors;
 /** Свой ИИН мастера — те же тексты, что у полей ИИН при записи личности (ошибки RecordPerson приходят ими же). */
-const person = ru.identity.clientIdentity;
+const person = identityTexts.clientIdentity;
 
 export const LEGAL_FORMS = ["SELF_EMPLOYED", "IP", "TOO"] as const;
 export type LegalForm = (typeof LEGAL_FORMS)[number];

@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
 import type { ActionResult } from "@/platform/action";
 import { to } from "../../../_shell/paths";
 import { digitsOf, STEPS, type AnswerField, type Answers, type LegalForm, type RegisterStep } from "./schema";
@@ -6,7 +6,7 @@ import { digitsOf, STEPS, type AnswerField, type Answers, type LegalForm, type R
 // Чистая логика экрана регистрации мастера (без React и браузера): адреса шагов, «Назад», начальные значения, что можно
 // хранить в браузере, сводка последнего шага. Проверяет steps.test.ts.
 
-const t = ru.app.masterRegister;
+const t = masterRegister;
 
 /** Адрес экрана: без шага — анкета (нет профиля) или статус проверки. */
 export const REGISTER_PATH = to("/register/executor");

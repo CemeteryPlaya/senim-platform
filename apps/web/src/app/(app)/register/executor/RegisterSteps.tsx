@@ -1,4 +1,5 @@
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import { identity } from "@/i18n/ru/identity";
 import { Card, CityField, Explain, IinField, List, ListRow, Notice, RadioCard, RadioGroup, Section, Stack, TextField, TextLink } from "@/kit";
 import { SUGGESTED_CITIES } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
@@ -9,8 +10,8 @@ import { stepHref, summaryRows } from "./_parts/steps";
 // Поля шагов анкеты мастера — только вид: значения, ошибки и изменения приходят пропсами от RegisterWizard. Постоянных
 // подсказок под полями нет; ошибка — сразу у поля.
 
-const t = ru.app.masterRegister;
-const person = ru.identity.clientIdentity;
+const t = masterRegister;
+const person = identity.clientIdentity;
 
 export type StepErrors = Partial<Record<AnswerField, string>>;
 
@@ -89,7 +90,7 @@ export function NameFields({ answers, errors, onChange, ownIinLast4 }: FieldsPro
         </Stack>
       ) : (
         <div className="flex flex-col">
-          <IinField label={ru.identity.registration.ownIinLabel} name="ownIin" kind="iin" defaultValue={answers.ownIin} error={errors.ownIin} onValueChange={(digits) => onChange("ownIin", digits)} />
+          <IinField label={identity.registration.ownIinLabel} name="ownIin" kind="iin" defaultValue={answers.ownIin} error={errors.ownIin} onValueChange={(digits) => onChange("ownIin", digits)} />
           {errors.ownIin === person.iinTaken && <TextLink href={SUPPORT_HREF}>{person.supportLink}</TextLink>}
         </div>
       )}

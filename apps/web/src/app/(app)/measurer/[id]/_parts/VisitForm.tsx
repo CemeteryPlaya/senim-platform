@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { measurer } from "@/i18n/ru/app/measurer";
 import { ActionDock, Button, Card, ConfirmDialog, LengthField, Section, Stack, TextArea, toast, Uploader } from "@/kit";
 import { completeSiteMeasurementSchema, LIMITS } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
@@ -13,7 +13,7 @@ import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { firstErrors, visitInput, type VisitInput } from "../../_parts/visit-input";
 import { completeSiteMeasurementAction } from "../actions";
 
-const t = ru.app.measurer.visit;
+const t = measurer.visit;
 const FORM = "site-measurement";
 const NOTES_MAX = 1000;
 

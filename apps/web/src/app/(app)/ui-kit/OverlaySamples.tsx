@@ -1,10 +1,10 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { Button, ConfirmDialog, Dialog, Sheet, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 
-const t = ru.app.kit.showcase.overlays;
+const t = kitTexts.showcase.overlays;
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

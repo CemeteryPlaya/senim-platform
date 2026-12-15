@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { Button, ButtonLink, PageTitle, StaleNotice, useStaleRecovery } from "@/kit";
 import { logger } from "@/platform/logger";
 import { to } from "./_shell/paths";
 
-const t = ru.app.shell;
+const t = shell;
 
 /**
  * Сбой отрисовки экрана нового интерфейса (границы ошибок Next: node_modules/next/dist/docs, error.js). Файл лежит в

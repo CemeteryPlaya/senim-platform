@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { login as loginTexts } from "@/i18n/ru/app/login";
+import { stand } from "@/i18n/ru/stand";
 import {
   ActionDock,
   Button,
@@ -28,7 +29,7 @@ import { chooseRoleAction, haveAccountAction, requestCodeAction, verifyCodeActio
 import type { RolePhotos } from "./role-photos";
 import { loginStepHref, RESEND_SECONDS, type LoginRole, type LoginStep } from "./steps";
 
-const t = ru.app.login;
+const t = loginTexts;
 
 /**
  * id форм: кнопки дока стоят вне форм и связаны с ними атрибутом `form`. У всех форм `method="post"`: нажатие до загрузки
@@ -284,7 +285,7 @@ export function CodeStep({
             <ShownCode codeLine={t.code.shownCode(sent.shownCode)} />
             {/* Код на экране бывает только на стенде (мок SMS, shown-code.ts): данные здесь не настоящие. */}
             <Notice tone="warn">
-              <p>{ru.stand.notRealData}</p>
+              <p>{stand.notRealData}</p>
             </Notice>
           </>
         )}

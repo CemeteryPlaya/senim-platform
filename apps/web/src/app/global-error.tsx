@@ -1,11 +1,11 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { Button, buttonClasses, PageTitle, StaleNotice, useStaleRecovery } from "@/kit";
 import { fontVariables } from "@/kit/fonts";
 import "./(app)/app.css";
 
-const t = ru.app.shell;
+const t = shell;
 
 /**
  * Ошибка в самом корневом layout (граница ошибок Next.js заменяет весь документ, поэтому свои <html> и <body>).

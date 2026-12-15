@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { identity as identityTexts } from "@/i18n/ru/identity";
 import { clientIdentitySchema } from "@/modules/requests/client";
 
 // ФИО и ИИН покупателя при заключении оферты (спека 2026-12-13, п. 7.2–7.3): «Принять цену», «Предложить свою цену»,
 // «Согласиться на оферту» после замера. Что показывать — решает страница по проекции пользователя; схемы действий —
 // плоские (`fullName`, `iin` рядом с прочими полями формы), иначе ошибки вложенного объекта не дошли бы до полей.
 
-const t = ru.identity.clientIdentity;
+const t = identityTexts.clientIdentity;
 
 /**
  * Что о личности покупателя знает экран: ФИО (уже записанное identity) и есть ли ИИН. Полного ИИН здесь нет — только факт.

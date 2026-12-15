@@ -1,13 +1,13 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { onboarding } from "@/i18n/ru/app/onboarding";
 import { ActionDock, Button, HiddenField, PageTitle, Stack, TextField } from "@/kit";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
 import { OnboardingHeader } from "../_shell/OnboardingHeader";
 import { nameAction } from "./actions";
 
-const t = ru.app.onboarding.welcome;
+const t = onboarding.welcome;
 const FORM = "welcome-form";
 
 /** Шаг входа («Анкета: шаг N из 2», «Назад» нет) или смена имени из «Моих данных» («Назад» туда). */

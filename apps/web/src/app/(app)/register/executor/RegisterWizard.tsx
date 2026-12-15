@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
 import { ActionDock, Button, ButtonLink, Notice, Stack, toast, WizardHeader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../_shell/FormError";
@@ -12,7 +12,7 @@ import { errorsOf, firstInvalidStep, stepIssues, stepOfField, STEP_FIELDS, STEPS
 import { addEmailHref, backOf, initialAnswers, persistable, prefillSigner, refreshAfterFailure, restoreAnswers, stepHref, type Origin } from "./_parts/steps";
 import { CheckSummary, FormFields, NameFields, PlaceFields, StepExplain, type StepErrors } from "./RegisterSteps";
 
-const t = ru.app.masterRegister;
+const t = masterRegister;
 
 /** id формы шага: кнопка дока стоит вне формы и связана с ней атрибутом `form`. */
 const FORM = "master-register";

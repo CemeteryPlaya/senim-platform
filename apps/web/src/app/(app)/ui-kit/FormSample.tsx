@@ -1,12 +1,12 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { Button, Stack, TextField } from "@/kit";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
 import { sampleAction } from "./form-sample-actions";
 
-const t = ru.app.kit.showcase.formSample;
+const t = kitTexts.showcase.formSample;
 
 /** Образец формы на `useActionForm`: подключение через `onSubmit` (не `action={…}`), ошибка у поля, поле не сбрасывается. */
 export function FormSample() {

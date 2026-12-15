@@ -1,17 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { offer } from "@/i18n/ru/app/offer";
+import { identity as identityTexts } from "@/i18n/ru/identity";
 import { IinField, Stack, TextField, TextLink } from "@/kit";
 import { SUPPORT_HREF } from "../_shell/support";
 import { identityFieldsShown, type BuyerIdentity, type IdentityFieldsShown } from "./buyer-identity";
 
 // Поля ФИО и ИИН покупателя в формах заключения оферты (спека 2026-12-13, п. 7.3): «Принять цену», «Предложить свою
-// цену», «Согласиться на оферту». Подписи полей и отказы — ru.identity.clientIdentity (общие с анкетой мастера); строка над
-// полями — ru.app.offer.identity (покупателю — «для оферты», без слова «договор»).
+// цену», «Согласиться на оферту». Подписи полей и отказы — identityTexts.clientIdentity (общие с анкетой мастера); строка над
+// полями — offer.identity (покупателю — «для оферты», без слова «договор»).
 
-const t = ru.identity.clientIdentity;
-const buyer = ru.app.offer.identity;
+const t = identityTexts.clientIdentity;
+const buyer = offer.identity;
 
 /**
  * Какие поля показать: по записанному (страница) и по ответу сервера — ошибка у ФИО или ИИН раскрывает поле, и оно

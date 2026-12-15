@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ru } from "@/i18n/ru";
+import { companies } from "@/i18n/ru/companies";
 import { Button, Stack } from "@/kit";
 import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { setFeaturedAction } from "./actions";
 
-const t = ru.companies.inspiration.operator;
+const t = companies.inspiration.operator;
 
 /**
  * Оператор отмечает работу «В подборку» площадки или убирает из неё. Обратимо — без подтверждения (как в v1). Главная

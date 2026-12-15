@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { files as filesTexts } from "@/i18n/ru/files";
 import { doneFileIds, initialState, isUploading, uploaderReducer, type UploaderState } from "@/features/upload/state";
 import { resizePhoto } from "@/features/upload/resize";
 import { contentTypeOf, isHeic, sendToTarget } from "@/features/upload/transfer";
@@ -97,12 +97,12 @@ export function usePhotoUploads(purpose: UploadPurpose, saved: readonly SavedPho
       dispatch({ type: "done", localId, fileId: done.id, url: done.url, serverPreview: isHeic(picked) });
     } catch (e) {
       // Отказ сервиса — его понятный текст; сеть, хранилище и прочее — общий текст (подробности не показываем).
-      if (e instanceof UploadFailed) return dispatch({ type: "failed", localId, error: e.message || ru.files.uploader.failed });
+      if (e instanceof UploadFailed) return dispatch({ type: "failed", localId, error: e.message || filesTexts.uploader.failed });
       // Устаревшая вкладка (сайт выложен заново): перезагрузка страницы (`null`) — показывать нечего; перезагрузка была
       // только что — «Сайт обновился…» у файла.
       const view = handleActionError(e);
       if (view === null) return;
-      dispatch({ type: "failed", localId, error: view.stale ? view.text : ru.files.uploader.failed });
+      dispatch({ type: "failed", localId, error: view.stale ? view.text : filesTexts.uploader.failed });
     }
   }
 
