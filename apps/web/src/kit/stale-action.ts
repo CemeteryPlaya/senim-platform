@@ -1,10 +1,12 @@
+"use client";
+
 import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { kit } from "@/i18n/ru/app/kit";
 import { failureOf } from "./network";
 
-// Без "use client": модуль вызывают клиентские обработчики через `@/kit`. `unstable_isUnrecognizedActionError` бросает
-// исключение только в серверной сборке компонентов (react-server); в браузере, в SSR клиентского компонента и в тестах
-// работает.
+// Модуль клиентский: `next/navigation` запрещает импорт `unstable_isUnrecognizedActionError` в граф серверных
+// компонентов. Сервер через баррель `@/kit` получает лишь клиентские ссылки и эти функции не вызывает;
+// вызывают их клиентские обработчики.
 
 /** Ключ в `sessionStorage`: когда вкладка перезагружалась из-за устаревшего действия (мс от эпохи). */
 export const STALE_RELOAD_KEY = "senim:stale-reload";
