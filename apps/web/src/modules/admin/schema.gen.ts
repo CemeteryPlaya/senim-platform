@@ -38,6 +38,7 @@ export const ADMIN_MODELS: readonly AdminModel[] = [
       {"name":"handSignatures","kind":"object","type":"HandSignature","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"publicConsents","kind":"object","type":"DealPublicConsent","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"pushSubscriptions","kind":"object","type":"PushSubscription","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+      {"name":"guideMarks","kind":"object","type":"GuideMark","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
     ],
   },
   {
@@ -800,6 +801,16 @@ export const ADMIN_MODELS: readonly AdminModel[] = [
       {"name":"lastError","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"createdAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":true,"relationFields":[]},
       {"name":"finishedAt","kind":"scalar","type":"DateTime","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+    ],
+  },
+  {
+    name: "GuideMark",
+    idField: null,
+    fields: [
+      {"name":"userId","kind":"scalar","type":"String","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+      {"name":"user","kind":"object","type":"User","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":["userId"]},
+      {"name":"key","kind":"scalar","type":"String","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+      {"name":"createdAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":true,"relationFields":[]},
     ],
   },
   {

@@ -61,6 +61,7 @@ model User {
   handSignatures  HandSignature[]
   publicConsents  DealPublicConsent[]
   pushSubscriptions PushSubscription[]
+  guideMarks      GuideMark[]
 }
 
 model Session {
@@ -1112,6 +1113,18 @@ model Job {
   finishedAt  DateTime?
 
   @@index([status, runAt])
+}
+
+/// Отметки подсказок и прогресса (спека 2026-12-15, §4.6): знакомство пройдено, подсказка экрана закрыта, «Готово» показано,
+/// «Не показывать подсказки». Ключи — только перечень modules/guides/keys.ts. Временная таблица web: переезжает в identity
+/// (настройки пользователя) вместе с зоной пользователя (R7).
+model GuideMark {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String
+  createdAt DateTime @default(now())
+
+  @@id([userId, key])
 }
 
 model RateLimitBucket {
