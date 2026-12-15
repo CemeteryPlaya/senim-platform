@@ -297,6 +297,37 @@ describe("лист «Как это работает»", () => {
     expect(mark).toHaveBeenCalledWith("intro:CLIENT");
   });
 
+  it("переход на другой адрес снимает показ, запущенный из листа (Minor 3 итогового ревью B)", async () => {
+    addTarget("home-primary");
+    // Дерево то же (`render`), меняется только адрес: компоненты не перемонтируются.
+    const tree = () => (
+      <GuideProvider role="CLIENT" device="mobile" owner="user-a">
+        <main>
+          <p data-screen>Экран</p>
+          <>
+            <GuideMount {...screenProps()} />
+            <HowItWorksButton variant="title" />
+          </>
+        </main>
+      </GuideProvider>
+    );
+    await render(
+      <>
+        <GuideMount {...screenProps()} />
+        <HowItWorksButton variant="title" />
+      </>,
+    );
+    await click(howButton());
+    await click(item(text.sheet.screen));
+    await vi.waitFor(() => expect(document.querySelector("[data-guide-card]")).not.toBeNull(), { timeout: 2000 });
+    // «Назад» браузера во время показа: цель прежнего экрана ещё в документе, но показ принадлежал прежнему адресу.
+    nav.pathname = "/deals/42";
+    act(() => mounted?.root.render(tree()));
+    await settle();
+    expect(document.querySelector("[data-guide-card]")).toBeNull();
+    expect(mark).not.toHaveBeenCalled();
+  });
+
   it("переход на другой адрес закрывает лист", async () => {
     await render(<HowItWorksButton variant="nav" />, "desktop");
     await click(howButton());

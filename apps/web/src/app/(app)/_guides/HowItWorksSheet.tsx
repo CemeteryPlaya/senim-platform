@@ -19,8 +19,11 @@ export type HowItWorksSheetProps = {
   returnFocusTo: RefObject<HTMLElement | null>;
 };
 
-/** Ручной запуск из листа: что показать и код `runtime`; `id` — новый показ (новый `key`), даже того же сценария. */
-type Launch = { id: number; show: GuideShow; Runtime: ComponentType<GuideRuntimeProps> };
+/**
+ * Ручной запуск из листа: что показать и код `runtime`; `id` — новый показ (новый `key`), даже того же сценария; `at` —
+ * адрес, где его запустили (переход его снимает).
+ */
+type Launch = { id: number; at: string; show: GuideShow; Runtime: ComponentType<GuideRuntimeProps> };
 
 /**
  * Лист «Как это работает» (спека 2026-12-15, §4.4, R10). Код листа грузится при первом нажатии на кнопку. Пункты:
@@ -32,7 +35,7 @@ type Launch = { id: number; show: GuideShow; Runtime: ComponentType<GuideRuntime
  * Пункты 1 и 2: лист закрывается, `runtime` (`import()`) ждёт, пока лист уйдёт из DOM, — двух окон сразу не бывает.
  * Пункт 4 на экране без `GuideMount` появляется после ответа `guidesStateAction`; сбой — пункт молча не показывается.
  * Переключатель — действие человека: сбой через `handleActionError` (устаревшая вкладка — перезагрузка). Переход на
- * другой адрес закрывает лист.
+ * другой адрес закрывает лист и снимает запущенный из него показ (он живёт в оболочке и пережил бы смену экрана).
  */
 export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWorksSheetProps) {
   const guides = useGuides();
@@ -43,11 +46,16 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
   const [launch, setLaunch] = useState<Launch | null>(null);
   const known = guides !== null && (guides.screen !== null || guides.offChoice !== null);
 
-  // Лист открыт на одном адресе, а человек ушёл на другой («Помощь и вопросы», «Назад»): лист закрывается.
+  // Лист открыт на одном адресе, а человек ушёл на другой («Помощь и вопросы», «Назад»): лист закрывается. Показ,
+  // запущенный из листа, — того адреса, где его запустили: на новом экране он мог бы найти одноимённую цель.
   useEffect(() => {
     if (open && pathname !== openedAt.current) onOpenChange(false);
     if (!open) openedAt.current = pathname;
-  }, [open, pathname, onOpenChange]);
+    // Сброс по переходу (адрес меняет роутер, не этот компонент); `launch` в зависимостях — и для запуска, чей код
+    // догрузился уже после перехода. Лишняя отрисовка — одна и только при переходе.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (launch && launch.at !== pathname) setLaunch(null);
+  }, [open, pathname, onOpenChange, launch]);
 
   // Экран без подсказок: что показать в пункте 4, спрашиваем у сервера (один вызов на открытие).
   useEffect(() => {
@@ -74,7 +82,7 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
   const start = (show: GuideShow) => {
     onOpenChange(false);
     import("./runtime").then(
-      ({ GuideRuntime }) => setLaunch((was) => ({ id: (was?.id ?? 0) + 1, show, Runtime: GuideRuntime })),
+      ({ GuideRuntime }) => setLaunch((was) => ({ id: (was?.id ?? 0) + 1, at: pathname, show, Runtime: GuideRuntime })),
       (error: unknown) => logger.warn("guides.runtime.load_failed", { error }),
     );
   };
