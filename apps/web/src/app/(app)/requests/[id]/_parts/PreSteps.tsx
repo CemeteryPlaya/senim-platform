@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, ConfirmDialog, Dialog, handleActionError, HiddenField, Notice, Sheet, Stack, TextArea, toast, toastActionError } from "@/kit";
+import { ActionDock, Button, ConfirmDialog, Dialog, handleActionError, HiddenField, Sheet, Stack, TextArea, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { hasBuyerIdentity, type BuyerIdentity } from "../../../_parts/buyer-identity";
 import { focusFirstField, IdentityFields, identityErrorAtField, useIdentityFields } from "../../../_parts/IdentityFields";
@@ -63,11 +63,7 @@ function ChangesForm({ device, projectId, onDone }: { device: Device; projectId:
           rows={4}
           {...(form.fieldErrors.comment ? { error: form.fieldErrors.comment } : {})}
         />
-        {form.error && !form.fieldErrors.comment && (
-          <Notice tone="danger" live>
-            {form.error}
-          </Notice>
-        )}
+        <FormError error={form.error} atField={Boolean(form.fieldErrors.comment)} />
         <Button type="submit" full={device === "mobile"} pending={form.pending}>
           {t.project.changes.submit}
         </Button>
