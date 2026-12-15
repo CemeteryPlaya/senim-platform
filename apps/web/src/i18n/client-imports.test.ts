@@ -21,8 +21,6 @@ const KNOWN_VIOLATORS: readonly string[] = [
   "app/(app)/_parts/IdentityFields.tsx",
   "app/(app)/_parts/buyer-identity.ts",
   "app/(app)/_upload/usePhotoUploads.ts",
-  "app/(app)/admin/_parts/values.ts",
-  "app/(app)/admin/data/[model]/[id]/RecordForm.tsx",
   "app/(app)/chats/[offerId]/ChatRoom.tsx",
   "app/(app)/chats/_parts/ClientPhone.tsx",
   "app/(app)/consent/ConsentForm.tsx",

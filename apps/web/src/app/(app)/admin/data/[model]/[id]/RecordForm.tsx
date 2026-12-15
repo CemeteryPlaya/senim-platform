@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ru } from "@/i18n/ru";
+import { admin as adminTexts } from "@/i18n/ru/app/admin";
 import { Button, Card, Checkbox, HiddenField, KeyValueList, Narrow, Section, Select, Stack, TextArea, TextField, toast } from "@/kit";
 import type { AdminFieldInfo, AdminRow } from "@/modules/admin";
 import { useActionForm } from "../../../../_shell/form";
@@ -9,8 +9,8 @@ import { FormError } from "../../../../_shell/FormError";
 import { changesFrom, displayValue, formValue, FROM, isCheckbox, TO } from "../../../_parts/values";
 import { updateRecordAction } from "./actions";
 
-const t = ru.app.admin.record;
-const d = ru.app.admin.data;
+const t = adminTexts.record;
+const d = adminTexts.data;
 
 /** Значение длиннее или в несколько строк — многострочное поле. */
 const LONG_TEXT = 80;
