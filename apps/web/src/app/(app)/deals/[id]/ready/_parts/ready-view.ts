@@ -1,8 +1,8 @@
 import type { GeolocationState } from "@/features/delivery/gps";
 import type { GeoErrorCode } from "@/features/delivery/request-location";
-import { ru } from "@/i18n/ru";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 
-const t = ru.app.masterSteps.ready;
+const t = masterSteps.ready;
 const p = t.place;
 
 /** Сколько фото сдачи принимает модуль (`submitReadySchema`: от 1 до 12). */

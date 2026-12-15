@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { ConfirmDialog, Menu, toast, type MenuItem } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../../_shell/form";
 import { cancelDealAction } from "../actions";
 
-const t = ru.app.deal.card.actions;
+const t = dealApp.card.actions;
 
 export type DealActionsProps = {
   dealId: string;

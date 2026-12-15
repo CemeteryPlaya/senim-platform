@@ -1,6 +1,6 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { Checkbox, RadioCard, RadioGroup, Stack } from "@/kit";
 import type { ShowcaseSignature } from "@/generated/prisma/enums";
 
@@ -10,7 +10,7 @@ import type { ShowcaseSignature } from "@/generated/prisma/enums";
  */
 export type ShowcaseChoice = { photos: boolean; price: boolean; address: "NONE" | "CITY"; signature: ShowcaseSignature };
 
-const t = ru.app.deal.showcase;
+const t = dealApp.showcase;
 const SIGNATURES = ["NAME", "INITIAL"] as const;
 
 type Props = {

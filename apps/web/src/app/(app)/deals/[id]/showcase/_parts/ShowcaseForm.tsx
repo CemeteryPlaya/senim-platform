@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { ActionDock, Button, Card, Narrow, PageTitle, Stack, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../_shell/FormError";
@@ -12,7 +12,7 @@ import { LeaveGuard } from "../../../../_shell/LeaveGuard";
 import { saveShowcaseAction } from "../actions";
 import { ShowcaseFields, type ShowcaseChoice } from "./ShowcaseFields";
 
-const t = ru.app.deal.showcase;
+const t = dealApp.showcase;
 const FORM = "showcase-form";
 
 type Props = {

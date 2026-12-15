@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { onboarding } from "@/i18n/ru/app/onboarding";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { Card, cn, Stack } from "@/kit";
 import { isScrolledToEnd } from "../../../consent/ConsentForm";
 
-const t = ru.app.deal.pay.consent;
+const t = dealApp.pay.consent;
 
 /**
  * Текст согласия на передачу данных банку (`consentDocument("BANK_TRANSFER")` — правовой текст как есть): карточка со
@@ -25,7 +26,7 @@ export function BankConsentText({ document: doc }: { document: ConsentDocument }
       <div data-end={atEnd} className="scroll-fade">
         <div ref={region} role="region" aria-label={t.textLabel} tabIndex={0} onScroll={checkEnd} className="max-h-64 overflow-y-auto desktop:max-h-80">
           <Stack>
-            <p className="text-sub text-muted">{ru.app.onboarding.consent.edition(doc.version)}</p>
+            <p className="text-sub text-muted">{onboarding.consent.edition(doc.version)}</p>
             <p className="text-headline text-ink">{doc.title}</p>
             {doc.sections.map((section) => (
               <section key={section.heading} className="flex flex-col gap-1">

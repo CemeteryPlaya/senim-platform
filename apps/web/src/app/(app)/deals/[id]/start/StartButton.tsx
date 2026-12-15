@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import { ActionDock, Button, ConfirmDialog, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../../_shell/form";
 import { startWorkAction } from "./actions";
 
-const t = ru.app.masterSteps.start;
+const t = masterSteps.start;
 
 type Props = { dealId: string; dealHref: string; /** Срок изготовления словами («30 дней»). */ days: string; device: Device };
 

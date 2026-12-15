@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useReducer, useRef, useState, type RefObject } from "react";
 import { formatTime } from "@/features/format/format";
 import { initialSigningState, signingReducer, type SignMethodChoice, type SigningState } from "@/features/signing/state";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { ActionDock, Button, Checkbox, Notice, RadioCard, RadioGroup, Section, SignaturePad, Stack, toast, type SignatureValue } from "@/kit";
 import type { ActionResult } from "@/platform/action";
@@ -17,8 +18,8 @@ import { completeSigningAction, signByHandAction, startSigningAction } from "../
 import { attempt, type Handled } from "./sign-call";
 import { methodsFor, type SignKind, type StepView } from "./sign-view";
 
-const t = ru.app.deal.sign;
-const tc = ru.app.masterSteps.sign.consent;
+const t = dealApp.sign;
+const tc = masterSteps.sign.consent;
 
 export type SignAreaProps = {
   dealId: string;
@@ -192,7 +193,7 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, co
       <Section title={t.hand.section}>
         <Stack gap="tight">
           <StepTitle step={step} />
-          <SignaturePad label={side === "EXECUTOR" ? ru.app.masterSteps.sign.padLabel : t.hand.padLabel} defaultTypedName={fullName} onChange={setValue} />
+          <SignaturePad label={side === "EXECUTOR" ? masterSteps.sign.padLabel : t.hand.padLabel} defaultTypedName={fullName} onChange={setValue} />
           <p className="text-sub text-muted">{t.hand.consent}</p>
           {/* Почему кнопка отключена — рядом с ней, видимым текстом (на телефоне кнопка в доке у нижнего края). */}
           {!ready && (

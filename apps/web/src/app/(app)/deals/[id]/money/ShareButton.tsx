@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { Button, Dialog, handleActionError, Sheet, Stack, TextField, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../../_shell/form";
 import { shareDocumentAction } from "./actions";
 
-const t = ru.app.deal.money;
+const t = dealApp.money;
 const d = t.shareDialog;
 
 type Link = { url: string; expires: string };

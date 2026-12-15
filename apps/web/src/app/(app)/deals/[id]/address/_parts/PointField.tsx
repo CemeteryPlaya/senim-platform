@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { Button, Explain, handleActionError, isStaleText, StaleNotice } from "@/kit";
 import type { GeoPoint } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
@@ -9,7 +9,7 @@ import { outcomeOf } from "../../../../_shell/form";
 import { locateDealAddressAction } from "../actions";
 import { locateDevice } from "./locate";
 
-const t = ru.app.deal.address;
+const t = dealApp.address;
 
 /** Что сейчас с точкой: найдена (как и с какой точностью), ищется, не найдена. */
 type PointState =
