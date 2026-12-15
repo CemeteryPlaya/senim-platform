@@ -141,11 +141,17 @@ test("«Помощь» открывается гостю; вошедшему —
   await expect(page).toHaveURL(/\/help$/);
 });
 
-test("ссылка «Как это работает» на главной ведёт на раздел «Помощи»", async ({ page }) => {
+test("пункт «Помощи» на главной открывает лист «Как это работает», а не раздел /help#how", async ({ page }) => {
+  const g = ru.app.guides;
   await freshBuyer(page);
-  await page.getByRole("link", { name: ru.app.profile.help.how.title }).first().click();
-  await expect(page).toHaveURL(/\/help#how$/);
-  await expect(page.locator("h1")).toHaveText(t.help.title);
+  // Спека 2026-12-15, §4.4: пункт HelpBlock заменяет вопрос «Как это работает» (ссылку на /help#how) и открывает тот же
+  // лист, что кнопка «Как это работает»; подпись у него своя — на странице нет двух одинаковых имён.
+  await expect(page.getByRole("link", { name: t.help.how.title, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: g.helpItem, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: g.sheet.title });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("link", { name: g.sheet.help })).toHaveAttribute("href", "/help");
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("смена почты: прежняя действует, пока новая не подтверждена кодом; после — контакты с тостом и новым адресом", async ({ page }) => {
