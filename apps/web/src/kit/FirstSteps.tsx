@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { Check } from "lucide-react";
 import { ru } from "@/i18n/ru";
 import { Card } from "./Card";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 import { Progress } from "./Progress";
 
 export type FirstStep = { label: string; done: boolean; href?: string };
@@ -41,9 +41,9 @@ export function FirstSteps({ steps }: { steps: FirstStep[] }) {
           return (
             <li key={`${index}-${step.label}`}>
               {step.href && !step.done ? (
-                <Link href={step.href} className={cn(rowClass, "no-underline")}>
+                <IntentLink href={step.href} className={cn(rowClass, "no-underline")}>
                   {row}
-                </Link>
+                </IntentLink>
               ) : (
                 <div className={rowClass}>{row}</div>
               )}

@@ -1,7 +1,7 @@
-import Link from "next/link";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "./cn";
 import { HiddenField } from "./HiddenField";
+import { IntentLink } from "./IntentLink";
 import { RowChevron } from "./RowChevron";
 
 /** Строка списка — элемент (`ListRow` или `ListItem`), в том числе из map и по условию; текста напрямую нет. */
@@ -143,9 +143,9 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
   return (
     <ListItem inset={inset}>
       {href ? (
-        <Link href={href} className={cn(rowClass, "no-underline transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
+        <IntentLink href={href} className={cn(rowClass, "no-underline transition-colors duration-100 hover:bg-canvas active:bg-fill-strong")}>
           {content}
-        </Link>
+        </IntentLink>
       ) : (
         <div className={rowClass}>{content}</div>
       )}

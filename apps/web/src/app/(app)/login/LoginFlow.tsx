@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,6 +9,7 @@ import {
   Button,
   CodeField,
   HiddenField,
+  IntentLink,
   Notice,
   PhoneField,
   PhotoChoice,
@@ -264,9 +264,9 @@ export function CodeStep({
   const terms = (
     <p data-login-terms className="text-sub text-muted">
       {t.code.terms.before}
-      <Link href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
+      <IntentLink href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
         {t.code.terms.link}
-      </Link>
+      </IntentLink>
     </p>
   );
 

@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
+import { IntentLink } from "./IntentLink";
 
 export type TextLinkProps = {
   href: string;
@@ -35,9 +35,9 @@ export function TextLink({ href, children, external = false }: TextLinkProps) {
     );
   }
   return (
-    <Link href={href} className={CLASS}>
+    <IntentLink href={href} className={CLASS}>
       {children}
       <ChevronRight aria-hidden className="size-4 shrink-0" />
-    </Link>
+    </IntentLink>
   );
 }

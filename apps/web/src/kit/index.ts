@@ -2,6 +2,8 @@ export { Button, ButtonLink, buttonClasses } from "./Button";
 export type { ButtonLinkProps, ButtonLook, ButtonProps, ButtonSize, ButtonVariant } from "./Button";
 export { BackLink } from "./BackLink";
 export type { BackLinkProps } from "./BackLink";
+export { IntentLink } from "./IntentLink";
+export type { IntentLinkProps } from "./IntentLink";
 export { NavHistory } from "./NavHistory";
 export { TopBarOverPhoto } from "./TopBarOverPhoto";
 export { CopyButton } from "./CopyButton";

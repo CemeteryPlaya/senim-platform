@@ -902,3 +902,60 @@ describe("правило 15: каждый клиентский вызов server
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 16. Ссылки next/link — только в kit и оболочке (предзагрузка, спека 2026-12-15, §3.2)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Где импорт значения из `next/link` разрешён: kit (`IntentLink`, `ButtonLink`, `BackLink`, …) и оболочка (вкладки, меню). */
+const LINK_HOMES = ["src/kit/", "src/app/(app)/_shell/"];
+
+/**
+ * 16. Импорт значения из `next/link` (сам `Link`: по умолчанию, `default as`, `* as`, реэкспорт, `import()`): экран сам
+ * решал бы, предзагружать ли адрес. Экраны берут `IntentLink` (по намерению) или ссылки kit. `useLinkStatus` и типы
+ * (`import type`, `{ type LinkProps }`) — не нарушение.
+ */
+export function findLinkImport(src: string): Hit[] {
+  const code = stripComments(src);
+  const lineOf = (index: number) => code.slice(0, index).split("\n").length;
+  const hits: Hit[] = [];
+  for (const m of code.matchAll(/\b(?:import|export)\s+(?!type\b)([^"';]*?)\bfrom\s*["']next\/link["']/g)) {
+    const clause = m[1] ?? "";
+    const braced = /\{([^}]*)\}/.exec(clause);
+    const outside = clause.replace(/\{[^}]*\}/, "").replace(/,/g, "").trim();
+    const named = (braced?.[1] ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "" && !/^type\s/.test(part) && !/^useLinkStatus(?:\s+as\s+\w+)?$/.test(part));
+    if (outside !== "" || named.length > 0) hits.push({ line: lineOf(m.index), text: m[0].replace(/\s+/g, " ").trim() });
+  }
+  for (const m of code.matchAll(/\bimport\s*\(\s*["'`]next\/link["'`]\s*\)/g)) hits.push({ line: lineOf(m.index), text: m[0] });
+  return hits;
+}
+
+describe("правило 16: next/link импортируют только kit и оболочка", () => {
+  it("самопроверка", () => {
+    expect(findLinkImport('import Link from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import Link, { useLinkStatus } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import { default as L } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import * as L from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('export { default } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('const L = await import("next/link");')).toHaveLength(1);
+    expect(findLinkImport('import {\n  default as L,\n} from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import { useLinkStatus } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import type { LinkProps } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import { type LinkProps, useLinkStatus } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import { IntentLink } from "@/kit";')).toHaveLength(0);
+    expect(findLinkImport('import Link from "next/linkish";')).toHaveLength(0);
+    expect(findLinkImport('// import Link from "next/link";')).toHaveLength(0);
+  });
+  it("вне src/kit и src/app/(app)/_shell нет импорта Link из next/link", () => {
+    // Обход видит настоящие импорты (kit и оболочка), а не пустое множество.
+    expect(ALL_SRC.filter((f) => findLinkImport(f.text).length > 0).length).toBeGreaterThan(10);
+    const outside = ALL_SRC.filter((f) => !LINK_HOMES.some((home) => f.rel.startsWith(home)));
+    expectClean(
+      "Правило 16: экран берёт IntentLink (предзагрузка по намерению) или ссылку kit (ButtonLink, BackLink, ListRow, TextLink), а не next/link.",
+      scan(outside, findLinkImport),
+    );
+  });
+});

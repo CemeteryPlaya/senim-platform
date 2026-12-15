@@ -110,7 +110,9 @@ export function SiteFooter({ device, company = liveCompany, marks = PAYMENT_MARK
           <ul className={cn("flex", device === "desktop" ? "flex-row flex-wrap gap-x-6" : "flex-col")}>
             {links.map((link) => (
               <li key={link.href}>
-                <Link href={link.href} className={LINK}>
+                {/* Без предзагрузки (спека 2026-12-15, R3): подвал виден гостю на каждой странице, а каждая
+                    предзагрузка — динамический рендер; переход по подвалу редкий. */}
+                <Link href={link.href} prefetch={false} className={LINK}>
                   {link.label}
                 </Link>
               </li>

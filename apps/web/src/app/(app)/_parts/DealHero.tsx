@@ -1,7 +1,6 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
-import { Card, Money, Progress, Steps } from "@/kit";
+import { Card, IntentLink, Money, Progress, Steps } from "@/kit";
 import type { DealListItem } from "@/modules/deal-core";
 import { to } from "../_shell/paths";
 import type { DealSide } from "../_shell/side";
@@ -46,9 +45,9 @@ export function DealHero({ deal, side, cover, now, action, link, progressLabel }
     <Card as="section" variant="hero" cover={coverNode} coverAside>
       <div className="flex flex-col gap-1">
         <p className="text-title-2 wrap-break-word text-ink">
-          <Link href={to(`/deals/${encodeURIComponent(deal.id)}`)} className="text-ink no-underline hover:underline">
+          <IntentLink href={to(`/deals/${encodeURIComponent(deal.id)}`)} className="text-ink no-underline hover:underline">
             {deal.title}
-          </Link>
+          </IntentLink>
         </p>
         {money.amountTiyn !== null ? (
           <p className="flex flex-wrap items-baseline gap-x-2">

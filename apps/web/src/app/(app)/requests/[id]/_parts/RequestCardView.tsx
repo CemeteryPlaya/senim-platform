@@ -1,7 +1,6 @@
 import { ru } from "@/i18n/ru";
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { ActionDock, ButtonLink, Card, List, ListItem, ListRow, Money, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
+import { ActionDock, ButtonLink, Card, IntentLink, List, ListItem, ListRow, Money, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
 import type { Device } from "@/platform/device";
 import type { BuyerIdentity } from "../../../_parts/buyer-identity";
 import { to } from "../../../_shell/paths";
@@ -66,7 +65,7 @@ function Offers({ view }: { view: CardView }) {
         <List>
           {offers.rows.map((row) => (
             <ListItem key={row.id}>
-              <Link
+              <IntentLink
                 href={row.href}
                 className="flex w-full items-center gap-3 px-card py-3 text-body no-underline transition-colors duration-100 hover:bg-canvas active:bg-line"
               >
@@ -96,7 +95,7 @@ function Offers({ view }: { view: CardView }) {
                   )}
                 </span>
                 <ChevronRight aria-hidden className="size-5 shrink-0 text-muted" />
-              </Link>
+              </IntentLink>
             </ListItem>
           ))}
         </List>
@@ -116,7 +115,7 @@ function Invitations({ view }: { view: CardView }) {
         <List>
           {view.invitations.map((row) => (
             <ListItem key={row.key}>
-              <Link
+              <IntentLink
                 href={row.href}
                 className="flex w-full items-center gap-3 px-card py-3 text-body no-underline transition-colors duration-100 hover:bg-canvas active:bg-line"
               >
@@ -125,7 +124,7 @@ function Invitations({ view }: { view: CardView }) {
                   <span className="text-sub wrap-break-word text-muted">{row.status}</span>
                 </span>
                 <ChevronRight aria-hidden className="size-5 shrink-0 text-muted" />
-              </Link>
+              </IntentLink>
             </ListItem>
           ))}
         </List>

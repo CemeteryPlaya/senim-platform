@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { ru } from "@/i18n/ru";
-import { Card, Chips, EmptyState, Progress, Stack, StatusChip, Steps, TextLink } from "@/kit";
+import { Card, Chips, EmptyState, IntentLink, Progress, Stack, StatusChip, Steps, TextLink } from "@/kit";
 import { to } from "../../_shell/paths";
 import type { DealSide } from "../../_shell/side";
 import { DealMoney } from "../../_parts/DealMoney";
@@ -27,9 +26,9 @@ function DealCard({ card }: { card: DealCardView }) {
       {/* flex-wrap: при крупном шрифте блок денег уходит строкой ниже целиком, а не сжимает название в полоску. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <h2 className="min-w-0 text-headline text-ink wrap-break-word">
-          <Link href={card.href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
+          <IntentLink href={card.href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
             {card.title}
-          </Link>
+          </IntentLink>
         </h2>
         <DealMoney money={card.money} />
       </div>
