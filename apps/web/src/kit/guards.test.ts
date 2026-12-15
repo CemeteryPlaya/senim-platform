@@ -267,8 +267,10 @@ export function findKitInternalImport(src: string): Hit[] {
  * Модули kit, которых нет в `@/kit` намеренно: `theme` (cookies() из next/headers — только сервер), `fonts`
  * (next/font) и `tokens` (значения цветов для метаданных). В общем входе они притянули бы серверный код в клиентские
  * компоненты, импортирующие `@/kit`.
+ * Слой подсказок `Guide`, `Intro`, `Milestone` (спека 2026-12-15, §4.3) грузится лениво из `_guides/runtime.tsx` (и
+ * показывается на `/ui-kit`): в общем входе `@/kit` он попал бы в общий чанк каждой страницы.
  */
-const KIT_DIRECT_MODULES = ["theme", "fonts", "tokens"];
+const KIT_DIRECT_MODULES = ["theme", "fonts", "tokens", "Guide", "Intro", "Milestone"];
 
 /**
  * 11. Код вне `src/kit` берёт kit только из `@/kit` (не `@/kit/Button`, не `../kit/cn`): внутреннее устройство kit
@@ -697,12 +699,15 @@ describe("правило 11: вне src/kit kit импортируется то�
     expect(findKitDeepImport('import { getTheme } from "@/kit/theme";')).toHaveLength(0);
     expect(findKitDeepImport('import { fontVariables } from "@/kit/fonts";')).toHaveLength(0);
     expect(findKitDeepImport('import { TOKENS } from "@/kit/tokens";')).toHaveLength(0);
+    expect(findKitDeepImport('const { Guide } = await import("@/kit/Guide");')).toHaveLength(0);
+    expect(findKitDeepImport('import { Milestone } from "@/kit/Milestone";')).toHaveLength(0);
+    expect(findKitDeepImport('import { guideSteps } from "@/kit/guide-logic";')).toHaveLength(1);
     expect(findKitDeepImport('vi.mock("@/kit/theme", () => ({}));', true)).toHaveLength(0);
     expect(findKitDeepImport('import { x } from "./kitchen/a";')).toHaveLength(0);
     expect(findKitDeepImport('import { x } from "@/modules/toolkit/a";')).toHaveLength(0);
     expect(findKitDeepImport('// import { cn } from "@/kit/cn"')).toHaveLength(0);
   });
-  it("вне src/kit (с тестами) нет @/kit/<модуль>, кроме theme, fonts, tokens и test-utils в тестах", () => {
+  it("вне src/kit (с тестами) нет @/kit/<модуль>, кроме theme, fonts, tokens, слоя подсказок и test-utils в тестах", () => {
     const violations: string[] = [];
     for (const f of OUTSIDE_KIT_WITH_TESTS) {
       for (const h of findKitDeepImport(f.text, /\.test\.tsx?$/.test(f.rel))) violations.push(`${f.rel}:${h.line}  ${h.text}`);
