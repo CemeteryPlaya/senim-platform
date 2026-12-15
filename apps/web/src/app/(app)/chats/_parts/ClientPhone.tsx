@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ru } from "@/i18n/ru";
-import { Button, ConfirmDialog, ContactActions, networkFailureText, Stack, toast } from "@/kit";
+import { Button, ConfirmDialog, ContactActions, handleActionError, Stack, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../_shell/form";
 import { revokeClientPhoneAction, shareClientPhoneAction } from "../actions";
@@ -69,8 +69,10 @@ function ClientToggle({ offerId, shared, device, onChanged }: { offerId: string;
             setPending(true);
             try {
               await run();
-            } catch {
-              toast.error(networkFailureText());
+            } catch (e) {
+              // Сбой связи — тост; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить».
+              const view = handleActionError(e);
+              if (view) toastActionError(view);
             } finally {
               setPending(false);
             }

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, ConfirmDialog, Dialog, HiddenField, Notice, Sheet, Stack, TextArea, toast } from "@/kit";
+import { ActionDock, Button, ConfirmDialog, Dialog, handleActionError, HiddenField, Notice, Sheet, Stack, TextArea, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { hasBuyerIdentity, type BuyerIdentity } from "../../../_parts/buyer-identity";
 import { focusFirstField, IdentityFields, identityErrorAtField, useIdentityFields } from "../../../_parts/IdentityFields";
@@ -155,6 +155,10 @@ function AgreeNow({ requestId }: { requestId: string }) {
     setPending(true);
     try {
       settle(await agreeToOfferAction({ requestId }), ({ dealId }) => router.push(dealHref(dealId)));
+    } catch (e) {
+      // Сбой связи — тост; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить».
+      const view = handleActionError(e);
+      if (view) toastActionError(view);
     } finally {
       setPending(false);
     }

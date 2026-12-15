@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { ru } from "@/i18n/ru";
-import { Button, Dialog, RadioCard, RadioGroup, Sheet, Stack, toast } from "@/kit";
+import { Button, Dialog, handleActionError, RadioCard, RadioGroup, Sheet, Stack, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { useClientKey } from "../../../_shell/client-key";
 import { useSettle } from "../../../_shell/settle";
@@ -15,7 +15,8 @@ const t = ru.app.guest.executor.invite;
 /**
  * Отправка приглашения: одна за раз (повторное нажатие, пока идёт запрос, игнорируется); повтор после сбоя — с тем же
  * ключом, поэтому приглашение одно. Успех (в том числе повтор — `created: false`) — тот же тост и обновлённый экран с
- * «Приглашение отправлено». Отказ — тост с текстом сервера (`useSettle`). Возвращает, прошло ли приглашение.
+ * «Приглашение отправлено». Отказ — тост с текстом сервера (`useSettle`); сбой связи — тост с текстом сбоя
+ * (`handleActionError`; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить»). Возвращает, прошло ли приглашение.
  */
 function useInvite(publicNumber: number) {
   const router = useRouter();
@@ -38,6 +39,10 @@ function useInvite(publicNumber: number) {
         router.refresh();
       });
       return ok;
+    } catch (e) {
+      const view = handleActionError(e);
+      if (view) toastActionError(view);
+      return false;
     } finally {
       busy.current = false;
       setPending(false);

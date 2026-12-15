@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type RefObject } from "react";
 import type { z } from "zod";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, Card, ConfirmDialog, formatMoney, Money, MoneyField, Section, Stack, TextArea, TextField, toast } from "@/kit";
+import { ActionDock, Button, Card, ConfirmDialog, formatMoney, handleActionError, Money, MoneyField, Section, Stack, TextArea, TextField, toast, toastActionError } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import { completeMeasurementSchema, scheduleMeasurementSchema, submitProjectSchema, sumLines } from "@/modules/requests/client";
 import type { ActionResult } from "@/platform/action";
@@ -26,7 +26,8 @@ const CANCEL = ru.common.actions.cancel;
 
 /**
  * Форма шага: проверка схемой модуля в браузере (ошибки у полей через `reject`), затем действие; пока оно идёт — кнопка в
- * ожидании и повтор не уходит.
+ * ожидании и повтор не уходит. Сбой связи — тост (`handleActionError`; устаревшая вкладка — перезагрузка или тост с
+ * кнопкой «Обновить»).
  */
 function useStepForm<S extends z.ZodType, T>(
   schema: S,
@@ -51,6 +52,9 @@ function useStepForm<S extends z.ZodType, T>(
         toast(done);
         router.refresh();
       });
+    } catch (e) {
+      const view = handleActionError(e);
+      if (view) toastActionError(view);
     } finally {
       setPending(false);
     }

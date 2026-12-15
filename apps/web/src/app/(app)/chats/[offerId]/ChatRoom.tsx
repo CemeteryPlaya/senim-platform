@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
 import { ru } from "@/i18n/ru";
-import { Chat, ChatComposer, Notice, toast, Uploader } from "@/kit";
+import { Chat, ChatComposer, handleActionError, isStaleAction, Notice, StaleNotice, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { randomKey } from "../../_shell/client-key";
 import { outcomeOf } from "../../_shell/form";
@@ -68,6 +68,10 @@ function AttachPanel({ max, onChange }: { max: number; onChange: (state: Attache
  * Лента диалога и поле ввода. Новые сообщения — опросом серверного действия раз в 5 с (не чаще одного запроса за раз,
  * не на скрытой вкладке); отправка — серверным действием, после успеха лента заменяется ответом (оптимистичного
  * добавления нет). Ошибка отправки — текст у поля, набранное остаётся. На телефоне прокручивается страница.
+ *
+ * Вкладка устарела (сайт выложен заново, сервер не знает действие): опрос останавливается и над лентой — «Сайт обновился»
+ * с кнопкой «Обновить»; сам опрос страницу не перезагружает, набранное не теряется. Отправка, как любое действие человека,
+ * перезагружает страницу (`handleActionError`), а если перезагрузка была только что — та же плашка у поля ввода.
  */
 export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachments }: ChatRoomProps) {
   const words = side === "EXECUTOR" ? tm : t;
@@ -76,6 +80,8 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
   /** До какого времени опрос молчит (лимит частоты на сервере): без ошибки на экране. */
   const pausedUntil = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  /** Вкладка устарела: где это выяснилось — опрос (плашка над лентой) или отправка (плашка у поля ввода). Опрос стоит. */
+  const [stale, setStale] = useState<"poll" | "send" | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [attached, setAttached] = useState<Attached>({ fileIds: [], busy: false });
   /** Растёт после отправки: панель фото перемонтируется пустой. */
@@ -100,14 +106,17 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       if (epoch.current !== started) return;
       if (outcome.kind === "success") setRoom((prev) => mergeRoom(prev, outcome.data, Date.now()));
       else if (outcome.kind === "leave") leave(outcome.href);
-    } catch {
-      // Сеть пропала на секунду: следующий тик попробует снова.
+    } catch (e) {
+      // Вкладка устарела: опрос больше не нужен — без перезагрузки, чтобы набранное не пропало.
+      if (isStaleAction(e)) setStale((current) => current ?? "poll");
+      // Иначе сеть пропала на секунду: следующий тик попробует снова.
     } finally {
       gate.leave();
     }
   }, [offerId]);
 
   useEffect(() => {
+    if (stale !== null) return;
     const tick = () => {
       if (shouldPoll(document.visibilityState) && Date.now() >= pausedUntil.current) void refresh();
     };
@@ -117,7 +126,7 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [refresh]);
+  }, [refresh, stale]);
 
   /** Отправка: повторное нажатие, пока идёт прошлая, ничего не делает (одно сообщение). `false` — текст остаётся в поле. */
   const send = async (text: string): Promise<boolean> => {
@@ -149,8 +158,12 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       if (outcome.kind === "leave") leave(outcome.href);
       else setError(outcome.error);
       return false;
-    } catch {
-      setError(t.sendFailed);
+    } catch (e) {
+      const view = handleActionError(e);
+      // Страница перезагружается (устаревшая вкладка) или уходит (`redirect()`): показывать нечего.
+      if (view === null) return false;
+      if (view.stale) setStale("send");
+      else setError(t.sendFailed);
       return false;
     } finally {
       gate.leave();
@@ -173,10 +186,14 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
   const composer = model.canWrite ? (
     <>
       {phone}
-      {error && (
-        <Notice tone="danger" live>
-          {error}
-        </Notice>
+      {stale === "send" ? (
+        <StaleNotice />
+      ) : (
+        error && (
+          <Notice tone="danger" live>
+            {error}
+          </Notice>
+        )
       )}
       {attachOpen && !model.beforeOffer && <AttachPanel key={panelKey} max={maxAttachments} onChange={setAttached} />}
       <ChatComposer
@@ -199,5 +216,13 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
     </>
   );
 
-  return <Chat messages={model.messages} label={words.log} pageScroll={device === "mobile"} fill composer={composer} />;
+  const chat = <Chat messages={model.messages} label={words.log} pageScroll={device === "mobile"} fill composer={composer} />;
+  return stale === "poll" ? (
+    <>
+      <StaleNotice />
+      {chat}
+    </>
+  ) : (
+    chat
+  );
 }

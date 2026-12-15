@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ru } from "@/i18n/ru";
-import { Button, ConfirmDialog, Dialog, HiddenField, Menu, Money, MoneyField, Notice, Sheet, Stack, TextArea, toast } from "@/kit";
+import { Button, ConfirmDialog, Dialog, HiddenField, Menu, Money, MoneyField, Sheet, Stack, TextArea, toast } from "@/kit";
 import { INVITATION_REASON } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
+import { FormError } from "../../../../_shell/FormError";
 import { useActionForm } from "../../../../_shell/form";
 import { LinkButton } from "../../../../_shell/LinkButton";
 import { useSettle } from "../../../../_shell/settle";
@@ -71,11 +72,7 @@ function ProposeForm({ device, offerId, onDone }: { device: Device; offerId: str
             )
           }
         />
-        {form.error && !form.fieldErrors.amount && (
-          <Notice tone="danger" live>
-            {form.error}
-          </Notice>
-        )}
+        <FormError error={form.error} atField={Boolean(form.fieldErrors.amount)} />
         <Button type="submit" full={device === "mobile"} pending={form.pending}>
           {t.propose.submit}
         </Button>
@@ -191,11 +188,7 @@ function DeclineForm({ device, requestId, onDone }: { device: Device; requestId:
           rows={3}
           {...(form.fieldErrors.reason ? { error: form.fieldErrors.reason } : {})}
         />
-        {form.error && !form.fieldErrors.reason && (
-          <Notice tone="danger" live>
-            {form.error}
-          </Notice>
-        )}
+        <FormError error={form.error} atField={Boolean(form.fieldErrors.reason)} />
         <Button type="submit" full={device === "mobile"} pending={form.pending}>
           {t.decline.submit}
         </Button>

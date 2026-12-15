@@ -5,7 +5,7 @@ import { ru } from "@/i18n/ru";
 import { doneFileIds, initialState, isUploading, uploaderReducer, type UploaderState } from "@/features/upload/state";
 import { resizePhoto } from "@/features/upload/resize";
 import { contentTypeOf, isHeic, sendToTarget } from "@/features/upload/transfer";
-import type { UploaderItem } from "@/kit";
+import { handleActionError, type UploaderItem } from "@/kit";
 import type { UploadPurpose } from "@/modules/files/client";
 import type { ActionResult } from "@/platform/action";
 import { randomKey } from "../_shell/client-key";
@@ -97,7 +97,12 @@ export function usePhotoUploads(purpose: UploadPurpose, saved: readonly SavedPho
       dispatch({ type: "done", localId, fileId: done.id, url: done.url, serverPreview: isHeic(picked) });
     } catch (e) {
       // Отказ сервиса — его понятный текст; сеть, хранилище и прочее — общий текст (подробности не показываем).
-      dispatch({ type: "failed", localId, error: e instanceof UploadFailed && e.message ? e.message : ru.files.uploader.failed });
+      if (e instanceof UploadFailed) return dispatch({ type: "failed", localId, error: e.message || ru.files.uploader.failed });
+      // Устаревшая вкладка (сайт выложен заново): перезагрузка страницы (`null`) — показывать нечего; перезагрузка была
+      // только что — «Сайт обновился…» у файла.
+      const view = handleActionError(e);
+      if (view === null) return;
+      dispatch({ type: "failed", localId, error: view.stale ? view.text : ru.files.uploader.failed });
     }
   }
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { ru } from "@/i18n/ru";
-import { Button, Notice, Stack, TextField } from "@/kit";
+import { Button, Stack, TextField } from "@/kit";
+import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
 import { sampleAction } from "./form-sample-actions";
 
@@ -14,11 +15,7 @@ export function FormSample() {
     <form onSubmit={form.onSubmit} noValidate>
       <Stack>
         <TextField label={t.label} name="value" autoComplete="off" error={form.fieldErrors.value} />
-        {form.error && (
-          <Notice tone="danger" live>
-            {form.error}
-          </Notice>
-        )}
+        <FormError error={form.error} />
         <Button type="submit" pending={form.pending}>
           {t.submit}
         </Button>

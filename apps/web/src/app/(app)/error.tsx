@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { ru } from "@/i18n/ru";
-import { Button, ButtonLink, PageTitle } from "@/kit";
+import { Button, ButtonLink, PageTitle, StaleNotice, useStaleRecovery } from "@/kit";
 import { logger } from "@/platform/logger";
 import { to } from "./_shell/paths";
 
@@ -14,12 +14,19 @@ const t = ru.app.shell;
  * подробностей — они уходят в журнал. «Повторить» вызывает `retry()` (Next 16: перезапрашивает содержимое границы;
  * `reset()` только сбросил бы состояние ошибки без нового запроса). Одно главное действие — «Повторить», выход на
  * главную — вторая кнопка-ссылка.
+ *
+ * Вкладка устарела (сайт выложен заново, `<form action={…}>` или `startTransition` без `catch` отдали ошибку сюда):
+ * страница перезагружается; если перезагрузка была только что — «Сайт обновился» с кнопкой «Обновить» вместо этого
+ * экрана (`retry()` страницу не перезагружает). Пока решение не принято — ничего (`useStaleRecovery`).
  */
 export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
+  const shown = useStaleRecovery(error);
   useEffect(() => {
     logger.error("app.error-boundary", { error });
   }, [error]);
 
+  if (shown === "deciding") return null;
+  if (shown === "stale") return <StaleNotice />;
   return (
     <div className="flex flex-col gap-6">
       <PageTitle title={t.errorTitle} lead={t.errorBody} />

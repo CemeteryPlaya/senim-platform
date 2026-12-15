@@ -3,10 +3,21 @@
 import { Loader2 } from "lucide-react";
 import { Toaster as Sonner, toast, type ToastClassnames } from "sonner";
 import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
+import type { ActionErrorView } from "./stale-action";
 
 /** Показ тоста: `toast("Сохранено")`, `toast.error(...)`. Тексты — из `ru`. */
 export { toast };
+
+/**
+ * Сбой действия тостом (`handleActionError`): устаревшая вкладка — тост без срока с кнопкой «Обновить» (`location.reload()`),
+ * иначе — обычный тост ошибки с текстом сбоя связи.
+ */
+export function toastActionError(view: ActionErrorView): void {
+  if (view.stale) toast.error(view.text, { duration: Infinity, action: { label: kit.stale.reload, onClick: () => window.location.reload() } });
+  else toast.error(view.text);
+}
 
 /** Классы тоста на токенах kit (sonner `unstyled`). Экспорт — для теста. */
 export const toastClassNames = {

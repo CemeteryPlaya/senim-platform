@@ -763,3 +763,142 @@ describe("правило 13: поля денег, телефона, ИИН/БИ�
     expectClean("Правило 13: деньги, телефон, ИИН/БИН, IBAN — MoneyField, PhoneField, IinField, IbanField из @/kit.", violations);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 14–15. Сбой действия — через handleActionError (устаревшая вкладка после выкладки, спека 2026-12-15, §3.1)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Весь src без тестов: правила 14 и 15 смотрят и kit, и экраны, и модули. */
+const ALL_SRC = collect(readdirSync(SRC));
+
+/**
+ * 14. Прямой вызов `failureOf(` или `networkFailureText(`: текст сбоя связи без проверки устаревшей вкладки. Вызывающий
+ * берёт `handleActionError` (`@/kit`), который сам зовёт `failureOf`. Импорт и упоминание в комментарии — не вызов.
+ */
+export function findFailureCall(src: string): Hit[] {
+  return matchLines(stripComments(src), /\b(?:failureOf|networkFailureText)\s*\(/);
+}
+
+/** Где вызов `failureOf(` / `networkFailureText(` разрешён: их дом и единственная обёртка. */
+const FAILURE_CALL_HOMES = ["src/kit/network.ts", "src/kit/stale-action.ts"];
+
+/** Директива модуля (`"use client"` / `"use server"` первой строкой кода, комментарии над ней не мешают) или `null`. */
+export function directiveOf(src: string): "client" | "server" | null {
+  const m = /^\s*["']use (client|server)["']/.exec(stripComments(src));
+  return m ? (m[1] as "client" | "server") : null;
+}
+
+/** Откуда файл берёт значения: `import … from "x"` и `export … from "x"`, без `import type` / `export type`. */
+export function valueImports(src: string): string[] {
+  const code = stripComments(src);
+  return [...code.matchAll(/\b(import|export)\s+(?!type\b)[^"';]*?\bfrom\s*["']([^"']+)["']/g)].map((m) => m[2] ?? "");
+}
+
+/**
+ * Путь импорта → известный файл (`@/…` и относительные; `.ts`, `.tsx`, `index`), иначе `null` (пакеты, тесты). Пути —
+ * как `SourceFile.rel` (`src/…`, через «/»).
+ */
+function resolveImport(fromRel: string, spec: string, known: ReadonlySet<string>): string | null {
+  let base: string;
+  if (spec.startsWith("@/")) base = `src/${spec.slice(2)}`;
+  else if (spec.startsWith(".")) base = path.posix.join(path.posix.dirname(fromRel), spec);
+  else return null;
+  return [`${base}.ts`, `${base}.tsx`, base, `${base}/index.ts`, `${base}/index.tsx`].find((candidate) => known.has(candidate)) ?? null;
+}
+
+/** Файл сам разбирает сбой действия: общий помощник, распознавание устаревшей вкладки, форма или окно подтверждения kit. */
+const HANDLES_ACTION_ERROR = /\b(?:handleActionError|isStaleAction|useActionForm|ConfirmDialog)\b/;
+
+/**
+ * Клиентские файлы, где ошибка действия намеренно уходит в границу ошибок (`(app)/error.tsx`, `global-error.tsx`; там
+ * `useStaleRecovery`: перезагрузка или «Сайт обновился»), — с причиной.
+ */
+const ERROR_BOUNDARY_ONLY: Record<string, string> = {
+  "src/app/(app)/_shell/LogoutButton.tsx": "выход — startTransition без catch: сбой уходит в границу ошибок",
+  "src/app/(app)/_shell/AvatarMenu.tsx": "выход и тема в меню профиля — startTransition без catch: сбой уходит в global-error",
+};
+
+/** Клиентские файлы, которые вызывают действие через обёртку, а она сама разбирает сбой (и сама проходит сторож). */
+const HANDLED_BY: Record<string, string> = {
+  "src/app/(app)/deals/[id]/sign/[docId]/_parts/SignArea.tsx": "src/app/(app)/deals/[id]/sign/[docId]/_parts/sign-call.ts",
+  "src/app/(app)/operator/consents/_parts/RevocationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/new/AddExecutorForm.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/[id]/_parts/ReviewForms.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/[id]/_parts/SegmentForm.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/kyc/_parts/KycDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/money/_parts/OperationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/settings/SettingsForms.tsx": "src/app/(app)/operator/_parts/form.ts",
+};
+
+/**
+ * 15. Клиентский файл (`"use client"`), который импортирует модуль `"use server"`, разбирает сбой действия сам
+ * (`HANDLES_ACTION_ERROR`), через обёртку из `HANDLED_BY` (файл импортирует её, она проходит правило) или стоит в
+ * `ERROR_BOUNDARY_ONLY`. Ответ — нарушители (пути).
+ */
+export function findUnhandledActionCallers(files: SourceFile[]): string[] {
+  const byRel = new Map(files.map((f) => [f.rel, f]));
+  const handles = (f: SourceFile | undefined) => f !== undefined && HANDLES_ACTION_ERROR.test(stripComments(f.text));
+  return actionCallers(files)
+    .filter(({ file, imported }) => {
+      if (handles(file) || file.rel in ERROR_BOUNDARY_ONLY) return false;
+      const wrapper = HANDLED_BY[file.rel];
+      return !(wrapper !== undefined && imported.includes(wrapper) && handles(byRel.get(wrapper)));
+    })
+    .map(({ file }) => file.rel);
+}
+
+/** Клиентские файлы, которые импортируют модуль `"use server"`, и что они импортируют (известные файлы). */
+function actionCallers(files: SourceFile[]): { file: SourceFile; imported: (string | null)[] }[] {
+  const known = new Set(files.map((f) => f.rel));
+  const servers = new Set(files.filter((f) => directiveOf(f.text) === "server").map((f) => f.rel));
+  return files
+    .filter((f) => directiveOf(f.text) === "client")
+    .map((file) => ({ file, imported: valueImports(file.text).map((spec) => resolveImport(file.rel, spec, known)) }))
+    .filter(({ imported }) => imported.some((rel) => rel !== null && servers.has(rel)));
+}
+
+describe("правило 14: текст сбоя связи — только через handleActionError", () => {
+  it("самопроверка", () => {
+    expect(findFailureCall("state.setError(networkFailureText(env.online?.()));")).toHaveLength(1);
+    expect(findFailureCall("const text = failureOf(error, online);")).toHaveLength(1);
+    expect(findFailureCall("toast.error(networkFailureText ());")).toHaveLength(1);
+    expect(findFailureCall('import { failureOf, networkFailureText } from "@/kit";')).toHaveLength(0);
+    expect(findFailureCall("// раньше: networkFailureText()")).toHaveLength(0);
+    expect(findFailureCall("const view = handleActionError(e, { online });")).toHaveLength(0);
+  });
+  it("вызовы failureOf( и networkFailureText( — только в kit/network.ts и kit/stale-action.ts", () => {
+    expectClean("Правило 14: сбой действия — handleActionError из @/kit (устаревшая вкладка перезагружается).", scan(ALL_SRC, findFailureCall, FAILURE_CALL_HOMES));
+  });
+});
+
+describe("правило 15: каждый клиентский вызов server action разбирает сбой", () => {
+  it("самопроверка: директивы и импорты", () => {
+    expect(directiveOf('"use client";\nimport x from "y";')).toBe("client");
+    expect(directiveOf("// шапка\n/* ещё */\n'use server';\n")).toBe("server");
+    expect(directiveOf('import "x";\n"use client";')).toBeNull();
+    expect(valueImports('import { a } from "./actions";\nimport type { B } from "./types";\nexport { c } from "../c";')).toEqual(["./actions", "../c"]);
+    expect(valueImports('import {\n  a,\n  b,\n} from "@/x";')).toEqual(["@/x"]);
+    expect(valueImports('// import { a } from "./actions";')).toEqual([]);
+  });
+  it("самопроверка: нарушитель ловится, разбор сам, обёртка и граница ошибок — нет", () => {
+    const file = (rel: string, text: string): SourceFile => ({ rel, ext: ".tsx", text });
+    const actions = file("src/app/(app)/x/actions.ts", '"use server";\nexport async function goAction() {}');
+    const bare = file("src/app/(app)/x/Bare.tsx", '"use client";\nimport { goAction } from "./actions";\nvoid goAction();');
+    const typeOnly = file("src/app/(app)/x/TypeOnly.tsx", '"use client";\nimport type { goAction } from "./actions";');
+    const own = file("src/app/(app)/x/Own.tsx", '"use client";\nimport { handleActionError } from "@/kit";\nimport { goAction } from "./actions";');
+    const server = file("src/app/(app)/x/page.tsx", 'import { goAction } from "./actions";\n<form action={goAction} />');
+    expect(findUnhandledActionCallers([actions, bare, typeOnly, own, server])).toEqual(["src/app/(app)/x/Bare.tsx"]);
+    // Файлы в ERROR_BOUNDARY_ONLY и HANDLED_BY существуют (переименование не оставит запись-призрак).
+    for (const rel of [...Object.keys(ERROR_BOUNDARY_ONLY), ...Object.keys(HANDLED_BY), ...Object.values(HANDLED_BY)]) {
+      expect(ALL_SRC.some((f) => f.rel === rel), rel).toBe(true);
+    }
+  });
+  it("клиентский файл с server action: handleActionError / isStaleAction / useActionForm / ConfirmDialog, обёртка или граница ошибок", () => {
+    // Обход видит настоящие вызовы (на 15.12.2026 — несколько десятков клиентских файлов), а не пустое множество.
+    expect(actionCallers(ALL_SRC).length).toBeGreaterThan(50);
+    expectClean(
+      "Правило 15: сбой server action — handleActionError (или useActionForm / ConfirmDialog); иначе — HANDLED_BY или ERROR_BOUNDARY_ONLY с причиной.",
+      findUnhandledActionCallers(ALL_SRC),
+    );
+  });
+});

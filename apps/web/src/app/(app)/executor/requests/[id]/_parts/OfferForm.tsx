@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ru } from "@/i18n/ru";
-import { ActionDock, Button, Card, HiddenField, MoneyField, Money, Notice, Section, Select, Stack, TextArea, TextField, toast } from "@/kit";
+import { ActionDock, Button, Card, HiddenField, MoneyField, Money, Section, Select, Stack, TextArea, TextField, toast } from "@/kit";
 import type { Device } from "@/platform/device";
+import { FormError } from "../../../../_shell/FormError";
 import { useActionForm } from "../../../../_shell/form";
 import { draftKey, useFormDraft } from "../../../../_shell/form-draft";
 import { sendOfferAction } from "../actions";
@@ -53,7 +54,7 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
   const money = formMoney(price);
   const live = liveMoney(price);
   const shown = new Set(Object.keys(form.fieldErrors));
-  const general = form.error && !["price", "days", "warranty", "comment", "terms", "fee"].some((name) => shown.has(name));
+  const atField = ["price", "days", "warranty", "comment", "terms", "fee"].some((name) => shown.has(name));
   return (
     <>
       <Section title={t.form.title}>
@@ -110,11 +111,7 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
                 </>
               )}
               <TextArea label={t.form.comment} name="comment" value={values.comment} onChange={(e) => draft.set({ comment: e.target.value })} maxLength={COMMENT_MAX} error={form.fieldErrors.comment} />
-              {general && (
-                <Notice tone="danger" live>
-                  {form.error}
-                </Notice>
-              )}
+              <FormError error={form.error} atField={atField} />
             </Stack>
           </form>
         </Card>

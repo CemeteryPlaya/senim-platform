@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ru } from "@/i18n/ru";
-import { Button, Card, Checkbox, networkFailureText, Notice, Section, Stack, TextArea } from "@/kit";
+import { Button, Card, Checkbox, handleActionError, isStaleText, Notice, Section, Stack, StaleNotice, TextArea } from "@/kit";
 import { ASSIST_TEXT_MAX, type AssistResult, type RequestDraft } from "@/modules/ai/client";
 import type { ActionResult } from "@/platform/action";
 import { FormError } from "../../../_shell/FormError";
@@ -52,8 +52,10 @@ export function DescribeAssistant({ draftId, types, applied }: DescribeAssistant
       if (outcome.kind === "leave") return window.location.assign(outcome.href);
       if (outcome.kind === "error") return setError(outcome.fieldErrors.text ?? outcome.error);
       onOk(outcome.data);
-    } catch {
-      setError(networkFailureText());
+    } catch (e) {
+      // Сбой связи — текст у поля; устаревшая вкладка — перезагрузка (`null`) или «Сайт обновился…» с кнопкой «Обновить».
+      const view = handleActionError(e);
+      if (view) setError(view.text);
     } finally {
       busy.current = false;
       setPending(false);
@@ -77,7 +79,8 @@ export function DescribeAssistant({ draftId, types, applied }: DescribeAssistant
         {view.kind === "form" && (
           <Stack>
             <p className="text-body text-muted">{t.lead}</p>
-            <TextArea label={t.label} name="assistText" rows={4} maxLength={ASSIST_TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} {...(error ? { error } : {})} />
+            <TextArea label={t.label} name="assistText" rows={4} maxLength={ASSIST_TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} {...(error && !isStaleText(error) ? { error } : {})} />
+            {isStaleText(error) && <StaleNotice />}
             <div>
               <Button variant="secondary" pending={pending} onClick={submit}>
                 {t.submit}
