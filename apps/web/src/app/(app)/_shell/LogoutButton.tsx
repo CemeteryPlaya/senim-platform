@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { Button, toast } from "@/kit";
 import { logout } from "./session-actions";
 
@@ -21,7 +21,7 @@ export function LogoutButton({ variant = "quiet", flush = false }: { variant?: "
     });
   return (
     <Button variant={variant} size="sm" flush={flush} pending={pending} onClick={signOut}>
-      {ru.app.shell.logout}
+      {shell.logout}
     </Button>
   );
 }

@@ -1,7 +1,7 @@
-import { ru } from "@/i18n/ru";
+import { onboarding } from "@/i18n/ru/app/onboarding";
 import { Progress } from "@/kit";
 
-const t = ru.app.onboarding;
+const t = onboarding;
 
 type Props = {
   /** Место экрана в последовательности анкеты (onboardingPosition). */

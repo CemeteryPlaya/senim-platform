@@ -1,12 +1,13 @@
 import { Bell } from "lucide-react";
 import Link from "next/link";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
+import { kit } from "@/i18n/ru/app/kit";
 import { Badge } from "@/kit";
 import { to } from "./paths";
 
 /** Подпись ссылки для диктора: «Уведомления» или «Уведомления, 3 непрочитанных» (сам бейдж скрыт от диктора). */
 export function notificationsLabel(unread: number): string {
-  return unread > 0 ? `${ru.app.shell.notifications}, ${ru.app.kit.badge.unread(unread)}` : ru.app.shell.notifications;
+  return unread > 0 ? `${shell.notifications}, ${kit.badge.unread(unread)}` : shell.notifications;
 }
 
 /**

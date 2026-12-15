@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { requests as requestsText } from "@/i18n/ru/requests";
+import { identity as identityText } from "@/i18n/ru/identity";
 import { COUNTERTOPS, FACADES, HARDWARE, STYLES, type SegmentInput } from "@/verticals/furniture";
 
 /**
@@ -7,7 +8,7 @@ import { COUNTERTOPS, FACADES, HARDWARE, STYLES, type SegmentInput } from "@/ver
  * внутри модуля значения уже проверены. Модуль без server-only: схемы нужны и форме мастера.
  */
 
-const t = ru.requests.validation;
+const t = requestsText.validation;
 
 function keysOf<T extends Record<string, unknown>>(o: T): [keyof T & string, ...(keyof T & string)[]] {
   return Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
@@ -289,7 +290,7 @@ export const scheduleMeasurementSchema = z.strictObject({ offerId: id, scheduled
 export const completeMeasurementSchema = z.strictObject({ measurementId: id, finalPrice: money, result: optionalText(1000) });
 export const noDealSchema = z.strictObject({ measurementId: id, result: optionalText(1000) });
 
-const person = ru.identity.clientIdentity;
+const person = identityText.clientIdentity;
 
 /**
  * ФИО и ИИН покупателя — только если их ещё нет (спека 2026-12-13, п. 7.2): ФИО — без крайних пробелов, 1–120 символов;

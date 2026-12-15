@@ -4,12 +4,12 @@ import { Menu as MenuIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { operator as operatorApp } from "@/i18n/ru/app/operator";
 import { Button, cn, Sheet } from "@/kit";
 import { activeHref, operatorItems, type NavItem, type OperatorNav } from "./nav";
 import { NAV_ICONS } from "./nav-icons";
 
-const t = ru.app.operator;
+const t = operatorApp;
 
 /**
  * Пункт меню оператора: значок 20 px и подпись 17 px; на компьютере строка 36 px (второстепенный элемент компьютера), на

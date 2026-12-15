@@ -2,11 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { toast } from "@/kit";
 import { shouldRefreshOnReconnect, shouldRefreshOnReturn, type ReturnState } from "./connection";
 
-const t = ru.app.shell.offline;
+const t = shell.offline;
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener("online", onChange);

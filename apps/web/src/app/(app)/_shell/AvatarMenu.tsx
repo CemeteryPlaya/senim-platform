@@ -5,14 +5,14 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState, useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { Monogram, monogramOf, presence, toast } from "@/kit";
 import type { Theme } from "@/kit/theme";
 import { to } from "./paths";
 import { logout } from "./session-actions";
 import { chooseTheme } from "./theme-actions";
 
-const t = ru.app.shell;
+const t = shell;
 
 const THEMES: readonly { value: Theme; label: string }[] = [
   { value: "system", label: t.theme.system },

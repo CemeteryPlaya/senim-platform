@@ -1,7 +1,7 @@
 // ВНИМАНИЕ: GeolocationError.message берёт текст v1 (ru.files.geolocation.errors) и на экранах v2 не используется:
 // v2 смотрит на error.code и показывает свой текст из ru.app.
 
-import { ru } from "@/i18n/ru";
+import { files as filesText } from "@/i18n/ru/files";
 
 /** Место устройства для мягкой GPS-проверки (сдача работы, адрес заявки): точность — радиус в метрах. */
 export type GeoFix = { lat: number; lng: number; accuracyM: number };
@@ -15,7 +15,7 @@ export type GeoErrorCode = "denied" | "unavailable" | "timeout" | "unsupported" 
 /** Ошибка с понятным текстом для экрана (ru.files.geolocation.errors) и кодом для решения экрана. */
 export class GeolocationError extends Error {
   constructor(readonly code: GeoErrorCode) {
-    super(ru.files.geolocation.errors[code]);
+    super(filesText.geolocation.errors[code]);
     this.name = "GeolocationError";
   }
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { ai as aiText } from "@/i18n/ru/ai";
 import {
   COUNTERTOPS,
   FACADES,
@@ -29,15 +29,15 @@ const id = z.string().trim().min(1).max(64);
 export const assistTextSchema = z
   .string()
   .trim()
-  .min(ASSIST_TEXT_MIN, ru.ai.errors.textTooShort)
-  .max(ASSIST_TEXT_MAX, ru.ai.errors.textTooLong(ASSIST_TEXT_MAX));
+  .min(ASSIST_TEXT_MIN, aiText.errors.textTooShort)
+  .max(ASSIST_TEXT_MAX, aiText.errors.textTooLong(ASSIST_TEXT_MAX));
 
 export const assistInputSchema = z.object({ requestId: id, text: assistTextSchema });
 
 export const visualizePromptSchema = z
   .string()
   .trim()
-  .max(VISUALIZE_PROMPT_MAX, ru.ai.errors.textTooLong(VISUALIZE_PROMPT_MAX));
+  .max(VISUALIZE_PROMPT_MAX, aiText.errors.textTooLong(VISUALIZE_PROMPT_MAX));
 
 export const visualizeInputSchema = z.object({ requestId: id, sourceFileId: id, prompt: visualizePromptSchema.default("") });
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { identity as identityText } from "@/i18n/ru/identity";
 
 /**
  * Казахстанский IBAN (ISO 13616): «KZ», 2 контрольные цифры и 16 символов (3 — код банка, 13 — счёт),
@@ -30,7 +30,7 @@ export function parseKzIban(raw: string): IbanCheck {
   return mod97(digits) === 1 ? { ok: true, iban } : { ok: false, reason: "checksum" };
 }
 
-const t = ru.identity.payout.errors;
+const t = identityText.payout.errors;
 
 /** Поле формы: на выходе — нормализованный верный IBAN. */
 export const ibanField = z.string().transform((raw, ctx) => {

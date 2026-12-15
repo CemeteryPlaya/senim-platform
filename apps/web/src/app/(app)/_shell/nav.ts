@@ -1,5 +1,6 @@
 import type { Role } from "@/generated/prisma/enums";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
+import { operator as operatorApp } from "@/i18n/ru/app/operator";
 import { to } from "./paths";
 
 // Навигация оболочек v2 (спека редизайна, раздел 5): у каждой роли не больше пяти вкладок — панель вкладок на телефоне
@@ -80,7 +81,7 @@ export type NavUser = {
 /** Флаги (platform/features), от которых зависят вкладки: раздел за выключенным флагом в меню не показывается. */
 export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean; submerchantRegistry: boolean };
 
-const t = ru.app.shell.nav;
+const t = shell.nav;
 
 const R = {
   home: { href: to("/"), label: t.home, icon: "home" },
@@ -105,7 +106,7 @@ const R = {
   data: { href: to("/admin/data"), label: t.data, icon: "data" },
 } as const satisfies Record<string, NavItem>;
 
-const op = ru.app.operator.nav;
+const op = operatorApp.nav;
 
 /** Разделы оператора (`/operator/...`). */
 const OP = {
@@ -148,7 +149,7 @@ const shownWith =
 
 /** Меню оператора по группам; пункты за выключенными флагами («Цены материалов», «Реестр субмерчантов») не попадают, пустая группа — тоже. */
 function operatorNav(f: NavFeatures): OperatorNav {
-  const g = ru.app.operator.groups;
+  const g = operatorApp.groups;
   const groups: NavGroup[] = [
     { key: "queues", label: g.queues, items: [OP.money, OP.kyc, OP.consents, OP.executors, OP.disputes, OP.requests] },
     { key: "dealsReports", label: g.dealsReports, items: [OP.deals, OP.income, OP.report, OP.submerchants, OP.audit] },
@@ -222,7 +223,7 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   }
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
-  const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: ru.app.shell.order } : undefined;
+  const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
   return action ? { tabs, sections: tabs, action, guest: false, focus: false } : { tabs, sections: tabs, guest: false, focus: false };
 }
 

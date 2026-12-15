@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { ConfirmDialog } from "@/kit";
 import type { Device } from "@/platform/device";
 import { leavingPath } from "./leave-guard";
@@ -43,7 +43,7 @@ export function LeaveGuard({ dirty, device }: { dirty: boolean; device: Device }
     };
   }, [dirty]);
 
-  const t = ru.app.kit.leaveGuard;
+  const t = kit.leaveGuard;
   return (
     <ConfirmDialog
       device={device}
