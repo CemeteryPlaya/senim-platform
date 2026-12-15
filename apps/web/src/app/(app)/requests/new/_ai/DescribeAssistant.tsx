@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Button, Card, Checkbox, handleActionError, isStaleText, Notice, Section, Stack, StaleNotice, TextArea } from "@/kit";
 import { ASSIST_TEXT_MAX, type AssistResult, type RequestDraft } from "@/modules/ai/client";
 import type { ActionResult } from "@/platform/action";
@@ -13,7 +13,7 @@ import { forgetStep } from "../wizard-memory";
 import { applyAssistAction, assistAction } from "./actions";
 import { assistSteps, pickFields, previewRows, type PreviewKey } from "./ai-view";
 
-const t = ru.app.requests.wizard.ai.describe;
+const t = requestsApp.wizard.ai.describe;
 
 export type DescribeAssistantProps = {
   /** Черновик заявки (DRAFT), для которого работает помощник. */

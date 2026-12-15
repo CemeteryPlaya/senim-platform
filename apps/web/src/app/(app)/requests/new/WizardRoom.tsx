@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
+import { requests as requestsTexts } from "@/i18n/ru/requests";
 import { Checkbox, HiddenField, Section, TextArea, toast, Uploader } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
@@ -9,7 +11,7 @@ import { usePhotoUploads, type SavedPhoto } from "../../_upload/usePhotoUploads"
 import { designItems, selfMeasureErrors, type SavedDesign } from "./steps";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 
-const t = ru.app.requests.wizard.room;
+const t = requestsApp.wizard.room;
 const d = t.design;
 
 /** Файлы своего дизайн-проекта: фото или PDF. */
@@ -38,7 +40,7 @@ type Props = {
  * Онлайн-замер (`selfMeasure`, флаг preContractFlows): шаг не пропускается — нужно хотя бы одно фото стены с рулеткой.
  */
 export function WizardRoom({ base, photos, description, design, designConfirmed, selfMeasure = false, assist }: Props) {
-  const uploads = usePhotoUploads("REQUEST_ROOM", photos, ru.requests.wizard.room.photoAlt);
+  const uploads = usePhotoUploads("REQUEST_ROOM", photos, requestsTexts.wizard.room.photoAlt);
   const project = usePhotoUploads("REQUEST_DESIGN", design, d.photo);
   // Отметка подтверждает именно эти файлы: новый файл проекта снимает её — нужно проверить и подтвердить заново;
   // удаление файла её не снимает (в оставшихся контактов не прибавилось).
@@ -55,7 +57,7 @@ export function WizardRoom({ base, photos, description, design, designConfirmed,
     ...(selfMeasure ? { check: (fd: FormData) => selfMeasureErrors("room", fd) } : {}),
   });
   return (
-    <WizardFrame base={base} title={t.title} lead={selfMeasure ? ru.app.buyerPreContract.wizard.roomLead : t.lead} form={form} busy={busy} footer={assist}>
+    <WizardFrame base={base} title={t.title} lead={selfMeasure ? buyerPreContract.wizard.roomLead : t.lead} form={form} busy={busy} footer={assist}>
       <Uploader
         items={uploads.items}
         max={LIMITS.photos}

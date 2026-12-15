@@ -2,7 +2,9 @@
 
 import { LayoutGrid } from "lucide-react";
 import type { ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
+import { requests as requestsTexts } from "@/i18n/ru/requests";
 import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
@@ -20,9 +22,9 @@ import {
   type FurnitureType,
 } from "./steps";
 
-const t = ru.app.requests.wizard.start;
-const sm = ru.app.buyerPreContract.wizard;
-const facts = ru.requests.facts;
+const t = requestsApp.wizard.start;
+const sm = buyerPreContract.wizard;
+const facts = requestsTexts.facts;
 const ADVANCED_ID = "request-advanced";
 
 type Props = {

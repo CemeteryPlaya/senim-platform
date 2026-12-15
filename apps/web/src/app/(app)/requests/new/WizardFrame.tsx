@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { ActionDock, Button, Notice, Stack, toast, WizardHeader } from "@/kit";
 import { WIZARD_SCREENS, type WizardScreen } from "@/modules/requests/client";
 import { FormError } from "../../_shell/FormError";
@@ -11,7 +11,7 @@ import { saveStepAction } from "./actions";
 import { readStep, stepErrors, TOTAL_STEPS } from "./steps";
 import { forgetStep } from "./wizard-memory";
 
-const t = ru.app.requests.wizard;
+const t = requestsApp.wizard;
 
 /** id формы шага: кнопка дока стоит вне формы и связана с ней атрибутом `form`. */
 export const WIZARD_FORM = "request-wizard";

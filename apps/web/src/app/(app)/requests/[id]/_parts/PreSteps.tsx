@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { common } from "@/i18n/ru/common";
 import { ActionDock, Button, ConfirmDialog, Dialog, handleActionError, HiddenField, Sheet, Stack, TextArea, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { hasBuyerIdentity, type BuyerIdentity } from "../../../_parts/buyer-identity";
@@ -19,8 +20,8 @@ import { agreeToOfferAction, approveProjectAction, markDepositPaidAction, measur
 // тост и обновлённый экран (следующий шаг), отказ — тост и обновлённый экран. Двойное нажатие гасит окно подтверждения
 // (кнопка в ожидании), повтор после успеха — отказ модуля без второго эффекта.
 
-const t = ru.app.buyerPreContract;
-const CANCEL = ru.common.actions.cancel;
+const t = buyerPreContract;
+const CANCEL = common.actions.cancel;
 
 /** «Я внёс залог мастеру напрямую»: главное действие шага, с подтверждением (как в v1). */
 export function DepositMark({ device, offerId }: { device: Device; offerId: string }) {

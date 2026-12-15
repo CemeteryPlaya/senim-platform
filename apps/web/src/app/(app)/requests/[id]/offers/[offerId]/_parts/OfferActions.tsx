@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { offer } from "@/i18n/ru/app/offer";
 import { Button, ConfirmDialog, Dialog, HiddenField, Money, MoneyField, Sheet, Stack, toast } from "@/kit";
 import { computeDealMoney, MAX_PRICE_TIYN } from "@/modules/payments/client";
 import type { Device } from "@/platform/device";
@@ -15,7 +16,7 @@ import { useSettle } from "../../../../../_shell/settle";
 import { to } from "../../../../../_shell/paths";
 import { acceptPriceAction, chooseOfferAction, proposePriceAction, withdrawPriceAction } from "../actions";
 
-const t = ru.app.offer;
+const t = offer;
 
 export type AcceptButtonProps = {
   device: Device;
@@ -245,10 +246,10 @@ export function ChooseButton({ device, requestId, offerId, label, confirmTitle, 
       trigger={<Button>{label}</Button>}
       title={confirmTitle}
       description={confirmDescription}
-      confirmLabel={ru.app.buyerPreContract.offer.choose.dialog.action}
+      confirmLabel={buyerPreContract.offer.choose.dialog.action}
       onConfirm={async () =>
         settle(await chooseOfferAction({ requestId, offerId }), () => {
-          toast(ru.app.buyerPreContract.offer.choose.done);
+          toast(buyerPreContract.offer.choose.done);
           router.push(to(`/requests/${encodeURIComponent(requestId)}`));
         })
       }

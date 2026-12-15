@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Button, Card, handleActionError, isStaleText, PhotoChoice, PhotoChoiceGroup, PhotoGallery, Section, Stack, StaleNotice, StatusChip, TextArea } from "@/kit";
 import { VISUALIZE_PROMPT_MAX, type VisualizationList, type VisualizationView } from "@/modules/ai/client";
 import { FormError } from "../../../_shell/FormError";
@@ -9,7 +9,7 @@ import { outcomeOf } from "../../../_shell/form";
 import { requestVisualizationAction } from "./actions";
 import { mergeView, pendingIds, STATUS_TONE } from "./ai-view";
 
-const t = ru.app.requests.wizard.ai.visual;
+const t = requestsApp.wizard.ai.visual;
 
 export type VisualizationPanelProps = {
   /** Черновик заявки покупателя. */

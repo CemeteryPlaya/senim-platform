@@ -1,10 +1,10 @@
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Card, Explain, Stack } from "@/kit";
 import type { Segment } from "@/generated/prisma/enums";
 import type { Device } from "@/platform/device";
 import { SEGMENT_NAMES } from "@/verticals/furniture/catalog";
 
-const t = ru.app.requests.wizard.ai.segment;
+const t = requestsApp.wizard.ai.segment;
 
 /** Подсказка уровня по материалам и размерам черновика (`suggestSegment` вертикали): уровень и причины. */
 export type SegmentHintView = { segment: Segment; reasons: readonly string[] };
