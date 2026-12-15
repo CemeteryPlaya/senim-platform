@@ -69,6 +69,8 @@ export interface GraphResult {
   violators: string[];
   /** Цепочка от ближайшего корня до нарушителя (включая его). */
   chainTo: (file: string) => string[];
+  /** Какую запрещённую цель импортирует нарушитель (первую найденную). */
+  targetOf: (file: string) => string | undefined;
 }
 
 /**
@@ -100,11 +102,13 @@ export function walkClientGraph(srcDir: string, forbidden: readonly string[]): G
     queue.push(root);
   }
   const violators = new Set<string>();
+  const reached = new Map<string, string>();
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
     for (const dep of info(file).deps) {
       if (forbidden.includes(dep)) {
         violators.add(file);
+        if (!reached.has(file)) reached.set(file, dep);
         continue;
       }
       if (parent.has(dep) || info(dep).directive === "server") continue;
@@ -118,5 +122,5 @@ export function walkClientGraph(srcDir: string, forbidden: readonly string[]): G
     for (let cur: string | null | undefined = file; cur; cur = parent.get(cur)) chain.unshift(cur);
     return chain;
   };
-  return { roots, violators: [...violators].sort(), chainTo };
+  return { roots, violators: [...violators].sort(), chainTo, targetOf: (file) => reached.get(file) };
 }

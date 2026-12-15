@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -9,35 +9,28 @@ import { directiveOf, importsOf, resolveImport, stripComments, walkClientGraph }
  * берёт тексты из листовых модулей (`@/i18n/ru/<зона>`, `@/i18n/ru/app/<экран>`), а не из корня `ru`
  * и не из `@/i18n/ru/app`: корень тянет в браузер весь словарь (около 700 КБ) на каждой странице.
  * Серверный код (страницы, «use server», модули, которых клиент не импортирует) импортирует `ru` как раньше.
+ * Исключений нет: файл, который клиент тянет вместе с корнем `ru`, ломает тест.
  */
 const SRC = path.join(process.cwd(), "src");
 const FORBIDDEN = [path.join(SRC, "i18n", "ru.ts"), path.join(SRC, "i18n", "ru", "app", "index.ts")];
 
-/**
- * Файлы, которые ещё сами импортируют корень словаря и достижимы из клиента (пути от `src/`).
- * Список только сокращается: перевод файла на листовой модуль убирает его отсюда. Лишняя запись — ошибка теста.
- */
-const KNOWN_VIOLATORS: readonly string[] = [
-];
-
 const rel = (file: string) => path.relative(SRC, file).split(path.sep).join("/");
 
 describe("клиентский код не тянет весь словарь", () => {
-  it("корень ru и ru/app достижимы из клиента только через известных нарушителей", () => {
-    const graph = walkClientGraph(SRC, FORBIDDEN);
-    const found = graph.violators.map(rel);
-    const fresh = found.filter((f) => !KNOWN_VIOLATORS.includes(f));
-    const extra = KNOWN_VIOLATORS.filter((f) => !found.includes(f));
+  it("запрещённые цели существуют (переименованный ru.ts не сделает сторож вечно зелёным)", () => {
+    expect(FORBIDDEN.filter((file) => !existsSync(file))).toEqual([]);
+  });
 
-    const chains = graph.violators
-      .filter((f) => fresh.includes(rel(f)))
-      .slice(0, 20)
-      .map((f) => [...graph.chainTo(f).map(rel), "i18n/ru.ts"].join(" → "));
+  it("корень ru и ru/app недостижимы из клиентского кода", () => {
+    const graph = walkClientGraph(SRC, FORBIDDEN);
+    const chains = graph.violators.slice(0, 20).map((f) => {
+      const target = graph.targetOf(f);
+      return [...graph.chainTo(f).map(rel), target ? rel(target) : "i18n/ru.ts"].join(" → ");
+    });
     expect(
-      fresh,
+      graph.violators.map(rel),
       `Клиентский код берёт тексты из корня словаря. Импортируйте листовой модуль (@/i18n/ru/<зона> или @/i18n/ru/app/<экран>).\n${chains.join("\n")}`,
     ).toEqual([]);
-    expect(extra, "Файл из KNOWN_VIOLATORS больше не нарушает правило: уберите его из списка").toEqual([]);
     // Заодно страхуем сам обход: без корней сторож был бы вечно зелёным.
     expect(graph.roots.length).toBeGreaterThan(50);
   });
@@ -123,6 +116,8 @@ describe("сторож: обход графа на образцах", () => {
 
     const result = walkClientGraph(dir, forbidden);
     expect(result.violators.map(entry)).toEqual(["lib/barrel/leaf.ts", "lib/dyn.ts"]);
+    expect(entry(result.targetOf(path.join(dir, "lib/dyn.ts")) ?? "")).toBe("i18n/ru/app/index.ts");
+    expect(entry(result.targetOf(path.join(dir, "lib/barrel/leaf.ts")) ?? "")).toBe("i18n/ru.ts");
     expect(result.chainTo(path.join(dir, "lib/barrel/leaf.ts")).map(entry)).toEqual([
       "client-a.tsx",
       "lib/wrap.ts",
