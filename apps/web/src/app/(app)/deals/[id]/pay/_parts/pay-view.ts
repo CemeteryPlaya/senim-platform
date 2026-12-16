@@ -1,8 +1,8 @@
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import type { MoneyBlock, PartyEstimate } from "@/modules/payments";
 
-const t = ru.app.deal.pay.money;
-const p = ru.app.deal.pay;
+const t = dealApp.pay.money;
+const p = dealApp.pay;
 
 export type PayMoney = {
   /** «К оплате» — главная сумма блока и сумма на кнопке. */

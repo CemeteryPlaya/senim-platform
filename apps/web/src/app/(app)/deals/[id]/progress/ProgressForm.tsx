@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import { ActionDock, Button, Card, Stack, TextArea, TextField, toast, Uploader } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { useClientKey } from "../../../_shell/client-key";
@@ -13,7 +13,7 @@ import type { Device } from "@/platform/device";
 import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { progressReportAction } from "./actions";
 
-const t = ru.app.masterSteps.progress;
+const t = masterSteps.progress;
 const FORM = "progress-form";
 const MAX_PHOTOS = 12;
 

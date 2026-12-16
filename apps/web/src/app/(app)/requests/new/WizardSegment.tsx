@@ -1,6 +1,6 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Explain, RadioCard, RadioGroup, Stack } from "@/kit";
 import type { Segment } from "@/generated/prisma/enums";
 import { SEGMENTS } from "@/modules/requests/client";
@@ -10,7 +10,7 @@ import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { useStepMemory } from "./wizard-memory";
 import { SegmentHint, type SegmentHintView } from "./_ai/SegmentHint";
 
-const t = ru.app.requests.wizard.segment;
+const t = requestsApp.wizard.segment;
 
 type Props = {
   base: WizardBase;

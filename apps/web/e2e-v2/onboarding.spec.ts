@@ -3,19 +3,19 @@ import { Client } from "pg";
 import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
 import { assertSafeDatabase } from "./safe-database";
-import { freshIin, freshPhone, loginV2, open, passOnboarding, readShownCode } from "./support";
+import { freshPhone, guidesOff, loginV2, open, passOnboarding, readShownCode } from "./support";
 
 /**
- * Первые шаги после входа в новом интерфейсе: согласие на обработку данных → ФИО и ИИН → почта (сценарии почты —
- * email.spec.ts). Вход новым номером через код с экрана (номера и ИИН каждый раз новые: identity стенда помнит их между
- * прогонами). Вошедший с непройденными шагами не застревает на главной и гостевых страницах; прошедший видит обычную
- * оболочку. Подписи — только из ru; на каждом экране ровно один h1 и не больше одного главного действия.
+ * Первые шаги после входа в новом интерфейсе: согласие на обработку данных → имя («Как к вам обращаться?»). Почта — не шаг
+ * входа (email.spec.ts), ФИО и ИИН покупатель вводит при заключении оферты (flows/negotiation.spec.ts). Вход новым номером
+ * через код с экрана (номера каждый раз новые: identity стенда помнит их между прогонами). Вошедший с непройденными шагами
+ * не застревает на главной и гостевых страницах; прошедший видит обычную оболочку. Подписи — только из ru; на каждом
+ * экране ровно один h1 и не больше одного главного действия.
  */
 
 const login = ru.app.login;
 const consent = ru.app.onboarding.consent;
 const welcome = ru.app.onboarding.welcome;
-const identityTexts = ru.identity.clientIdentity;
 const shell = ru.app.shell;
 const doc = CONSENT_DOCUMENTS.PD_PROCESSING;
 
@@ -32,30 +32,35 @@ const heading = (page: Page, name: string) =>
 const primary = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
-/** Вход новым номером с шага номера: код с экрана → «Войти». Заканчивается на экране согласия. */
+/**
+ * Вход новым номером с шага номера: код с экрана → «Войти». Заканчивается на экране согласия. Сразу после входа —
+ * «Не показывать подсказки» (R10, как в `loginV2`): знакомство на первой главной закрыло бы её окном.
+ */
 async function signInNewcomer(page: Page, path = "/login?step=phone") {
+  const phone = freshPhone().typed;
   await open(page, path);
-  await page.getByLabel(login.phone.label).fill(freshPhone().typed);
+  await page.getByLabel(login.phone.label).fill(phone);
   await primary(page, login.phone.submit).click();
   const code = await readShownCode(page);
   await page.getByLabel(login.code.label).fill(code);
   // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
   await page.waitForURL(/\/consent/);
   await page.waitForLoadState("networkidle");
+  await guidesOff(phone);
 }
 
 test.beforeEach(async ({ context }) => {
   await context.clearCookies();
 });
 
-test("новый номер: согласие → знакомство → почта; ошибки у полей, введённое не теряется", async ({
+test("новый номер: согласие → имя → главная; ошибки у полей, введённое не теряется; шаги больше не открываются", async ({
   page,
 }) => {
   await signInNewcomer(page);
 
-  // Согласие: шаг 1 из 3, текст целиком в области прокрутки, одна главная кнопка.
+  // Согласие: шаг 1 из 2, текст целиком в области прокрутки, одна главная кнопка.
   await expect(heading(page, consent.title)).toBeVisible();
-  await expect(page.getByText(ru.app.onboarding.step(1, 3))).toBeVisible();
+  await expect(page.getByText(ru.app.onboarding.step(1, 2))).toBeVisible();
   await expectScreenRules(page);
   const text = page.getByRole("region", { name: consent.textLabel });
   await expect(text).toContainText(doc.sections[0].heading);
@@ -71,51 +76,40 @@ test("новый номер: согласие → знакомство → по�
   ).toHaveAttribute("aria-invalid", "true");
   await expect(page).toHaveURL(/\/consent$/);
 
-  // С отметкой — знакомство: «Шаг 2 из 3» (место в постоянной последовательности согласие → знакомство → почта).
+  // С отметкой — имя: «Шаг 2 из 2», одно поле, без пояснений.
   await page.getByText(consent.agree, { exact: true }).click();
   await primary(page, consent.submit).click();
   await expect(heading(page, welcome.title)).toBeVisible();
   await expect(page).toHaveURL(/\/welcome$/);
-  await expect(page.getByText(ru.app.onboarding.step(2, 3))).toBeVisible();
+  await expect(page.getByText(ru.app.onboarding.step(2, 2))).toBeVisible();
   await expectScreenRules(page);
+  await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(1);
+  const name = page.getByLabel(welcome.name);
 
-  // Пустые поля — обе ошибки сразу у полей.
+  // Пусто — ошибка у поля.
   await primary(page, welcome.submit).click();
-  await expect(page.getByText(welcome.errors.fullNameRequired, { exact: true })).toBeVisible();
-  await expect(page.getByText(welcome.errors.iinRequired)).toBeVisible();
-  await expect(page.getByLabel(welcome.fullName)).toHaveAttribute(
-    "aria-invalid",
-    "true",
-  );
+  await expect(page.getByText(welcome.nameRequired, { exact: true })).toBeVisible();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
 
-  // Неверный ИИН — отказ identity у поля ИИН; ФИО остаётся.
-  await page.getByLabel(welcome.fullName).fill("Сапаров Ерлан");
-  await page.getByLabel(welcome.iin).fill("123");
+  // Без букв — ошибка у поля, введённое остаётся.
+  await name.fill("12345");
   await primary(page, welcome.submit).click();
-  await expect(page.getByText(identityTexts.iinInvalid)).toBeVisible();
-  await expect(page.getByLabel(welcome.fullName)).toHaveValue("Сапаров Ерлан");
-  await expect(page.getByLabel(welcome.iin)).toHaveAttribute(
-    "aria-invalid",
-    "true",
-  );
+  await expect(page.getByText(welcome.nameInvalid, { exact: true })).toBeVisible();
+  await expect(name).toHaveValue("12345");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
 
-  // «Зачем ИИН» — по нажатию (телефон — шторка, компьютер — поповер).
-  await page.getByRole("button", { name: welcome.explain.label }).click();
-  await expect(page.getByText(welcome.explain.body)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByText(welcome.explain.body)).toHaveCount(0);
-
-  // Верный ИИН — следующий шаг (почта; пока заглушка раздела). Вернуться на знакомство нельзя: шаг пройден.
-  await page.getByLabel(welcome.iin).fill(freshIin());
+  // Верное имя — главная с обращением по имени; почту не спрашивали. Вернуться на шаги нельзя: они пройдены.
+  await name.fill("Ерлан");
   await primary(page, welcome.submit).click();
-  await expect(page).toHaveURL(/\/email$/);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(heading(page, ru.app.buyer.home.title("Ерлан"))).toBeVisible();
   await open(page, "/welcome");
-  await expect(page).toHaveURL(/\/email$/);
+  await expect(page).toHaveURL(/\/$/);
   await open(page, "/consent");
-  await expect(page).toHaveURL(/\/email$/);
+  await expect(page).toHaveURL(/\/$/);
 });
 
-test("next проходит через все шаги; после согласия страница знакомства ведёт дальше, а не по кругу", async ({
+test("next проходит через все шаги; после согласия страница имени ведёт дальше, а не по кругу", async ({
   page,
 }) => {
   const next = "/about";
@@ -133,7 +127,7 @@ test("next проходит через все шаги; после соглас�
     new RegExp(`/welcome\\?next=${encodeURIComponent(next)}$`),
   );
 
-  // Знакомство до согласия не открыть — а после согласия оно открыто, согласие же ведёт на него.
+  // Имя до согласия не открыть — а после согласия оно открыто, согласие же ведёт на него.
   await open(page, `/consent?next=${encodeURIComponent(next)}`);
   await expect(page).toHaveURL(
     new RegExp(`/welcome\\?next=${encodeURIComponent(next)}$`),
@@ -196,67 +190,38 @@ test("телефон 390×844: отметка и «Продолжить» вид
   await expect(page.getByText(consent.scrollHint)).toHaveAttribute("aria-hidden", "true");
 });
 
-test("ИИН уже указан в другом аккаунте — ошибка у поля ИИН, ФИО не теряется", async ({ page, context }) => {
-  const iin = freshIin();
-  await loginV2(page, freshPhone().typed);
-  await passOnboarding(page, { iin });
-
-  await context.clearCookies();
-  await signInNewcomer(page);
-  await page.getByText(consent.agree, { exact: true }).click();
-  await primary(page, consent.submit).click();
-  await expect(heading(page, welcome.title)).toBeVisible();
-  await page.getByLabel(welcome.fullName).fill("Другой Человек");
-  await page.getByLabel(welcome.iin).fill(iin);
-  await primary(page, welcome.submit).click();
-  // Текст v2 («в другом профиле») и ссылка на поддержку под полем; текст identity («аккаунте») на экран не попадает.
-  await expect(page.getByText(welcome.errors.iinTaken)).toBeVisible();
-  await expect(page.getByText(identityTexts.iinTaken)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: welcome.errors.supportLink })).toHaveAttribute("href", /^mailto:.+@.+/);
-  await expect(page.getByLabel(welcome.iin)).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByLabel(welcome.fullName)).toHaveValue("Другой Человек");
-  await expect(page).toHaveURL(/\/welcome$/);
-});
-
 /**
- * Как на стенде после пересева базы web: identity помнит человека (согласие, ФИО и ИИН, подтверждённая почта), а в проекции
- * web нет ФИО, ИИН и почты. Стирается только строка этого нового человека в базе e2e (`senim_v2web_*`).
+ * Как на стенде после пересева базы web: identity помнит человека (согласие, имя), а в проекции web имени нет. Стирается
+ * только строка этого нового человека в базе e2e (`senim_v2web_*`).
  */
-async function forgetPersonInWeb(phoneDigits: string): Promise<void> {
+async function forgetNameInWeb(phoneDigits: string): Promise<void> {
   const url = process.env.E2E_DATABASE_URL ?? "";
   assertSafeDatabase(url);
   const db = new Client({ connectionString: url });
   await db.connect();
   try {
-    const res = await db.query(`update "User" set "fullName" = null, "iinLast4" = null, email = null, "emailVerifiedAt" = null where phone = $1`, [
-      `+7${phoneDigits}`,
-    ]);
+    const res = await db.query(`update "User" set "displayName" = null where phone = $1`, [`+7${phoneDigits}`]);
     if (res.rowCount !== 1) throw new Error(`Нет пользователя +7${phoneDigits} в базе e2e`);
   } finally {
     await db.end();
   }
 }
 
-test("знакомство — последний шаг (почта уже подтверждена в identity): дом сразу в обычной оболочке, без перезагрузки", async ({
+test("имя — последний шаг: «Я мастер» — анкета сразу в обычной оболочке, без перезагрузки; после пересева web имя не спрашивается снова", async ({
   page,
   context,
 }, info) => {
   const phone = freshPhone();
-  const iin = freshIin();
-  await loginV2(page, phone.typed);
-  await passOnboarding(page, { fullName: "Сапаров Ерлан", iin });
-  await context.clearCookies();
-  await forgetPersonInWeb(phone.digits);
-
-  // Повторный вход (как у владельца — «Я мастер»): согласие и почта уже есть в identity, остаётся знакомство.
   await loginV2(page, phone.typed, { role: "executor" });
+  await expect(heading(page, consent.title)).toBeVisible();
+  await page.getByText(consent.agree, { exact: true }).click();
+  await primary(page, consent.submit).click();
   await expect(heading(page, welcome.title)).toBeVisible();
-  await page.getByLabel(welcome.fullName).fill("Сапаров Ерлан");
-  await page.getByLabel(welcome.iin).fill(iin);
+  await page.getByLabel(welcome.name).fill("Ерлан");
   await primary(page, welcome.submit).click();
 
-  // Шаг почты пропускается (подтверждена) — дом идущего к профилю мастера, анкета (выбор «Я мастер» живёт до её
-  // отправки). Оболочка уже обычная: раньше оставалась сосредоточенная шапка (название и «Выйти») без меню до перезагрузки.
+  // Почта не шаг входа — сразу дом идущего к профилю мастера, анкета (выбор «Я мастер» живёт до её отправки). Оболочка уже
+  // обычная: сосредоточенная шапка (название и «Выйти») без меню до перезагрузки не остаётся.
   await page.waitForURL((url) => url.pathname === "/register/executor");
   await expect(page.getByRole("navigation", { name: shell.navLabel })).toBeVisible();
   if (info.project.name === "mobile") {
@@ -266,6 +231,13 @@ test("знакомство — последний шаг (почта уже по
     await expect(page.getByRole("button", { name: shell.profileMenu })).toBeVisible();
     await expect(page.locator("[data-top-bar]").getByRole("button", { name: shell.logout, exact: true })).toHaveCount(0);
   }
+
+  // Имя хранит identity: вход после пересева web (имени в проекции нет) приносит его обратно — шага имени нет.
+  await context.clearCookies();
+  await forgetNameInWeb(phone.digits);
+  await loginV2(page, phone.typed);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(heading(page, ru.app.buyer.home.title("Ерлан"))).toBeVisible();
 });
 
 test("вошедший с непройденными шагами не застревает: главная и каталог уводят на шаг с возвратом туда же", async ({ page }) => {

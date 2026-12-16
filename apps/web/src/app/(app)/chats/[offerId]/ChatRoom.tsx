@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
-import { Chat, ChatComposer, Notice, toast, Uploader } from "@/kit";
+import { chat as chatTexts } from "@/i18n/ru/app/chat";
+import { masterDeal } from "@/i18n/ru/app/master-deal";
+import { Chat, ChatComposer, handleActionError, isStaleAction, Notice, StaleNotice, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { randomKey } from "../../_shell/client-key";
 import { outcomeOf } from "../../_shell/form";
@@ -15,8 +16,8 @@ import { ClientPhone } from "../_parts/ClientPhone";
 import { mergeRoom, type RoomState } from "../_parts/room-state";
 import { createGate, shouldPoll } from "../_parts/single-flight";
 
-const t = ru.app.chat.room;
-const tm = ru.app.masterDeal.chat.room;
+const t = chatTexts.room;
+const tm = masterDeal.chat.room;
 
 /** Как часто обновлять ленту, пока вкладка видна (как в v1). */
 export const POLL_MS = 5_000;
@@ -68,6 +69,12 @@ function AttachPanel({ max, onChange }: { max: number; onChange: (state: Attache
  * Лента диалога и поле ввода. Новые сообщения — опросом серверного действия раз в 5 с (не чаще одного запроса за раз,
  * не на скрытой вкладке); отправка — серверным действием, после успеха лента заменяется ответом (оптимистичного
  * добавления нет). Ошибка отправки — текст у поля, набранное остаётся. На телефоне прокручивается страница.
+ *
+ * Вкладка устарела (сайт выложен заново, сервер не знает действие): опрос останавливается, у поля ввода — «Сайт
+ * обновился» с кнопкой «Обновить». Плашка стоит там, где взгляд: на телефоне лента прокручивает страницу и стоит
+ * у последнего сообщения, плашку над лентой не было бы видно. Сам опрос страницу не перезагружает, набранное не теряется.
+ * Отправка, как любое действие человека, перезагружает страницу (`handleActionError`), а если перезагрузка была только
+ * что — та же плашка. Прочие ошибки отправки (связь, фото ещё грузятся) показываются под ней, а не вместо неё.
  */
 export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachments }: ChatRoomProps) {
   const words = side === "EXECUTOR" ? tm : t;
@@ -76,6 +83,8 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
   /** До какого времени опрос молчит (лимит частоты на сервере): без ошибки на экране. */
   const pausedUntil = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  /** Вкладка устарела (выяснил опрос или отправка): опрос стоит, у поля ввода — «Сайт обновился». */
+  const [stale, setStale] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [attached, setAttached] = useState<Attached>({ fileIds: [], busy: false });
   /** Растёт после отправки: панель фото перемонтируется пустой. */
@@ -100,14 +109,17 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       if (epoch.current !== started) return;
       if (outcome.kind === "success") setRoom((prev) => mergeRoom(prev, outcome.data, Date.now()));
       else if (outcome.kind === "leave") leave(outcome.href);
-    } catch {
-      // Сеть пропала на секунду: следующий тик попробует снова.
+    } catch (e) {
+      // Вкладка устарела: опрос больше не нужен — без перезагрузки, чтобы набранное не пропало.
+      if (isStaleAction(e)) setStale(true);
+      // Иначе сеть пропала на секунду: следующий тик попробует снова.
     } finally {
       gate.leave();
     }
   }, [offerId]);
 
   useEffect(() => {
+    if (stale) return;
     const tick = () => {
       if (shouldPoll(document.visibilityState) && Date.now() >= pausedUntil.current) void refresh();
     };
@@ -117,7 +129,7 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [refresh]);
+  }, [refresh, stale]);
 
   /** Отправка: повторное нажатие, пока идёт прошлая, ничего не делает (одно сообщение). `false` — текст остаётся в поле. */
   const send = async (text: string): Promise<boolean> => {
@@ -149,8 +161,12 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
       if (outcome.kind === "leave") leave(outcome.href);
       else setError(outcome.error);
       return false;
-    } catch {
-      setError(t.sendFailed);
+    } catch (e) {
+      const view = handleActionError(e);
+      // Страница перезагружается (устаревшая вкладка) или уходит (`redirect()`): показывать нечего.
+      if (view === null) return false;
+      if (view.stale) setStale(true);
+      else setError(t.sendFailed);
       return false;
     } finally {
       gate.leave();
@@ -170,9 +186,12 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
     />
   );
 
+  // Вкладка устарела — плашка в слоте поля ввода (и в закрытом чате тоже): там, где стоит взгляд.
+  const staleNotice = stale && <StaleNotice />;
   const composer = model.canWrite ? (
     <>
       {phone}
+      {staleNotice}
       {error && (
         <Notice tone="danger" live>
           {error}
@@ -187,11 +206,14 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
         maxLength={maxLength}
         label={words.composerLabel}
         placeholder={words.composerPlaceholder}
+        // Цель подсказки «buyer-chat» (спека 2026-12-15, §4.2); сценарий монтирует экран только до оферты (`chatGuide`).
+        guide="chat-input"
       />
     </>
   ) : (
     <>
       {phone}
+      {staleNotice}
       <Notice tone="warn" title={t.closedTitle}>
         <p>{model.closedReason}</p>
         {model.operatorReason && <p>{t.closedReason(model.operatorReason)}</p>}

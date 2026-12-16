@@ -46,10 +46,12 @@ import {
   type MeasurementSpec,
   type OfferSpec,
   type PersonRef,
+  type PartyPersonSpec,
   type PersonSpec,
   type RequestSpec,
 } from "./data";
 import { seedDeals, type DealIds } from "./deals";
+import { markSeededGuidesOff } from "./guides";
 import { testIban } from "./kz-id";
 import { seedMaterialPrices } from "./materials";
 import { seedFile } from "./portfolio-files";
@@ -96,7 +98,7 @@ export async function seedStand(db: PrismaClient): Promise<SeedSummary> {
     if (!(await isDatabaseEmpty(tx))) throw new Error(NOT_EMPTY);
     return fill(tx, plan, users);
   }, TX_OPTIONS);
-  return finish(db, ids, plan.now);
+  return finish(db, ids, plan);
 }
 
 /**
@@ -111,15 +113,18 @@ export async function reseedStand(db: PrismaClient): Promise<SeedSummary> {
     await truncateAll(tx);
     return fill(tx, plan, users);
   }, TX_OPTIONS);
-  return finish(db, ids, plan.now);
+  return finish(db, ids, plan);
 }
 
-async function finish(db: PrismaClient, ids: DealIds, now: number): Promise<SeedSummary> {
+async function finish(db: PrismaClient, ids: DealIds, plan: SeedPlan): Promise<SeedSummary> {
+  const { now } = plan;
   // Сделки идут настоящими сервисами: оферте и акту нужен порт documents (PDF), заявке — порт requests.
   registerPorts();
   const seeded = await seedDeals(ids, now);
   // Действия сделок — по дням из плана, отзывы покупателей (retime.ts).
   await retimeSeed(db, { windows: seeded.windows, end: seeded.end, now, reviews: seeded.reviews });
+  // Засеянные люди входят без знакомства и подсказок (R10): только свежий сид — живые люди непересеянного стенда их видят.
+  await markSeededGuidesOff(db, plan.people.map((p) => p.phone));
   return {
     users: await db.user.count(),
     executors: ids.executors.size,
@@ -295,17 +300,18 @@ function seedKycOf(key: ExecutorKey, clock: Clock, files: Map<ExecutorKey, KycFi
 }
 
 /**
- * Все люди сида для identity: роли и дата регистрации — как у них в старой базе; ФИО, ИИН, e-mail и согласие на
+ * Все люди сида для identity: роли и дата регистрации — как у них в старой базе; ФИО, имя для обращения, ИИН, e-mail и согласие на
  * ПДн текущей редакции; у исполнителя — сторона со счётом выплаты и KYC (договор, подпись ЭЦП, выплата и очередь KYC
  * оператора читают их из identity). Сотрудникам — только ФИО: ИИН им не нужен, экран согласия их не касается (Ruling AC).
  */
 function seedPeople(clock: Clock, kycFiles: Map<ExecutorKey, KycFileIds>): SeedPerson[] {
-  const person = (p: PersonSpec, role: Role, roles: Role[] = [role], email?: string): SeedPerson => ({
+  const person = (p: PartyPersonSpec, role: Role, roles: Role[] = [role], email?: string): SeedPerson => ({
     phone: p.phone,
     role,
     roles,
     createdAt: clock.ago(p.joinedDaysAgo),
     fullName: p.fullName,
+    displayName: p.displayName,
     iin: p.iin,
     email,
     consent: pdConsent(),
@@ -329,7 +335,7 @@ function seedPeople(clock: Clock, kycFiles: Map<ExecutorKey, KycFileIds>): SeedP
     { ...staff(OPERATOR, "OPERATOR"), totpSecretBase32: totp.operator },
     // Администратор — сотрудник с одной ролью и своим известным секретом TOTP (вход как у оператора: SMS, затем код).
     { ...staff(ADMIN, "ADMIN"), totpSecretBase32: totp.admin },
-    ...(Object.entries(CLIENTS) as [ClientKey, PersonSpec][]).map(([key, p]) => person(p, "CLIENT", ["CLIENT"], seedEmail(key))),
+    ...(Object.entries(CLIENTS) as [ClientKey, PartyPersonSpec][]).map(([key, p]) => person(p, "CLIENT", ["CLIENT"], seedEmail(key))),
     ...executorsByRegistration().map(executor),
     staff(MEASURER, "MEASURER"),
   ];

@@ -1,5 +1,6 @@
 import type { Role } from "@/generated/prisma/enums";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
+import { operator as operatorApp } from "@/i18n/ru/app/operator";
 import { to } from "./paths";
 
 // Навигация оболочек v2 (спека редизайна, раздел 5): у каждой роли не больше пяти вкладок — панель вкладок на телефоне
@@ -52,6 +53,12 @@ export type AppNav = {
   focus: boolean;
   /** Меню оператора (только у оператора): слева по группам на компьютере, «Меню» шторкой на телефоне. */
   operator?: OperatorNav;
+  /**
+   * Подсказки и кнопка «Как это работает» (спека 2026-12-15, R5, §4.4): роль покупателя или мастера вне шагов анкеты.
+   * Нет — у гостя, оператора, замерщика, администратора и в сосредоточенной оболочке. `owner` — id вошедшего: чья память
+   * вкладки (закрытые подсказки) — выход не перезагружает вкладку.
+   */
+  guides?: { role: "CLIENT" | "EXECUTOR"; owner: string };
 };
 
 /** Группа разделов оператора: подпись и пункты. */
@@ -66,6 +73,8 @@ export type OperatorNav = { home: NavItem; groups: NavGroup[]; profile: NavItem 
 
 /** Ровно то, что нужно навигации от текущего пользователя (подмножество CurrentUser из identity). */
 export type NavUser = {
+  /** Id пользователя — владелец памяти подсказок во вкладке (`AppNav.guides.owner`). */
+  id: string;
   role: Role;
   executor: { status: "PENDING" | "APPROVED" | "REJECTED" } | null;
   /**
@@ -80,7 +89,7 @@ export type NavUser = {
 /** Флаги (platform/features), от которых зависят вкладки: раздел за выключенным флагом в меню не показывается. */
 export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean; submerchantRegistry: boolean };
 
-const t = ru.app.shell.nav;
+const t = shell.nav;
 
 const R = {
   home: { href: to("/"), label: t.home, icon: "home" },
@@ -105,7 +114,7 @@ const R = {
   data: { href: to("/admin/data"), label: t.data, icon: "data" },
 } as const satisfies Record<string, NavItem>;
 
-const op = ru.app.operator.nav;
+const op = operatorApp.nav;
 
 /** Разделы оператора (`/operator/...`). */
 const OP = {
@@ -148,7 +157,7 @@ const shownWith =
 
 /** Меню оператора по группам; пункты за выключенными флагами («Цены материалов», «Реестр субмерчантов») не попадают, пустая группа — тоже. */
 function operatorNav(f: NavFeatures): OperatorNav {
-  const g = ru.app.operator.groups;
+  const g = operatorApp.groups;
   const groups: NavGroup[] = [
     { key: "queues", label: g.queues, items: [OP.money, OP.kyc, OP.consents, OP.executors, OP.disputes, OP.requests] },
     { key: "dealsReports", label: g.dealsReports, items: [OP.deals, OP.income, OP.report, OP.submerchants, OP.audit] },
@@ -209,7 +218,7 @@ export function moreFor(role: Role, f: NavFeatures): NavItem[] {
  * `options.focus` — у вошедшего есть непройденные первые шаги: сосредоточенная оболочка (см. AppNav.focus).
  */
 export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: boolean } = {}): AppNav {
-  // Первые шаги после входа (согласие, знакомство, почта): человеку нужно пройти их, а не переходить по разделам.
+  // Первые шаги после входа (согласие, имя): человеку нужно пройти их, а не переходить по разделам.
   if (user && options.focus) return { tabs: [], sections: [], guest: false, focus: true };
   if (!user) {
     return {
@@ -222,8 +231,9 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   }
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
-  const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: ru.app.shell.order } : undefined;
-  return action ? { tabs, sections: tabs, action, guest: false, focus: false } : { tabs, sections: tabs, guest: false, focus: false };
+  const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
+  const guides = user.role === "CLIENT" || user.role === "EXECUTOR" ? { role: user.role, owner: user.id } : undefined;
+  return { tabs, sections: tabs, guest: false, focus: false, ...(action ? { action } : {}), ...(guides ? { guides } : {}) };
 }
 
 /**

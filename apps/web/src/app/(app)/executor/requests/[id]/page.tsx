@@ -23,6 +23,9 @@ import type { CurrentUser } from "@/modules/identity";
 import { getIncomingRequest, getNegotiation, TZ_PATH, type IncomingRequest, type NegotiationView } from "@/modules/requests";
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { GuideMount } from "../../../_guides/GuideMount";
+import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
+import { guideProps } from "../../../_guides/screen";
 import { requireMaster } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { DesignFiles } from "../../../_parts/DesignFiles";
@@ -202,7 +205,10 @@ function History({ view }: { view: RequestViewModel }) {
   );
 }
 
-/** Заголовок: название заявки, номер и «Прямая заявка вам»; «Назад» — к заявкам; меню отзыва — справа, пока торг идёт. */
+/**
+ * Заголовок: название заявки, номер и «Прямая заявка вам»; «Назад» — к заявкам; меню отзыва — справа, пока торг идёт.
+ * «Как это работает» (спека 2026-12-15, §4.4) — на телефоне в строке заголовка; на компьютере она в шапке оболочки.
+ */
 function Title({ view, device }: { view: RequestViewModel; device: Device }) {
   return (
     <div className="flex items-start justify-between gap-3">
@@ -210,6 +216,7 @@ function Title({ view, device }: { view: RequestViewModel; device: Device }) {
         <PageTitle
           title={view.title}
           back={view.back}
+          trailing={device === "mobile" ? <HowItWorksButton variant="compact" /> : undefined}
           lead={
             <span className="flex flex-col items-start gap-2">
               <span className="flex flex-wrap items-center gap-x-1">
@@ -239,20 +246,24 @@ function Title({ view, device }: { view: RequestViewModel; device: Device }) {
  * в форме — условия замера, вместо торга — шаг сценария (залог, замер, итоговая цена, проект, ожидание согласия покупателя,
  * «Сделка не состоялась») и этапы заявки; флаг выключен — этих блоков нет.
  * Телефон — одна колонка, главное действие в доке последним; компьютер — `Split`: слева «Сейчас», торг и заявка, справа
- * деньги (или форма) и своё предложение.
+ * деньги (или форма) и своё предложение. Подсказка «Назовите цену» (сценарий `master-request`, спека 2026-12-15, §4.2) —
+ * только пока на экране форма предложения: отметки читаются вместе с заявкой.
  */
 export default async function MasterRequestPage({ params }: Props) {
   const { id } = await params;
   const { user, status } = await requireMaster(to(`/executor/requests/${encodeURIComponent(id)}`));
   const device = await getDevice();
-  const read = await readForMaster(user, status, () => load(user, id));
+  const read = await readForMaster(user, status, () => Promise.all([load(user, id), guideProps(user, { device, scenario: "master-request" })]));
   if ("gate" in read) {
     if (read.gate === "none") redirect(REGISTER);
     return <MasterGate status={read.gate} title={t.gateTitle} device={device} back={GATE_BACK} />;
   }
 
-  const { request, negotiation } = read.data;
+  const [{ request, negotiation }, guideRead] = read.data;
   const view = requestView(request, negotiation);
+  // Сценарий говорит о форме цены: нет формы — нет и подсказки.
+  const guides = view.primary?.kind === "send" ? guideRead : null;
+  const mount = guides && <GuideMount {...guides} />;
   const title = <Title view={view} device={device} />;
   const now = <NowNext now={view.now} {...(view.next ? { next: view.next } : {})} />;
   const secondary = <Secondary view={view} device={device} />;
@@ -265,49 +276,55 @@ export default async function MasterRequestPage({ params }: Props) {
 
   if (device === "desktop") {
     return (
-      <Stack gap="section">
-        {title}
-        <Split
-          main={
-            <Stack gap="section">
-              <Stack>
-                {now}
-                <Actions view={view} device={device} />
-                {secondary}
+      <>
+        <Stack gap="section">
+          {title}
+          <Split
+            main={
+              <Stack gap="section">
+                <Stack>
+                  {now}
+                  <Actions view={view} device={device} />
+                  {secondary}
+                </Stack>
+                {extras}
+                {flow}
+                <Request view={view} />
+                <History view={view} />
               </Stack>
-              {extras}
-              {flow}
-              <Request view={view} />
-              <History view={view} />
-            </Stack>
-          }
-          aside={
-            <Stack gap="section">
-              {form || money || step}
-              <Conditions view={view} />
-            </Stack>
-          }
-        />
-      </Stack>
+            }
+            aside={
+              <Stack gap="section">
+                {form || money || step}
+                <Conditions view={view} />
+              </Stack>
+            }
+          />
+        </Stack>
+        {mount}
+      </>
     );
   }
 
   return (
-    <Stack gap="section">
-      {title}
-      <Stack gap="tight">
-        {now}
-        {secondary}
+    <>
+      <Stack gap="section">
+        {title}
+        <Stack gap="tight">
+          {now}
+          {secondary}
+        </Stack>
+        {money}
+        {extras}
+        {flow}
+        <Conditions view={view} />
+        <Request view={view} />
+        <History view={view} />
+        {form}
+        {step}
+        <Actions view={view} device={device} />
       </Stack>
-      {money}
-      {extras}
-      {flow}
-      <Conditions view={view} />
-      <Request view={view} />
-      <History view={view} />
-      {form}
-      {step}
-      <Actions view={view} device={device} />
-    </Stack>
+      {mount}
+    </>
   );
 }

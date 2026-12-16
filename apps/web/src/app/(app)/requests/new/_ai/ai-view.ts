@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import type { DraftDetails, RequestDraft, VisualizationView } from "@/modules/ai/client";
 import type { StepFormInput } from "@/modules/requests/client";
 import { COUNTERTOPS, FACADES, HARDWARE, STYLES } from "@/verticals/furniture/catalog";
@@ -7,7 +7,7 @@ import { COUNTERTOPS, FACADES, HARDWARE, STYLES } from "@/verticals/furniture/ca
 // `visualization-state.ts`, `requests/new/AssistantApply.tsx`): что показать на проверку, что перенести и какими шагами
 // модуля requests, как сливать опрос иллюстраций. Проверяет ai-view.test.ts.
 
-const t = ru.app.requests.wizard.ai.describe;
+const t = requestsApp.wizard.ai.describe;
 
 /** Поля черновика помощника, которые покупатель видит и может снять перед переносом в заявку. */
 export type PreviewKey = keyof typeof t.fields;

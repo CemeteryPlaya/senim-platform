@@ -1,3 +1,4 @@
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
@@ -40,25 +41,35 @@ describe("outcomeOf: ответ действия → состояние форм
     });
   });
 
-  it("CONSENT_REQUIRED со знакомства: возврат — next знакомства, а не он сам (next в next не вкладывается)", () => {
+  it("CONSENT_REQUIRED с шага имени: возврат — next шага, а не он сам (next в next не вкладывается)", () => {
     const result: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "x" };
     const next = "/deals/1";
     expect(outcomeOf(result, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
       href: `/consent?next=${encodeURIComponent(next)}`,
     });
-    // Без next — без параметра; чужой next отбрасывается; то же с экрана почты.
+    // Без next — без параметра; чужой next отбрасывается.
     expect(outcomeOf(result, { pathname: "/welcome", search: "" })).toEqual({ kind: "leave", href: "/consent" });
-    expect(outcomeOf(result, { pathname: "/email", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/consent" });
+    expect(outcomeOf(result, { pathname: "/welcome", search: "?next=%2F%2Fevil.example" })).toEqual({ kind: "leave", href: "/consent" });
+    // Экран почты — не шаг входа: возврат — на него самого (с его next), как с любой страницы.
+    const email = `/email?next=${encodeURIComponent(next)}`;
     expect(outcomeOf(result, { pathname: "/email", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
-      href: `/consent?next=${encodeURIComponent(next)}`,
+      href: `/consent?next=${encodeURIComponent(email)}`,
     });
     const unauth: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
     expect(outcomeOf(unauth, { pathname: "/welcome", search: `?next=${encodeURIComponent(next)}` })).toEqual({
       kind: "leave",
       href: `/login?next=${encodeURIComponent(next)}`,
     });
+  });
+
+  it("смена имени (/welcome?change=1): сессия истекла или нужно согласие — после входа возврат в «Мои данные»", () => {
+    const here = { pathname: "/welcome", search: "?change=1" };
+    const unauth: ActionResult<never> = { ok: false, code: "UNAUTHENTICATED", error: "x" };
+    expect(outcomeOf(unauth, here)).toEqual({ kind: "leave", href: `/login?next=${encodeURIComponent("/profile/data")}` });
+    const consent: ActionResult<never> = { ok: false, code: "CONSENT_REQUIRED", error: "x" };
+    expect(outcomeOf(consent, here)).toEqual({ kind: "leave", href: `/consent?next=${encodeURIComponent("/profile/data")}` });
   });
 
   it("уже на экране входа: next не добавляется (нет петли)", () => {
@@ -240,6 +251,31 @@ describe("runSubmit: отправка формы useActionForm", () => {
     expect(s.busy.current).toBe(false);
     await runSubmit(action, {}, set, { ...env, online: () => false }, new FormData());
     expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  it("устаревшая вкладка (сайт выложен заново): перезагрузка, форма занята до неё; повтор в 30 с — «Сайт обновился», форма свободна", async () => {
+    const { s, set } = state();
+    const { env: e } = environment();
+    const saved = new Map<string, string>();
+    const reload = vi.fn();
+    const stale = { storage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) }, reload, now: () => 5_000_000 };
+    const action = vi.fn(async (): Promise<ActionResult<never>> => {
+      throw new UnrecognizedActionError("Server Action was not found on the server");
+    });
+    await runSubmit(action, {}, set, { ...e, stale }, new FormData());
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(s).toMatchObject({ error: null, pending: true });
+    expect(s.busy.current).toBe(true);
+    await runSubmit(action, {}, set, { ...e, stale }, new FormData());
+    expect(action).toHaveBeenCalledTimes(1);
+
+    // Перезагрузка не состоялась (или страница перезагрузилась, а сбой повторился в пределах 30 с): текст и кнопка «Обновить».
+    vi.advanceTimersByTime(LEAVE_TIMEOUT_MS);
+    expect(s.busy.current).toBe(false);
+    await runSubmit(action, {}, set, { ...e, stale }, new FormData());
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(s).toMatchObject({ error: ru.app.kit.stale.text, pending: false });
+    expect(s.busy.current).toBe(false);
   });
 
   it("ошибка у поля: текст и поле, форма свободна", async () => {

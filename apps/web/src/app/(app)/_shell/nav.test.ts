@@ -5,11 +5,11 @@ import { NAV_ICONS } from "./nav-icons";
 const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
 const ON: NavFeatures = { preContractFlows: true, inspiration: true, materialsCalculator: true, submerchantRegistry: true };
 
-const client: NavUser = { role: "CLIENT", executor: null };
-const executor = (status: "PENDING" | "APPROVED" | "REJECTED"): NavUser => ({ role: "EXECUTOR", executor: { status } });
-const operator: NavUser = { role: "OPERATOR", executor: null };
-const measurer: NavUser = { role: "MEASURER", executor: null };
-const admin: NavUser = { role: "ADMIN", executor: null };
+const client: NavUser = { id: "u-client", role: "CLIENT", executor: null };
+const executor = (status: "PENDING" | "APPROVED" | "REJECTED"): NavUser => ({ id: "u-master", role: "EXECUTOR", executor: { status } });
+const operator: NavUser = { id: "u-operator", role: "OPERATOR", executor: null };
+const measurer: NavUser = { id: "u-measurer", role: "MEASURER", executor: null };
+const admin: NavUser = { id: "u-admin", role: "ADMIN", executor: null };
 
 const labels = (nav: AppNav) => nav.tabs.map((t) => t.label);
 const hrefs = (nav: AppNav) => nav.tabs.map((t) => t.href);
@@ -104,7 +104,7 @@ describe("navFor: вкладки по ролям", () => {
   });
 
   it("мастер без профиля исполнителя — как на проверке", () => {
-    expect(hrefs(navFor({ role: "EXECUTOR", executor: null }, OFF))).toEqual(["/register/executor", "/executor/profile", "/profile"]);
+    expect(hrefs(navFor({ id: "u-1", role: "EXECUTOR", executor: null }, OFF))).toEqual(["/register/executor", "/executor/profile", "/profile"]);
   });
 
   it("вкладки мастера: активная — по адресу; корневые экраны — сами вкладки", () => {
@@ -294,7 +294,7 @@ describe("visibleAction: «Войти» в шапке компьютера не 
     expect(visibleAction(guest.action, null)?.href).toBe("/login");
   });
   it("другие действия (заказчика) не затрагиваются", () => {
-    const client = navFor({ role: "CLIENT", executor: null }, OFF);
+    const client = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF);
     expect(visibleAction(client.action, "/login")).toEqual(client.action);
     expect(visibleAction(undefined, "/login")).toBeUndefined();
   });
@@ -317,5 +317,20 @@ describe("isTabRoot: корневой экран вкладки", () => {
   it("нет адреса и нет вкладок — нет", () => {
     expect(isTabRoot(tabs, null)).toBe(false);
     expect(isTabRoot([], "/")).toBe(false);
+  });
+});
+
+describe("navFor: подсказки и «Как это работает» (спека 2026-12-15, R5, §4.4)", () => {
+  it("покупатель и мастер (в том числе неодобренный и идущий к профилю мастера) — роль подсказок и чья память вкладки", () => {
+    expect(navFor(client, OFF).guides).toEqual({ role: "CLIENT", owner: "u-client" });
+    expect(navFor({ ...client, becomingMaster: true }, OFF).guides).toEqual({ role: "CLIENT", owner: "u-client" });
+    expect(navFor(executor("APPROVED"), OFF).guides).toEqual({ role: "EXECUTOR", owner: "u-master" });
+    expect(navFor(executor("PENDING"), OFF).guides).toEqual({ role: "EXECUTOR", owner: "u-master" });
+  });
+  it("гость, оператор, замерщик, администратор и шаги анкеты — без подсказок", () => {
+    expect(navFor(null, OFF).guides).toBeUndefined();
+    for (const user of [operator, measurer, admin]) expect(navFor(user, ON).guides).toBeUndefined();
+    expect(navFor(client, OFF, { focus: true }).guides).toBeUndefined();
+    expect(navFor(executor("APPROVED"), OFF, { focus: true }).guides).toBeUndefined();
   });
 });

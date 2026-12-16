@@ -1,6 +1,7 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
+import { requests } from "@/i18n/ru/requests";
 import { useId } from "react";
 import { Card, List, ListRow, PhotoSlot } from "@/kit";
 import { useActionForm } from "../../_shell/form";
@@ -9,7 +10,7 @@ import { WizardFrame, type WizardBase, type WizardForm } from "./WizardFrame";
 import { forgetDraft } from "./wizard-memory";
 import type { SummaryRow } from "./steps";
 
-const t = ru.app.requests.wizard;
+const t = requestsApp.wizard;
 /** Полей у последнего шага нет — и проверять в браузере нечего. */
 const NO_ERRORS: Record<string, string> = {};
 
@@ -63,7 +64,7 @@ export function WizardSend({ base, rows, photos, footnote }: Props) {
                       <span>{row.value}</span>
                       <span className="grid grid-cols-4 gap-2">
                         {photos.map((photo, i) => (
-                          <PhotoSlot key={photo.id} src={photo.src} alt={ru.requests.wizard.room.photoAlt(i + 1)} ratio="1/1" />
+                          <PhotoSlot key={photo.id} src={photo.src} alt={requests.wizard.room.photoAlt(i + 1)} ratio="1/1" />
                         ))}
                       </span>
                     </span>

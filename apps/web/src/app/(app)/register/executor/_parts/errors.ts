@@ -1,4 +1,5 @@
 import { ru } from "@/i18n/ru";
+import { isPersonError } from "@/modules/identity";
 import { AppError } from "@/platform/errors";
 import type { AnswerField, LegalForm } from "./schema";
 
@@ -28,19 +29,26 @@ function signerName(legalForm: LegalForm): { field: AnswerField; message: string
 
 /**
  * Отказ → отказ с текстом v2: ошибки данных — у поля (`fieldErrors`), прочие — общей ошибкой формы. Неизвестное (сбой,
- * недоступность — тексты `ru.common`) идёт как есть. ИИН/БИН человека в тексты не попадает.
+ * недоступность — тексты `ru.common`) идёт как есть. ИИН/БИН человека в тексты не попадает. Ошибки личности (запись
+ * своего ИИН, метка «person») модуль уже перенёс к полям анкеты (`ownIin`, наименование, владелец) — они идут как есть,
+ * до разбора по тексту: иначе «неверный ИИН» ушёл бы к ИИН директора.
  */
 export function v2Failure(e: unknown, legalForm: LegalForm): unknown {
+  if (isPersonError(e)) return e;
   if (!(e instanceof AppError)) return e;
   const atField = (field: AnswerField, message: string) => new AppError(e.code, message, { fieldErrors: { [field]: [message] } });
   const general = (message: string) => new AppError(e.code, message);
   switch (e.message) {
+    case registration.emailRequired:
+      return new AppError(e.code, t.emailRequired, { reason: "EMAIL_REQUIRED" });
     case registration.binIinTaken:
-      return atField("binIin", t.binIinTaken);
+      // У ИП и самозанятого номер стороны — их ИИН, поля БИН нет: отказ — у своего ИИН (поле или плашка под 4 цифрами).
+      return atField(legalForm === "TOO" ? "binIin" : "ownIin", t.binIinTaken);
     case registration.binIinInvalid:
     case registration.personMissing:
-      // У ТОО — его БИН; у ИП и самозанятого номер берётся из знакомства, исправить его в анкете нельзя.
-      return atField("binIin", legalForm === "TOO" ? t.bin : t.ownIinInvalid);
+      // У ТОО — его БИН; у ИП и самозанятого номер стороны — ИИН личности: отказ — у поля своего ИИН (или плашкой под
+      // последними 4 цифрами, если ИИН уже записан).
+      return legalForm === "TOO" ? atField("binIin", t.bin) : atField("ownIin", t.ownIinInvalid);
     case person.fullNameInvalid: {
       const signer = signerName(legalForm);
       return atField(signer.field, signer.message);

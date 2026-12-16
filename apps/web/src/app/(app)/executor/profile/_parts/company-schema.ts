@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 
 // Компания мастера v2: проверка полей формы (без React и сервера). Правила те же, что у `profileInputSchema` модуля
-// companies, тексты — v2 (`ru.app.masterCompany.company.form.errors`). Всё, что пропускает эта схема, пропускает и схема
+// companies, тексты — v2 (`masterCompany.company.form.errors`). Всё, что пропускает эта схема, пропускает и схема
 // модуля (действие затем разбирает вход схемой модуля); пределы сверяет `profile.int.test.ts` с константами модуля.
 
-const t = ru.app.masterCompany.company.form.errors;
+const t = masterCompany.company.form.errors;
 
 export const ABOUT_MAX = 2000;
 export const FEE_MIN = 1_000;

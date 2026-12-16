@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { brand } from "@/config/brand";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { formatMoney } from "@/kit";
 import { ru } from "@/i18n/ru";
 import { cancelDeal, leaveReview, openDispute, payForDeal, processDealMoney, resolveDispute } from "@/modules/deal-core";
@@ -10,6 +11,7 @@ import { makeClient, makeExecutor, makeOperator } from "../../../../test/factori
 import { dealAt, makeDeal, signAct, type Executor } from "../../../../test/factories/deal";
 import { freshBrowser } from "../../../../test/factories/identity";
 import { signInAs } from "../../../../test/factories/session";
+import { GuideMount } from "../_guides/GuideMount";
 import DealPage from "./[id]/(card)/page";
 import DealsPage from "./(list)/page";
 
@@ -569,6 +571,26 @@ describe("карточка сделки мастера: «что сейчас» 
     expect(plain(out)).not.toContain(md.money.refunded.done);
     expect(buyerMoney(out)).toEqual([]);
     expect(out).not.toContain(`aria-label="${t.card.actions.menu}"`);
+  });
+});
+
+describe("карточка сделки: сценарий подсказок по стороне", () => {
+  /** Пропсы `GuideMount` верхнего уровня экрана; нет — `null`. */
+  const guideOf = async (id: string) => {
+    const page = (await DealPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) })) as ReactElement<{ children?: ReactNode }>;
+    const mount = Children.toArray(page.props.children).find((child) => isValidElement(child) && child.type === GuideMount);
+    return isValidElement(mount) ? (mount.props as { scenario: string | null; role: string; intro: boolean }) : null;
+  };
+
+  it("покупатель — buyer-deal, мастер — master-deal (роль EXECUTOR), без знакомства", async () => {
+    const client = await buyer();
+    const executor = await makeExecutor();
+    await verified(executor.id);
+    const f = await dealAt("IN_PROGRESS", { client, executor });
+    await signInAs(client);
+    expect(await guideOf(f.dealId)).toMatchObject({ scenario: "buyer-deal", role: "CLIENT", intro: false });
+    await signInAs(executor);
+    expect(await guideOf(f.dealId)).toMatchObject({ scenario: "master-deal", role: "EXECUTOR", intro: false });
   });
 });
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { shell as shellText } from "@/i18n/ru/app/shell";
 import { cn, NavLens } from "@/kit";
 import { activeHref, type NavItem } from "./nav";
 import { NAV_ICONS } from "./nav-icons";
@@ -77,7 +77,9 @@ export function TabBar({ items }: { items: readonly NavItem[] }) {
   }, []);
 
   return (
-    <nav ref={bar} data-tab-nav aria-label={ru.app.shell.navLabel} className="pointer-events-none sticky dock-bottom z-20 dock-inline">
+    <nav ref={bar} data-tab-nav aria-label={shellText.navLabel} className="pointer-events-none sticky dock-bottom z-20 dock-inline">
+      {/* Контракт с kit: слой подсказок `kit/Guide.tsx` находит нижнее меню по `[data-tab-bar]` и ставит карточку над ним.
+          Переименовать атрибут — только вместе с `readViewport` в `Guide.tsx`. */}
       <ul
         ref={list}
         data-tab-bar

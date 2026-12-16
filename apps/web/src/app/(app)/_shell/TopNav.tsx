@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { cn, NavLens } from "@/kit";
 import { activeHref, type NavItem } from "./nav";
 import { LinkPendingReporter, shownHref, usePendingHref } from "./nav-pending";
@@ -23,7 +23,7 @@ export function TopNav({ items }: { items: readonly NavItem[] }) {
 
   return (
     // flex-auto: в шапке разделы занимают свободное место, а не помещаясь рядом с названием — уходят строкой ниже целиком.
-    <nav aria-label={ru.app.shell.navLabel} className="min-w-0 flex-auto">
+    <nav aria-label={shell.navLabel} className="min-w-0 flex-auto">
       {/* Узкое окно прокручивается вбок (оболочка min-w-shell 1024px): при обычном шрифте разделы в одну строку. Перенос
           строки разделов — только при крупном шрифте и только между разделами: подпись раздела не рвётся. */}
       <ul className="flex flex-wrap items-center gap-x-1">

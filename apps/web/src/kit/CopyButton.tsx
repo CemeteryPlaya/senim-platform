@@ -2,7 +2,7 @@
 
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 import { copyText } from "./copy";
 import { toast } from "./Toaster";
@@ -21,7 +21,7 @@ export type CopyButtonProps = {
  * путём (`copyText`). Клиентский компонент.
  */
 export function CopyButton({ value, label, className }: CopyButtonProps) {
-  const t = ru.app.kit.copy;
+  const t = kit.copy;
   const [done, setDone] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);

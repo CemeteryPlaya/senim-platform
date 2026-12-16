@@ -31,6 +31,7 @@ import {
 } from "@/kit";
 import type { PartyContacts } from "@/modules/companies";
 import type { Device } from "@/platform/device";
+import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
 import type { DealCover } from "../../../_parts/deal-cover";
@@ -126,28 +127,31 @@ const running = (steps: DealStepsView): steps is Extract<DealStepsView, { kind: 
 /**
  * Ход сделки — только у идущей сделки (у остановленной и завершённой о состоянии говорят «Сейчас» и деньги). Компьютер —
  * полная шкала. Телефон — компактно: «Шаг N из 5» с полосой, полная шкала — по нажатию; подписи шага нет, когда она уже на
- * обложке (`captionOnCover`).
+ * обложке (`captionOnCover`). Пройденные этапы видны без нажатия: на компьютере — галочки шкалы, на телефоне — заполненные
+ * деления полосы. Карточка — цель подсказки «Путь сделки» (`deal-path`).
  */
 function Progression({ steps, device, captionOnCover = false }: { steps: DealStepsView; device: Device; captionOnCover?: boolean }) {
   const label = t.steps.section;
   if (!running(steps)) return null;
   return (
     <Section title={label}>
-      <Card>
-        {device === "desktop" ? (
-          <Steps label={label} items={steps.items} />
-        ) : (
-          <Stack gap="tight">
-            {!captionOnCover && <p className="text-body text-ink">{steps.caption}</p>}
-            <Progress value={steps.done} max={steps.total} label={label} segmented />
-            <More label={t.steps.all}>
-              <div className="pt-3">
-                <Steps label={label} items={steps.items} />
-              </div>
-            </More>
-          </Stack>
-        )}
-      </Card>
+      <div data-guide="deal-path" className="rounded-card">
+        <Card>
+          {device === "desktop" ? (
+            <Steps label={label} items={steps.items} />
+          ) : (
+            <Stack gap="tight">
+              {!captionOnCover && <p className="text-body text-ink">{steps.caption}</p>}
+              <Progress value={steps.done} max={steps.total} label={label} segmented />
+              <More label={t.steps.all}>
+                <div className="pt-3">
+                  <Steps label={label} items={steps.items} />
+                </div>
+              </More>
+            </Stack>
+          )}
+        </Card>
+      </div>
     </Section>
   );
 }
@@ -176,8 +180,9 @@ function Money({ view, device }: { view: CardView; device: Device }) {
   const label = view.side === "EXECUTOR" ? tm.money.explain.label : t.money.explain.label;
   const explain = m.explain && { label, title: m.explain.title, body: <p>{m.explain.body}</p> };
   const atRow = m.rows.some((row) => row.explain);
+  // Блок денег — цель подсказки «Где ваши деньги» (`deal-money`); скругление — для «окна» подсказки по краю панели.
   return (
-    <section aria-labelledby="deal-money" className="flex min-w-0 flex-col gap-stack-group">
+    <section aria-labelledby="deal-money" data-guide="deal-money" className="flex min-w-0 flex-col gap-stack-group rounded-card">
       <h2 id="deal-money" className="sr-only">
         {t.money.section}
       </h2>
@@ -347,43 +352,46 @@ function Party({ view, device }: { view: CardView; device: Device }) {
 /**
  * «Ход работ»: отчёты мастера свежими сверху (название, время, текст, лента фото 4 : 3 — по нажатию снимок открывается на весь
  * экран, листается) — обеим сторонам; мастеру ещё ссылка на экран нового отчёта и пустое состояние (покупателю пустой блок
- * не показывается). Фото обложки (`coverId` — её отчёт) в ленте второй раз не показывается: оно уже вверху экрана.
+ * не показывается). Фото обложки (`coverId` — её отчёт) в ленте второй раз не показывается: оно уже вверху экрана. У мастера
+ * раздел — цель подсказки «Покажите ход работ» (`work-report`, сценарий master-deal).
  */
-function Reports({ reports, coverId }: { reports: NonNullable<CardView["reports"]>; coverId: string | null }) {
+function Reports({ reports, coverId, master }: { reports: NonNullable<CardView["reports"]>; coverId: string | null; master: boolean }) {
   const r = tm.reports;
   return (
-    <Section title={t.reports.section}>
-      {reports.items.length === 0 ? (
-        <Card>
-          <p className="text-body text-muted">{r.empty}</p>
-        </Card>
-      ) : (
-        <Card padded={false}>
-          <List>
-            {reports.items.map((report) => {
-              const photos = report.id === coverId ? report.photos.slice(1) : report.photos;
-              return (
-                <ListItem key={report.id}>
-                  <div className="flex flex-col gap-2 px-card py-3">
-                    <h3 className="text-headline text-ink wrap-break-word">{report.title}</h3>
-                    <p className="text-sub text-muted">{report.time}</p>
-                    {report.text && <p className="text-body whitespace-pre-line text-ink wrap-break-word">{report.text}</p>}
-                    {photos.length > 0 && (
-                      <PhotoGallery
-                        layout="strip"
-                        label={report.title}
-                        photos={photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(report) }))}
-                      />
-                    )}
-                  </div>
-                </ListItem>
-              );
-            })}
-          </List>
-        </Card>
-      )}
-      {reports.addHref && <TextLink href={reports.addHref}>{r.add}</TextLink>}
-    </Section>
+    <div data-guide={master ? "work-report" : undefined} className="min-w-0">
+      <Section title={t.reports.section}>
+        {reports.items.length === 0 ? (
+          <Card>
+            <p className="text-body text-muted">{r.empty}</p>
+          </Card>
+        ) : (
+          <Card padded={false}>
+            <List>
+              {reports.items.map((report) => {
+                const photos = report.id === coverId ? report.photos.slice(1) : report.photos;
+                return (
+                  <ListItem key={report.id}>
+                    <div className="flex flex-col gap-2 px-card py-3">
+                      <h3 className="text-headline text-ink wrap-break-word">{report.title}</h3>
+                      <p className="text-sub text-muted">{report.time}</p>
+                      {report.text && <p className="text-body whitespace-pre-line text-ink wrap-break-word">{report.text}</p>}
+                      {photos.length > 0 && (
+                        <PhotoGallery
+                          layout="strip"
+                          label={report.title}
+                          photos={photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(report) }))}
+                        />
+                      )}
+                    </div>
+                  </ListItem>
+                );
+              })}
+            </List>
+          </Card>
+        )}
+        {reports.addHref && <TextLink href={reports.addHref}>{r.add}</TextLink>}
+      </Section>
+    </div>
   );
 }
 
@@ -506,22 +514,35 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   );
   const nowBlock: ReactNode = showNow && (
     <Stack>
-      {/* Компьютер: главное действие внутри карточки «Сейчас» (разбор 3.6); телефон — в доке в конце экрана. */}
-      <NowNext
-        now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }}
-        {...(now.next ? { next: now.next } : {})}
-        action={device === "desktop" && primary ? <ActionDock>{primary}</ActionDock> : null}
-      />
+      {/* Компьютер: главное действие внутри карточки «Сейчас» (разбор 3.6); телефон — в доке в конце экрана. Карточка — цель
+          подсказки «Что происходит сейчас» (`deal-now`). */}
+      <div data-guide="deal-now" className="rounded-card">
+        <NowNext
+          now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }}
+          {...(now.next ? { next: now.next } : {})}
+          action={device === "desktop" && primary ? <ActionDock>{primary}</ActionDock> : null}
+        />
+      </div>
       {link}
     </Stack>
   );
   const hasActions = view.actions.cancelText !== null || view.actions.disputeHref !== null;
+  // «Как это работает» (спека 2026-12-15, §4.4) — на телефоне в строке заголовка рядом с «…»; без подсказок у человека
+  // кнопка ничего не рисует. На компьютере она в шапке оболочки.
+  const how = device === "mobile" ? <HowItWorksButton variant="compact" /> : null;
   // «…» — в строке заголовка справа от названия (разбор 3.7), без стекла: строка заголовка в покое не плавает.
   const header = (
     <PageTitle
       title={view.title}
       back={{ href: to("/deals"), label: t.back }}
-      trailing={hasActions && <DealActions dealId={view.id} cancelText={view.actions.cancelText} disputeHref={view.actions.disputeHref} device={device} />}
+      trailing={
+        (how || hasActions) && (
+          <>
+            {how}
+            {hasActions && <DealActions dealId={view.id} cancelText={view.actions.cancelText} disputeHref={view.actions.disputeHref} device={device} />}
+          </>
+        )
+      }
       lead={
         <span className="flex flex-col items-start gap-2">
           <span className="flex items-center gap-1">
@@ -535,7 +556,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   );
   const fromCover = coverReport(view);
   const cover = view.cover && <Cover cover={view.cover} steps={view.steps} report={fromCover} />;
-  const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} />;
+  const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} master={view.side === "EXECUTOR"} />;
   const delivery = view.delivery && <Delivery delivery={view.delivery} />;
   const flow = view.flow && <Flow flow={view.flow} />;
 

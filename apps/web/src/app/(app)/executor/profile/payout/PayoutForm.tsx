@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 import { ActionDock, Button, Card, Explain, IbanField, Stack, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -10,7 +10,7 @@ import { useActionForm } from "../../../_shell/form";
 import { savePayoutAction } from "./actions";
 import { ibanProblem } from "./payout-view";
 
-const t = ru.app.masterCompany.payout.form;
+const t = masterCompany.payout.form;
 const FORM = "payout-form";
 
 /**

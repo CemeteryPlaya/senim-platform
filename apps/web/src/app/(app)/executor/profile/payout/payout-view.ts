@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 import { normalizeIban, parseKzIban } from "@/modules/identity/client";
 
 // Счёт для оплаты: проверка номера (в браузере и на сервере одни правила) и что показывает экран. Полный номер на экран
 // не возвращается никогда: после сохранения остаются только последние 4 знака.
 
-const t = ru.app.masterCompany.payout;
+const t = masterCompany.payout;
 const errors = t.form.errors;
 
 /** Текст ошибки номера по правилам модуля identity (формат, контрольная сумма) или null, если номер верный. */

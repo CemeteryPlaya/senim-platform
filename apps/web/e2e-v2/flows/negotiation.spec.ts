@@ -5,8 +5,9 @@ import { devices, expect, test, type Browser, type BrowserContext, type Page } f
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney, kztToTiyn } from "@/modules/payments/client";
+import { CLIENTS } from "@/seed/data";
 import { buyerOffers, offerPath, SEED_BUYER, seedBuyerState, seedOffer, type BuyerOffer } from "../offers";
-import { loginV2, open, passOnboarding } from "../support";
+import { freshIin, freshPhone, loginV2, open, passOnboarding, publishTender } from "../support";
 
 /**
  * Торг до сделки (набор flows: база e2e пересеяна перед прогоном, данные меняются). Засеянный покупатель (Айгерим, тендер
@@ -25,10 +26,16 @@ import { loginV2, open, passOnboarding } from "../support";
  * Сделка по тендеру сида одна на пересев, поэтому сценарий идёт только в проекте flows-mobile; в flows-desktop он явно
  * пропущен (вид компьютера проверяет второй контекст). Вход — через identity один раз на человека (состояние во временной
  * папке ОС).
+ *
+ * ФИО и ИИН — при заключении оферты (спека 2026-12-13, п. 7): второй сценарий — новый покупатель без них (после входа
+ * только имя) публикует свой заказ, Ерлан присылает цену; «Предложить свою цену» показывает поля ФИО и ИИН в форме, «Принять
+ * цену» — окно с ними; ИИН чужого профиля — ошибка у поля, верный — сделка. Покупатель каждый раз новый, поэтому этот
+ * сценарий идёт в обоих проектах flows (шторка на телефоне, окно на компьютере).
  */
 
 const t = ru.app.offer;
 const mt = ru.app.masterOffer;
+const person = ru.identity.clientIdentity;
 
 /** Засеянные мастера (src/seed/data.ts): Ерлан — с предложением по кухне, Руслан Ким — того же уровня, без предложения. */
 const MASTERS = { erlan: "+77000000201", kim: "+77000000203" } as const;
@@ -218,4 +225,91 @@ test("мастер в v2 отправляет и отзывает предлож
   await expect(closed.locator("[data-primary-action]")).toHaveCount(0);
   await expect(closed.getByRole("button", { name: mt.actions.menu })).toHaveCount(0);
   await erlanDesktop.close();
+});
+
+test("новый покупатель без ФИО и ИИН: своя цена — поля в форме; «Принять цену» — окно с ФИО и ИИН, ИИН чужого профиля у поля, затем одна сделка", async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(300_000);
+  const baseURL = info.project.use.baseURL;
+  const device = info.project.name === "flows-desktop" ? devices["Desktop Chrome"] : devices["Pixel 7"];
+
+  // ── Покупатель: вход (согласие и имя), свой заказ.
+  const phone = freshPhone();
+  await loginV2(page, phone.typed);
+  await passOnboarding(page, { name: "Айжан" });
+  const requestId = await publishTender(page);
+
+  // ── Мастер Ерлан присылает цену.
+  const erlanState = await masterState(browser, baseURL, MASTERS.erlan, `identity-flow-${info.project.name}-erlan.json`);
+  const erlan = await browser.newContext({ ...device, baseURL, locale: "ru-RU", timezoneId: "Asia/Almaty", storageState: erlanState });
+  const erlanPage = await erlan.newPage();
+  await openMaster(erlanPage, requestId);
+  await erlanPage.getByLabel(mt.form.price).fill("900 000");
+  await erlanPage.getByLabel(mt.form.days).fill("30");
+  await erlanPage.locator("[data-primary-action]").click();
+  await expect(heading2(erlanPage, mt.now.waiting.title)).toBeVisible({ timeout: 30_000 });
+  await erlan.close();
+
+  const offersOf = async () => (await buyerOffers(`+7${phone.digits}`)).filter((o) => o.requestId === requestId);
+  const [offer] = await offersOf();
+  if (!offer) throw new Error("Нет предложения Ерлана по заказу нового покупателя");
+  const m = computeDealMoney(kztToTiyn(900_000));
+  await openOffer(page, offer);
+
+  // «Предложить свою цену»: под суммой — строка «Нужны для оферты…» и поля ФИО и ИИН; без них — ошибки у полей, цены нет.
+  await page.getByRole("button", { name: t.actions.propose }).click();
+  const form = page.getByRole("dialog", { name: t.propose.title });
+  await expect(form.getByText(t.identity.lead)).toBeVisible();
+  await expect(form.getByLabel(person.fullName)).toBeVisible();
+  await expect(form.getByLabel(person.iin, { exact: true })).toBeVisible();
+  await form.getByLabel(t.propose.amount).fill("850 000");
+  await form.getByRole("button", { name: t.propose.submit }).click();
+  await expect(form.getByText(person.fullNameRequired, { exact: true })).toBeVisible();
+  await expect(form.getByText(person.iinRequired, { exact: true })).toBeVisible();
+  expect((await offersOf())[0]?.rounds.filter((r) => r.party === "CLIENT")).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+
+  // «Принять цену»: окно с ценой и суммой к оплате, строкой и полями; фокус — на ФИО. Слова «договор» покупатель не видит.
+  await page.locator("[data-primary-action]").click();
+  const accept = page.getByRole("dialog", { name: t.acceptConfirm.title(formatMoney(m.priceTiyn)) });
+  await expect(accept).toContainText(t.acceptConfirm.description({ price: formatMoney(m.buyerTotalTiyn) }));
+  await expect(accept.getByText(t.identity.lead)).toBeVisible();
+  await expect(accept).not.toContainText(/договор/i);
+  const fullName = accept.getByLabel(person.fullName);
+  const iin = accept.getByLabel(person.iin, { exact: true });
+  await expect(fullName).toBeFocused();
+  const submit = accept.getByRole("button", { name: t.acceptConfirm.confirm, exact: true });
+
+  // Пусто — ошибки у обоих полей, без общей плашки.
+  await submit.click();
+  await expect(accept.getByText(person.fullNameRequired, { exact: true })).toBeVisible();
+  await expect(accept.getByText(person.iinRequired, { exact: true })).toBeVisible();
+
+  // ИИН чужого профиля (засеянная Айгерим) — ошибка у поля ИИН со ссылкой в поддержку; ФИО остаётся; сделки нет.
+  await fullName.fill("Сапарова Айжан");
+  await iin.fill(CLIENTS.aigerim.iin);
+  await submit.click();
+  await expect(accept.getByText(person.iinTaken)).toBeVisible();
+  await expect(accept.getByRole("link", { name: person.supportLink })).toHaveAttribute("href", /^mailto:.+@.+/);
+  await expect(iin).toHaveAttribute("aria-invalid", "true");
+  await expect(fullName).toHaveValue("Сапарова Айжан");
+  expect((await offersOf())[0]?.dealId).toBeNull();
+
+  // Верный ИИН, двойное нажатие — одна сделка, переход на неё; полного ИИН нет ни в адресе, ни на странице.
+  const own = freshIin();
+  await iin.fill(own);
+  await submit.dblclick();
+  await page.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
+  const dealId = new URL(page.url()).pathname.split("/").at(-1);
+  expect((await offersOf()).filter((o) => o.dealId !== null).map((o) => o.dealId)).toEqual([dealId]);
+  expect(page.url()).not.toContain(own);
+
+  // ФИО и ИИН записаны: в «Моих данных» — ФИО и последние 4 цифры ИИН.
+  await open(page, "/profile/data");
+  await expect(page.getByRole("main").getByText("Сапарова Айжан")).toBeVisible();
+  await expect(page.getByText(ru.app.profile.data.iinMasked(own.slice(-4)))).toBeVisible();
+  expect(await page.content()).not.toContain(own);
 });

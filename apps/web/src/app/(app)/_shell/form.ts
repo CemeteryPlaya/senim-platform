@@ -1,8 +1,7 @@
 "use client";
 
-import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { networkFailureText } from "@/kit";
+import { handleActionError, type StaleDeps } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import { logger } from "@/platform/logger";
 import { ONBOARDING_SCREENS, safeLocalPath, to } from "./paths";
@@ -20,11 +19,12 @@ export type Outcome<T> =
 function withNext(screen: string, here: Here): string {
   // Уже на этом экране (вход, согласие): возврат на самого себя дал бы петлю — next опускается.
   if (here.pathname === to(screen)) return to(screen);
-  // На экране первого шага (согласие, знакомство, почта) возврат — его собственный `next`: адрес самого шага вложил бы
+  // На экране первого шага (согласие, имя) возврат — его собственный `next`: адрес самого шага вложил бы
   // `next` в `next`, и после шагов человек вернулся бы на пройденный шаг.
-  const next = ONBOARDING_SCREENS.includes(here.pathname)
-    ? safeLocalPath(new URLSearchParams(here.search).get("next") ?? "/")
-    : safeLocalPath(here.pathname + here.search);
+  const query = new URLSearchParams(here.search);
+  // Смена имени (`/welcome?change=1`) своего `next` не несёт: человек после входа возвращается в «Мои данные».
+  const onboardingNext = here.pathname === to("/welcome") && query.get("change") === "1" ? to("/profile/data") : (query.get("next") ?? "/");
+  const next = ONBOARDING_SCREENS.includes(here.pathname) ? safeLocalPath(onboardingNext) : safeLocalPath(here.pathname + here.search);
   return next === "/" ? to(screen) : `${to(screen)}?${new URLSearchParams({ next })}`;
 }
 
@@ -187,6 +187,8 @@ export type SubmitEnv = {
   onPageShow: (listener: (persisted: boolean) => void) => () => void;
   /** Есть ли сеть (в браузере — `navigator.onLine`, по умолчанию так и есть): от этого зависит текст сбоя связи. */
   online?: () => boolean;
+  /** Хранилище, перезагрузка и часы для устаревшей вкладки (`handleActionError`); по умолчанию — браузерные. Подменяют тесты. */
+  stale?: StaleDeps;
 };
 
 /** Через сколько после начала ухода форма снова свободна, если переход так и не состоялся (офлайн, сбой). */
@@ -292,13 +294,17 @@ export async function runSubmit<I, T>(
       state.setFieldErrors(outcome.fieldErrors);
     }
   } catch (e) {
-    if (isRedirectError(e)) {
+    // `null` — страница уходит: `redirect()` в действии или перезагрузка устаревшей вкладки (кнопка занята до ухода).
+    const view = handleActionError(e, { online: env.online?.(), deps: env.stale });
+    if (view === null) {
       leaving = true;
       return;
     }
     logger.warn("app.form: action failed", { error: e });
-    // Сбой связи (обрыв сети, сервер не ответил): тот же текст, что у окна подтверждения и подписи — «Нет связи…» или «Не удалось отправить…».
-    state.setError(networkFailureText(env.online?.()));
+    // Сбой связи (обрыв сети, сервер не ответил): тот же текст, что у окна подтверждения и подписи — «Нет связи…» или
+    // «Не удалось отправить…». Устаревшая вкладка, уже перезагружавшаяся только что, — «Сайт обновился…» (FormError
+    // рисует к нему кнопку «Обновить»).
+    state.setError(view.text);
   } finally {
     if (leaving) holdWhileLeaving(state, env);
     else {
@@ -316,7 +322,8 @@ export async function runSubmit<I, T>(
  * телефон или код. `submit(formData)` — для программного вызова. Повторная отправка, пока идёт прошлая, игнорируется. «Сессия
  * истекла» и «нужно согласие» уводят на экран v2 с возвратом (см. `outcomeOf`) и состояния формы не меняют; `redirect()`
  * в самом действии (вход, выбор шага) — уход без ошибки на экране; при уходе форма остаётся занятой (runSubmit). Сбой
- * транспорта (сеть, сервер) — текст сбоя связи (`networkFailureText`), подробности в журнале.
+ * транспорта (сеть, сервер) — текст сбоя связи (`handleActionError`), подробности в журнале. Устаревшая вкладка (сайт
+ * выложен заново) — одна перезагрузка страницы, форма занята до неё; повтор в течение 30 с — «Сайт обновился…».
  *
  * `toInput` по умолчанию не проверяет типы: вход действия — «сырой» объект полей, а разбирает и проверяет его
  * схема действия на сервере (первая строка `action()`).

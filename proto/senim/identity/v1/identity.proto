@@ -92,6 +92,8 @@ message User {
   // Учётную запись создал сид стенда (SeedUsers): только такие сид перезаписывает, а сброс
   // стенда (ResetStand) чистит их согласия и второй фактор.
   bool seeded = 8;
+  // Имя для обращения (SetDisplayName); не юридическое ФИО. Пусто — имени нет.
+  string display_name = 9;
 }
 
 // Session — сессия входа. Сам токен сессии в сообщении не передаётся.
@@ -250,6 +252,10 @@ message SeedUser {
   // этим секретом (вход по-прежнему требует код); только у оператора или администратора,
   // иначе invalid_request. Пусто — фактор не меняется.
   string totp_secret_base32 = 13;
+  // Имя для обращения (User.display_name) по правилу SetDisplayName, иначе
+  // display_name_invalid; у сотрудника (оператор, замерщик, администратор) — invalid_request.
+  // Пусто — имя не меняется.
+  string display_name = 14;
 }
 
 message RequestOtpRequest {
@@ -397,6 +403,23 @@ message RecordPersonRequest {
 
 message RecordPersonResponse {
   Person person = 1;
+}
+
+// SetDisplayNameRequest — имя для обращения своего аккаунта (шаг входа «Как к вам
+// обращаться?» и смена из профиля). Только у ролей CLIENT и EXECUTOR (иначе role_forbidden).
+// Пробелы по краям убираются, внутри схлопываются; затем 1–60 кодовых единиц UTF-16, хотя бы
+// одна буква, без управляющих (Cc) и форматных (Cf) символов Unicode — иначе
+// display_name_invalid. Имя можно менять; то же
+// имя ещё раз — тот же ответ без записи и аудита. Аудит — user.display_name_changed без
+// значения.
+message SetDisplayNameRequest {
+  string session_token = 1;
+  string display_name = 2;
+  string idempotency_key = 3;
+}
+
+message SetDisplayNameResponse {
+  User user = 1;
 }
 
 message UpdateContactsRequest {
@@ -649,7 +672,8 @@ message GetSigningKeysResponse {
 //   invalid_request (idempotency_key пуст или длиннее 128 символов; client_ip не IP-адрес),
 //   mfa_required, mfa_not_required, mfa_not_enrolled, mfa_already_enrolled, mfa_wrong_code,
 //   mfa_code_reused, mfa_too_many_attempts, iin_invalid, iin_taken, person_missing,
-//   person_already_recorded, person_too_many_attempts, full_name_invalid, instagram_invalid,
+//   person_already_recorded, person_too_many_attempts, full_name_invalid, display_name_invalid,
+//   instagram_invalid,
 //   email_invalid, bin_iin_invalid, signer_required, iban_invalid, party_missing, party_exists,
 //   kyc_documents_missing, kyc_transition_forbidden, kyc_reason_invalid, consent_version_invalid,
 //   consent_not_revocable, consent_missing, revocation_closed, reveal_purpose_invalid,
@@ -686,6 +710,7 @@ service IdentityService {
   // Персональные данные и стороны.
   rpc RecordPerson(RecordPersonRequest) returns (RecordPersonResponse);
   rpc UpdateContacts(UpdateContactsRequest) returns (UpdateContactsResponse);
+  rpc SetDisplayName(SetDisplayNameRequest) returns (SetDisplayNameResponse);
   // Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.
   rpc RequestEmailCode(RequestEmailCodeRequest) returns (RequestEmailCodeResponse);
   rpc VerifyEmailCode(VerifyEmailCodeRequest) returns (VerifyEmailCodeResponse);

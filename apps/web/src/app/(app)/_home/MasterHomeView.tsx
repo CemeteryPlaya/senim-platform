@@ -1,5 +1,5 @@
 import { ru } from "@/i18n/ru";
-import { ActionDock, ButtonLink, FirstSteps, NowNext, PageTitle, Section, Stack, Stat, StatRow, TextLink, formatMoney, Money } from "@/kit";
+import { ActionDock, ButtonLink, NowNext, PageTitle, Section, Stack, Stat, StatRow, TextLink, formatMoney, Money } from "@/kit";
 import type { DealListItem, NextStep } from "@/modules/deal-core";
 import type { IncomingListItem } from "@/modules/requests";
 import type { Device } from "@/platform/device";
@@ -8,21 +8,21 @@ import { DealHero } from "../_parts/DealHero";
 import { DealSummaryCard } from "../_parts/DealSummaryCard";
 import type { DealCover } from "../_parts/deal-cover";
 import { dealChip } from "../_parts/deal-summary";
-import { HowToTakeOrder } from "../executor/_parts/HowToTakeOrder";
 import { IncomingRows } from "../executor/_parts/IncomingRows";
 import { incomingCard } from "../executor/_parts/incoming-view";
-import { type MasterFirstSteps, type MasterHomeView as View, type MasterPrimary } from "./master-home";
+import { ReadinessBlock } from "../executor/_parts/ReadinessBlock";
+import type { ReadinessView } from "../executor/_parts/readiness-view";
+import { type MasterHomeView as View, type MasterPrimary } from "./master-home";
 
 const t = ru.app.masterRequests.home;
-const steps = ru.app.masterProfile.steps;
 
 /** Всё, что главная показывает кроме приветствия: готовый выбор «Сейчас» и данные блоков (читает `MasterHome`). */
 export type MasterHomeData = {
   view: View;
-  /** Первые шаги мастера; `null` — не показывать (всё сделано). */
-  firstSteps: MasterFirstSteps | null;
-  /** «Как взять заказ» — пока мастер не отправил ни одного предложения. */
-  showHowTo: boolean;
+  /** Готовность профиля (спека 2026-12-15, §4.5); `null` — не показывать (100% или данные не прочитались). */
+  readiness: ReadinessView | null;
+  /** Сервер уже подтвердил отметку `progress:profile-partial` — блок её не шлёт (I2 итогового ревью B). */
+  readinessSeen: boolean;
   /** До двух идущих сделок: сделка, «что дальше» по ней и отметка «нет согласия для банка». */
   deals: { item: DealListItem; next: NextStep | null; consentMissing: boolean }[];
   /** Сколько идущих сделок осталось за пределами блока. */
@@ -130,14 +130,16 @@ function Deals({ deals, more }: { deals: MasterHomeData["deals"]; more: number }
 
 /**
  * Новые заявки (до трёх). Метки «Новая» в строках нет: раздел так и называется. «Все заявки» — в строке заголовка и только
- * когда новых больше, чем показано («Заявки» есть и в меню).
+ * когда новых больше, чем показано («Заявки» есть и в меню). Список — цель подсказки «Новые заявки» (`request-feed`).
  */
 function FreshRequests({ fresh, total }: { fresh: IncomingListItem[]; total: number }) {
   if (fresh.length === 0) return null;
   const all = total > fresh.length ? <TextLink href={to("/executor/requests")}>{t.requests.all}</TextLink> : undefined;
   return (
     <Section title={t.requests.section} action={all}>
-      <IncomingRows cards={fresh.map((r) => incomingCard(r, new Date(), { markFresh: false }))} />
+      <div data-guide="request-feed" className="rounded-card">
+        <IncomingRows cards={fresh.map((r) => incomingCard(r, new Date(), { markFresh: false }))} />
+      </div>
     </Section>
   );
 }
@@ -145,9 +147,9 @@ function FreshRequests({ fresh, total }: { fresh: IncomingListItem[]; total: num
 /**
  * Показ главной мастера по готовому выбору. Одна колонка на обоих устройствах (компьютер — 760 px по центру, разбор 3.9):
  * «Сейчас» — карточкой-героем, когда речь о сделке (обложка из отчёта, «Вы получите…», ход, кнопка внутри на компьютере),
- * иначе «Сейчас / Дальше» с кнопкой внутри на компьютере; под ним первые шаги и «Как взять заказ» (до первого
- * предложения); затем сводка (получено за месяц), остальные сделки, новые заявки и (только при флаге preContractFlows)
- * ссылка «Замеры». Телефон — главное действие в доке в конце экрана.
+ * иначе «Сейчас / Дальше» с кнопкой внутри на компьютере; под ним готовность профиля — единственный обучающий блок (§4.5:
+ * вместо прежних «Первых шагов» и «Как взять заказ»); затем сводка (получено за месяц), остальные сделки, новые заявки и
+ * (только при флаге preContractFlows) ссылка «Замеры». Телефон — главное действие в доке в конце экрана.
  */
 export function MasterHomeView({ data, name, device }: { data: MasterHomeData; name: string | null; device: Device }) {
   const { view } = data;
@@ -173,17 +175,7 @@ export function MasterHomeView({ data, name, device }: { data: MasterHomeData; n
           {secondary}
         </>
       )}
-      {data.firstSteps && (
-        <FirstSteps
-          steps={[
-            { label: steps.profile, done: true },
-            { label: steps.documents, ...data.firstSteps.documents },
-            { label: steps.payout, ...data.firstSteps.payout },
-            { label: steps.offer, ...data.firstSteps.offer },
-          ]}
-        />
-      )}
-      {data.showHowTo && <HowToTakeOrder beforeApproval={false} />}
+      {data.readiness && <ReadinessBlock view={data.readiness} seen={data.readinessSeen} />}
     </Stack>
   );
   return (

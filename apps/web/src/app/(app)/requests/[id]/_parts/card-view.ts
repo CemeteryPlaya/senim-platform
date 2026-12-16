@@ -204,10 +204,22 @@ function byShownPrice(offers: readonly OfferInput[], sort: OfferSort): OfferInpu
  * Список предложений. Пока заявка ждёт предложений (OPEN, замер площадки), в нём только действующие (`live`: торг идёт) —
  * отклонённые и закрытые не считаются и не показываются; у заявки со сделкой или отменённой — вся история с плашками.
  */
+/** Заявка ждёт предложений: в списке только действующие, их можно сортировать и выбирать. */
+const expectsOffers = (status: RequestStatus): boolean => status === "OPEN" || status === "PLATFORM_MEASURING";
+
 export function offersView(i: { id: string; status: RequestStatus; pre?: boolean }, offers: readonly OfferInput[], sort: OfferSort): OffersView {
-  const expecting = i.status === "OPEN" || i.status === "PLATFORM_MEASURING";
+  const expecting = expectsOffers(i.status);
   const rows = byShownPrice(expecting ? offers.filter((o) => o.live) : offers, sort).map((o) => offerRow(i.id, o, i.pre === true));
   return { rows, sort, sortable: expecting && rows.length > 1, shown: rows.length > 0 };
+}
+
+/**
+ * Сценарий подсказок карточки (спека 2026-12-15, §4.2): «buyer-offers» — только пока заявка ждёт цен. У заявки с выбранным
+ * мастером, сделкой или отменённой цены уже не принимают — шаги «сравните» и «примите цену» были бы неправдой. Цен ещё
+ * нет — целей на экране нет, сценарий не показывается и отметки не ставит.
+ */
+export function offersGuide(status: RequestStatus): "buyer-offers" | null {
+  return expectsOffers(status) ? "buyer-offers" : null;
 }
 
 /** Сегменты сортировки: значение и подпись. */

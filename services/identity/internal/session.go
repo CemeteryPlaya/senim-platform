@@ -98,6 +98,7 @@ func userProto(u store.User) *identityv1.User {
 		Roles:       roles,
 		Seeded:      u.Seeded,
 		CreatedAt:   timestamppb.New(u.CreatedAt.Time),
+		DisplayName: u.DisplayName.String,
 	}
 	if u.BlockedAt.Valid {
 		out.BlockedAt = timestamppb.New(u.BlockedAt.Time)

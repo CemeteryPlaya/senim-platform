@@ -3,7 +3,7 @@ import { testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
-import { makeClient } from "../../../test/factories";
+import { makeClient, makeUser } from "../../../test/factories";
 import { freshBrowser } from "../../../test/factories/identity";
 import { makeMeasured, makeMeasuring, makeOpenRequest, withPreContractFlows } from "../../../test/factories/requests";
 import { signInAs } from "../../../test/factories/session";
@@ -25,12 +25,8 @@ async function errorOf(p: Promise<unknown>): Promise<AppError> {
   return e;
 }
 
-/** Заказчик вошёл по SMS: ФИО и ИИН нет — их спрашивают перед договором (сторона договора, подпись ЭЦП). */
-async function smsClient() {
-  const client = await makeClient();
-  await db.user.update({ where: { id: client.id }, data: { fullName: null, iinEnc: null, iinHash: null, iinLast4: null } });
-  return client;
-}
+/** Заказчик вошёл по SMS и назвал имя: ФИО и ИИН нет — их спрашивают перед договором (сторона договора, подпись ЭЦП). */
+const smsClient = () => makeUser("CLIENT", { identity: false });
 
 /** Действие заказчика — в его сессии: identity записывает личность того, чья сессия в cookie. */
 async function as<T>(user: { id: string }, call: () => Promise<T>): Promise<T> {
@@ -43,13 +39,37 @@ const recordPersonCalls = () => identityFake.calls.filter((c) => c.method === "r
 // Согласие на договор со сбором ФИО и ИИН — шаг сценариев до договора (флаг preContractFlows).
 withPreContractFlows();
 
+const t = ru.identity.clientIdentity;
+
 describe("ФИО и ИИН заказчика перед договором", () => {
-  it("без данных — понятная ошибка, сделка не создаётся", async () => {
+  it("без данных — IDENTITY_REQUIRED у полей ФИО и ИИН, сделка не создаётся, identity не зовётся", async () => {
     const client = await smsClient();
     const m = await makeMeasured(client);
-    expect(await code(as(client, () => agreeToContract(client, { requestId: m.requestId })))).toBe("VALIDATION");
+    const err = await errorOf(as(client, () => agreeToContract(client, { requestId: m.requestId })));
+    expect([err.code, err.message, err.details]).toEqual([
+      "VALIDATION",
+      t.required,
+      { reason: "IDENTITY_REQUIRED", source: "person", fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] } },
+    ]);
     expect(await db.deal.count()).toBe(0);
     expect(recordPersonCalls()).toBe(0);
+  });
+
+  it("ФИО записано, ИИН нет: без данных — ошибка только у поля ИИН; с ИИН (ФИО — из пользователя) — сделка", async () => {
+    const client = await smsClient();
+    await db.user.update({ where: { id: client.id }, data: { fullName: "Сапарова Айгерим" } });
+    const m = await makeMeasured(client);
+    const err = await errorOf(as(client, () => agreeToContract(client, { requestId: m.requestId })));
+    expect(err.details?.["fieldErrors"]).toEqual({ iin: [t.iinRequired] });
+    await as(client, () => agreeToContract(client, { requestId: m.requestId, identity: { fullName: "Сапарова Айгерим", iin: IIN } }));
+    expect(await db.deal.count()).toBe(1);
+  });
+
+  it("шаг не тот — отказ шага раньше «нужны ФИО и ИИН»", async () => {
+    const client = await smsClient();
+    const measuring = await makeMeasuring(client);
+    const err = await errorOf(as(client, () => agreeToContract(client, { requestId: measuring.requestId })));
+    expect(err.message).toBe(ru.requests.errors.noMeasurementResult);
   });
 
   it("с данными — записаны в identity (в User — ФИО и последние 4 цифры, без шифртекста), сделка создана", async () => {
@@ -78,7 +98,7 @@ describe("ФИО и ИИН заказчика перед договором", ()
     const m2 = await makeMeasured(other);
     await as(other, () => agreeToContract(other, { requestId: m2.requestId, identity: { fullName: "Иван Петров", iin: IIN } }));
     const taken = await errorOf(as(client, () => agreeToContract(client, { requestId: m.requestId, identity: { fullName: "Пётр Иванов", iin: IIN } })));
-    expect([taken.code, taken.message]).toEqual(["CONFLICT", ru.identity.clientIdentity.iinTaken]);
+    expect([taken.code, taken.message, taken.details?.["fieldErrors"]]).toEqual(["CONFLICT", t.iinTaken, { iin: [t.iinTaken] }]);
     expect(await db.deal.count()).toBe(1);
   });
 
@@ -93,7 +113,7 @@ describe("ФИО и ИИН заказчика перед договором", ()
     // Заявка открыта (не MEASURING) — ответ о переходе, а не об ИИН.
     const open = await makeOpenRequest(prober);
     const notMeasuring = await errorOf(as(prober, () => agreeToContract(prober, { requestId: open, identity })));
-    expect(notMeasuring.message).not.toBe(ru.identity.clientIdentity.iinTaken);
+    expect(notMeasuring.message).not.toBe(t.iinTaken);
     // Замер назначен, но не выполнен — ответ о замере.
     const measuring = await makeMeasuring(prober);
     const noResult = await errorOf(as(prober, () => agreeToContract(prober, { requestId: measuring.requestId, identity })));
@@ -112,7 +132,7 @@ describe("ФИО и ИИН заказчика перед договором", ()
     const attempt = () => as(prober, () => agreeToContract(prober, { requestId: m.requestId, identity: { fullName: "Пётр Иванов", iin: IIN } }));
     for (let i = 0; i < 5; i++) expect(await code(attempt())).toBe("CONFLICT");
     const limited = await errorOf(attempt());
-    expect([limited.code, limited.message]).toEqual(["RATE_LIMITED", ru.identity.clientIdentity.tooMany]);
+    expect([limited.code, limited.message]).toEqual(["RATE_LIMITED", t.tooMany]);
   });
 
   it("данные уже есть — переданные повторно не перезаписывают их, identity не зовётся", async () => {

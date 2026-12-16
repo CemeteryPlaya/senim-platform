@@ -1,7 +1,7 @@
-import Link from "next/link";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { buttonClasses } from "./button-styles";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 
 export type PaginationProps = {
   /** Текущая страница, с 1. */
@@ -13,7 +13,7 @@ export type PaginationProps = {
   label: string;
 };
 
-const t = ru.app.kit.pagination;
+const t = kit.pagination;
 
 /**
  * Кнопка шага: тихая 36 px на компьютере; на телефоне — серая на всю оставшуюся ширину, 48 px. `buttonClasses` (quiet, sm)
@@ -34,15 +34,15 @@ export function Pagination({ page, pageCount, hrefFor, label }: PaginationProps)
   return (
     <nav aria-label={label} className="flex items-center gap-3 desktop:justify-center">
       {current > 1 && (
-        <Link href={hrefFor(current - 1)} rel="prev" className={step}>
+        <IntentLink href={hrefFor(current - 1)} rel="prev" className={step}>
           {t.prev}
-        </Link>
+        </IntentLink>
       )}
       <p className="shrink-0 text-center text-sub text-muted">{t.pageOf(current, count)}</p>
       {current < count && (
-        <Link href={hrefFor(current + 1)} rel="next" className={step}>
+        <IntentLink href={hrefFor(current + 1)} rel="next" className={step}>
           {t.next}
-        </Link>
+        </IntentLink>
       )}
     </nav>
   );

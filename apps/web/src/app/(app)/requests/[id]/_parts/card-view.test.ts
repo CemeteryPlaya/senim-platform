@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { RequestStateKind } from "../../../_parts/request-state";
-import { detailRows, invitationRows, nowView, offerRow, offersView, parseSort, photoView, sentNotice, sortHref, sortOptions, type NowInput, type OfferInput } from "./card-view";
+import { detailRows, invitationRows, nowView, offerRow, offersGuide, offersView, parseSort, photoView, sentNotice, sortHref, sortOptions, type NowInput, type OfferInput } from "./card-view";
 
 const t = ru.app.requestCard;
 const buyer = ru.app.buyer.home.now;
@@ -285,5 +285,19 @@ describe("invitationRows: приглашённые мастера", () => {
       { key: "7", label: "Исполнитель №7", href: "/executors/7", status: t.invitations.status.OFFERED },
       { key: "8", label: "Исполнитель №8", href: "/executors/8", status: t.invitations.declinedNoReason },
     ]);
+  });
+});
+
+describe("offersGuide: сценарий подсказок «buyer-offers» — только пока заявка ждёт цен", () => {
+  it.each([
+    ["OPEN", "buyer-offers"],
+    ["PLATFORM_MEASURING", "buyer-offers"],
+    ["OFFER_CHOSEN", null],
+    ["MEASURING", null],
+    ["CONTRACTING", null],
+    ["CLOSED", null],
+    ["CANCELLED", null],
+  ] as const)("%s → %s", (status, scenario) => {
+    expect(offersGuide(status)).toBe(scenario);
   });
 });

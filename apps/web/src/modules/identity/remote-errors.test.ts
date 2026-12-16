@@ -85,6 +85,7 @@ const table: Record<(typeof IDENTITY_ERROR_CODES)[number], { code: ErrorCode; me
   email_code_attempts_exhausted: { code: "RATE_LIMITED", message: email.attemptsExhausted },
   email_already_verified: { code: "CONFLICT", message: email.alreadyVerified },
   email_code_already_sent: { code: "RATE_LIMITED", message: email.alreadySent },
+  display_name_invalid: { code: "VALIDATION", message: ru.app.onboarding.welcome.nameInvalid },
 };
 
 describe("identityFailure", () => {
@@ -96,8 +97,8 @@ describe("identityFailure", () => {
     expect(err.message).toBe(want.message);
   });
 
-  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты: 55 кодов", () => {
-    expect(IDENTITY_ERROR_CODES).toHaveLength(55);
+  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты, имени: 56 кодов", () => {
+    expect(IDENTITY_ERROR_CODES).toHaveLength(56);
     expect(Object.keys(table).sort()).toEqual([...IDENTITY_ERROR_CODES].sort());
   });
 
@@ -175,6 +176,7 @@ describe("identityFailure", () => {
     ["person_missing", "binIin", reg.personMissing],
     ["bin_iin_invalid", "binIin", reg.binIinInvalid],
     ["kyc_reason_invalid", "reason", kyc.reason],
+    ["display_name_invalid", "name", ru.app.onboarding.welcome.nameInvalid],
   ])("%s — ошибка поля %s", (code, field, message) => {
     expect(caught(codedError(code, Code.InvalidArgument)).details).toEqual({ fieldErrors: { [field]: [message] } });
   });

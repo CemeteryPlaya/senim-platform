@@ -1,6 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useId, type ComponentProps, type ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 
 /** Общие пропсы полей: подпись и имя обязательны; текст ошибки показывается сразу под полем. */
@@ -127,7 +127,7 @@ export type TextAreaProps = Omit<ComponentProps<"textarea">, "name"> & FieldProp
 /** Строка под полем: «Ещё N символов» до минимума (когда человек уже начал писать) или «N из M» у предела; иначе `null`. */
 function countText(value: unknown, minLength: number | undefined, maxLength: number | undefined): { text: string; over: boolean } | null {
   if (typeof value !== "string") return null;
-  const t = ru.app.kit.fields;
+  const t = kit.fields;
   const typed = value.trim().length;
   if (minLength !== undefined && typed > 0 && typed < minLength) return { text: t.charsLeft(minLength - typed), over: false };
   if (maxLength !== undefined && value.length >= Math.ceil(maxLength * 0.8)) return { text: t.counter(value.length, maxLength), over: value.length > maxLength };

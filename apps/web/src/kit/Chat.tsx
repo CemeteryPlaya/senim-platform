@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useReducedMotion } from "motion/react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { shouldFollow } from "./chat-logic";
 import { cn } from "./cn";
 
@@ -146,7 +146,7 @@ export function Chat({ messages, composer, label, pageScroll = false, fill = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [last?.id, last?.mine]);
 
-  const t = ru.app.kit.chat;
+  const t = kit.chat;
   return (
     <div className={cn("flex flex-col gap-3 mobile:flex-1", fill && "desktop:min-h-0 desktop:flex-1")}>
       <div

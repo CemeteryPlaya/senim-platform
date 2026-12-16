@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { ChatListItem, ChatView } from "@/modules/companies";
 import { formatTime } from "@/features/format/format";
-import { chatHref, chatRoomModel, chatRows, closedText, contextLink, contextOf, counterpartOf, dayLabel, messageTime, rowTime } from "./chat-view";
+import { chatGuide, chatHref, chatRoomModel, chatRows, closedText, contextLink, contextOf, counterpartOf, dayLabel, messageTime, rowTime } from "./chat-view";
 import { createGate, shouldPoll } from "./single-flight";
 
 const t = ru.app.chat;
@@ -228,5 +228,16 @@ describe("замок отправки и опрос", () => {
   it("скрытая вкладка не опрашивает", () => {
     expect(shouldPoll("visible")).toBe(true);
     expect(shouldPoll("hidden")).toBe(false);
+  });
+});
+
+describe("chatGuide: сценарий подсказок «buyer-chat» — только покупателю, до оферты и пока можно писать", () => {
+  it.each([
+    ["покупатель до оферты", "CLIENT", { beforeOffer: true, canWrite: true }, "buyer-chat"],
+    ["покупатель после оферты", "CLIENT", { beforeOffer: false, canWrite: true }, null],
+    ["покупатель, диалог закрыт", "CLIENT", { beforeOffer: true, canWrite: false }, null],
+    ["мастер до оферты", "EXECUTOR", { beforeOffer: true, canWrite: true }, null],
+  ] as const)("%s", (_name, side, model, scenario) => {
+    expect(chatGuide(side, model)).toBe(scenario);
   });
 });

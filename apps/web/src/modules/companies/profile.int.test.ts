@@ -18,7 +18,7 @@ beforeEach(() => freshBrowser());
  * личности (он в identity), у ТОО ИИН аккаунта нет вовсе.
  */
 async function registeredExecutor(input: Omit<ExecutorRegistrationInput, "city" | "yearsExperience">): Promise<CurrentUser> {
-  const user = await makeClient();
+  const user = await makeClient({ emailVerified: true });
   const iin = input.legalForm === "TOO" ? null : input.binIin;
   const iinData = iin ? { iinEnc: encryptPii(iin), iinHash: hashPii(iin), iinLast4: last4(iin) } : { iinEnc: null, iinHash: null, iinLast4: null };
   await db.user.update({ where: { id: user.id }, data: { fullName: null, ...iinData } });

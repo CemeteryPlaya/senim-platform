@@ -5,7 +5,7 @@ import type { FilePurpose } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { DataTable, KeyValueList, Notice, PageTitle, QueueCard, StatusChip } from "@/kit";
 import { getDealShowcase, payForDeal, setDealShowcase } from "@/modules/deal-core";
-import { revokePdConsent, sessionCookieName, submitKycDocuments, type CurrentUser } from "@/modules/identity";
+import { consentRevocationQueue, revokePdConsent, sessionCookieName, submitKycDocuments, type CurrentUser } from "@/modules/identity";
 import * as operatorModule from "@/modules/operator";
 import { listMoneyQueue } from "@/modules/operator";
 import { db } from "@/platform/db";
@@ -232,6 +232,22 @@ describe("документы мастеров /operator/kyc", () => {
 });
 
 describe("отзывы согласий /operator/consents", () => {
+  it("очередь: имя — ФИО из identity, иначе имя для обращения из проекции, иначе «ФИО не указано»", async () => {
+    const full = await makeClient("Сапаров Ерлан");
+    const named = await makeClient({ identity: false, displayName: "Айгерим" });
+    const nobody = await makeClient({ identity: false });
+    for (const c of [full, named, nobody]) await as(c, () => revokePdConsent());
+    const operator = await makeOperator();
+    const queue = await as(operator, () => consentRevocationQueue(operator));
+    const byUser = new Map(queue.map((i) => [i.userId, [i.fullName, i.displayName] as const]));
+    expect(byUser.get(full.id)).toEqual(["Сапаров Ерлан", null]);
+    expect(byUser.get(named.id)).toEqual([null, "Айгерим"]);
+    expect(byUser.get(nobody.id)).toEqual([null, null]);
+    const titles = ofType<{ title: ReactNode }>(await as(operator, () => ConsentsPage()), QueueCard).map((p) => p.title);
+    expect(titles).toHaveLength(3);
+    expect(titles).toEqual(expect.arrayContaining(["Сапаров Ерлан", "Айгерим", q.consents.noName]));
+  });
+
   it("исполнить — одно решение, повтор — CONFLICT; не оператор — FORBIDDEN", async () => {
     const client = await makeClient();
     await as(client, () => revokePdConsent());

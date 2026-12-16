@@ -12,7 +12,7 @@ type Groups = { hidden?: readonly string[]; readonly?: readonly string[]; editab
 const ACCESS_MAP: Readonly<Record<string, Groups>> = {
   User: {
     hidden: ["iinEnc", "iinHash", "iinLast4"],
-    readonly: ["id", "phone", "role", "roles", "fullName", "instagram", "email", "emailVerifiedAt", "blockedAt", "createdAt", "updatedAt", "sessions", "executorProfile", "requests", "clientDeals", "signatures", "messages", "notifications", "reviews", "disputesOpened", "disputesResolved", "files", "siteMeasurements", "materialPrices", "priceProposals", "handSignatures", "publicConsents", "pushSubscriptions"],
+    readonly: ["id", "phone", "role", "roles", "fullName", "displayName", "instagram", "email", "emailVerifiedAt", "blockedAt", "createdAt", "updatedAt", "sessions", "executorProfile", "requests", "clientDeals", "signatures", "messages", "notifications", "reviews", "disputesOpened", "disputesResolved", "files", "siteMeasurements", "materialPrices", "priceProposals", "handSignatures", "publicConsents", "pushSubscriptions", "guideMarks"],
   },
   Session: {
     hidden: ["tokenHash"],
@@ -137,6 +137,10 @@ const ACCESS_MAP: Readonly<Record<string, Groups>> = {
   },
   RateLimitBucket: {
     readonly: ["key", "windowStart", "count"],
+  },
+  // Отметки подсказок (спека 2026-12-15, §4.6): составной ключ — только чтение; меняет их только человек (server action).
+  GuideMark: {
+    readonly: ["userId", "user", "key", "createdAt"],
   },
   PlatformSetting: {
     readonly: ["key", "value", "updatedAt"],

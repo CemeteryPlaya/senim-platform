@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Button, CityField, Stack, TextField } from "@/kit";
 import { LIMITS, SUGGESTED_CITIES } from "@/modules/requests/client";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { addDays, todayAstana } from "./steps";
 import { useStepMemory } from "./wizard-memory";
 
-const t = ru.app.requests.wizard.place;
+const t = requestsApp.wizard.place;
 
 export type PlaceInitial = { city: string; desiredDate: string };
 

@@ -2,14 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
-import { ConfirmDialog, Menu, toast } from "@/kit";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
+import { ConfirmDialog, handleActionError, Menu, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { useSettle } from "../../../_shell/settle";
 import { to } from "../../../_shell/paths";
 import { deleteWorkAction, setWorkPublishedAction } from "../actions";
 
-const t = ru.app.masterPortfolio;
+const t = masterPortfolio;
 
 /**
  * «Действия с работой» за кнопкой «три точки» (статус — чипом под заголовком экрана): опубликовать или скрыть из каталога (сразу) и удалить
@@ -24,10 +24,16 @@ export function WorkActions({ device, id, published }: { device: Device; id: str
 
   const togglePublished = async () => {
     const next = !published;
-    settle(await setWorkPublishedAction({ id, published: next }), () => {
-      toast(next ? t.actions.published : t.actions.unpublished);
-      router.refresh();
-    });
+    try {
+      settle(await setWorkPublishedAction({ id, published: next }), () => {
+        toast(next ? t.actions.published : t.actions.unpublished);
+        router.refresh();
+      });
+    } catch (e) {
+      // Сбой связи — тост; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить».
+      const view = handleActionError(e);
+      if (view) toastActionError(view);
+    }
   };
 
   return (

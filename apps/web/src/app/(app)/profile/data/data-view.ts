@@ -1,11 +1,12 @@
 import { formatDate, formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { formatPhone, type MyData, type RevocationView } from "@/modules/identity";
+import { formatPhone, nameOf, type MyData, type RevocationView } from "@/modules/identity";
 import { to } from "../../_shell/paths";
 
 const t = ru.app.profile.data;
 
-export type DataRow = { label: string; value: string; stacked: boolean };
+/** Строка личных данных; `change` — «Изменить» у строки: ведёт на экран, где значение меняют. */
+export type DataRow = { label: string; value: string; stacked: boolean; change?: { label: string; href: string } };
 
 /** Сделка, к которой дано согласие на передачу данных банку: подпись, ссылка и дата — если даты в карточке разные. */
 export type ConsentDealView = { label: string; href: string; granted: string | null };
@@ -96,8 +97,11 @@ export function dataView(data: MyData, deals: ReadonlyMap<string, ConsentDeal>):
   });
   return {
     person: [
-      { label: t.rows.fullName, value: data.fullName ?? notSet, stacked: true },
-      { label: t.rows.iin, value: maskedIin(data.iinLast4), stacked: false },
+      // Имя для обращения: как в профиле — nameOf, затем ФИО, затем «Имя не указано». Меняется отсюда.
+      { label: t.rows.name, value: nameOf(data) ?? data.fullName ?? t.nameMissing, stacked: false, change: { label: t.nameChange, href: to("/welcome?change=1") } },
+      // ФИО и ИИН человек вводит при заключении оферты; до неё строки пустые, и это объяснено.
+      { label: t.rows.fullName, value: data.fullName ?? t.forContract, stacked: true },
+      { label: t.rows.iin, value: data.iinLast4 ? maskedIin(data.iinLast4) : t.forContract, stacked: false },
       { label: t.rows.phone, value: formatPhone(data.phone), stacked: false },
       { label: t.rows.email, value: data.email ?? notSet, stacked: true },
       { label: t.rows.instagram, value: data.instagram ?? notSet, stacked: false },

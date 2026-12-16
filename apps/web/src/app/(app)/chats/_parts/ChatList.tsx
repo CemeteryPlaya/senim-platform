@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
-import { Card, cn, List, ListItem, Monogram, StatusChip } from "@/kit";
+import { Card, cn, IntentLink, List, ListItem, Monogram, StatusChip } from "@/kit";
 import type { DealSide } from "../../_shell/side";
 import type { ChatRowView } from "./chat-view";
 
@@ -17,7 +16,7 @@ const tm = ru.app.masterDeal.chat.list;
 function Row({ row, current }: { row: ChatRowView; current: boolean }) {
   return (
     <ListItem inset="none">
-      <Link
+      <IntentLink
         href={row.href}
         aria-current={current ? "page" : undefined}
         className={cn(
@@ -42,7 +41,7 @@ function Row({ row, current }: { row: ChatRowView; current: boolean }) {
           </span>
           <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
         </span>
-      </Link>
+      </IntentLink>
     </ListItem>
   );
 }

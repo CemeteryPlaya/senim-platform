@@ -1,12 +1,12 @@
 import { devices, expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { ru } from "@/i18n/ru";
-import { DEFAULT_FURNITURE_TYPES, SEGMENT_NAMES } from "@/verticals/furniture";
+import { DEFAULT_FURNITURE_TYPES } from "@/verticals/furniture";
 import { invitationsOf, MASTERS, personState, publicNumberOf, requestNumberOf } from "../profiles";
-import { freshPhone, loginV2, open, passOnboarding } from "../support";
+import { freshPhone, loginV2, open, passOnboarding, publishTender } from "../support";
 
 /**
  * Приглашение мастера к заказу (спека 2026-11-17, 3.1–3.2; набор flows: заказ и ответы мастеров меняют данные базы e2e).
- * Новый покупатель публикует заказ «Комфорта» (район и ЖК на шаге адреса) → «Посмотреть мастеров» на карточке заказа →
+ * Новый покупатель публикует заказ «Комфорта» → «Посмотреть мастеров» на карточке заказа →
  * список, открытый для заказа → профиль мастера своей группы (Руслан Ким) → «Пригласить к заказу №N»; у мастера другой
  * группы (Тимур, «Эконом») кнопки нет — «Работает в другой ценовой группе». Ким видит «Вас пригласили» в «Заявках» и на
  * заявке и отказывается с причиной; покупатель видит причину в «Приглашённых мастерах». Второго мастера (Ерлан) покупатель
@@ -17,7 +17,6 @@ import { freshPhone, loginV2, open, passOnboarding } from "../support";
  * Мастера входят через identity один раз за проект (состояние во временной папке ОС). Подписи — только из ru.
  */
 
-const w = ru.app.requests.wizard;
 const card = ru.app.requestCard;
 const guest = ru.app.guest;
 const invite = guest.executor.invite;
@@ -26,27 +25,6 @@ const KITCHEN = DEFAULT_FURNITURE_TYPES[0].name;
 const REASON = "Не успеваю к вашему сроку: цех занят до конца месяца";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-
-/** Новый покупатель публикует заказ-тендер «Комфорта» на кухню; возвращает id заказа (адрес карточки после отправки). */
-async function publishTender(page: Page): Promise<string> {
-  await open(page, "/requests/new");
-  await page.getByText(KITCHEN, { exact: true }).click();
-  await button(page, w.next).click();
-  await page.waitForURL(/step=segment/);
-  await page.getByText(SEGMENT_NAMES.COMFORT, { exact: true }).click();
-  await button(page, w.next).click();
-  await page.waitForURL(/step=room/);
-  await button(page, w.next).click();
-  await page.waitForURL(/step=place/);
-  await page.getByLabel(w.place.city, { exact: true }).fill("Астана");
-  await button(page, w.next).click();
-  await page.waitForURL(/step=send/);
-  await button(page, w.submit).click();
-  await page.waitForURL(/\/requests\/[^/?]+\?sent=1/);
-  const id = new URL(page.url()).pathname.split("/").at(-1);
-  if (!id) throw new Error("Нет id заказа в адресе карточки");
-  return id;
-}
 
 /** Контекст в окне проекта (телефон или компьютер) с сохранённым входом. */
 function contextOf(browser: Browser, info: TestInfo, storageState: string): Promise<BrowserContext> {

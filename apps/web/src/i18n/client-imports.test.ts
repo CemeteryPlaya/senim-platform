@@ -1,0 +1,165 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { directiveOf, importsOf, resolveImport, stripComments, walkClientGraph } from "./client-graph.test-utils";
+
+/**
+ * Сторож словаря в браузере (спека скорости, §3.3). Клиентский код — всё, что достижимо от файла с «use client», —
+ * берёт тексты из листовых модулей (`@/i18n/ru/<зона>`, `@/i18n/ru/app/<экран>`), а не из корня `ru`
+ * и не из `@/i18n/ru/app`: корень тянет в браузер весь словарь (около 700 КБ) на каждой странице.
+ * Серверный код (страницы, «use server», модули, которых клиент не импортирует) импортирует `ru` как раньше.
+ * Исключений нет: файл, который клиент тянет вместе с корнем `ru`, ломает тест.
+ */
+const SRC = path.join(process.cwd(), "src");
+const FORBIDDEN = [path.join(SRC, "i18n", "ru.ts"), path.join(SRC, "i18n", "ru", "app", "index.ts")];
+
+const rel = (file: string) => path.relative(SRC, file).split(path.sep).join("/");
+
+describe("клиентский код не тянет весь словарь", () => {
+  it("запрещённые цели существуют (переименованный ru.ts не сделает сторож вечно зелёным)", () => {
+    expect(FORBIDDEN.filter((file) => !existsSync(file))).toEqual([]);
+  });
+
+  it("корень ru и ru/app недостижимы из клиентского кода", () => {
+    const graph = walkClientGraph(SRC, FORBIDDEN);
+    const chains = graph.violators.slice(0, 20).map((f) => {
+      const target = graph.targetOf(f);
+      return [...graph.chainTo(f).map(rel), target ? rel(target) : "i18n/ru.ts"].join(" → ");
+    });
+    expect(
+      graph.violators.map(rel),
+      `Клиентский код берёт тексты из корня словаря. Импортируйте листовой модуль (@/i18n/ru/<зона> или @/i18n/ru/app/<экран>).\n${chains.join("\n")}`,
+    ).toEqual([]);
+    // Заодно страхуем сам обход: без корней сторож был бы вечно зелёным.
+    expect(graph.roots.length).toBeGreaterThan(50);
+  });
+});
+
+describe("сторож: разбор импортов", () => {
+  it("значимые виды импорта дают рёбра", () => {
+    const source = `
+      import { a } from "@/a";
+      import b from '@/b';
+      import "@/side";
+      export { c } from "@/c";
+      export * from "@/barrel";
+      export * as ns from "@/ns";
+      const lazy = () => import("@/lazy");
+    `;
+    expect(importsOf(source)).toEqual(["@/a", "@/b", "@/side", "@/c", "@/barrel", "@/ns", "@/lazy"]);
+  });
+
+  it("import type и export type рёбер не дают, а import { type A, B } — даёт", () => {
+    const source = `
+      import type { T } from "@/types";
+      import type Def from "@/def";
+      export type { U } from "@/u";
+      export type * from "@/all";
+      import { type A, B } from "@/mixed";
+    `;
+    expect(importsOf(source)).toEqual(["@/mixed"]);
+  });
+
+  it("многострочные импорты учитываются", () => {
+    const source = `import {
+      one,
+      two as second,
+    } from "@/i18n/ru";
+    export {
+      three,
+    } from "./three";`;
+    expect(importsOf(source)).toEqual(["@/i18n/ru", "./three"]);
+  });
+
+  it("закомментированные импорты и ссылки в строках не считаются", () => {
+    const source = `
+      // import { ru } from "@/i18n/ru";
+      /* import { ru } from "@/i18n/ru"; */
+      const url = "https://example.test/x"; // import "@/nope"
+      import { ok } from "@/ok";
+    `;
+    expect(importsOf(source)).toEqual(["@/ok"]);
+    expect(stripComments('const a = "//не комментарий";')).toBe('const a = "//не комментарий";');
+  });
+
+  it("директиву читает только в начале файла, после комментариев", () => {
+    expect(directiveOf('"use client";\nimport x from "y";')).toBe("client");
+    expect(directiveOf("// шапка\n'use server';\n")).toBe("server");
+    expect(directiveOf('/* a */\n\n"use client"\n')).toBe("client");
+    expect(directiveOf('import x from "y";\n"use client";')).toBeNull();
+  });
+});
+
+describe("сторож: обход графа на образцах", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "client-graph-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const write = (name: string, body: string) => {
+    const file = path.join(dir, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, body);
+    return file;
+  };
+  const dict = write("i18n/ru.ts", "export const ru = {};\n");
+  const dictApp = write("i18n/ru/app/index.ts", "export const app = {};\n");
+  const forbidden = [dict, dictApp];
+  const entry = (f: string) => path.relative(dir, f).split(path.sep).join("/");
+
+  it("находит нарушителя через относительный путь, @/, бочку и import()", () => {
+    write("client-a.tsx", '"use client";\nimport { w } from "@/lib/wrap";\nexport const A = w;\n');
+    write("lib/wrap.ts", 'import { b } from "./barrel";\nexport const w = b;\n');
+    write("lib/barrel/index.ts", 'export * from "./leaf";\n');
+    write("lib/barrel/leaf.ts", 'import { ru } from "@/i18n/ru";\nexport const b = ru;\n');
+    write("client-b.tsx", "'use client'\nexport const lazy = () => import(\"@/lib/dyn\");\n");
+    write("lib/dyn.ts", 'import {\n  app,\n} from "@/i18n/ru/app";\nexport const d = app;\n');
+
+    const result = walkClientGraph(dir, forbidden);
+    expect(result.violators.map(entry)).toEqual(["lib/barrel/leaf.ts", "lib/dyn.ts"]);
+    expect(entry(result.targetOf(path.join(dir, "lib/dyn.ts")) ?? "")).toBe("i18n/ru/app/index.ts");
+    expect(entry(result.targetOf(path.join(dir, "lib/barrel/leaf.ts")) ?? "")).toBe("i18n/ru.ts");
+    expect(result.chainTo(path.join(dir, "lib/barrel/leaf.ts")).map(entry)).toEqual([
+      "client-a.tsx",
+      "lib/wrap.ts",
+      "lib/barrel/index.ts",
+      "lib/barrel/leaf.ts",
+    ]);
+  });
+
+  it("не заходит в файлы «use server», пропускает import type и не считает серверный код", () => {
+    write("c1.tsx", '"use client";\nimport { act } from "@/actions";\nimport type { Dict } from "@/types-only";\nexport const C = act;\n');
+    write("actions.ts", '"use server";\nimport { ru } from "@/i18n/ru";\nexport const act = async () => ru;\n');
+    write("types-only.ts", 'import { ru } from "@/i18n/ru";\nexport type Dict = typeof ru;\n');
+    write("server-page.tsx", 'import { ru } from "@/i18n/ru";\nexport default function P() { return ru; }\n');
+    write("clean-client.tsx", '"use client";\nimport { kit } from "@/i18n/ru/leaf";\nexport const K = kit;\n');
+    write("i18n/ru/leaf.ts", "export const kit = {};\n");
+
+    const names = walkClientGraph(dir, forbidden).violators.map(entry);
+    expect(names).not.toContain("actions.ts");
+    expect(names).not.toContain("types-only.ts");
+    expect(names).not.toContain("server-page.tsx");
+    expect(names).not.toContain("clean-client.tsx");
+  });
+
+  it("тестовые файлы и каталоги test/ корнями не служат", () => {
+    write("only.test.tsx", '"use client";\nimport { ru } from "@/i18n/ru";\n');
+    write("helpers.test-utils.ts", '"use client";\nimport { ru } from "@/i18n/ru";\n');
+    write("test/setup.ts", '"use client";\nimport { ru } from "@/i18n/ru";\n');
+    const names = walkClientGraph(dir, forbidden).violators.map(entry);
+    expect(names).not.toContain("only.test.tsx");
+    expect(names).not.toContain("helpers.test-utils.ts");
+    expect(names).not.toContain("test/setup.ts");
+  });
+
+  it("резолвит расширения и index, пакеты пропускает", () => {
+    write("r/x.ts", "");
+    write("r/y.tsx", "");
+    write("r/z/index.ts", "");
+    const from = path.join(dir, "r/from.ts");
+    expect(resolveImport(dir, from, "./x")).toBe(path.join(dir, "r/x.ts"));
+    expect(resolveImport(dir, from, "@/r/y")).toBe(path.join(dir, "r/y.tsx"));
+    expect(resolveImport(dir, from, "./z")).toBe(path.join(dir, "r/z/index.ts"));
+    expect(resolveImport(dir, from, "react")).toBeNull();
+    expect(resolveImport(dir, from, "./missing")).toBeNull();
+  });
+});

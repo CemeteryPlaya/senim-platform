@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { STYLES, type StyleKey } from "@/verticals/furniture";
 
 // Работа портфолио мастера (v2): проверка полей формы (без React и сервера). Правила те же, что у `portfolioInputSchema`
-// модуля companies, тексты — v2 (`ru.app.masterPortfolio.form.errors`). Всё, что пропускает эта схема, пропускает и
+// модуля companies, тексты — v2 (`masterPortfolio.form.errors`). Всё, что пропускает эта схема, пропускает и
 // схема модуля (действие затем разбирает вход схемой модуля); пределы сверяет `actions.int.test.ts` с константами модуля.
 // Маска имени и контактов в названии и описании, правило места — у модуля.
 
-const t = ru.app.masterPortfolio.form.errors;
+const t = masterPortfolio.form.errors;
 
 export const TITLE_MIN = 3;
 export const TITLE_MAX = 120;
@@ -40,7 +40,7 @@ export const deleteWorkSchema = z.strictObject({ id });
 
 export type WorkInput = z.input<typeof createWorkSchema>;
 
-const f = ru.app.masterPortfolio.fromDeal.errors;
+const f = masterPortfolio.fromDeal.errors;
 
 /** Работа из сделки: место обязательно (город заявки подставлен), как `fromDealInputSchema` модуля companies. */
 export const PLACE_MIN = 2;

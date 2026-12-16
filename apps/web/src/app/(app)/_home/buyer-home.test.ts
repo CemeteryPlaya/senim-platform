@@ -4,7 +4,6 @@ import type { NextAction } from "@/modules/deal-core";
 import {
   buyerHome,
   dealProgress,
-  firstName,
   type HomeDealInput,
   type HomeInput,
   type HomeRequestInput,
@@ -284,22 +283,5 @@ describe("dealProgress", () => {
     expect(dealProgress("READY", true)).toEqual({ kind: "stopped", reason: "dispute" });
     expect(dealProgress("CANCELLED", false)).toEqual({ kind: "stopped", reason: "cancelled" });
     expect(dealProgress("REFUNDED", false)).toEqual({ kind: "stopped", reason: "refunded" });
-  });
-});
-
-describe("firstName: имя — второе слово, только когда слов три", () => {
-  it.each([
-    ["Иванов Иван Иванович", "Иван"],
-    ["  Нурланова   Айгерим   Ержановна ", "Айгерим"],
-    ["ИВАНОВ ИВАН ИВАНОВИЧ", "Иван"],
-    ["Иванова Нур-Султан Ержановна", "Нур-Султан"],
-    ["Айгерим Сапарова", null],
-    ["Иванов Иван", null],
-    ["Иванов", null],
-    ["Иванов Иван Иванович Оглы", null],
-    ["", null],
-    [null, null],
-  ] as const)("%s -> %s", (full, name) => {
-    expect(firstName(full)).toBe(name);
   });
 });

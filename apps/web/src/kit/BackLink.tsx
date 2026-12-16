@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { navMemory, shouldGoBack } from "./back-nav";
 import { cn } from "./cn";
 
@@ -11,6 +11,8 @@ export type BackLinkProps = {
   label: string;
   /** На стекле (шапка переписки): цвет `glass-secondary` вместо muted — muted на стекле ниже 4,5:1. */
   onGlass?: boolean;
+  /** Цель подсказки экрана (`data-guide`), например «Назад» мастера заявки. */
+  guide?: string;
 };
 
 /**
@@ -23,10 +25,11 @@ export type BackLinkProps = {
  * — обычный переход к родителю. Остаётся настоящей ссылкой: средняя кнопка, Ctrl/⌘ и «открыть в новой вкладке» работают.
  * Клиентский компонент.
  */
-export function BackLink({ href, label, onGlass = false }: BackLinkProps) {
+export function BackLink({ href, label, onGlass = false, guide }: BackLinkProps) {
   return (
     <Link
       href={href}
+      data-guide={guide}
       onClick={(event) => {
         const goBack = shouldGoBack({
           memory: navMemory.read(),
@@ -45,7 +48,7 @@ export function BackLink({ href, label, onGlass = false }: BackLinkProps) {
       )}
     >
       <ChevronLeft aria-hidden className="size-5 shrink-0" />
-      <span className="sr-only">{`${ru.app.kit.back}: `}</span>
+      <span className="sr-only">{`${kit.back}: `}</span>
       {label}
     </Link>
   );

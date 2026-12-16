@@ -1,5 +1,5 @@
 import { Check, Info } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 
 export type StepState = "done" | "current" | "todo";
@@ -72,7 +72,7 @@ export function Steps({ items, note, stopped, label }: StepsProps) {
                   )}
                 >
                   {item.label}
-                  {item.state === "done" && <span className="sr-only">{`, ${ru.app.kit.steps.done.toLowerCase()}`}</span>}
+                  {item.state === "done" && <span className="sr-only">{`, ${kit.steps.done.toLowerCase()}`}</span>}
                 </span>
                 {item.state === "current" && note && <span className="text-sub text-muted desktop:hidden">{note}</span>}
               </span>

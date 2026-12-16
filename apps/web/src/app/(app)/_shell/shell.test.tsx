@@ -19,13 +19,14 @@ const { DesktopShell } = await import("./DesktopShell");
 const { MobileShell } = await import("./MobileShell");
 const { ThemeSwitch } = await import("./ThemeSwitch");
 const { navFor } = await import("./nav");
+const { initialsOf } = await import("./AvatarMenu");
 
 const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
-const clientNav = navFor({ role: "CLIENT", executor: null }, OFF);
+const clientNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF);
 const guestNav = navFor(null, OFF);
-const focusNav = navFor({ role: "CLIENT", executor: null }, OFF, { focus: true });
-const operatorNav = navFor({ role: "OPERATOR", executor: null }, OFF);
-const client = { fullName: "Айгерим Сапарова" };
+const focusNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF, { focus: true });
+const operatorNav = navFor({ id: "u-1", role: "OPERATOR", executor: null }, OFF);
+const client = { fullName: "Айгерим Сапарова", displayName: null };
 
 /** Открывающий тег первого элемента, у которого есть атрибут `attr`. */
 const tagWith = (out: string, attr: string): string => {
@@ -316,7 +317,7 @@ describe("DesktopShell", () => {
 
   it("оператор: шапка с названием и меню профиля без разделов; разделы — меню слева по группам", () => {
     const d = html(
-      <DesktopShell nav={operatorNav} user={{ fullName: null }}>
+      <DesktopShell nav={operatorNav} user={{ fullName: null, displayName: null }}>
         x
       </DesktopShell>,
     );
@@ -600,5 +601,101 @@ describe("подвал сайта (SiteFooter): только у гостя, на
 
   it.each(["mobile", "desktop"] as const)("%s: у вошедшего, на первых шагах и у оператора подвала нет", (device) => {
     for (const n of [clientNav, focusNav, operatorNav]) expect(shells[device](n)).not.toContain("data-site-footer");
+  });
+});
+
+describe("initialsOf: монограмма в шапке", () => {
+  it("по ФИО, если оно есть: две буквы", () => {
+    expect(initialsOf({ fullName: "Айгерим Сапарова", displayName: "Айка" })).toBe("АС");
+  });
+
+  it("ФИО нет — по имени для обращения", () => {
+    expect(initialsOf({ fullName: null, displayName: "Ерлан" })).toBe("Е");
+    expect(initialsOf({ fullName: null, displayName: "Анна Мария" })).toBe("АМ");
+  });
+
+  it("ни ФИО, ни имени — null", () => {
+    expect(initialsOf({ fullName: null, displayName: null })).toBeNull();
+  });
+
+  it("в шапке компьютера человек без ФИО — монограмма по имени", () => {
+    const out = html(
+      <DesktopShell nav={clientNav} user={{ fullName: null, displayName: "Ерлан" }}>
+        x
+      </DesktopShell>,
+    );
+    expect(out).toMatch(/<span[^>]*data-monogram[^>]*>Е<\/span>/);
+  });
+});
+
+describe("«Как это работает» в оболочке (спека 2026-12-15, §4.4)", () => {
+  const HOW = 'data-guide="how-it-works"';
+  const executorNav = navFor({ id: "u-1", role: "EXECUTOR", executor: { status: "APPROVED" } }, OFF);
+  const measurerNav = navFor({ id: "u-1", role: "MEASURER", executor: null }, OFF);
+  const adminNav = navFor({ id: "u-1", role: "ADMIN", executor: null }, OFF);
+  const page = (
+    <>
+      <PageTitle title="Главная" />
+      <p>x</p>
+    </>
+  );
+
+  it("компьютер: покупатель и мастер — кнопка справа в шапке, перед действием роли; 48 px, иконка и подпись", () => {
+    for (const roleNav of [clientNav, executorNav]) {
+      const out = html(
+        <DesktopShell nav={roleNav} user={client}>
+          x
+        </DesktopShell>,
+      );
+      expect(count(out, HOW)).toBe(1);
+      const header = out.slice(out.indexOf("data-top-bar"), out.indexOf("</header>"));
+      expect(header).toContain(HOW);
+      const button = tagWith(out, HOW);
+      expect(hasClass(button, "min-h-control")).toBe(true);
+      expect(button).toContain('aria-haspopup="dialog"');
+      expect(out).toContain(ru.app.guides.button);
+    }
+    const desk = html(
+      <DesktopShell nav={clientNav} user={client}>
+        x
+      </DesktopShell>,
+    );
+    expect(desk.indexOf(HOW)).toBeLessThan(desk.indexOf('href="/requests/new"'));
+  });
+
+  it("компьютер: гость, оператор, замерщик, администратор и шаги анкеты — кнопки нет", () => {
+    for (const roleNav of [guestNav, operatorNav, focusNav, measurerNav, adminNav]) {
+      const out = html(
+        <DesktopShell nav={roleNav} user={roleNav.guest ? null : client}>
+          x
+        </DesktopShell>,
+      );
+      expect(out).not.toContain(HOW);
+      expect(out).not.toContain(ru.app.guides.button);
+    }
+  });
+
+  it("телефон, корневой экран вкладки: кнопка в строке заголовка перед колокольчиком", () => {
+    nav.pathname = "/";
+    const out = html(<MobileShell nav={clientNav} unread={1}>{page}</MobileShell>);
+    expect(count(out, HOW)).toBe(1);
+    expect(out.indexOf(HOW)).toBeGreaterThan(out.indexOf("<h1"));
+    expect(out.indexOf(HOW)).toBeLessThan(out.indexOf('href="/notifications"'));
+    nav.pathname = "/executor/requests";
+    expect(count(html(<MobileShell nav={executorNav} unread={0}>{page}</MobileShell>), HOW)).toBe(1);
+  });
+
+  it("телефон: вложенный экран (кнопку кладёт сам экран), гость, шаги анкеты, сотрудники — оболочка кнопку не ставит", () => {
+    nav.pathname = "/deals/7";
+    expect(html(<MobileShell nav={clientNav} unread={1}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/";
+    expect(html(<MobileShell nav={guestNav}>{page}</MobileShell>)).not.toContain(HOW);
+    expect(html(<MobileShell nav={focusNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/measurer";
+    expect(html(<MobileShell nav={measurerNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/admin";
+    expect(html(<MobileShell nav={adminNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
+    nav.pathname = "/operator";
+    expect(html(<MobileShell nav={operatorNav} unread={0}>{page}</MobileShell>)).not.toContain(HOW);
   });
 });

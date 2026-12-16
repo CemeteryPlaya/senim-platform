@@ -1,13 +1,13 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { operator as operatorApp } from "@/i18n/ru/app/operator";
 import { ActionDock, Button, Card, CodeField, CopyButton, HiddenField, PageTitle, Stack } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { confirmEnrollmentAction, verifySecondFactorAction } from "./actions";
 
-const t = ru.app.operator.mfa;
+const t = operatorApp.mfa;
 const FORM = "operator-mfa-form";
 
 type Props = {

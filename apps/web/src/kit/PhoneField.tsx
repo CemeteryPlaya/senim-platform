@@ -1,6 +1,6 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { FieldProps, LabelHiddenProp } from "./fields";
 import { MaskedField } from "./MaskedField";
 import { PHONE_MASK, phoneValue } from "./mask-logic";
@@ -12,7 +12,7 @@ export type PhoneFieldProps = FieldProps & LabelHiddenProp & {
   autoFocus?: boolean;
 };
 
-const t = ru.app.kit.fields;
+const t = kit.fields;
 
 /**
  * Поле мобильного номера РК. «+7» стоит в поле всегда и не стирается; номер раскладывается при наборе («700 123 45 67»),

@@ -3,13 +3,13 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorSettings } from "@/i18n/ru/app/operator-settings";
 import { ActionDock, Button, Card, HiddenField, StatusChip, Stack, TextField, toast } from "@/kit";
 import { useActionForm } from "../../_shell/form";
 import { FormError } from "../../_shell/FormError";
 import { addFurnitureTypeAction, moveFurnitureTypeAction, renameFurnitureTypeAction, setFurnitureTypeActiveAction } from "./actions";
 
-const t = ru.app.operatorSettings.types;
+const t = operatorSettings.types;
 const ADD_FORM = "add-furniture-type-form";
 
 /**

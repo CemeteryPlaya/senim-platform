@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ru } from "@/i18n/ru";
-import Link from "next/link";
-import { Bars, Card, EmptyState, Explain, List, ListRow, Money, MoneyPanel, PageTitle, Section, Split, Stack, Stat } from "@/kit";
+import { Bars, Card, EmptyState, Explain, IntentLink, List, ListRow, Money, MoneyPanel, PageTitle, Section, Split, Stack, Stat } from "@/kit";
 import type { Device } from "@/platform/device";
 import { to } from "../../../_shell/paths";
 import { chartBars, type FinanceView, type PaymentRow } from "./finance-view";
@@ -43,14 +42,14 @@ function MonthCard({ view }: { view: FinanceView }) {
   return (
     <Card className="flex flex-col gap-4">
       <nav aria-label={n.label} className="flex items-center justify-between gap-2">
-        <Link className={ARROW} href={view.prevHref} aria-label={n.prev} title={n.prev}>
+        <IntentLink className={ARROW} href={view.prevHref} aria-label={n.prev} title={n.prev}>
           <ChevronLeft aria-hidden className="size-6 shrink-0" />
-        </Link>
+        </IntentLink>
         <h2 className="min-w-0 flex-1 text-center text-title-2 text-ink">{view.title}</h2>
         {view.nextHref ? (
-          <Link className={ARROW} href={view.nextHref} aria-label={n.next} title={n.next}>
+          <IntentLink className={ARROW} href={view.nextHref} aria-label={n.next} title={n.next}>
             <ChevronRight aria-hidden className="size-6 shrink-0" />
-          </Link>
+          </IntentLink>
         ) : (
           <span aria-hidden className="inline-flex size-control shrink-0 items-center justify-center text-muted opacity-40">
             <ChevronRight className="size-6 shrink-0" />

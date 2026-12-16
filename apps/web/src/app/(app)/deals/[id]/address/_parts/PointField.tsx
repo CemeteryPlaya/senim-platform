@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ru } from "@/i18n/ru";
-import { Button, Explain } from "@/kit";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { Button, Explain, handleActionError, isStaleText, StaleNotice } from "@/kit";
 import type { GeoPoint } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../../../_shell/form";
 import { locateDealAddressAction } from "../actions";
 import { locateDevice } from "./locate";
 
-const t = ru.app.deal.address;
+const t = dealApp.address;
 
 /** Что сейчас с точкой: найдена (как и с какой точностью), ищется, не найдена. */
 type PointState =
@@ -55,7 +55,16 @@ export function PointField({ value, onChange, city, address, device }: { value: 
     if (city.trim().length < 2) return setState({ kind: "error", message: t.pointNotFound });
     startTransition(async () => {
       setState({ kind: "busy" });
-      const outcome = outcomeOf(await locateDealAddressAction({ city, address }), window.location);
+      let result: Awaited<ReturnType<typeof locateDealAddressAction>>;
+      try {
+        result = await locateDealAddressAction({ city, address });
+      } catch (e) {
+        // Сбой связи — строкой под кнопками; страница уходит (перезагрузка устаревшей вкладки, `redirect()`) — ждём ухода.
+        const view = handleActionError(e);
+        if (view !== null) setState({ kind: "error", message: view.text });
+        return;
+      }
+      const outcome = outcomeOf(result, window.location);
       if (outcome.kind === "leave") return window.location.assign(outcome.href);
       if (outcome.kind === "error") return setState({ kind: "error", message: outcome.error });
       if (!outcome.data) return setState({ kind: "error", message: t.pointNotFound });
@@ -94,9 +103,13 @@ export function PointField({ value, onChange, city, address, device }: { value: 
           </Button>
         )}
       </div>
-      <p role="status" className="text-sub text-muted">
-        {pointStatus(value, state)}
-      </p>
+      {state.kind === "error" && isStaleText(state.message) ? (
+        <StaleNotice />
+      ) : (
+        <p role="status" className="text-sub text-muted">
+          {pointStatus(value, state)}
+        </p>
+      )}
     </fieldset>
   );
 }

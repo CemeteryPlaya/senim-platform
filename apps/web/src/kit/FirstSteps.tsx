@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { Check } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Card } from "./Card";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 import { Progress } from "./Progress";
 
 export type FirstStep = { label: string; done: boolean; href?: string };
@@ -11,7 +11,7 @@ export type FirstStep = { label: string; done: boolean; href?: string };
 export function FirstSteps({ steps }: { steps: FirstStep[] }) {
   const left = steps.filter((step) => !step.done).length;
   if (steps.length === 0 || left === 0) return null;
-  const t = ru.app.kit.firstSteps;
+  const t = kit.firstSteps;
   return (
     <Card as="section">
       <h2 className="text-headline text-ink">{t.left(left)}</h2>
@@ -41,9 +41,9 @@ export function FirstSteps({ steps }: { steps: FirstStep[] }) {
           return (
             <li key={`${index}-${step.label}`}>
               {step.href && !step.done ? (
-                <Link href={step.href} className={cn(rowClass, "no-underline")}>
+                <IntentLink href={step.href} className={cn(rowClass, "no-underline")}>
                   {row}
-                </Link>
+                </IntentLink>
               ) : (
                 <div className={rowClass}>{row}</div>
               )}

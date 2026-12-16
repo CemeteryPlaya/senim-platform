@@ -1,15 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { login as loginTexts } from "@/i18n/ru/app/login";
+import { stand } from "@/i18n/ru/stand";
 import {
   ActionDock,
   Button,
   CodeField,
   HiddenField,
+  IntentLink,
   Notice,
   PhoneField,
   PhotoChoice,
@@ -28,7 +29,7 @@ import { chooseRoleAction, haveAccountAction, requestCodeAction, verifyCodeActio
 import type { RolePhotos } from "./role-photos";
 import { loginStepHref, RESEND_SECONDS, type LoginRole, type LoginStep } from "./steps";
 
-const t = ru.app.login;
+const t = loginTexts;
 
 /**
  * id форм: кнопки дока стоят вне форм и связаны с ними атрибутом `form`. У всех форм `method="post"`: нажатие до загрузки
@@ -178,7 +179,9 @@ export function RoleStep({ role, next, photos }: { role: LoginRole; next: string
 /**
  * «Уже регистрировались? Войти по номеру»: действие, а не ссылка — оно забывает прежний выбор роли (cookie на сутки), иначе
  * вход известного номера повёл бы по старому выбору. Вид — тихая кнопка по левой линии, как текстовая ссылка (`flush`,
- * 48 px); обёртка не даёт колонке растянуть её. Сбой — тостом.
+ * 48 px); обёртка не даёт колонке растянуть её. Отказ сервера (результат с ошибкой) — тостом; брошенная ошибка (нет
+ * связи, устаревшая вкладка после выкладки) уходит из `startTransition` в границу ошибок `(app)/error.tsx`: там
+ * перезагрузка или «Сайт обновился» (guards.test.ts, комментарий у `HANDLES_ACTION_ERROR`).
  */
 function HaveAccount({ next }: { next: string | null }) {
   const [pending, startTransition] = useTransition();
@@ -264,9 +267,9 @@ export function CodeStep({
   const terms = (
     <p data-login-terms className="text-sub text-muted">
       {t.code.terms.before}
-      <Link href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
+      <IntentLink href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
         {t.code.terms.link}
-      </Link>
+      </IntentLink>
     </p>
   );
 
@@ -284,7 +287,7 @@ export function CodeStep({
             <ShownCode codeLine={t.code.shownCode(sent.shownCode)} />
             {/* Код на экране бывает только на стенде (мок SMS, shown-code.ts): данные здесь не настоящие. */}
             <Notice tone="warn">
-              <p>{ru.stand.notRealData}</p>
+              <p>{stand.notRealData}</p>
             </Notice>
           </>
         )}

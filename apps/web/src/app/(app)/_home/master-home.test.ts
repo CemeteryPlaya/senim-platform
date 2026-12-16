@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { masterFirstSteps, masterHome, shownDeals, MASTER_HREFS, type MasterDealInput, type MasterHomeInput } from "./master-home";
+import { masterGuides } from "@/i18n/ru/app/master-guides";
+import { masterHome, masterReadiness, READINESS_HREFS, READINESS_TOTAL, shownDeals, MASTER_HREFS, type MasterDealInput, type MasterHomeInput, type ReadinessInput } from "./master-home";
 
 const deal = (over: Partial<MasterDealInput> = {}): MasterDealInput => ({
   id: "d1",
@@ -78,34 +79,76 @@ describe("shownDeals", () => {
   });
 });
 
-describe("masterFirstSteps", () => {
-  const steps = (over: Partial<Parameters<typeof masterFirstSteps>[0]> = {}) => masterFirstSteps({ docs: okDocs, offered: false, primaryHref: null, ...over });
+describe("masterReadiness", () => {
+  const none = { docs: { kyc: "NOT_SUBMITTED", payoutSet: false }, about: "", publishedWorks: 0, offered: false } as const;
+  const all = { docs: okDocs, about: "Делаю кухни 10 лет", publishedWorks: 3, offered: true } as const;
+  const ready = (over: Partial<ReadinessInput> = {}, primaryHref: string | null = null) => masterReadiness({ ...none, ...over, primaryHref });
 
-  it("документы не прочитались — шагов нет; всё сделано — шаги скрыты", () => {
-    expect(steps({ docs: null })).toBeNull();
-    expect(steps({ offered: true })).toBeNull();
+  it("0 из 5 — 0%, первый шаг — документы со ссылкой", () => {
+    const r = ready();
+    expect(r?.percent).toBe(0);
+    expect(r?.items).toEqual({ documents: false, payout: false, about: false, works: false, price: false });
+    expect(r?.next).toEqual({ item: "documents", href: MASTER_HREFS.kyc });
   });
 
-  it("документы: загружены (на проверке или проверены) — сделано; не загружены и отказ — нет", () => {
-    expect(steps({ docs: { kyc: "PENDING", payoutSet: true } })?.documents.done).toBe(true);
-    expect(steps({ docs: { kyc: "VERIFIED", payoutSet: true } })?.documents.done).toBe(true);
-    expect(steps({ docs: { kyc: "NOT_SUBMITTED", payoutSet: true } })?.documents.done).toBe(false);
-    expect(steps({ docs: { kyc: "REJECTED", payoutSet: true } })?.documents.done).toBe(false);
+  it("3 из 5 — 60%, следующий — первый невыполненный по порядку", () => {
+    const r = ready({ docs: { kyc: "PENDING", payoutSet: true }, about: "О себе" });
+    expect(r?.percent).toBe(60);
+    expect(r?.next).toEqual({ item: "works", href: READINESS_HREFS.works });
   });
 
-  it("не сделанные шаги ведут на свои экраны; сделанные — без ссылки", () => {
-    expect(steps({ docs: { kyc: "NOT_SUBMITTED", payoutSet: false } })).toEqual({
-      documents: { done: false, href: "/executor/profile/kyc" },
-      payout: { done: false, href: "/executor/profile/payout" },
-      offer: { done: false, href: "/executor/requests" },
-    });
-    expect(steps()?.documents).toEqual({ done: true });
+  it("5 из 5 — 100%, следующего шага нет", () => {
+    const r = masterReadiness({ ...all, primaryHref: null });
+    expect(r?.percent).toBe(100);
+    expect(r?.next).toBeNull();
   });
 
-  it("шаг, на который ведёт главное действие «Сейчас», без ссылки: действие одно", () => {
+  it("«О себе» из пробелов не засчитывается", () => {
+    expect(ready({ about: "   \n\t " })?.items.about).toBe(false);
+    expect(ready({ about: " да " })?.items.about).toBe(true);
+  });
+
+  it("опубликованных работ 2 — нет, 3 — да", () => {
+    expect(ready({ publishedWorks: 2 })?.items.works).toBe(false);
+    expect(ready({ publishedWorks: 3 })?.items.works).toBe(true);
+  });
+
+  it("документы: на проверке и проверены — да; не загружены и отказ — нет", () => {
+    const docs = (kyc: "PENDING" | "VERIFIED" | "NOT_SUBMITTED" | "REJECTED") => ready({ docs: { kyc, payoutSet: true } })?.items.documents;
+    expect(docs("PENDING")).toBe(true);
+    expect(docs("VERIFIED")).toBe(true);
+    expect(docs("NOT_SUBMITTED")).toBe(false);
+    expect(docs("REJECTED")).toBe(false);
+  });
+
+  it("любое поле не прочиталось (null) — готовности нет", () => {
+    expect(masterReadiness({ ...all, docs: null, primaryHref: null })).toBeNull();
+    expect(masterReadiness({ ...all, about: null, primaryHref: null })).toBeNull();
+    expect(masterReadiness({ ...all, publishedWorks: null, primaryHref: null })).toBeNull();
+    expect(masterReadiness({ ...all, offered: null, primaryHref: null })).toBeNull();
+  });
+
+  it("следующий шаг совпадает с главным действием экрана — без ссылки (действие одно)", () => {
     const view = masterHome(input({ docs: { kyc: "NOT_SUBMITTED", payoutSet: false } }));
-    const first = steps({ docs: { kyc: "NOT_SUBMITTED", payoutSet: false }, primaryHref: view.primary?.href ?? null });
-    expect(first?.documents).toEqual({ done: false });
-    expect(first?.payout.href).toBe("/executor/profile/payout");
+    expect(view.primary?.href).toBe(MASTER_HREFS.kyc);
+    expect(ready({}, view.primary?.href ?? null)?.next).toEqual({ item: "documents", href: null });
+    expect(ready({ docs: { kyc: "VERIFIED", payoutSet: false } }, MASTER_HREFS.kyc)?.next).toEqual({ item: "payout", href: MASTER_HREFS.payout });
+  });
+
+  it("процент — вниз до целого и совпадает с подписью «Профиль готов на N%» (один расчёт)", () => {
+    const flags: ReadinessInput[] = [
+      none,
+      { ...none, offered: true },
+      { ...none, offered: true, publishedWorks: 5 },
+      { ...none, offered: true, publishedWorks: 5, about: "а" },
+      { ...none, offered: true, publishedWorks: 5, about: "а", docs: { kyc: "REJECTED", payoutSet: true } },
+      all,
+    ];
+    flags.forEach((flag, done) => {
+      const r = masterReadiness({ ...flag, primaryHref: null });
+      expect(r?.percent).toBe(Math.floor((done / READINESS_TOTAL) * 100));
+      expect(Object.values(r?.items ?? {}).filter(Boolean)).toHaveLength(done);
+      expect(masterGuides.readiness.label(done, READINESS_TOTAL)).toBe(`Профиль готов на ${r?.percent}%`);
+    });
   });
 });

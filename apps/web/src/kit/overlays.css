@@ -9,6 +9,19 @@
   padding-bottom: max(1.5rem, calc(env(safe-area-inset-bottom) + 1rem));
 }
 
+/*
+ * «Окно» в затемнении подсказки (Guide.tsx): элемент над целью, затемнение — его тень наружу на весь экран, внутри
+ * цель видна без затемнения. Тот же тон, что у утилиты `scrim`; при уменьшении прозрачности — плотнее. Нажатия
+ * проходят сквозь элемент: нажатия на затемнение ловят прозрачные полосы вокруг «окна».
+ */
+@utility guide-hole {
+  pointer-events: none;
+  box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--role-scrim) var(--scrim-opacity), transparent);
+  @media (prefers-reduced-transparency: reduce) {
+    box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--role-scrim) 70%, transparent);
+  }
+}
+
 @keyframes kit-fade-in {
   from {
     opacity: 0;

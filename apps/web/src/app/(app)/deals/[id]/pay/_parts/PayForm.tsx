@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { companyMailto } from "@/config/company";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { ActionDock, Button, Card, Checkbox, CopyButton, HiddenField, Section, Stack, TextLink, toast } from "@/kit";
 import type { ActionResult } from "@/platform/action";
@@ -13,7 +13,7 @@ import { BankConsentText as ConsentText } from "../../_parts/BankConsentText";
 import { giveBankConsentAction, payAction, type PayOutcome } from "../actions";
 import { isAgreed, paidToast, payLabel } from "./pay-view";
 
-const t = ru.app.deal.pay;
+const t = dealApp.pay;
 const PAY_FORM = "pay-form";
 const CONSENT_FORM = "bank-consent-form";
 
@@ -78,7 +78,7 @@ function ManualHint({ amount, offerHref, copy }: { amount: string; offerHref: st
         {offerHref && (
           // PDF — обработчик маршрута, а не экран: обычная ссылка в новой вкладке.
           <TextLink href={offerHref} external>
-            {ru.app.deal.openDocument.CONTRACT}
+            {dealApp.openDocument.CONTRACT}
           </TextLink>
         )}
         <p className="text-body text-muted">{t.manual.protectedAfter}</p>

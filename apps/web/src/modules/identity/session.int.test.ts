@@ -6,11 +6,11 @@ import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { cookieValue, deletedCookies, freshBrowser, putCookie, setEnv } from "../../../test/factories/identity";
-import { makeClient, makeExecutor } from "../../../test/factories";
+import { makeExecutor } from "../../../test/factories";
 import { identityFake } from "../../../test/stubs/identity";
 import { setIdentityForTests } from "./remote";
 import { newSessionToken, sessionCookieName } from "./session-cookie";
-import { endSession, getAccessToken, getCurrentUser, getShellUser, requireUserPage, signOutEverywhere } from "./session";
+import { endSession, getAccessToken, getCurrentUser, getShellUser, signOutEverywhere } from "./session";
 
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
 
@@ -24,18 +24,6 @@ function signIn(init: Parameters<typeof identityFake.addUser>[0], activeRole?: P
   identityFake.signIn(user.id, token, activeRole);
   putCookie(sessionCookieName(), token);
   return { user, token };
-}
-
-/** Куда ведёт redirect() из next/navigation (он бросает ошибку с digest). */
-async function redirectTarget(p: Promise<unknown>): Promise<string | null> {
-  try {
-    await p;
-    return null;
-  } catch (e) {
-    const digest = (e as { digest?: string }).digest ?? "";
-    if (!digest.startsWith("NEXT_REDIRECT")) throw e;
-    return digest.split(";")[2];
-  }
 }
 
 describe("getCurrentUser через identity", () => {
@@ -238,23 +226,24 @@ describe("выход", () => {
   });
 });
 
-describe("requireUserPage", () => {
-  it("гостя отправляет на вход с адресом возврата", async () => {
-    expect(await redirectTarget(requireUserPage("/deals/42?tab=1", "CLIENT"))).toBe("/login?next=%2Fdeals%2F42%3Ftab%3D1");
+describe("имя для обращения в проекции", () => {
+  it("приходит в User при каждом Authenticate: пересев базы web имя не теряет", async () => {
+    const { user } = signIn({ phone: "+77001234567", displayName: "Ерлан" });
+    expect(await getCurrentUser()).toMatchObject({ id: user.id, displayName: "Ерлан", fullName: null });
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).displayName).toBe("Ерлан");
+
+    // Пересев базы web: строки проекции нет — вход создаёт её заново уже с именем из identity.
+    await db.user.delete({ where: { id: user.id } });
+    expect(await getCurrentUser()).toMatchObject({ id: user.id, displayName: "Ерлан" });
   });
 
-  it("пользователя с другой ролью отправляет на вход с пометкой", async () => {
-    signIn({ phone: "+77001234567", defaultRole: ProtoRole.OPERATOR, roles: [ProtoRole.OPERATOR] });
-
-    expect(await redirectTarget(requireUserPage("/requests", "CLIENT"))).toBe("/login?next=%2Frequests&reason=role");
-  });
-
-  it("пользователя с нужной ролью пропускает", async () => {
-    const client = await makeClient(); // знакомство пройдено: ФИО и ИИН есть
-    signIn({ id: client.id, phone: client.phone });
-
-    await expect(requireUserPage("/requests", "CLIENT")).resolves.toMatchObject({ id: client.id });
-    await expect(requireUserPage("/anything")).resolves.toMatchObject({ id: client.id });
+  it("имя сменили мимо этого браузера — проекция обновляется при следующем Authenticate; пустое — null", async () => {
+    const { user } = signIn({ phone: "+77001234567", displayName: "Ерлан" });
+    await getCurrentUser();
+    identityFake.setDisplayNameOf(user.id, "Ержан");
+    expect((await getCurrentUser())?.displayName).toBe("Ержан");
+    identityFake.setDisplayNameOf(user.id, "");
+    expect((await getCurrentUser())?.displayName).toBeNull();
   });
 });
 
@@ -288,22 +277,22 @@ describe("identity недоступен: оболочка и страницы", 
     expect(cookieValue(sessionCookieName())).toBe(token);
   });
 
-  it("requireUserPage пропускает UNAVAILABLE дальше в границу ошибок, без редиректа", async () => {
+  it("getCurrentUser пропускает UNAVAILABLE дальше в границу ошибок, без редиректа", async () => {
     signIn({ phone: "+77001234567" });
     identityFake.failNextUnavailable();
 
-    const err = await requireUserPage("/requests", "CLIENT").catch((e: unknown) => e);
+    const err = await getCurrentUser().catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).code).toBe("UNAVAILABLE");
     expect((err as { digest?: string }).digest).toBeUndefined();
   });
 
-  it("сессия истекла по простою: requireUserPage уводит на вход с возвратом", async () => {
+  it("сессия истекла по простою: getCurrentUser — гость (ворота страниц уводят на вход)", async () => {
     signIn({ phone: "+77001234567" });
     identityFake.failNextWithCode("session_invalid");
 
-    expect(await redirectTarget(requireUserPage("/deals/42?tab=1", "CLIENT"))).toBe("/login?next=%2Fdeals%2F42%3Ftab%3D1");
+    expect(await getCurrentUser()).toBeNull();
   });
 
   it("ошибка конфигурации mesh всплывает как есть, а не как ConnectError(Unknown)", async () => {

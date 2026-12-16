@@ -41,11 +41,15 @@ export function roleToProto(r: PrismaRole): ProtoRole {
   return TO_PROTO[r];
 }
 
+/** Пусто в ответе identity — поле не указано: в старой базе это null. */
+const orNull = (v: string): string | null => (v === "" ? null : v);
+
 const sameRoles = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
 /**
  * Проекция пользователя identity в старую таблицу `User` (тот же `id`): на неё ссылаются сделки, заявки и профили.
- * Пишутся только поля пользователя identity: телефон, роль по умолчанию, роли, блокировка; личность
+ * Пишутся только поля пользователя identity: телефон, роль по умолчанию, роли, блокировка, имя для обращения
+ * (`display_name`: приходит при каждом входе и Authenticate, поэтому пересев базы web его не теряет); личность
  * (ФИО, ИИН, контакты) — projectPerson. Обновляются только изменившиеся поля. Строка с тем же телефоном, но другим `id`
  * (dev-база до перехода на identity) — ошибка с записью в лог, а не дубль.
  * `client` — транзакция сида стенда (пользователи появляются вместе с остальными данными); по умолчанию — `db`.
@@ -66,6 +70,7 @@ async function project(user: User, client: Tx): Promise<void> {
   const roles = user.roles.map(roleFromProto);
   if (!roles.includes(role)) throw new Error("identity вернул роль по умолчанию вне выданных ролей");
   const blockedAt = user.blockedAt ? timestampDate(user.blockedAt) : null;
+  const displayName = orNull(user.displayName);
 
   const phoneOwner = await client.user.findUnique({ where: { phone: user.phone }, select: { id: true } });
   if (phoneOwner && phoneOwner.id !== user.id) {
@@ -73,9 +78,9 @@ async function project(user: User, client: Tx): Promise<void> {
     return fail.conflict();
   }
 
-  const row = await client.user.findUnique({ where: { id: user.id }, select: { phone: true, role: true, roles: true, blockedAt: true } });
+  const row = await client.user.findUnique({ where: { id: user.id }, select: { phone: true, role: true, roles: true, blockedAt: true, displayName: true } });
   if (!row) {
-    await client.user.create({ data: { id: user.id, phone: user.phone, role, roles, blockedAt } });
+    await client.user.create({ data: { id: user.id, phone: user.phone, role, roles, blockedAt, displayName } });
     return;
   }
 
@@ -84,16 +89,14 @@ async function project(user: User, client: Tx): Promise<void> {
     ...(row.role !== role && { role }),
     ...(!sameRoles(row.roles, roles) && { roles }),
     ...((row.blockedAt?.getTime() ?? null) !== (blockedAt?.getTime() ?? null) && { blockedAt }),
+    ...(row.displayName !== displayName && { displayName }),
   };
   if (Object.keys(data).length > 0) await client.user.update({ where: { id: user.id }, data });
 }
 
-/** Пусто в ответе identity — поле не указано: в старой базе это null. */
-const orNull = (v: string): string | null => (v === "" ? null : v);
-
 /**
  * Проекция личности identity в старую `User`: ФИО, последние 4 цифры ИИН, Instagram и e-mail — их показывают экраны
- * и сверяют страницы (needsIntroduction, hasClientIdentity, needsEmail). Пишутся только изменившиеся поля. Сам ИИН в старой базе
+ * и сверяют страницы (needsName, hasClientIdentity, needsEmail). Пишутся только изменившиеся поля. Сам ИИН в старой базе
  * больше не хранится: `iinEnc` и `iinHash` не пишутся (ИИН — только в identity, шифртекстом). Строка пользователя уже
  * есть (projectUser при входе); её нет — сбой.
  * Подтверждение почты (`Person.email_verified`) identity отдаёт признаком без времени: `emailVerifiedAt` — когда web

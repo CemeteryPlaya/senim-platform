@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { ru } from "@/i18n/ru";
-import { Button, Card, networkFailureText, PhotoChoice, PhotoChoiceGroup, PhotoGallery, Section, Stack, StatusChip, TextArea } from "@/kit";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
+import { Button, Card, handleActionError, isStaleText, PhotoChoice, PhotoChoiceGroup, PhotoGallery, Section, Stack, StaleNotice, StatusChip, TextArea } from "@/kit";
 import { VISUALIZE_PROMPT_MAX, type VisualizationList, type VisualizationView } from "@/modules/ai/client";
 import { FormError } from "../../../_shell/FormError";
 import { outcomeOf } from "../../../_shell/form";
 import { requestVisualizationAction } from "./actions";
 import { mergeView, pendingIds, STATUS_TONE } from "./ai-view";
 
-const t = ru.app.requests.wizard.ai.visual;
+const t = requestsApp.wizard.ai.visual;
 
 export type VisualizationPanelProps = {
   /** Черновик заявки покупателя. */
@@ -54,8 +54,10 @@ export function VisualizationPanel({ requestId, photos, initial, pollIntervalMs 
       setItems((prev) => mergeView(prev, outcome.data));
       setRemaining((r) => Math.max(0, r - 1));
       setPrompt("");
-    } catch {
-      setError(networkFailureText());
+    } catch (e) {
+      // Сбой связи — текст у поля; устаревшая вкладка — перезагрузка (`null`) или «Сайт обновился…» с кнопкой «Обновить».
+      const view = handleActionError(e);
+      if (view) setError(view.text);
     } finally {
       setPending(false);
     }
@@ -88,8 +90,9 @@ export function VisualizationPanel({ requestId, photos, initial, pollIntervalMs 
             maxLength={VISUALIZE_PROMPT_MAX}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            {...(error ? { error } : {})}
+            {...(error && !isStaleText(error) ? { error } : {})}
           />
+          {isStaleText(error) && <StaleNotice />}
           <p className="text-sub text-muted" aria-live="polite">
             {remaining > 0 ? t.remaining(remaining) : t.limitReached}
           </p>

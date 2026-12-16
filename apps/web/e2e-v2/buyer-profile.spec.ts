@@ -1,43 +1,61 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ru } from "@/i18n/ru";
-import { freshEmail, freshIin, freshPhone, loginV2, open, passOnboarding, readShownCode } from "./support";
+import { confirmEmail, freshEmail, freshPhone, loginV2, open, passOnboarding, readShownCode } from "./support";
 
 /**
- * Профиль покупателя: «Мои данные» (ИИН только четырьмя цифрами), тема из профиля, выход на телефоне, Instagram, отзыв
- * согласия с подтверждением, смена почты (прежняя действует, пока новая не подтверждена) и «Помощь» гостю. Каждый
- * сценарий — свежий человек (номер, ИИН и почта новые): identity стенда помнит их между прогонами. Подписи — из ru.
+ * Профиль покупателя: «Мои данные» (имя из входа, ФИО и ИИН до оферты «Не указаны»), тема из профиля, выход на телефоне,
+ * Instagram, отзыв согласия с подтверждением, смена почты (прежняя действует, пока новая не подтверждена) и «Помощь» гостю.
+ * Каждый сценарий — свежий человек (номер и почта новые): identity стенда помнит их между прогонами. Подписи — из ru.
  */
 
 const t = ru.app.profile;
 const shell = ru.app.shell;
 
-async function freshBuyer(page: Page, options: { email?: string } = {}): Promise<{ iin: string }> {
-  const iin = freshIin();
+/** Имя нового покупателя на шаге «Как к вам обращаться?». */
+const NAME = "Айжан";
+
+async function freshBuyer(page: Page): Promise<void> {
   await loginV2(page, freshPhone().typed);
-  await passOnboarding(page, { iin, ...options });
+  await passOnboarding(page, { name: NAME });
   await expect(page).toHaveURL(/\/$/);
   // Переход после последнего шага анкеты ещё может идти: следующий goto прервал бы его (ERR_ABORTED).
   await page.waitForLoadState("networkidle");
-  return { iin };
 }
 
 const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 
-test("профиль → «Мои данные»: ИИН только последними четырьмя цифрами, полного номера на странице нет", async ({ page }) => {
-  const { iin } = await freshBuyer(page);
+test("профиль → «Мои данные»: имя из входа и «Изменить»; ФИО и ИИН до оферты не указаны", async ({ page }) => {
+  await freshBuyer(page);
   await open(page, "/profile");
   await expect(page.locator("h1")).toHaveText(t.title);
   expect(await page.locator("[data-primary-action]").count()).toBe(0);
 
   await link(page, t.rows.data).click();
   await expect(page.locator("h1")).toHaveText(t.data.title);
-  await expect(page.getByText(t.data.iinMasked(iin.slice(-4)))).toBeVisible();
-  const body = await page.locator("body").innerText();
-  expect(body).not.toContain(iin);
-  expect(await page.content()).not.toContain(iin);
+  // Строка «Имя» — ссылка на смену имени: имя и «Изменить».
+  await expect(page.locator('main a[href="/welcome?change=1"]')).toContainText(NAME);
+  // ФИО и ИИН человек вводит при заключении оферты: до неё обе строки — «Не указаны — понадобятся для оферты».
+  await expect(page.getByRole("main").getByText(t.data.forContract, { exact: true })).toHaveCount(2);
   await expect(page.getByText(t.data.consentKinds.PD_PROCESSING)).toBeVisible();
   await expect(page.getByText(t.data.granted, { exact: false }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${t.data.back}` })).toBeVisible();
+});
+
+test("смена имени из «Моих данных»: тот же экран без счётчика шагов, «Назад» и возврат — в «Мои данные»", async ({ page }) => {
+  const welcome = ru.app.onboarding.welcome;
+  await freshBuyer(page);
+  await open(page, "/profile/data");
+  await page.locator('main a[href="/welcome?change=1"]').click();
+  await expect(page.locator("h1")).toHaveText(welcome.title);
+  await expect(page.getByText(/Анкета: шаг/)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `${ru.app.kit.back}: ${welcome.back}` })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const field = page.getByLabel(welcome.name);
+  await expect(field).toHaveValue(NAME);
+  await field.fill("Айжан Сериковна");
+  await page.getByRole("button", { name: welcome.submit, exact: true }).click();
+  await expect(page).toHaveURL(/\/profile\/data$/);
+  await expect(page.locator('main a[href="/welcome?change=1"]')).toContainText("Айжан Сериковна");
 });
 
 test("смена темы из профиля сохраняется после перезагрузки", async ({ page }) => {
@@ -68,7 +86,9 @@ test("контакты: Instagram сохраняется без «@», неве�
   await link(page, t.rows.contacts).click();
   await expect(page.locator("h1")).toHaveText(t.contacts.title);
   expect(await page.locator("[data-primary-action]").count()).toBe(1);
-  await expect(page.getByText(t.contacts.email.confirmed)).toBeVisible();
+  // Почта — не шаг входа: у нового покупателя её нет.
+  await expect(page.getByText(t.contacts.email.notSet, { exact: true })).toBeVisible();
+  await expect(link(page, t.contacts.email.add)).toBeVisible();
 
   await page.getByRole("button", { name: t.contacts.phone.explain.label }).click();
   await expect(page.getByText(t.contacts.phone.explain.body)).toBeVisible();
@@ -121,18 +141,30 @@ test("«Помощь» открывается гостю; вошедшему —
   await expect(page).toHaveURL(/\/help$/);
 });
 
-test("ссылка «Как это работает» на главной ведёт на раздел «Помощи»", async ({ page }) => {
+test("пункт «Помощи» на главной открывает лист «Как это работает», а не раздел /help#how", async ({ page }) => {
+  const g = ru.app.guides;
   await freshBuyer(page);
-  await page.getByRole("link", { name: ru.app.profile.help.how.title }).first().click();
-  await expect(page).toHaveURL(/\/help#how$/);
-  await expect(page.locator("h1")).toHaveText(t.help.title);
+  // Спека 2026-12-15, §4.4: пункт HelpBlock заменяет вопрос «Как это работает» (ссылку на /help#how) и открывает тот же
+  // лист, что кнопка «Как это работает»; подпись у него своя — на странице нет двух одинаковых имён.
+  await expect(page.getByRole("link", { name: t.help.how.title, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: g.helpItem, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: g.sheet.title });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("link", { name: g.sheet.help })).toHaveAttribute("href", "/help");
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("смена почты: прежняя действует, пока новая не подтверждена кодом; после — контакты с тостом и новым адресом", async ({ page }) => {
   const email = ru.app.onboarding.email;
   const oldEmail = freshEmail();
   const newEmail = freshEmail();
-  await freshBuyer(page, { email: oldEmail });
+  await freshBuyer(page);
+  // Первая почта — из «Контактов» («Указать почту»).
+  await open(page, "/profile/contacts");
+  await link(page, t.contacts.email.add).click();
+  await expect(page.locator("h1")).toHaveText(email.address.title);
+  await page.waitForLoadState("networkidle");
+  await confirmEmail(page, oldEmail);
   // Пауза identity между кодами одного человека (на стенде 1 с, в prod — минута).
   await page.waitForTimeout(2_000);
   await open(page, "/profile/contacts");

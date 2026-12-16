@@ -32,7 +32,7 @@ const GUARANTEE = "Гарантия оплаты и клиента (6%)";
 type Zone = keyof typeof ru.app;
 
 /** Зоны только покупателя: мастер их не видит, у них свой тест (`buyer-words.test.ts`). */
-const BUYER_ONLY: readonly Zone[] = ["buyer", "requests", "requestCard", "offer"];
+const BUYER_ONLY: readonly Zone[] = ["buyer", "buyerGuides", "requests", "requestCard", "offer"];
 /** Зоны только сотрудников площадки (оператор, администратор): мастер и покупатель их не видят — там законны «доход платформы», «отклики». */
 const STAFF_ONLY: readonly Zone[] = ["admin", "operator", "operatorQueues", "operatorDisputes", "operatorDeals", "operatorSettings"];
 
@@ -95,7 +95,7 @@ describe("тексты мастера: запретные слова", () => {
   });
 
   // Где выводится гарантия: слово «гарантия» рядом с 6% — это ровно формула (не «комиссия 6%», не «гарантия 6%»).
-  const WITH_GUARANTEE: readonly Zone[] = ["masterDeal", "masterOffer", "masterSteps", "masterProfile"];
+  const WITH_GUARANTEE: readonly Zone[] = ["masterDeal", "masterOffer", "masterSteps", "masterProfile", "masterGuides"];
   const NEAR_FOUR = /гаранти[а-яё]*[^%\d]{0,40}6\s?%\)?/gi;
   it.each(WITH_GUARANTEE)("зона «%s»: «гарантия» рядом с процентом — ровно формула гарантии", (name) => {
     const found = strings(ru.app[name]).flatMap((s) => (s.match(NEAR_FOUR) ?? []).map((m) => m.replace(/^[«"]|[»"]$/g, "")));

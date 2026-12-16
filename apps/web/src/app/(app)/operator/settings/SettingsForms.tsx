@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
 import type { PreContractFlow } from "@/generated/prisma/enums";
-import { ru } from "@/i18n/ru";
+import { operatorSettings } from "@/i18n/ru/app/operator-settings";
 import { Button, Card, RadioCard, RadioGroup, Stack, toast } from "@/kit";
 import type { ExecutorIdentityMode } from "@/modules/companies";
 import { PRE_CONTRACT_FLOWS } from "@/modules/requests/client";
@@ -12,7 +12,7 @@ import { useOperatorForm } from "../_parts/form";
 import { SecondFactorField } from "../_parts/SecondFactorField";
 import { setExecutorIdentityAction, setPreContractFlowAction } from "./actions";
 
-const t = ru.app.operatorSettings.settings;
+const t = operatorSettings.settings;
 const MODES = ["HIDDEN", "SHOWN"] as const satisfies readonly ExecutorIdentityMode[];
 
 /**

@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorDisputes } from "@/i18n/ru/app/operator-disputes";
 import { Button, Card, ConfirmDialog, formatMoney, HiddenField, KeyValueList, Money, MoneyField, RadioCard, RadioGroup, Stack, TextArea, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { outcomeOf } from "../../../_shell/form";
@@ -11,7 +11,7 @@ import { SecondFactorField } from "../../_parts/SecondFactorField";
 import { previewSplitAction, resolveDisputeAction } from "../actions";
 import { previewState, RESOLVED_PARAM, type Preview } from "./preview";
 
-const t = ru.app.operatorDisputes;
+const t = operatorDisputes;
 const d = t.decision;
 
 const OUTCOMES = ["CONTINUE", "FULL_REFUND", "PARTIAL_SPLIT"] as const;

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
 import type { Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
+import { NAME_MASK_SELECT } from "./catalog";
 import { maskPublicText } from "./mask";
 
 /** Исполнитель, действующий над своим профилем и портфолио. Подтверждения оператора не требуется: профиль заполняют до проверки. */
@@ -18,7 +19,7 @@ export function requireExecutor(user: CurrentUser): { executorId: string } {
 export async function sanitizePublicText(client: Db, executorId: string, text: string): Promise<{ text: string; masked: boolean }> {
   const profile = await client.executorProfile.findUniqueOrThrow({
     where: { id: executorId },
-    select: { legalForm: true, legalName: true, signerFullName: true, user: { select: { fullName: true } } },
+    select: NAME_MASK_SELECT,
   });
   return maskPublicText(text, profile);
 }

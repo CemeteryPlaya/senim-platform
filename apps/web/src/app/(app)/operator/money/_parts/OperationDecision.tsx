@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { Button, HiddenField, Narrow, Stack, TextField } from "@/kit";
 import type { ManualOperationType } from "@/modules/operator";
 import type { Device } from "@/platform/device";
@@ -14,7 +14,7 @@ import { SecondFactorField } from "../../_parts/SecondFactorField";
 import { confirmBankOperationAction, failBankOperationAction, retryBankOperationAction } from "../actions";
 import { ScanField } from "./ScanField";
 
-const t = ru.app.operatorQueues.money;
+const t = operatorQueues.money;
 
 type DecisionProps = {
   device: Device;

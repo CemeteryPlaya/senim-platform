@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ru } from "@/i18n/ru";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { ActionDock, Button, Checkbox, HiddenField, Section, Stack, toast } from "@/kit";
 import { FormError } from "../../../../../_shell/FormError";
@@ -9,7 +9,7 @@ import { useActionForm } from "../../../../../_shell/form";
 import { BankConsentText } from "../../../_parts/BankConsentText";
 import { giveBankConsentAction } from "../actions";
 
-const tc = ru.app.masterSteps.sign.consent;
+const tc = masterSteps.sign.consent;
 const FORM = "bank-consent-form";
 
 type Props = { dealId: string; dealHref: string; document: ConsentDocument };

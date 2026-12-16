@@ -28,6 +28,7 @@ function person(over: Record<string, unknown> = {}) {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -53,9 +54,14 @@ beforeEach(() => {
 });
 
 describe("главная /", () => {
-  it("вошедший без почты — на шаг почты с возвратом на главную", async () => {
-    h.user = person({ emailVerified: false });
-    expect(await outcome(V2Home())).toEqual({ redirect: `/email?next=${encodeURIComponent("/")}` });
+  it("вошедший без имени и ФИО — на шаг имени с возвратом на главную", async () => {
+    h.user = person({ fullName: null, iinLast4: null });
+    expect(await outcome(V2Home())).toEqual({ redirect: `/welcome?next=${encodeURIComponent("/")}` });
+  });
+
+  it("вошедший без почты — страница без перехода: почта не шаг входа", async () => {
+    h.user = person({ fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false });
+    expect(await outcome(V2Home())).toHaveProperty("page");
   });
 
   it("вошедший без согласия — сначала согласие", async () => {
@@ -71,10 +77,10 @@ describe("главная /", () => {
 });
 
 describe("каталог", () => {
-  it("вошедший без почты — на шаг почты; next — каталог с теми же фильтрами", async () => {
-    h.user = person({ emailVerified: false });
+  it("вошедший без имени — на шаг имени; next — каталог с теми же фильтрами", async () => {
+    h.user = person({ fullName: null, iinLast4: null });
     const res = await outcome(CatalogPage({ searchParams: Promise.resolve({ type: "kitchen", price: "from1500", page: "2" }) }));
-    expect(res).toEqual({ redirect: `/email?next=${encodeURIComponent("/catalog?type=kitchen&price=from1500&page=2")}` });
+    expect(res).toEqual({ redirect: `/welcome?next=${encodeURIComponent("/catalog?type=kitchen&price=from1500&page=2")}` });
   });
 });
 
@@ -85,7 +91,12 @@ describe("userPastOnboarding", () => {
     expect(await userPastOnboarding("/about")).toMatchObject({ id: "u1" });
   });
 
-  it("оператор без почты и согласия не затронут — даже без второго фактора", async () => {
+  it("без подтверждённой почты — он сам, без перехода", async () => {
+    h.user = person({ emailVerified: false });
+    expect(await userPastOnboarding("/about")).toMatchObject({ id: "u1" });
+  });
+
+  it("оператор без имени, почты и согласия не затронут — даже без второго фактора", async () => {
     h.user = person({ role: "OPERATOR", roles: ["OPERATOR"], emailVerified: false, consents: [], mfa: { required: true, verifiedAt: null } });
     expect(await userPastOnboarding("/about")).toMatchObject({ role: "OPERATOR" });
   });

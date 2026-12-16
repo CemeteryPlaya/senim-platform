@@ -13,7 +13,7 @@ import (
 )
 
 const addUserRole = `-- name: AddUserRole :one
-UPDATE users SET roles = array_append(roles, $1::text), updated_at = $2 WHERE id = $3 RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at
+UPDATE users SET roles = array_append(roles, $1::text), updated_at = $2 WHERE id = $3 RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name
 `
 
 type AddUserRoleParams struct {
@@ -34,6 +34,7 @@ func (q *Queries) AddUserRole(ctx context.Context, arg AddUserRoleParams) (User,
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
@@ -41,7 +42,7 @@ func (q *Queries) AddUserRole(ctx context.Context, arg AddUserRoleParams) (User,
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (phone, roles, default_role)
 VALUES ($1, $2, $3)
-RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at
+RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name
 `
 
 type CreateUserParams struct {
@@ -62,12 +63,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at FROM users WHERE id = $1
+SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -82,12 +84,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const getUserByPhone = `-- name: GetUserByPhone :one
-SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at FROM users WHERE phone = $1
+SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name FROM users WHERE phone = $1
 `
 
 func (q *Queries) GetUserByPhone(ctx context.Context, phone string) (User, error) {
@@ -102,12 +105,13 @@ func (q *Queries) GetUserByPhone(ctx context.Context, phone string) (User, error
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const lockUser = `-- name: LockUser :one
-SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at FROM users WHERE id = $1 FOR UPDATE
+SELECT id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name FROM users WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
@@ -122,12 +126,13 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const setUserDefaultRole = `-- name: SetUserDefaultRole :one
-UPDATE users SET default_role = $2, updated_at = $3 WHERE id = $1 RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at
+UPDATE users SET default_role = $2, updated_at = $3 WHERE id = $1 RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name
 `
 
 type SetUserDefaultRoleParams struct {
@@ -148,27 +153,61 @@ func (q *Queries) SetUserDefaultRole(ctx context.Context, arg SetUserDefaultRole
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+	)
+	return i, err
+}
+
+const setUserDisplayName = `-- name: SetUserDisplayName :one
+UPDATE users SET display_name = $1::text, updated_at = $2
+WHERE id = $3 AND display_name IS DISTINCT FROM $1::text
+RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name
+`
+
+type SetUserDisplayNameParams struct {
+	DisplayName string
+	Now         pgtype.Timestamptz
+	ID          uuid.UUID
+}
+
+// Имя для обращения: запись только если оно другое (IS DISTINCT FROM — и с NULL). Имя то же —
+// 0 строк (pgx.ErrNoRows): ни записи, ни аудита.
+func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserDisplayName, arg.DisplayName, arg.Now, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Phone,
+		&i.Roles,
+		&i.DefaultRole,
+		&i.Seeded,
+		&i.BlockedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const upsertSeedUser = `-- name: UpsertSeedUser :one
-INSERT INTO users (phone, roles, default_role, seeded, created_at, updated_at)
-VALUES ($1, $2, $3, true, COALESCE($4::timestamptz, $5::timestamptz), $5::timestamptz)
+INSERT INTO users (phone, roles, default_role, seeded, display_name, created_at, updated_at)
+VALUES ($1, $2, $3, true, $4::text, COALESCE($5::timestamptz, $6::timestamptz), $6::timestamptz)
 ON CONFLICT (phone) DO UPDATE SET
     roles        = EXCLUDED.roles,
     default_role = EXCLUDED.default_role,
-    created_at   = COALESCE($4::timestamptz, users.created_at),
+    display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+    created_at   = COALESCE($5::timestamptz, users.created_at),
     blocked_at   = NULL,
-    updated_at   = $5::timestamptz
+    updated_at   = $6::timestamptz
 WHERE users.seeded
-RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at
+RETURNING id, phone, roles, default_role, seeded, blocked_at, created_at, updated_at, display_name
 `
 
 type UpsertSeedUserParams struct {
 	Phone       string
 	Roles       []string
 	DefaultRole string
+	DisplayName pgtype.Text
 	CreatedAt   pgtype.Timestamptz
 	Now         pgtype.Timestamptz
 }
@@ -176,12 +215,14 @@ type UpsertSeedUserParams struct {
 // Сид стенда: upsert по телефону, пользователь помечается seeded. created_at не задан — при
 // вставке now(), при обновлении остаётся прежним. Блокировка снимается. Существующего
 // пользователя, созданного не сидом (seeded = false), сид не трогает: 0 строк
-// (pgx.ErrNoRows), сервис отказывает.
+// (pgx.ErrNoRows), сервис отказывает. Имя (display_name) задано — перезаписывается, не задано
+// (NULL) — остаётся прежним: пересев без имени не стирает имя, введённое на стенде.
 func (q *Queries) UpsertSeedUser(ctx context.Context, arg UpsertSeedUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, upsertSeedUser,
 		arg.Phone,
 		arg.Roles,
 		arg.DefaultRole,
+		arg.DisplayName,
 		arg.CreatedAt,
 		arg.Now,
 	)
@@ -195,6 +236,7 @@ func (q *Queries) UpsertSeedUser(ctx context.Context, arg UpsertSeedUserParams) 
 		&i.BlockedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }

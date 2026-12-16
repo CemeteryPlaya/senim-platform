@@ -2,11 +2,21 @@
 
 import { Loader2 } from "lucide-react";
 import { Toaster as Sonner, toast, type ToastClassnames } from "sonner";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
+import type { ActionErrorView } from "./stale-action";
 
 /** Показ тоста: `toast("Сохранено")`, `toast.error(...)`. Тексты — из `ru`. */
 export { toast };
+
+/**
+ * Сбой действия тостом (`handleActionError`): устаревшая вкладка — тост без срока с кнопкой «Обновить» (`location.reload()`),
+ * иначе — обычный тост ошибки с текстом сбоя связи.
+ */
+export function toastActionError(view: ActionErrorView): void {
+  if (view.stale) toast.error(view.text, { duration: Infinity, action: { label: kit.stale.reload, onClick: () => window.location.reload() } });
+  else toast.error(view.text);
+}
 
 /** Классы тоста на токенах kit (sonner `unstyled`). Экспорт — для теста. */
 export const toastClassNames = {
@@ -46,7 +56,7 @@ export function Toaster({ device }: { device: Device }) {
   return (
     <Sonner
       position={device === "mobile" ? "top-center" : "bottom-right"}
-      customAriaLabel={ru.app.kit.notifications}
+      customAriaLabel={kit.notifications}
       icons={{
         // Свой индикатор: цвет из токенов; при меньшем движении он пульсирует (app.css), а не замирает,
         // как индикатор sonner (тот под prefers-reduced-motion получает animation: none).
@@ -54,7 +64,7 @@ export function Toaster({ device }: { device: Device }) {
       }}
       toastOptions={{
         unstyled: true,
-        closeButtonAriaLabel: ru.app.kit.close,
+        closeButtonAriaLabel: kit.close,
         classNames: { ...toastClassNames, toast: `${toastClassNames.toast} ${TOAST_MATERIAL[device]}` },
       }}
     />

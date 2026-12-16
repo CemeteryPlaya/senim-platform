@@ -2,7 +2,6 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Role } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
@@ -16,11 +15,9 @@ import { projectUser, roleFromProto, roleToProto } from "./projection";
 import { identity } from "./remote";
 import { identityFailure, isTransient } from "./remote-errors";
 import { sessionCookieName, sessionCookieOptions, TOKEN_SHAPE } from "./session-cookie";
-import { consentHref, loginHref, mfaHref } from "./return-to";
 import { ConsentKind, RevocationStatus } from "@/gen/senim/identity/v1/identity_pb";
 import { hasCurrentConsent, needsConsent, type GrantedConsent } from "./consent-text";
-import { introductionHref, needsIntroduction } from "./introduction";
-import { activeRoleOf, roleToSwitch, switchRoleHref } from "./roles";
+import { activeRoleOf } from "./roles";
 
 export type CurrentUser = {
   id: string;
@@ -30,11 +27,16 @@ export type CurrentUser = {
   roles: Role[];
   phone: string;
   fullName: string | null;
-  /** Последние 4 цифры ИИН аккаунта из проекции личности identity (сам ИИН — только в identity, шифртекстом); null — знакомство не пройдено. */
+  /**
+   * Имя для обращения («Как к вам обращаться?», проекция identity `User.display_name`); не юридическое ФИО. null — не
+   * указано: шаг имени при входе (needsName), если нет и ФИО. Как обращаться к человеку — nameOf.
+   */
+  displayName: string | null;
+  /** Последние 4 цифры ИИН аккаунта из проекции личности identity (сам ИИН — только в identity, шифртекстом); null — ФИО и ИИН ещё не указаны. */
   iinLast4: string | null;
   /**
    * Почта подтверждена кодом из письма (проекция identity: `User.emailVerifiedAt`). Сам адрес сюда не входит: он нужен
-   * только экранам контактов и почты, которые читают его из identity. Шаг почты при входе — needsEmail (email.ts).
+   * только экранам контактов и почты, которые читают его из identity. Почта — не шаг входа (нужна анкете мастера и копии акта).
    */
   emailVerified: boolean;
   /**
@@ -194,6 +196,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     roles: row.roles,
     phone: row.phone,
     fullName: row.fullName,
+    displayName: row.displayName,
     iinLast4: row.iinLast4,
     emailVerified: row.emailVerifiedAt !== null,
     executor: row.executorProfile,
@@ -218,7 +221,8 @@ async function pdRevocationOpen(sessionToken: string): Promise<boolean> {
  * рисуется гостем, а `unavailable` просит показать плашку «сервис временно недоступен». Cookie не трогается: когда
  * identity вернётся, человек окажется вошедшим. Конфликт проекции (в старой базе тот же телефон у другого id) — тоже
  * гость с записью в лог: иначе каждая страница падала бы в global-error без «Выйти», а сессия не кончалась бы.
- * Страницы с `requireUserPage`/`requireUser` при этом по-прежнему бросают ту же ошибку в границу ошибок.
+ * Страницы с воротами оболочки (requireV2User) и действия с `requireUser` при этом по-прежнему бросают ту же ошибку в
+ * границу ошибок.
  */
 export async function getShellUser(): Promise<{ user: CurrentUser | null; unavailable: boolean }> {
   try {
@@ -267,37 +271,6 @@ export async function requireConsentSubject(...roles: Role[]): Promise<CurrentUs
   if (roles.length > 0 && !roles.includes(user.role)) return fail.forbidden();
   if (needsSecondFactor(user)) return fail.mfaRequired();
   return user;
-}
-
-/**
- * Для страниц: пользователь с одной из ролей, иначе переход на /login с возвратом на `returnTo`
- * (адрес текущей страницы — страница знает свои params). Нужная роль у человека есть, но не активна —
- * на страницу переключения роли с тем же возвратом. Роли нет вовсе — вход с reason=role:
- * экран входа предложит выйти и войти под нужным номером.
- */
-export async function requireUserPage(returnTo: string, ...roles: Role[]): Promise<CurrentUser> {
-  const user = await getCurrentUser();
-  if (!user) redirect(loginHref(returnTo));
-  if (roles.length > 0 && !roles.includes(user.role)) {
-    const to = roleToSwitch(user, roles);
-    redirect(to ? switchRoleHref(to, returnTo) : loginHref(returnTo, "role"));
-  }
-  requireIntroduced(user, returnTo);
-  return user;
-}
-
-/**
- * Ворота страниц, которые берут пользователя через getCurrentUser (и requireUserPage): сессия оператора без второй
- * ступени (вход только по SMS) — на /operator/mfa с возвратом сюда: страницы сделки и журнал денег оператор видит по
- * роли, без кода из приложения они не открываются. Без согласия на обработку ПДн текущей редакции — на экран согласия
- * (раньше знакомства: ФИО и ИИН собираются только после согласия). Без пройденного знакомства (ФИО и ИИН, №26) — на
- * знакомство.
- */
-export function requireIntroduced(user: CurrentUser, returnTo: string): void {
-  if (needsSecondFactor(user)) redirect(mfaHref(returnTo));
-  // Сменилась редакция посреди формы — следующий запрос страницы уводит на согласие и возвращает на ту же страницу.
-  if (needsConsent(user)) redirect(consentHref(returnTo));
-  if (needsIntroduction(user)) redirect(introductionHref(returnTo));
 }
 
 /**

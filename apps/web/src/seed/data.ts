@@ -22,6 +22,12 @@ export type PersonSpec = {
   joinedDaysAgo: number;
 };
 
+/**
+ * Покупатель и мастер сида: имя для обращения («Как к вам обращаться?») задаётся явно — из ФИО его не выводим (в сиде есть
+ * и «Имя Фамилия», и «Фамилия Имя»). Сотрудникам имя не задаётся (identity отклонит).
+ */
+export type PartyPersonSpec = PersonSpec & { displayName: string };
+
 export const OPERATOR = {
   fullName: "Динара Абенова",
   phone: "+77000000001",
@@ -72,20 +78,20 @@ export const MEASURER: PersonSpec = {
 
 export const CLIENTS = {
   // ФИО — «Фамилия Имя», как просит анкета: подпись отзыва на странице мастера берёт имя вторым словом («Айгерим»).
-  aigerim: { fullName: "Сапарова Айгерим", phone: "+77000000101", iin: testIin("940512", 4, 11), joinedDaysAgo: 40 },
-  daniyar: { fullName: "Данияр Ахметов", phone: "+77000000102", iin: testIin("880217", 3, 12), joinedDaysAgo: 70 },
-  madina: { fullName: "Мадина Касымова", phone: "+77000000103", iin: testIin("920305", 4, 13), joinedDaysAgo: 20 },
+  aigerim: { fullName: "Сапарова Айгерим", displayName: "Айгерим", phone: "+77000000101", iin: testIin("940512", 4, 11), joinedDaysAgo: 40 },
+  daniyar: { fullName: "Данияр Ахметов", displayName: "Данияр", phone: "+77000000102", iin: testIin("880217", 3, 12), joinedDaysAgo: 70 },
+  madina: { fullName: "Мадина Касымова", displayName: "Мадина", phone: "+77000000103", iin: testIin("920305", 4, 13), joinedDaysAgo: 20 },
   // Заказчики прошлых сделок: авторы отзывов, входом не пользуются.
-  arman: { fullName: "Арман Тулеуов", phone: "+77000000301", iin: testIin("830716", 3, 31), joinedDaysAgo: 100 },
-  olga: { fullName: "Ольга Смирнова", phone: "+77000000302", iin: testIin("790924", 4, 32), joinedDaysAgo: 110 },
-  saule: { fullName: "Сауле Мукашева", phone: "+77000000303", iin: testIin("860403", 4, 33), joinedDaysAgo: 130 },
-  zhanna: { fullName: "Жанна Бекова", phone: "+77000000304", iin: testIin("910129", 4, 34), joinedDaysAgo: 105 },
-  erbolat: { fullName: "Ерболат Нуриев", phone: "+77000000305", iin: testIin("870811", 3, 35), joinedDaysAgo: 90 },
+  arman: { fullName: "Арман Тулеуов", displayName: "Арман", phone: "+77000000301", iin: testIin("830716", 3, 31), joinedDaysAgo: 100 },
+  olga: { fullName: "Ольга Смирнова", displayName: "Ольга", phone: "+77000000302", iin: testIin("790924", 4, 32), joinedDaysAgo: 110 },
+  saule: { fullName: "Сауле Мукашева", displayName: "Сауле", phone: "+77000000303", iin: testIin("860403", 4, 33), joinedDaysAgo: 130 },
+  zhanna: { fullName: "Жанна Бекова", displayName: "Жанна", phone: "+77000000304", iin: testIin("910129", 4, 34), joinedDaysAgo: 105 },
+  erbolat: { fullName: "Ерболат Нуриев", displayName: "Ерболат", phone: "+77000000305", iin: testIin("870811", 3, 35), joinedDaysAgo: 90 },
   // Заказчики завершённых сделок витринных мастеров (SHOWCASE_REQUESTS): отзывы и числа в профиле, входом не пользуются.
-  gulnara: { fullName: "Гульнара Ермекова", phone: "+77000000306", iin: testIin("850619", 4, 36), joinedDaysAgo: 85 },
-  aliya: { fullName: "Алия Жаксыбекова", phone: "+77000000307", iin: testIin("930227", 4, 37), joinedDaysAgo: 68 },
-  berik: { fullName: "Берик Омаров", phone: "+77000000308", iin: testIin("810514", 3, 38), joinedDaysAgo: 42 },
-} as const satisfies Record<string, PersonSpec>;
+  gulnara: { fullName: "Гульнара Ермекова", displayName: "Гульнара", phone: "+77000000306", iin: testIin("850619", 4, 36), joinedDaysAgo: 85 },
+  aliya: { fullName: "Алия Жаксыбекова", displayName: "Алия", phone: "+77000000307", iin: testIin("930227", 4, 37), joinedDaysAgo: 68 },
+  berik: { fullName: "Берик Омаров", displayName: "Берик", phone: "+77000000308", iin: testIin("810514", 3, 38), joinedDaysAgo: 42 },
+} as const satisfies Record<string, PartyPersonSpec>;
 
 export type ClientKey = keyof typeof CLIENTS;
 
@@ -124,7 +130,7 @@ type Terms = { measurement: "FREE" } | { measurement: "INCLUDED" } | { measureme
 
 export type ExecutorSpec = Legal &
   Terms & {
-    person: PersonSpec;
+    person: PartyPersonSpec;
     registration: Registration;
     registeredDaysAgo: number;
     about: string;
@@ -139,7 +145,7 @@ const FEE = 10_000;
 
 export const EXECUTORS = {
   erlan: {
-    person: { fullName: "Ерлан Жумабаев", phone: "+77000000201", iin: testIin("910803", 3, 21), joinedDaysAgo: 302 },
+    person: { fullName: "Ерлан Жумабаев", displayName: "Ерлан", phone: "+77000000201", iin: testIin("910803", 3, 21), joinedDaysAgo: 302 },
     legalForm: "SELF_EMPLOYED",
     legalName: "Жумабаев Ерлан Серикович",
     registration: { status: "APPROVED", segment: "COMFORT", reviewedDaysAgo: 300 },
@@ -156,7 +162,7 @@ export const EXECUTORS = {
     ],
   },
   agash: {
-    person: { fullName: "Бауыржан Тулегенов", phone: "+77000000202", iin: testIin("800215", 3, 22), joinedDaysAgo: 400 },
+    person: { fullName: "Бауыржан Тулегенов", displayName: "Бауыржан", phone: "+77000000202", iin: testIin("800215", 3, 22), joinedDaysAgo: 400 },
     legalForm: "TOO",
     legalName: "ТОО «Ағаш Шебер»",
     bin: testBin("1806", 1),
@@ -174,7 +180,7 @@ export const EXECUTORS = {
     ],
   },
   kim: {
-    person: { fullName: "Руслан Ким", phone: "+77000000203", iin: testIin("870921", 3, 23), joinedDaysAgo: 250 },
+    person: { fullName: "Руслан Ким", displayName: "Руслан", phone: "+77000000203", iin: testIin("870921", 3, 23), joinedDaysAgo: 250 },
     legalForm: "IP",
     legalName: "ИП Ким Руслан Владимирович",
     ownerName: "Ким Руслан Владимирович",
@@ -192,7 +198,7 @@ export const EXECUTORS = {
     ],
   },
   timur: {
-    person: { fullName: "Тимур Оспанов", phone: "+77000000204", iin: testIin("930114", 3, 24), joinedDaysAgo: 200 },
+    person: { fullName: "Тимур Оспанов", displayName: "Тимур", phone: "+77000000204", iin: testIin("930114", 3, 24), joinedDaysAgo: 200 },
     legalForm: "SELF_EMPLOYED",
     legalName: "Оспанов Тимур Маратович",
     registration: { status: "APPROVED", segment: "ECONOMY", reviewedDaysAgo: 199 },
@@ -207,7 +213,7 @@ export const EXECUTORS = {
     ],
   },
   asel: {
-    person: { fullName: "Асель Нурланова", phone: "+77000000205", iin: testIin("960730", 4, 25), joinedDaysAgo: 180 },
+    person: { fullName: "Асель Нурланова", displayName: "Асель", phone: "+77000000205", iin: testIin("960730", 4, 25), joinedDaysAgo: 180 },
     legalForm: "IP",
     legalName: "ИП Нурланова Асель Ерлановна",
     ownerName: "Нурланова Асель Ерлановна",
@@ -225,7 +231,7 @@ export const EXECUTORS = {
     ],
   },
   qazaq: {
-    person: { fullName: "Ержан Ибраев", phone: "+77000000206", iin: testIin("850407", 3, 26), joinedDaysAgo: 350 },
+    person: { fullName: "Ержан Ибраев", displayName: "Ержан", phone: "+77000000206", iin: testIin("850407", 3, 26), joinedDaysAgo: 350 },
     legalForm: "TOO",
     legalName: "ТОО «Qazaq Wood»",
     bin: testBin("2003", 2),
@@ -242,7 +248,7 @@ export const EXECUTORS = {
     ],
   },
   dala: {
-    person: { fullName: "Нурлан Абдрахманов", phone: "+77000000207", iin: testIin("880512", 3, 27), joinedDaysAgo: 280 },
+    person: { fullName: "Нурлан Абдрахманов", displayName: "Нурлан", phone: "+77000000207", iin: testIin("880512", 3, 27), joinedDaysAgo: 280 },
     legalForm: "IP",
     legalName: "ИП Абдрахманов Нурлан Канатович",
     ownerName: "Абдрахманов Нурлан Канатович",
@@ -261,7 +267,7 @@ export const EXECUTORS = {
     ],
   },
   samat: {
-    person: { fullName: "Самат Беков", phone: "+77000000208", iin: testIin("990402", 3, 28), joinedDaysAgo: 30 },
+    person: { fullName: "Самат Беков", displayName: "Самат", phone: "+77000000208", iin: testIin("990402", 3, 28), joinedDaysAgo: 30 },
     legalForm: "SELF_EMPLOYED",
     legalName: "Беков Самат Нурланович",
     registration: { status: "APPROVED", segment: "ECONOMY", reviewedDaysAgo: 28 },
@@ -276,7 +282,7 @@ export const EXECUTORS = {
     ],
   },
   almas: {
-    person: { fullName: "Алмас Тлеубаев", phone: "+77000000209", iin: testIin("950918", 3, 29), joinedDaysAgo: 1.5 },
+    person: { fullName: "Алмас Тлеубаев", displayName: "Алмас", phone: "+77000000209", iin: testIin("950918", 3, 29), joinedDaysAgo: 1.5 },
     legalForm: "SELF_EMPLOYED",
     legalName: "Тлеубаев Алмас Бауыржанович",
     registration: { status: "PENDING" },
@@ -288,7 +294,7 @@ export const EXECUTORS = {
     portfolio: [],
   },
   express: {
-    person: { fullName: "Даурен Мусин", phone: "+77000000210", iin: testIin("900623", 3, 30), joinedDaysAgo: 14 },
+    person: { fullName: "Даурен Мусин", displayName: "Даурен", phone: "+77000000210", iin: testIin("900623", 3, 30), joinedDaysAgo: 14 },
     legalForm: "TOO",
     legalName: "ТОО «Мебель Экспресс Астана»",
     bin: testBin("2205", 3),

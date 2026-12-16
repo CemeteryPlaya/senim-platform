@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GeoFix } from "@/features/delivery/request-location";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import { ActionDock, Button, Card, Explain, Section, Stack, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -15,7 +15,7 @@ import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { submitReadyAction, type ReadyOutcome } from "./actions";
 import { doneToast, MAX_PHOTOS, placeView, readyInput } from "./_parts/ready-view";
 
-const t = ru.app.masterSteps.ready;
+const t = masterSteps.ready;
 const FORM = "ready-form";
 
 type Props = { dealId: string; dealHref: string; device: Device };

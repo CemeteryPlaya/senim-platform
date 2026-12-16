@@ -38,15 +38,16 @@ h.requestAction = (await import("./actions")).requestEmailCodeAction;
 const t = ru.app.onboarding.email;
 const CURRENT = { id: "c1", version: consentDocument("PD_PROCESSING").version, textSha256: consentTextSha256("PD_PROCESSING") };
 
-/** Человек, прошедший согласие и знакомство, но не почту; поля переопределяет тест. */
+/** Человек, прошедший согласие и шаг имени, без подтверждённой почты; поля переопределяет тест. */
 function person(over: Record<string, unknown> = {}) {
   return {
     id: "u1",
     role: "CLIENT",
     roles: ["CLIENT"],
     executor: null,
-    fullName: "Сапаров Ерлан",
-    iinLast4: "1234",
+    fullName: null,
+    displayName: "Ерлан",
+    iinLast4: null,
     emailVerified: false,
     mfa: { required: false, verifiedAt: null },
     consents: [CURRENT],
@@ -75,42 +76,51 @@ beforeEach(() => {
   h.form = { pending: false, error: null, fieldErrors: {} };
 });
 
-describe("страница почты: куда ведёт", () => {
-  it("гость — на вход с возвратом туда, куда шёл", async () => {
+describe("страница почты: не шаг входа", () => {
+  it("гость — на вход с возвратом на сам экран почты (с его next)", async () => {
     h.user = null;
-    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/login?next=%2Fdeals%2F1" });
+    expect(await open({ next: "/deals/1" })).toEqual({ redirect: `/login?next=${encodeURIComponent("/email?next=%2Fdeals%2F1")}` });
+    expect(await open()).toEqual({ redirect: "/login?next=%2Femail" });
   });
 
-  it("без согласия или знакомства — сначала они, с тем же возвратом", async () => {
+  it("без согласия или имени — сначала они, с возвратом на экран почты", async () => {
+    const back = encodeURIComponent("/email?next=%2Fdeals%2F1");
     h.user = person({ consents: [] });
-    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/consent?next=%2Fdeals%2F1" });
-    h.user = person({ fullName: null, iinLast4: null });
-    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/welcome?next=%2Fdeals%2F1" });
+    expect(await open({ next: "/deals/1" })).toEqual({ redirect: `/consent?next=${back}` });
+    h.user = person({ displayName: null });
+    expect(await open({ next: "/deals/1" })).toEqual({ redirect: `/welcome?next=${back}` });
   });
 
-  it("почта подтверждена — шаг пропускается: next, без него дом; выбравший «Я мастер» — регистрация мастера", async () => {
-    h.user = person({ emailVerified: true });
-    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/deals/1" });
-    expect(await open()).toEqual({ redirect: "/" });
-    h.chosen = "EXECUTOR";
-    expect(await open()).toEqual({ redirect: "/register/executor" });
-  });
-
-  it("существующий покупатель или мастер без почты — страница почты, без перехода (петли нет)", async () => {
+  it("почта не подтверждена и подтверждена — страница открывается (первый ввод и смена — один экран)", async () => {
     expect(await open({ next: "/deals/1" })).toHaveProperty("page");
+    h.user = person({ emailVerified: true });
+    expect(await open()).toHaveProperty("page");
     h.user = person({ role: "EXECUTOR", roles: ["EXECUTOR"], executor: { id: "e1", publicNumber: 1, status: "APPROVED" } });
     expect(await open({ next: "/deals/1", step: "code" })).toHaveProperty("page");
   });
 
-  it("оператора барьер почты не касается: без почты — в его раздел, а не на шаг", async () => {
+  it("сотрудник площадки — в свой дом: почта у сторон сделки", async () => {
     h.user = person({ role: "OPERATOR", roles: ["OPERATOR"], mfa: { required: true, verifiedAt: new Date("2026-11-13T10:00:00Z") } });
     expect(await open()).toEqual({ redirect: "/operator" });
-    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/deals/1" });
+    expect(await open({ next: "/deals/1" })).toEqual({ redirect: "/operator" });
   });
 
-  it("чужой next отбрасывается", async () => {
+  it("обычная шапка: «Назад» в next, без «Шаг N из M»; без next и с чужим next — «Назад: Контакты»", async () => {
+    const withNext = html(((await open({ next: "/register/executor?step=check" })) as { page: React.ReactElement }).page);
+    expect(withNext).toMatch(/<a [^>]*href="\/register\/executor\?step=check"/);
+    expect(withNext).toContain(t.back);
+    expect(withNext).not.toMatch(/шаг \d из \d/);
+    for (const params of [{}, { next: "https://evil.example/x" }] as Record<string, string>[]) {
+      const out = html(((await open(params)) as { page: React.ReactElement }).page);
+      expect(out).toMatch(/<a [^>]*href="\/profile\/contacts"/);
+      expect(out).toContain(ru.app.profile.emailChange.back);
+    }
+  });
+
+  it("заголовок: без подтверждённой почты — первый ввод, с ней — «Новая почта»", async () => {
+    expect(h1(html(((await open()) as { page: React.ReactElement }).page))).toBe(t.address.title);
     h.user = person({ emailVerified: true });
-    expect(await open({ next: "https://evil.example/x" })).toEqual({ redirect: "/" });
+    expect(h1(html(((await open()) as { page: React.ReactElement }).page))).toBe(ru.app.profile.emailChange.addressTitle);
   });
 });
 
@@ -124,22 +134,22 @@ describe("шаги в адресе страницы", () => {
   });
 });
 
-const POSITION = { step: 3, total: 3 };
+const BACK = { href: "/profile/contacts", label: ru.app.profile.emailChange.back };
 
 describe("шаг адреса", () => {
-  const render = () => <AddressStep next={null} position={POSITION} device="mobile" email={undefined} onSent={() => {}} />;
+  const render = () => <AddressStep next={null} back={BACK} device="mobile" email={undefined} onSent={() => {}} />;
 
-  it("один заголовок, «Шаг 3 из 3», одно главное действие «Получить код» — единственная кнопка дока; «Назад» нет", () => {
+  it("один заголовок, «Назад» над ним, одно главное действие «Получить код» — единственная кнопка дока; счётчика шагов нет", () => {
     const out = html(render());
     expect(count(out, "<h1")).toBe(1);
     expect(h1(out)).toBe(t.address.title);
-    expect(text(render())).toContain(ru.app.onboarding.step(3, 3));
+    expect(out).toMatch(/<a [^>]*href="\/profile\/contacts"/);
+    expect(text(render())).not.toMatch(/шаг \d из \d/);
     expect(count(out, "data-primary-action")).toBe(1);
     const dock = dockOf(out);
     expect(count(dock, "<button")).toBe(1);
     expect(dock).toContain('form="email-address"');
     expect(dock).toContain(t.address.submit);
-    expect(out).not.toContain(ru.app.kit.back);
   });
 
   it("поле почты: type=email, autocomplete=email; форма отправляется POST", () => {
@@ -164,12 +174,12 @@ describe("шаг адреса", () => {
   });
 
   it("«Изменить адрес» возвращает прежний адрес в поле", () => {
-    const out = html(<AddressStep next={null} position={POSITION} device="mobile" email="erlan@mail.kz" onSent={() => {}} />);
+    const out = html(<AddressStep next={null} back={BACK} device="mobile" email="erlan@mail.kz" onSent={() => {}} />);
     expect(out).toMatch(/<input(?=[^>]*name="email")(?=[^>]*value="erlan@mail.kz")[^>]*>/);
   });
 
   it("шаг кода без отправленного кода (перезагрузка) — снова шаг адреса", () => {
-    const out = html(<EmailFlow step="code" next={null} position={POSITION} device="mobile" />);
+    const out = html(<EmailFlow step="code" next={null} back={BACK} device="mobile" />);
     expect(h1(out)).toBe(t.address.title);
   });
 });
@@ -178,7 +188,7 @@ describe("шаг кода", () => {
   type Sent = Parameters<typeof CodeStep>[0]["sent"];
   const sent: Sent = { email: "erlan@mail.kz", shownCode: "123456", retryAt: Date.now() + 60_000, notice: "none" };
   const render = (over: Partial<Sent> = {}, device: "mobile" | "desktop" = "mobile") => (
-    <CodeStep next="/deals/1" position={POSITION} device={device} sent={{ ...sent, ...over }} onResent={() => {}} />
+    <CodeStep next="/deals/1" back={BACK} device={device} sent={{ ...sent, ...over }} onResent={() => {}} />
   );
   /** Где в разметке стоит фрагмент (для порядка элементов). */
   const at = (out: string, needle: string) => {
@@ -296,45 +306,16 @@ describe("refusalAfter: «код уже отправлен» на шаге ад�
   });
 });
 
-describe("смена подтверждённой почты (?change=1)", () => {
+describe("смена подтверждённой почты", () => {
   const c = ru.app.profile.emailChange;
 
-  it("подтверждённая почта: без параметра — шаг пропускается, с параметром — страница смены (не перенаправление)", async () => {
-    h.user = person({ emailVerified: true });
-    expect(await open()).toEqual({ redirect: "/" });
-    expect(await open({ change: "1" })).toHaveProperty("page");
-  });
-
-  it("сотрудник площадки: режим смены не открывается — прежний переход дальше", async () => {
-    h.user = person({ role: "OPERATOR", roles: ["OPERATOR"], emailVerified: true, mfa: { required: true, verifiedAt: new Date("2026-11-13T10:00:00Z") } });
-    expect(await open({ change: "1" })).toEqual({ redirect: "/operator" });
-  });
-
-  it("без подтверждённой почты параметр ничего не значит: обычный шаг почты", async () => {
-    const res = await open({ change: "1" });
-    expect(res).toHaveProperty("page");
-    const out = html((res as { page: React.ReactElement }).page);
-    expect(out).toContain(ru.app.onboarding.step(3, 3));
-  });
-
-  it("шаг адреса: «Назад: Контакты» вместо счётчика анкеты, один h1, пояснение «прежняя почта действует», в форме поле change", () => {
-    const view = <AddressStep next={null} change position={POSITION} device="mobile" email={undefined} onSent={() => {}} />;
+  it("шаг адреса: заголовок «Новая почта», пояснение «прежняя почта действует», один h1, «Назад»; признаков смены в форме нет", () => {
+    const view = <AddressStep next={null} back={BACK} change device="mobile" email={undefined} onSent={() => {}} />;
     const out = html(view);
     expect(count(out, "<h1")).toBe(1);
     expect(h1(out)).toBe(c.addressTitle);
     expect(out).toContain('href="/profile/contacts"');
     expect(out).toContain(c.addressLead);
-    expect(out).not.toContain(ru.app.onboarding.step(3, 3));
-    expect(out).toContain('name="change"');
-  });
-
-  it("обычный шаг: поля change нет", () => {
-    const out = html(<AddressStep next={null} position={POSITION} device="mobile" email={undefined} onSent={() => {}} />);
     expect(out).not.toContain('name="change"');
-  });
-
-  it("ссылки шагов сохраняют режим смены и не несут next", () => {
-    expect(emailStepHref("address", "/deals/1", true)).toBe("/email?change=1");
-    expect(emailStepHref("code", null, true)).toBe("/email?step=code&change=1");
   });
 });

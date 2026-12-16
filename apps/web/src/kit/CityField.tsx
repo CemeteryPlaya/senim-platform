@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Button } from "./Button";
 import { cn } from "./cn";
 import { InputField, type FieldProps } from "./fields";
@@ -18,7 +18,7 @@ export type CityFieldProps = FieldProps & {
   quick?: number;
 };
 
-const t = ru.app.kit.cityList;
+const t = kit.cityList;
 
 /**
  * Поле «Город»: обычный ввод с подсказкой городов по мере набора (`datalist`: слово подставляется по началу, список

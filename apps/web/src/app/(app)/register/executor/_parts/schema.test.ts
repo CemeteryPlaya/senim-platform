@@ -6,6 +6,8 @@ import { answersSchema, errorsOf, firstInvalidStep, moduleInput, stepIssues, ste
 import { initialAnswers } from "./steps";
 
 const t = ru.app.masterRegister.errors;
+const person = ru.identity.clientIdentity;
+const OWN_IIN = testIin("910803", 3, 21);
 const BIN = testBin("2101", 16);
 const DIRECTOR_IIN = testIin("800215", 3, 41);
 
@@ -21,7 +23,8 @@ const too: Answers = {
   directorIin: DIRECTOR_IIN,
 };
 
-const errors = (a: Answers) => errorsOf(stepIssues("check", a));
+/** Ошибки всей анкеты; `needsOwnIin` — у человека ещё нет ИИН личности (по умолчанию есть). */
+const errors = (a: Answers, needsOwnIin = false) => errorsOf(stepIssues("check", a, needsOwnIin));
 
 describe("анкета мастера: проверка по формам работы", () => {
   it.each([
@@ -30,12 +33,12 @@ describe("анкета мастера: проверка по формам раб
     ["ТОО (БИН с пробелом)", too],
   ])("%s: верная анкета — без ошибок, открыт шаг проверки", (_name, a) => {
     expect(errors(a)).toEqual({});
-    expect(firstInvalidStep(a)).toBe(3);
+    expect(firstInvalidStep(a, false)).toBe(3);
   });
 
   it("форма работы не выбрана — ошибка у группы, первый шаг", () => {
     expect(errors(base)).toMatchObject({ legalForm: t.legalForm });
-    expect(firstInvalidStep(base)).toBe(0);
+    expect(firstInvalidStep(base, false)).toBe(0);
   });
 
   it("самозанятый: наименование — его ФИО полностью", () => {
@@ -70,14 +73,38 @@ describe("анкета мастера: проверка по формам раб
 
   it("ошибки шага — только его полей, в порядке на экране", () => {
     const a = { ...too, legalName: "", binIin: "", city: "" };
-    expect(stepIssues("name", a).map((i) => i.field)).toEqual(["legalName", "binIin"]);
-    expect(stepIssues("place", a).map((i) => i.field)).toEqual(["city"]);
-    expect(firstInvalidStep(a)).toBe(1);
+    expect(stepIssues("name", a, false).map((i) => i.field)).toEqual(["legalName", "binIin"]);
+    expect(stepIssues("place", a, false).map((i) => i.field)).toEqual(["city"]);
+    expect(firstInvalidStep(a, false)).toBe(1);
+  });
+
+  it("свой ИИН (самозанятый и ИП): нужен, если ИИН личности ещё нет; пустой и неверный — по-разному", () => {
+    for (const a of [selfEmployed, ip]) {
+      expect(errors(a, true)).toEqual({ ownIin: person.iinRequired });
+      expect(firstInvalidStep(a, true)).toBe(1);
+      expect(errors({ ...a, ownIin: "123456789012" }, true)).toEqual({ ownIin: person.iinInvalid });
+      expect(errors({ ...a, ownIin: `${OWN_IIN.slice(0, 6)} ${OWN_IIN.slice(6)}` }, true)).toEqual({});
+      expect(firstInvalidStep({ ...a, ownIin: OWN_IIN }, true)).toBe(3);
+    }
+    // ИИН уже записан — поле не спрашивается, но введённое всё равно проверяется по формату.
+    expect(errors(selfEmployed, false)).toEqual({});
+    expect(errors({ ...selfEmployed, ownIin: "123" }, false)).toEqual({ ownIin: person.iinInvalid });
+  });
+
+  it("ТОО: свой ИИН не нужен и не проверяется — номер организации БИН, подписант — директор", () => {
+    expect(errors(too, true)).toEqual({});
+    expect(errors({ ...too, ownIin: "123" }, true)).toEqual({});
+  });
+
+  it("ошибка своего ИИН — на шаге названия, после наименования", () => {
+    const a = { ...selfEmployed, legalName: "", ownIin: "" };
+    expect(stepIssues("name", a, true).map((i) => i.field)).toEqual(["legalName", "ownIin"]);
   });
 
   it("поле → шаг", () => {
     expect(stepOfField("legalForm")).toBe("form");
     expect(stepOfField("directorIin")).toBe("name");
+    expect(stepOfField("ownIin")).toBe("name");
     expect(stepOfField("yearsExperience")).toBe("place");
     expect(stepOfField("code")).toBeNull();
   });
@@ -100,6 +127,33 @@ describe("схема действия и схема модуля", () => {
     expect(inModule.data.binIin).toBe(a.legalForm === "TOO" ? BIN : "");
     expect(inModule.data.yearsExperience).toBe(7);
     expect(inModule.data.signer.iin).toBe(a.legalForm === "TOO" ? DIRECTOR_IIN : null);
+    expect(inModule.data.ownIin).toBeUndefined();
+  });
+
+  it("свой ИИН: схема действия не требует его (обязательность — в модуле), формат проверяет, если указан", () => {
+    expect(parse(selfEmployed).success).toBe(true);
+    const bad = parse({ ...ip, ownIin: "123456789012" });
+    expect(bad.success).toBe(false);
+    expect(Object.fromEntries((bad.error?.issues ?? []).map((i) => [i.path[0], i.message]))).toEqual({ ownIin: person.iinInvalid });
+  });
+
+  it.each([
+    ["самозанятый", selfEmployed],
+    ["ИП", ip],
+  ])("%s: свой ИИН без пробелов уходит в модуль; модуль его принимает", (_name, a) => {
+    const v2 = parse({ ...a, ownIin: `${OWN_IIN.slice(0, 6)} ${OWN_IIN.slice(6)}` });
+    if (!v2.success) throw new Error("схема v2 отвергла верную анкету");
+    expect(moduleInput(v2.data).ownIin).toBe(OWN_IIN);
+    const inModule = executorRegistrationSchema.safeParse(moduleInput(v2.data));
+    expect(inModule.success && inModule.data.ownIin).toBe(OWN_IIN);
+  });
+
+  it("ТОО: свой ИИН в модуль не уходит", () => {
+    const v2 = parse({ ...too, ownIin: OWN_IIN });
+    if (!v2.success) throw new Error("схема v2 отвергла верную анкету");
+    expect(moduleInput(v2.data).ownIin).toBeUndefined();
+    const inModule = executorRegistrationSchema.safeParse({ ...moduleInput(v2.data), ownIin: OWN_IIN });
+    expect(inModule.success && inModule.data.ownIin).toBeUndefined();
   });
 
   it("ошибки схемы действия — у полей, текстами v2", () => {
@@ -118,9 +172,12 @@ describe("схема действия и схема модуля", () => {
       { ...too, directorName: "Ерлан" },
       { ...ip, city: "А" },
       { ...ip, yearsExperience: "61" },
+      { ...ip, ownIin: "123456789012" },
+      { ...selfEmployed, ownIin: "12345" },
     ];
     for (const a of samples) {
-      expect(executorRegistrationSchema.safeParse(moduleInput(a as SubmittedAnswers)).success).toBe(false);
+      // moduleInput не проверяет: неверный ИИН уходит в модуль как есть (только без пробелов).
+      expect(executorRegistrationSchema.safeParse(moduleInput(a as SubmittedAnswers)).success, JSON.stringify(a)).toBe(false);
       expect(parse(a).success).toBe(false);
     }
   });

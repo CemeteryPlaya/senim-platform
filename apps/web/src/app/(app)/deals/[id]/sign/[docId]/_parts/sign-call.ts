@@ -1,4 +1,4 @@
-import { failureOf } from "@/kit";
+import { handleActionError } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import { logger } from "@/platform/logger";
 
@@ -11,9 +11,10 @@ export type Gate = { current: boolean };
 /**
  * Один вызов действия подписи (чистая часть шагов «от руки» и ЭЦП, без React). Пока идёт прошлый вызов — новый не уходит
  * (`null`). Ответ разбирает `handle`. Отклонённый промис (обрыв сети, сбой сервера) — не исключение, а отказ с текстом
- * сбоя связи (`failureOf`): кнопка снова доступна, нарисованная подпись и выбранный способ остаются на экране, повтор
- * безопасен — сервер на повторную подпись отвечает тем же успехом (actions.ts, `repeated`). `redirect()` в действии —
- * уход. Занятость снимается только при отказе; при успехе и уходе её держит или снимает вызывающий (подпись от руки ждёт
+ * сбоя связи (`handleActionError`): кнопка снова доступна, нарисованная подпись и выбранный способ остаются на экране,
+ * повтор безопасен — сервер на повторную подпись отвечает тем же успехом (actions.ts, `repeated`). `redirect()` в
+ * действии и перезагрузка устаревшей вкладки — уход. Устаревшая вкладка, уже перезагружавшаяся только что, — отказ
+ * с текстом «Сайт обновился…»: `SignError` (через `FormError`) рисует к нему кнопку «Обновить». Занятость снимается только при отказе; при успехе и уходе её держит или снимает вызывающий (подпись от руки ждёт
  * смены шага, а начало ЭЦП освобождает сразу).
  */
 export async function attempt<T>(
@@ -28,10 +29,10 @@ export async function attempt<T>(
   try {
     out = handle(await call());
   } catch (error) {
-    const text = failureOf(error, online);
-    if (text === null) return { kind: "leaving" };
+    const view = handleActionError(error, { online });
+    if (view === null) return { kind: "leaving" };
     logger.warn("app.sign: action failed", { error });
-    out = { kind: "error", error: text };
+    out = { kind: "error", error: view.text };
   }
   if (out.kind === "error") gate.current = false;
   return out;

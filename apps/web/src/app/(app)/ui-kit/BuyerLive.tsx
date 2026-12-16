@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import {
   Card,
   Chat,
@@ -18,7 +18,7 @@ import {
 import type { Device } from "@/platform/device";
 import { to } from "../_shell/paths";
 
-const t = ru.app.kit.showcase.buyer;
+const t = kitTexts.showcase.buyer;
 
 const START_ITEMS: UploaderItem[] = [
   { id: "a", name: t.uploaderNames[0], state: "done" },

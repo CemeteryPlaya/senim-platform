@@ -5,6 +5,7 @@ import { ru } from "@/i18n/ru";
 import { count, hasClass, html } from "@/kit/test-utils";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import { AppError } from "@/platform/errors";
+import { SUPPORT_HREF } from "../../_shell/support";
 
 const h = vi.hoisted(() => ({
   user: null as unknown,
@@ -13,6 +14,7 @@ const h = vi.hoisted(() => ({
   kyc: "NOT_SUBMITTED" as string | Error,
   deals: [] as { myRole: string }[],
   chosen: null as "CLIENT" | "EXECUTOR" | null,
+  email: "erlan@mail.kz" as string | null | Error,
   form: { pending: false, error: null as string | null, fieldErrors: {} as Record<string, string> },
 }));
 
@@ -24,6 +26,10 @@ vi.mock("@/modules/identity", async (original) => ({
   },
   getShellUser: async () => ({ user: h.unavailable ? null : h.user, unavailable: h.unavailable }),
   getMyRegistration: async () => h.registration,
+  getOwnContacts: async () => {
+    if (h.email instanceof Error) throw h.email;
+    return { phone: "+77000000000", instagram: null, email: h.email };
+  },
   getOwnKyc: async () => {
     if (h.kyc instanceof Error) throw h.kyc;
     return { state: h.kyc, canSubmit: true, rejectReason: null, documents: { id: 0, registration: 0 } };
@@ -47,6 +53,7 @@ const { CheckSummary, NameFields } = await import("./RegisterSteps");
 const { initialAnswers } = await import("./_parts/steps");
 
 const t = ru.app.masterRegister;
+const clientIdentity = ru.identity.clientIdentity;
 const CURRENT = { id: "c1", version: consentDocument("PD_PROCESSING").version, textSha256: consentTextSha256("PD_PROCESSING") };
 const BIN = testBin("2101", 16);
 const DIRECTOR_IIN = testIin("800215", 3, 41);
@@ -59,6 +66,7 @@ function person(over: Record<string, unknown> = {}) {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -114,7 +122,8 @@ beforeEach(() => {
   h.kyc = "NOT_SUBMITTED";
   h.deals = [];
   h.chosen = null;
-  h.form = { pending: false, error: null, fieldErrors: {} };
+  h.email = "erlan@mail.kz";
+  h.form ={ pending: false, error: null, fieldErrors: {} };
 });
 
 describe("регистрация мастера: кто что видит", () => {
@@ -131,7 +140,7 @@ describe("регистрация мастера: кто что видит", () =
     expect(count(out, "data-primary-action")).toBe(1);
   });
 
-  it("не пройдено знакомство — сначала оно с возвратом сюда", async () => {
+  it("нет ни имени, ни ФИО — сначала шаг имени с возвратом сюда", async () => {
     h.user = person({ fullName: null, iinLast4: null });
     expect(await open()).toEqual({ redirect: "/welcome?next=%2Fregister%2Fexecutor" });
   });
@@ -323,7 +332,7 @@ describe("шаги анкеты: номера и ошибки", () => {
   const too = { ...initialAnswers(), legalForm: "TOO" as const, legalName: "ТОО «Ағаш»", binIin: BIN, directorName: "Тулегенов Бауыржан", directorIin: DIRECTOR_IIN, yearsExperience: "7" };
 
   it("сводка ТОО: БИН и ИИН директора — только 4 цифры", () => {
-    const out = html(<CheckSummary answers={too} ownIinLast4="1234" />);
+    const out = html(<CheckSummary answers={too} ownIinLast4="1234" email="erlan@mail.kz" />);
     expect(out).not.toContain(BIN);
     expect(out).not.toContain(DIRECTOR_IIN);
     expect(out).toContain(`•••• ${BIN.slice(-4)}`);
@@ -331,13 +340,51 @@ describe("шаги анкеты: номера и ошибки", () => {
     expect(out).toContain('href="/register/executor?step=name"');
   });
 
-  it("ИП: ИИН из знакомства — 4 цифры, поля ввода номера нет; отказ по номеру — плашкой", () => {
+  it("ИП: ИИН личности уже записан — 4 цифры, поля ввода номера нет; отказ по номеру — плашкой", () => {
     const ip = { ...initialAnswers(), legalForm: "IP" as const };
-    const out = html(<NameFields answers={ip} errors={{ binIin: t.errors.ownIinInvalid }} onChange={() => {}} ownIinLast4="1234" />);
+    const out = html(<NameFields answers={ip} errors={{ ownIin: t.errors.ownIinInvalid }} onChange={() => {}} ownIinLast4="1234" />);
     expect(out).toContain("•••• 1234");
     expect(out).not.toContain('name="binIin"');
+    expect(out).not.toContain('name="ownIin"');
     expect(out).toContain('name="ownerName"');
     expect(out).toContain(t.errors.ownIinInvalid);
+  });
+
+  it("самозанятый и ИП без ИИН личности: поле «Ваш ИИН (12 цифр)»; ошибка — у поля", () => {
+    for (const legalForm of ["SELF_EMPLOYED", "IP"] as const) {
+      const out = html(<NameFields answers={{ ...initialAnswers(), legalForm }} errors={{ ownIin: clientIdentity.iinRequired }} onChange={() => {}} ownIinLast4={null} />);
+      expect(out).toContain('name="ownIin"');
+      expect(out).toContain(ru.identity.registration.ownIinLabel);
+      expect(out).toMatch(/data-field="ownIin"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*data-field="ownIin"/);
+      expect(out).toContain(clientIdentity.iinRequired);
+      expect(out).not.toContain(clientIdentity.supportLink);
+    }
+  });
+
+  it("свой ИИН уже в другом профиле — под полем ссылка «Написать в поддержку»", () => {
+    const out = html(<NameFields answers={{ ...initialAnswers(), legalForm: "SELF_EMPLOYED" }} errors={{ ownIin: clientIdentity.iinTaken }} onChange={() => {}} ownIinLast4={null} />);
+    expect(out).toContain(clientIdentity.iinTaken);
+    expect(out).toContain(`href="${SUPPORT_HREF}"`);
+    const link = out.slice(out.indexOf(`href="${SUPPORT_HREF}"`));
+    expect(link.slice(0, link.indexOf("</a>"))).toContain(clientIdentity.supportLink);
+  });
+
+  it("«ИИН/БИН занят» у самозанятого и ИП видна на шаге названия: под полем ИИН и плашкой под 4 цифрами", () => {
+    const errors = { ownIin: t.errors.binIinTaken };
+    for (const legalForm of ["SELF_EMPLOYED", "IP"] as const) {
+      const answers = { ...initialAnswers(), legalForm };
+      const withField = html(<NameFields answers={answers} errors={errors} onChange={() => {}} ownIinLast4={null} />);
+      expect(withField).toMatch(/data-field="ownIin"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*data-field="ownIin"/);
+      expect(withField).toContain(t.errors.binIinTaken);
+      const recorded = html(<NameFields answers={answers} errors={errors} onChange={() => {}} ownIinLast4="1234" />);
+      expect(recorded).toContain("•••• 1234");
+      expect(recorded).toContain(t.errors.binIinTaken);
+    }
+  });
+
+  it("ТОО: поля своего ИИН нет", () => {
+    const out = html(<NameFields answers={too} errors={{}} onChange={() => {}} ownIinLast4={null} />);
+    expect(out).not.toContain('name="ownIin"');
   });
 
   it("ТОО: БИН, директор и его ИИН; ошибки — у полей", () => {
@@ -346,5 +393,38 @@ describe("шаги анкеты: номера и ошибки", () => {
     expect(out).not.toContain("•••• 1234");
     expect(out).toMatch(/data-field="binIin"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*data-field="binIin"/);
     expect(out).toContain(t.errors.binRequired);
+  });
+});
+
+describe("шаг проверки: почта", () => {
+  /** Главное действие экрана (тег целиком). */
+  const primary = (out: string) => out.match(/<(a|button)\b[^>]*data-primary-action[^>]*>(?:(?!<\/(?:a|button)>).)*<\/(?:a|button)>/)?.[0] ?? "";
+
+  it("почта подтверждена — строка с адресом, главное действие «Отправить на проверку»", async () => {
+    const out = await page("check");
+    expectScreen(out);
+    expect(out).toContain(t.check.email);
+    expect(out).toContain("erlan@mail.kz");
+    expect(count(out, "data-primary-action")).toBe(1);
+    expect(primary(out)).toContain(t.submit);
+  });
+
+  it("почты нет — «Не указана», единственное главное действие «Добавить почту» с возвратом на шаг проверки", async () => {
+    h.user = person({ emailVerified: false });
+    const out = await page("check");
+    expectScreen(out);
+    expect(out).toContain(t.check.email);
+    expect(out).toContain(t.check.noEmail);
+    expect(count(out, "data-primary-action")).toBe(1);
+    expect(primary(out)).toContain(t.check.addEmail);
+    expect(primary(out)).toContain('href="/email?next=%2Fregister%2Fexecutor%3Fstep%3Dcheck"');
+    expect(out).not.toContain(t.submit);
+  });
+
+  it("адрес почты не прочитать — строки нет, отправка остаётся (почта подтверждена)", async () => {
+    h.email = new AppError("UNAVAILABLE", ru.common.errors.generic);
+    const out = await page("check");
+    expect(out).not.toContain(t.check.noEmail);
+    expect(primary(out)).toContain(t.submit);
   });
 });

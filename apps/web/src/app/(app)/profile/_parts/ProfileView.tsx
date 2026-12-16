@@ -5,6 +5,8 @@ import type { Device } from "@/platform/device";
 import { LogoutButton } from "../../_shell/LogoutButton";
 import { LogoutEverywhere } from "../../_shell/LogoutEverywhere";
 import { ThemeSwitch } from "../../_shell/ThemeSwitch";
+import { ReadinessBlock } from "../../executor/_parts/ReadinessBlock";
+import type { ReadinessView } from "../../executor/_parts/readiness-view";
 import type { ProfileModel } from "./profile-view";
 
 const t = ru.app.profile;
@@ -14,9 +16,23 @@ const t = ru.app.profile;
  * документы сервиса (публичная оферта и политика конфиденциальности), «Оформление» с переключателем темы на месте, смена роли (если есть что менять) и тихая «Выйти» внизу. Главного действия
  * на экране нет. Телефон — одна колонка: «Стать мастером» / «Переключиться на…» — последними строками списка разделов
  * (отдельный раздел ради одной строки не нужен). Компьютер — две колонки: слева человек и разделы, справа оформление,
- * «Роль» и выход.
+ * «Роль» и выход. У одобренного мастера над его разделами — готовность профиля (спека 2026-12-15, §4.5; `readiness`, на 100%
+ * блока нет).
  */
-export function ProfileView({ model, theme, device }: { model: ProfileModel; theme: Theme; device: Device }) {
+export function ProfileView({
+  model,
+  theme,
+  device,
+  readiness = null,
+  readinessSeen = false,
+}: {
+  model: ProfileModel;
+  theme: Theme;
+  device: Device;
+  readiness?: ReadinessView | null;
+  /** Сервер уже подтвердил отметку `progress:profile-partial` — блок её не шлёт (I2 итогового ревью B). */
+  readinessSeen?: boolean;
+}) {
   const who = (
     <Card>
       <p className="text-headline wrap-anywhere text-ink">{model.name}</p>
@@ -24,13 +40,14 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
       {model.roleLine && <p className="text-body text-muted">{model.roleLine}</p>}
     </Card>
   );
+  const ready = readiness && <ReadinessBlock view={readiness} seen={readinessSeen} />;
   const work = model.work.length > 0 && (
     <Section title={ru.app.masterProfile.sectionsTitle}>
       <nav aria-label={ru.app.masterProfile.sectionsLabel}>
         <Card padded={false}>
           <List>
             {model.work.map((row) => (
-              <ListRow key={row.href} label={row.label} href={row.href} />
+              <ListRow key={row.href} label={row.label} href={row.href} {...(row.guide ? { guide: row.guide } : {})} />
             ))}
           </List>
         </Card>
@@ -146,6 +163,7 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
               {who}
               {stats}
               {history}
+              {ready}
               {work}
               {sections}
               {documents}
@@ -165,6 +183,7 @@ export function ProfileView({ model, theme, device }: { model: ProfileModel; the
           {who}
           {stats}
           {history}
+          {ready}
           {work}
           {sections}
           {documents}

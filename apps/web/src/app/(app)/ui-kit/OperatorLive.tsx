@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { Button, DecisionQueue, QueueCard, useQueueDecision } from "@/kit";
 
-const t = ru.app.kit.showcase.operator;
+const t = kitTexts.showcase.operator;
 
 /** Кнопка решения в карточке образца: объявляет итог очереди и убирает карточку (как обновление экрана после действия). */
 function Decide({ n, onDone }: { n: number; onDone: (n: number) => void }) {

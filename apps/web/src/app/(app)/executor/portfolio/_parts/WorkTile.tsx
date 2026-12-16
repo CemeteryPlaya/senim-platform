@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { ru } from "@/i18n/ru";
-import { Card, Money, PhotoSlot, StatusChip } from "@/kit";
+import { Card, IntentLink, Money, PhotoSlot, StatusChip } from "@/kit";
 import type { WorkRow } from "./work-view";
 
 /**
@@ -16,9 +15,9 @@ export function WorkTile({ row, media }: { row: WorkRow; media: "none" | "slot" 
       <div className="flex min-w-0 flex-col items-start gap-2 p-3 desktop:p-4">
         {row.status && <StatusChip tone="neutral">{row.status}</StatusChip>}
         <h2 className="text-headline text-ink">
-          <Link href={row.href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
+          <IntentLink href={row.href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
             {row.title}
-          </Link>
+          </IntentLink>
         </h2>
         <p className="text-sub text-muted">{row.details}</p>
         {row.priceFrom !== undefined && (

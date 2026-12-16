@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { ActionDock, Button, Card, Narrow, PageTitle, RadioCard, RadioGroup, Section, Stack, TextArea, toast } from "@/kit";
 import { useClientKey } from "../../../_shell/client-key";
 import { FormError } from "../../../_shell/FormError";
@@ -12,7 +12,7 @@ import type { Device } from "@/platform/device";
 import { ShowcaseFields, type ShowcaseChoice } from "../showcase/_parts/ShowcaseFields";
 import { leaveReviewAction } from "./actions";
 
-const t = ru.app.deal.review;
+const t = dealApp.review;
 const FORM = "review-form";
 const RATINGS = [5, 4, 3, 2, 1] as const;
 
@@ -83,10 +83,10 @@ export function ReviewForm({ dealId, dealTitle, backHref, showcase, device }: Pr
             </Stack>
           </form>
         </Card>
-        <Section title={ru.app.deal.showcase.title}>
+        <Section title={dealApp.showcase.title}>
           <Card>
             <Stack gap="section">
-              <p className="text-sub text-muted">{ru.app.deal.showcase.lead}</p>
+              <p className="text-sub text-muted">{dealApp.showcase.lead}</p>
               <ShowcaseFields value={choice} onChange={setChoice} addressOptions={showcase.addressOptions} />
             </Stack>
           </Card>

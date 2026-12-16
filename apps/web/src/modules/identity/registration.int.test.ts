@@ -12,6 +12,7 @@ import { asBrowser, freshBrowser } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
 import { registerExecutor as register, reviewExecutorRegistration, type ExecutorRegistrationInput } from "./registration";
+import { isPersonError } from "./person-identity";
 import { getCurrentUser } from "./session";
 import { sessionCookieName } from "./session-cookie";
 
@@ -24,6 +25,7 @@ beforeEach(() => {
 });
 
 const t = ru.identity.registration.errors;
+const person = ru.identity.clientIdentity;
 
 /**
  * Регистрация от лица вошедшего человека: у каждого пользователя своя сессия identity (токен запоминается, повтор идёт
@@ -68,16 +70,16 @@ const too: ExecutorRegistrationInput = {
   signer: { fullName: "Тулегенов Бауыржан", iin: DIRECTOR_IIN },
 };
 
-/** Заказчик с ИИН из знакомства (№26): личность с этим ИИН есть в identity. */
+/** Заказчик с ИИН личности и подтверждённой почтой (без неё анкету не подать): личность с этим ИИН есть в identity. */
 async function clientWithIin(iin = IIN) {
-  const user = await makeClient();
+  const user = await makeClient({ emailVerified: true });
   await db.user.update({ where: { id: user.id }, data: { iinEnc: encryptPii(iin), iinHash: hashPii(iin), iinLast4: last4(iin) } });
   return { ...user, iinLast4: last4(iin) };
 }
 
-/** Вошёл по SMS: ни ФИО, ни ИИН в записи пользователя нет. */
+/** Вошёл по SMS и подтвердил почту: ни ФИО, ни ИИН в записи пользователя нет. */
 async function smsUser() {
-  const user = await makeClient();
+  const user = await makeClient({ emailVerified: true });
   await db.user.update({ where: { id: user.id }, data: { fullName: null, iinEnc: null, iinHash: null, iinLast4: null } });
   return { ...user, fullName: null, iinLast4: null };
 }
@@ -365,6 +367,8 @@ describe("подписант договора — свойство профил�
     await expectNoPiiColumns(profileId);
     expect(identityFake.partyNumbersOf(user.id)?.signerIin).toBe(DIRECTOR_IIN);
     expect(await accountOf(user.id)).toMatchObject({ fullName: null, iinHash: null, iinEnc: null, iinLast4: null });
+    // Свой ИИН мастера у ТОО не нужен: личность не записывается.
+    expect(callsOf("recordPerson")).toHaveLength(0);
     const audit = await db.auditEvent.findMany({ where: { actorId: user.id } });
     expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toContain(DIRECTOR_IIN);
   });
@@ -396,9 +400,10 @@ describe("подписант договора — свойство профил�
     expect(await accountOf(me.id)).toMatchObject({ iinLast4: last4(IIN), roles: ["CLIENT", "EXECUTOR"] });
   });
 
-  it("ИП без ИИН в аккаунте (person_missing) — ошибка у поля ИИН с текстом из ru", async () => {
+  it("ИП без ИИН личности и без своего ИИН в анкете — ошибка у поля ownIin до identity", async () => {
     const e = await failure(registerExecutor(await smsUser(), ip));
-    expect(e).toMatchObject({ code: "VALIDATION", message: t.personMissing, details: { fieldErrors: { binIin: [t.personMissing] } } });
+    expect(e).toMatchObject({ code: "VALIDATION", details: { fieldErrors: { ownIin: [person.iinRequired] }, source: "person" } });
+    expect(callsOf("registerParty")).toHaveLength(0);
     expect(await db.executorProfile.count()).toBe(0);
   });
 
@@ -430,6 +435,92 @@ describe("подписант договора — свойство профил�
 
     await inSession(owner, () => agreeToContract(owner, { requestId: m.requestId, identity: { fullName: "Тулегенов Бауыржан", iin: DIRECTOR_IIN } }));
     expect(await accountOf(owner.id)).toMatchObject({ iinLast4: last4(DIRECTOR_IIN) });
+  });
+});
+
+describe("почта и свой ИИН мастера — до лимита попыток", () => {
+  const OWN_IIN = testIin("870304", 3, 61);
+  const accountOf = (userId: string) => db.user.findUniqueOrThrow({ where: { id: userId } });
+  const bucket = (userId: string) => db.rateLimitBucket.findUnique({ where: { key: `registration:user:${userId}` } });
+
+  it("без подтверждённой почты — EMAIL_REQUIRED: попытка лимита не потрачена, identity не вызывается", async () => {
+    const user = { ...(await clientWithIin()), emailVerified: false };
+
+    const e = await failure(registerExecutor(user, selfEmployed));
+
+    expect(e).toMatchObject({ code: "VALIDATION", message: t.emailRequired, details: { reason: "EMAIL_REQUIRED" } });
+    expect(await bucket(user.id)).toBeNull();
+    expect(identityFake.calls.filter((c) => ["grantRole", "registerParty", "recordPerson"].includes(c.method))).toHaveLength(0);
+    expect(await db.executorProfile.count()).toBe(0);
+  });
+
+  it("анкета уже подана — «уже подали» раньше проверки почты", async () => {
+    const user = await clientWithIin();
+    await registerExecutor(user, selfEmployed);
+    expect(await failure(registerExecutor({ ...user, role: "EXECUTOR", emailVerified: false }, selfEmployed))).toMatchObject({ message: t.alreadyRegistered });
+  });
+
+  it("самозанятый без ИИН личности и без своего ИИН — ошибка у ownIin, попытка лимита не потрачена", async () => {
+    const user = await smsUser();
+    const e = await failure(registerExecutor(user, selfEmployed));
+    expect(isPersonError(e)).toBe(true);
+    expect(e.details?.["fieldErrors"]).toEqual({ ownIin: [person.iinRequired] });
+    expect(await bucket(user.id)).toBeNull();
+  });
+
+  it.each([
+    ["самозанятый", selfEmployed],
+    ["ИП", ip],
+  ] as const)("%s без ИИН личности: свой ИИН из анкеты записан в личность (ФИО — подписант), затем роль и RegisterParty", async (_name, input) => {
+    const user = await smsUser();
+
+    const { profileId } = await registerExecutor(user, { ...input, ownIin: OWN_IIN });
+
+    const order = identityFake.calls.map((c) => c.method).filter((m) => ["recordPerson", "grantRole", "registerParty"].includes(m));
+    expect(order).toEqual(["recordPerson", "grantRole", "registerParty"]);
+    expect(callsOf("recordPerson")[0].request).toMatchObject({ fullName: input.signer.fullName, iin: OWN_IIN });
+    expect(identityFake.personIinOf(user.id)).toBe(OWN_IIN);
+    expect(await accountOf(user.id)).toMatchObject({ fullName: input.signer.fullName, iinLast4: last4(OWN_IIN) });
+    // RegisterParty берёт ИИН личности: person_missing нет, номер стороны — свой ИИН.
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", binIinLast4: last4(OWN_IIN) });
+    expect(identityFake.partyNumbersOf(user.id)?.binIin).toBe(OWN_IIN);
+    const audit = await db.auditEvent.findMany({ where: { actorId: user.id } });
+    expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toContain(OWN_IIN);
+  });
+
+  it("ИИН личности уже есть — присланный ИИН не пишется, RecordPerson не вызывается", async () => {
+    const user = await clientWithIin();
+    await registerExecutor(user, { ...ip, ownIin: OWN_IIN });
+    expect(callsOf("recordPerson")).toHaveLength(0);
+    expect(identityFake.partyNumbersOf(user.id)?.binIin).toBe(IIN);
+  });
+
+  it("свой ИИН уже у другого человека (iin_taken) — у поля ownIin, не у ИИН директора; роль и реквизиты не тронуты", async () => {
+    const owner = await clientWithIin(OWN_IIN);
+    await inSession(owner, async () => undefined);
+    const user = await smsUser();
+
+    const e = await failure(registerExecutor(user, { ...selfEmployed, ownIin: OWN_IIN }));
+
+    expect(e).toMatchObject({ code: "CONFLICT", message: person.iinTaken });
+    expect(e.details?.["fieldErrors"]).toEqual({ ownIin: [person.iinTaken] });
+    expect(isPersonError(e)).toBe(true);
+    expect(callsOf("grantRole")).toHaveLength(0);
+    expect(callsOf("registerParty")).toHaveLength(0);
+  });
+
+  it.each([
+    ["SELF_EMPLOYED", selfEmployed, "legalName"],
+    ["IP", ip, "ownerName"],
+  ] as const)("%s: identity не принял ФИО — ошибка у поля, где ФИО вводится (%s)", async (_form, input, field) => {
+    const user = await smsUser();
+    await inSession(user, async () => undefined);
+    identityFake.failNextWithCode("full_name_invalid");
+
+    const e = await failure(registerExecutor(user, { ...input, ownIin: OWN_IIN }));
+
+    expect(e.details?.["fieldErrors"]).toEqual({ [field]: [person.fullNameInvalid] });
+    expect(isPersonError(e)).toBe(true);
   });
 });
 

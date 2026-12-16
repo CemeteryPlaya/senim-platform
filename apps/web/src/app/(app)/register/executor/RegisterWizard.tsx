@@ -2,22 +2,23 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
-import { ActionDock, Button, Notice, Stack, toast, WizardHeader } from "@/kit";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import { ActionDock, Button, ButtonLink, Notice, Stack, toast, WizardHeader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { forgetMasterChoiceAction, registerMasterAction } from "./actions";
 import { errorsOf, firstInvalidStep, stepIssues, stepOfField, STEP_FIELDS, STEPS, type AnswerField, type Answers, type RegisterStep } from "./_parts/schema";
-import { backOf, initialAnswers, persistable, prefillSigner, restoreAnswers, stepHref, type Origin } from "./_parts/steps";
+import { addEmailHref, backOf, initialAnswers, persistable, prefillSigner, refreshAfterFailure, restoreAnswers, stepHref, type Origin } from "./_parts/steps";
 import { CheckSummary, FormFields, NameFields, PlaceFields, StepExplain, type StepErrors } from "./RegisterSteps";
 
-const t = ru.app.masterRegister;
+const t = masterRegister;
 
 /** id формы шага: кнопка дока стоит вне формы и связана с ней атрибутом `form`. */
 const FORM = "master-register";
 
-// Хранилище вкладки (sessionStorage): анкета без БИН и ИИН директора переживает перезагрузку; недоступно — работа без него.
+// Хранилище вкладки (sessionStorage): анкета без номеров (свой ИИН, БИН, ИИН директора) переживает перезагрузку и уход на
+// экран почты; недоступно — работа без него.
 function storage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.sessionStorage;
@@ -59,10 +60,16 @@ type Props = {
   origin: Origin;
   /** Повторная анкета после отказа: причина отказа (плашкой на первом и последнем шаге) или `null`. */
   rejectReason?: string | null;
-  /** Последние 4 цифры ИИН из знакомства (самозанятый и ИП работают по нему). */
+  /** Последние 4 цифры ИИН личности, если он уже записан (самозанятый и ИП работают по нему). */
   ownIinLast4: string | null;
-  /** ФИО из знакомства: подставляется в наименование самозанятого и владельца ИП. */
+  /** ИИН личности ещё нет: самозанятый и ИП вводят свой ИИН на шаге названия. */
+  needsOwnIin: boolean;
+  /** ФИО личности (если записано): подставляется в наименование самозанятого и владельца ИП. */
   fullName: string | null;
+  /** Почта подтверждена: без неё главное действие шага проверки — «Добавить почту», а не отправка. */
+  emailVerified: boolean;
+  /** Адрес подтверждённой почты для строки «Почта»; `null` — нет почты или адрес не прочитать. */
+  email: string | null;
   /** Покупатель становится мастером: пояснение на первом шаге. */
   keepsBuyer: boolean;
   /** Анкета — дом человека (мастер без профиля, идущий к профилю мастера): на первом шаге нет «Назад» на главную. */
@@ -77,23 +84,40 @@ type Props = {
 /**
  * Анкета мастера: четыре шага одного адреса (`?step=form|name|place|check`). Ответы живут в памяти страницы: переход между
  * шагами — по адресу той же страницы (как вход), состояние клиентского компонента сохраняется; «Назад» шапки и «Назад»
- * браузера ведут на прошлый шаг. Перезагрузку переживает всё, кроме БИН и ИИН директора (их нет ни в адресе, ни в
- * хранилище вкладки). Шаг дальше первого незаполненного не открывается — адрес заменяется на него.
+ * браузера ведут на прошлый шаг. Перезагрузку переживает всё, кроме своего ИИН, БИН и ИИН директора (их нет ни в адресе,
+ * ни в хранилище вкладки). Шаг дальше первого незаполненного не открывается — адрес заменяется на него.
  *
  * «Дальше» проверяет шаг той же проверкой, что и сервер (ошибки сразу у полей, фокус на первое поле с ошибкой). Последний
  * шаг отправляет анкету целиком (`registerMasterAction`); ошибки сервиса приходят у полей — анкета открывает шаг с первой из
- * них. Повторное нажатие, пока идёт отправка, гасит `useActionForm`; сервер на повтор отвечает экраном статуса.
+ * них. Повторное нажатие, пока идёт отправка, гасит `useActionForm`; сервер на повтор отвечает экраном статуса. Без
+ * подтверждённой почты анкета не отправляется: главное действие последнего шага — «Добавить почту» (экран почты вернёт
+ * сюда же; анкета восстановится из хранилища вкладки, свой ИИН вводится заново).
  */
-export function RegisterWizard({ step: requested, initial, origin, rejectReason = null, ownIinLast4, fullName, keepsBuyer, isHome, becomingMaster, storageKey, device }: Props) {
+export function RegisterWizard({
+  step: requested,
+  initial,
+  origin,
+  rejectReason = null,
+  ownIinLast4,
+  needsOwnIin,
+  fullName,
+  emailVerified,
+  email,
+  keepsBuyer,
+  isHome,
+  becomingMaster,
+  storageKey,
+  device,
+}: Props) {
   const router = useRouter();
   const [answers, setAnswers] = useState(initial);
   const [restored, setRestored] = useState(false);
-  /** Из хранилища восстановлена анкета ТОО: номеров там нет — их нужно ввести снова (плашка на шаге 2). */
+  /** Из хранилища восстановлена анкета с формой работы: номеров там нет — их нужно ввести снова (плашка на шаге 2). */
   const [numbersDropped, setNumbersDropped] = useState(false);
   const formEl = useRef<HTMLFormElement>(null);
   // Ошибки проверки в браузере и ответа сервера — одни (`form.fieldErrors`): фокус на первое поле и снятие ошибки при
   // правке поля делает useActionForm.
-  const form = useActionForm(registerMasterAction, { formRef: formEl, toInput: () => answers });
+  const form = useActionForm(refreshAfterFailure(registerMasterAction, () => router.refresh()), { formRef: formEl, toInput: () => answers });
 
   // Восстановление после гидратации, в следующем кадре: на сервере хранилища нет, и подставь его первый проход — разметка
   // разошлась бы с серверной.
@@ -102,7 +126,7 @@ export function RegisterWizard({ step: requested, initial, origin, rejectReason 
       const saved = readSaved(storageKey);
       if (saved !== null) {
         setAnswers((current) => restoreAnswers(current, saved));
-        setNumbersDropped(restoreAnswers(initialAnswers(), saved).legalForm === "TOO");
+        setNumbersDropped(restoreAnswers(initialAnswers(), saved).legalForm !== "");
       }
       setRestored(true);
     });
@@ -117,7 +141,7 @@ export function RegisterWizard({ step: requested, initial, origin, rejectReason 
   }, [answers, restored, form.pending, storageKey]);
 
   const wanted = STEPS.indexOf(requested ?? "form");
-  const index = restored ? Math.min(wanted, firstInvalidStep(answers)) : wanted;
+  const index = restored ? Math.min(wanted, firstInvalidStep(answers, needsOwnIin)) : wanted;
   const step = STEPS[index];
 
   // Шаг дальше незаполненного (перезагрузка без БИН, чужая ссылка) — адрес приводится к открытому шагу.
@@ -161,7 +185,7 @@ export function RegisterWizard({ step: requested, initial, origin, rejectReason 
 
   /** Проверка шага; ошибки — у полей и фокус на первое. */
   function check(at: RegisterStep): boolean {
-    const issues = stepIssues(at, answers);
+    const issues = stepIssues(at, answers, needsOwnIin);
     if (issues.length === 0) return true;
     form.reject(errorsOf(issues));
     return false;
@@ -175,10 +199,12 @@ export function RegisterWizard({ step: requested, initial, origin, rejectReason 
       router.push(stepHref(STEPS[index + 1]));
       return;
     }
-    // Последний шаг: сначала вся анкета; ошибка — на шаг с ней.
-    const firstBad = firstInvalidStep(answers);
+    // Последний шаг: без почты не отправляется (главное действие тогда — ссылка «Добавить почту»); сначала вся анкета,
+    // ошибка — на шаг с ней.
+    if (!emailVerified) return;
+    const firstBad = firstInvalidStep(answers, needsOwnIin);
     if (firstBad < STEPS.length - 1) {
-      form.reject(errorsOf(stepIssues(STEPS[firstBad], answers)));
+      form.reject(errorsOf(stepIssues(STEPS[firstBad], answers, needsOwnIin)));
       return;
     }
     void form.submit(new FormData());
@@ -205,21 +231,27 @@ export function RegisterWizard({ step: requested, initial, origin, rejectReason 
         {step === "name" && numbersDropped && answers.legalForm === "TOO" && (answers.binIin === "" || answers.directorIin === "") && (
           <Notice tone="info">{t.name.numbersNotSaved}</Notice>
         )}
+        {step === "name" && numbersDropped && needsOwnIin && answers.legalForm !== "TOO" && answers.ownIin === "" && <Notice tone="info">{t.name.ownIinNotSaved}</Notice>}
         <form id={FORM} ref={formEl} method="post" onSubmit={onSubmit} noValidate>
           <Stack gap="section">
             {step === "form" && <FormFields {...fields} />}
             {step === "name" && <NameFields {...fields} ownIinLast4={ownIinLast4} />}
             {step === "place" && <PlaceFields {...fields} />}
-            {step === "check" && <CheckSummary answers={answers} ownIinLast4={ownIinLast4} />}
+            {step === "check" && <CheckSummary answers={answers} ownIinLast4={ownIinLast4} email={emailVerified ? (email ?? undefined) : null} />}
             <FormError error={form.error} atField={hasFieldError(serverErrors)} />
           </Stack>
         </form>
         {/* Выход для передумавшего — под вариантами ответа, а не между вопросом и ответами. */}
         {step === "form" && becomingMaster && <OrderFirst />}
         <ActionDock>
-          <Button type="submit" form={FORM} pending={form.pending}>
-            {step === "check" ? t.submit : t.next}
-          </Button>
+          {/* Шаг проверки без почты: одно главное действие — к почте (после подтверждения — снова сюда), а не отправка. */}
+          {step === "check" && !emailVerified ? (
+            <ButtonLink href={addEmailHref()}>{t.check.addEmail}</ButtonLink>
+          ) : (
+            <Button type="submit" form={FORM} pending={form.pending}>
+              {step === "check" ? t.submit : t.next}
+            </Button>
+          )}
         </ActionDock>
       </Stack>
     </div>

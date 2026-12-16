@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { ActionDock, Button, Card, Narrow, PageTitle, Stack, TextField, toast } from "@/kit";
 import { LIMITS, type GeoPoint } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
@@ -12,7 +12,7 @@ import { LeaveGuard } from "../../../../_shell/LeaveGuard";
 import { saveDealAddressAction } from "../actions";
 import { PointField } from "./PointField";
 
-const t = ru.app.deal.address;
+const t = dealApp.address;
 const FORM = "deal-address-form";
 
 type Props = {

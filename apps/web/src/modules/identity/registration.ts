@@ -5,9 +5,10 @@ import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { notify } from "@/modules/notifications";
 import { db, transaction, type Tx } from "@/platform/db";
-import { expectOneUpdated, fail } from "@/platform/errors";
+import { AppError, expectOneUpdated, fail } from "@/platform/errors";
 import { enforceRateLimit } from "@/platform/rate-limit";
 import type { ReviewExecutorRegistration } from "./index";
+import { identityRequired, isPersonError, recordPersonIdentity } from "./person-identity";
 import { legalFormToProto, ownParty, partyColumns, projectParty, projectUser, type PartyColumns } from "./projection";
 import { identity } from "./remote";
 import { retriedOnce } from "./remote-errors";
@@ -19,6 +20,7 @@ import { isStaffRole } from "./roles";
 export { executorRegistrationSchema, type ExecutorRegistrationInput, type ExecutorSigner } from "./registration-schema";
 
 const t = ru.identity.registration;
+const person = ru.identity.clientIdentity;
 
 /** Ответ «ИИН/БИН уже зарегистрирован» раскрывает, кто исполнитель: перебор ограничен 5 попытками в час на пользователя. */
 const REGISTRATION_LIMIT = { limit: 5, windowSec: 3600 };
@@ -49,22 +51,66 @@ async function upsertPendingProfile(tx: Tx, userId: string, input: ExecutorRegis
 }
 
 /**
- * Регистрация исполнителя (как «роль, потом профиль» плана 2): роль EXECUTOR добавляется к выданным в identity (заказчик
- * остаётся заказчиком, ADR-004), затем реквизиты — RegisterParty (ИИН/БИН и ИИН подписанта шифрует и проверяет на
- * занятость identity), затем транзакция web: профиль PENDING с адресом, опытом и проекцией стороны, аудит и уведомление
- * каждому оператору. Шифртекстов и HMAC web не пишет. ФИО и ИИН аккаунта не трогает: подписант — свойство стороны
- * (ADR-003). Активную роль сессии переключает вызывающий (switchRole) — сервис о cookie не знает.
+ * Регистрация исполнителя (как «роль, потом профиль» плана 2), по шагам:
+ *  1. анкета ещё не подана (assertCanSubmit);
+ *  2. проверки без вызовов и без траты попытки лимита: подтверждённая почта (EMAIL_REQUIRED) и, у самозанятого и ИП без
+ *     ИИН личности, свой ИИН из анкеты (`ownIin`);
+ *  3. лимит попыток;
+ *  4. свой ИИН — в личность (recordPersonIdentity; ФИО — подписант: у самозанятого наименование, у ИП владелец), если ИИН
+ *     личности ещё нет; ошибки — у полей анкеты;
+ *  5. роль EXECUTOR добавляется к выданным в identity (заказчик остаётся заказчиком, ADR-004), затем реквизиты —
+ *     RegisterParty (ИИН/БИН и ИИН подписанта шифрует и проверяет на занятость identity; ИИН ИП и самозанятого — из
+ *     личности), затем транзакция web: профиль PENDING с городом, опытом и проекцией стороны, аудит и уведомление каждому
+ *     оператору.
+ * Шифртекстов и HMAC web не пишет; полный ИИН — только в запросах identity. Подписант — свойство стороны (ADR-003).
+ * Активную роль сессии переключает вызывающий (switchRole) — сервис о cookie не знает.
  */
 export async function registerExecutor(user: CurrentUser, input: ExecutorRegistrationInput): Promise<{ profileId: string }> {
   if (isStaffRole(user.role)) return fail.forbidden(t.errors.operator);
   await assertCanSubmit(user.id);
+  if (!user.emailVerified) throw new AppError("VALIDATION", t.errors.emailRequired, { reason: "EMAIL_REQUIRED" });
+  const ownIin = ownIinToRecord(user, input);
   await enforceRateLimit(`registration:user:${user.id}`, REGISTRATION_LIMIT, t.errors.tooMany);
+  if (ownIin !== null) await recordOwnIin(user, input, ownIin);
   // Роль выдаётся в identity до реквизитов и транзакции старой базы: GrantRole идемпотентен по существу (роль уже есть —
   // granted=false), повтор безопасен; RegisterParty без роли identity отклонит. Роль уже есть в проекции (прежняя
   // попытка, подача после отказа) — вызов не нужен.
   if (!user.roles.includes("EXECUTOR")) await grantRole("EXECUTOR");
   const party = await registerParty(user, input);
   return register(user, input, party);
+}
+
+/**
+ * Свой ИИН, который нужно записать в личность, или `null`: только у самозанятого и ИП и только если ИИН личности ещё нет
+ * (записанный не меняется — присланный тогда не читается). Нет ни того, ни другого — отказ у поля `ownIin` до лимита.
+ */
+function ownIinToRecord(user: CurrentUser, input: ExecutorRegistrationInput): string | null {
+  if (input.legalForm === "TOO" || user.iinLast4) return null;
+  if (input.ownIin) return input.ownIin;
+  // Отказ личности (метка «person»): v2Failure пропускает его к полю как есть.
+  throw atAnketaFields(identityRequired({ fullName: false, iin: true }), input.legalForm, person.iinRequired);
+}
+
+/**
+ * Ошибка личности (ключи `fullName`/`iin`) → те же тексты у полей анкеты: ИИН — у `ownIin`, ФИО — там, где его вводят
+ * (самозанятый — наименование, ИП — владелец). Код и метка «person» сохраняются.
+ */
+function atAnketaFields(e: AppError, legalForm: "SELF_EMPLOYED" | "IP", message = e.message): AppError {
+  const nameField = legalForm === "SELF_EMPLOYED" ? "legalName" : "ownerName";
+  const fields = (e.details?.["fieldErrors"] ?? {}) as Record<string, string[]>;
+  const fieldErrors = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key === "iin" ? "ownIin" : key === "fullName" ? nameField : key, value]));
+  return new AppError(e.code, message, { ...e.details, fieldErrors });
+}
+
+/** Свой ИИН — в личность (ФИО — подписант из анкеты). Отказы RecordPerson — у полей анкеты. */
+async function recordOwnIin(user: CurrentUser, input: ExecutorRegistrationInput, iin: string): Promise<void> {
+  if (input.legalForm === "TOO") return;
+  const legalForm = input.legalForm;
+  try {
+    await recordPersonIdentity(user, { fullName: input.signer.fullName, iin });
+  } catch (e) {
+    throw isPersonError(e) ? atAnketaFields(e, legalForm) : e;
+  }
 }
 
 /**
@@ -79,7 +125,8 @@ async function assertCanSubmit(userId: string): Promise<void> {
 
 /**
  * Реквизиты — в identity (RegisterParty в сессии этого браузера). Ключ идемпотентности — один на попытку формы: обрыв
- * связи повторяется с ним же. ИИН ИП и самозанятого анкета не содержит (identity берёт ИИН личности). Повторная анкета
+ * связи повторяется с ним же. ИИН ИП и самозанятого сюда не передаётся: identity берёт ИИН личности (его записал шаг 4
+ * registerExecutor или он был записан раньше). Повторная анкета
  * после отказа перезаписывает реквизиты, пока KYC не подана или отклонена (Ruling T). «ИИН/БИН занят»
  * здесь — текст о реквизитах, а не об ИИН личности.
  */

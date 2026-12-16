@@ -21,7 +21,7 @@ export function activeRoleOf(granted: readonly Role[], defaultRole: Role, sessio
 
 /**
  * Сотрудники площадки (оператор, замерщик — ADR-004, ADR-005; администратор — ADR-014, дополнение 20.11.2026): роль не
- * совмещается с другими, шаги согласия, знакомства и почты их не касаются.
+ * совмещается с другими, шаги согласия и имени их не касаются.
  */
 export const STAFF_ROLES = ["OPERATOR", "MEASURER", "ADMIN"] as const satisfies readonly Role[];
 export const isStaffRole = (role: Role): boolean => (STAFF_ROLES as readonly Role[]).includes(role);

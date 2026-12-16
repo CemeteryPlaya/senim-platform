@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { ActionDock, Button, Card, Checkbox, List, ListItem, Narrow, PhotoSlot, Section, Stack, StatusChip, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../_shell/FormError";
@@ -13,7 +13,7 @@ import { LeaveGuard } from "../../../../_shell/LeaveGuard";
 import { saveBestAction } from "../actions";
 import { initialSelected, isFull, moveRef, refKey, toggleRef, type BestRef } from "./best-view";
 
-const t = ru.app.masterPortfolio.best;
+const t = masterPortfolio.best;
 const FORM = "best-form";
 const LIMIT_ID = "best-limit";
 

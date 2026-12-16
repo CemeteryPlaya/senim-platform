@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
-import { Button, ConfirmDialog, ContactActions, networkFailureText, Stack, toast } from "@/kit";
+import { chat as chatTexts } from "@/i18n/ru/app/chat";
+import { masterDeal } from "@/i18n/ru/app/master-deal";
+import { Button, ConfirmDialog, ContactActions, handleActionError, Stack, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../_shell/form";
 import { revokeClientPhoneAction, shareClientPhoneAction } from "../actions";
 import type { ChatRoomModel } from "./chat-view";
 
-const t = ru.app.chat.room.phone;
+const t = chatTexts.room.phone;
 
 const here = () => ({ pathname: window.location.pathname, search: window.location.search });
 
@@ -29,7 +30,7 @@ export function ClientPhone({ offerId, view, device, onChanged }: Props) {
   if (view.for === "executor") {
     return (
       <Stack gap="tight">
-        <p className="text-sub text-muted">{ru.app.masterDeal.chat.room.clientPhone}</p>
+        <p className="text-sub text-muted">{masterDeal.chat.room.clientPhone}</p>
         <div className="-mx-card">
           <ContactActions phone={view.phone} phoneDisplay={view.display} />
         </div>
@@ -69,8 +70,10 @@ function ClientToggle({ offerId, shared, device, onChanged }: { offerId: string;
             setPending(true);
             try {
               await run();
-            } catch {
-              toast.error(networkFailureText());
+            } catch (e) {
+              // Сбой связи — тост; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить».
+              const view = handleActionError(e);
+              if (view) toastActionError(view);
             } finally {
               setPending(false);
             }
