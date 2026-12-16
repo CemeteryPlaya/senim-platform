@@ -63,8 +63,9 @@ POSIX sh (`deploy/vps/senim`), docker compose.
 
 - R1. Порт `SigexClient` живёт в `providers/sigex-client.ts`, а не в `sigex.ts` (§3.4): клиент и транспорт отделены от
   логики провайдера. Прежний интерфейс в `sigex.ts` удаляется.
-- R2. В ветку `SigningResult.signed` добавлено `signId?: number`, в `SigningContext` — `rejectedSignIds: readonly number[]`.
-  §3.4 их не называет, но без них §3.5 не реализуется.
+- R2. В ветку `SigningResult.signed` добавлено `signId?: number`, в `SigningContext` — `rejectedSignIds: readonly number[]`,
+  в `SignedCert` — `hasTimestamp: boolean`. §3.4 их не называет, но без них §3.5 не реализуется. Когда метки времени
+  нет, `signedAt` берётся из `storedAt`; такая подпись всё равно отвергается.
 - R3. Способы ЭЦП считает `page.tsx` (`methodsFor(device, env().SIGNATURE_PROVIDER)`) и передаёт в `SignArea`
   свойством `ecpMethods`. `SigningDocumentView` не меняется. §3.7 называет это поле частью представления; итог тот же,
   а списку документов не приходится делать лишнюю работу.
@@ -255,7 +256,11 @@ POSIX sh (`deploy/vps/senim`), docker compose.
     задан.
   - `rejected re-upload resets and re-registers`: повторный `uploadData` отвечает `SigexError("rejected")` — поля
     сбрасываются (и `sigexRejectedSignIds` тоже), пишется аудит `document.sigex.reset`, документ регистрируется заново.
-    Ветка нужна, если смоук (Task 3) покажет, что повтор не принимается; тест пишется в любом случае.
+    Ветка нужна, если смоук (Task 3) покажет, что повтор не принимается; тест пишется в любом случае. Условие ветки
+    после смоука сужается до текста `message`, который SIGEX вернёт на повтор (до того — TODO со ссылкой на итог
+    смоука): «Access denied» и квота регистрацию не сбрасывают.
+  - `parallel re-upload after failure uploads once`: после сбоя загрузки два параллельных вызова — `uploadData` вызван
+    1 раз, второй получает `sigexPreparing`, сброса нет.
   - `register failure releases claim`: `register` падает — `sigexClaimAt` равен null, повтор сразу регистрирует.
   - `sha mismatch refuses and audits`: ошибка, аудит `document.sigex.mismatch`, `sigexRegisteredAt` равен null.
   - `expiring storage re-registers once`: при `sigexRegisteredAt` = now − 13,5 суток и сроке 14 дней — новая
@@ -275,10 +280,11 @@ POSIX sh (`deploy/vps/senim`), docker compose.
 - [ ] **Step 3: Реализовать по §3.3, шаги 1–7.** Порядок:
   1. проверка размера PDF — до всего остального;
   2. есть регистрация в сроке и с загруженными данными — вернуть её;
-  3. id записан, а `sigexRegisteredAt` пуст — дозагрузка, без новой регистрации;
-  4. хранение истекает — условный сброс (R4);
-  5. перед новым `register` — предел сделки, затем захват: отказ по пределу не держит захват;
-  6. `register` и сразу запись id;
+  3. хранение истекает — условный сброс (R4);
+  4. перед новым `register` — предел сделки (отказ по пределу не берёт захват);
+  5. захват (§3.3, шаг 2: `sigexRegisteredAt IS NULL` и захват свободен или старше 30 с) — перед **любой** загрузкой:
+     и перед дозагрузкой (id записан, `sigexRegisteredAt` пуст), и перед новым `register`;
+  6. id нет — `register` и сразу запись id;
   7. `uploadData`, сверка sha256, запись `sigexRegisteredAt`.
 
   Каждый шаг — короткий `UPDATE` или отдельная транзакция. `register` и `uploadData` вызываются вне транзакций;
@@ -473,7 +479,9 @@ POSIX sh (`deploy/vps/senim`), docker compose.
   флагом `-update` или разовой командой, которая записывается в отчёт.
 - [ ] **Step 2: Тесты Go.**
   - `TestStandRenderMatchesGolden` — слияние `compose.yaml` и `compose.stand.yaml` по сервисам полностью совпадает с
-    эталоном;
+    эталоном. Правило слияния в тесте: у сервиса из `compose.yaml` файл режима может только добавить ключи
+    `environment`; новые сервисы — целиком. Любой другой ключ у существующего сервиса (тома, `depends_on`, лимиты) —
+    ошибка теста, поэтому своё слияние не расходится со слиянием docker compose;
   - `TestSeedCommandOneSource` и `TestMemoryBudget` — по паре стенда.
 - [ ] **Step 3: Shell-тесты `senim`** (`senim_test.go`).
   - Запуск: `sh deploy/vps/senim` с `SENIM_DIR` во временном каталоге.
@@ -491,8 +499,8 @@ POSIX sh (`deploy/vps/senim`), docker compose.
     - `restore of set without mode in stand dir is allowed`;
     - `backup writes mode to manifest`.
 - [ ] **Step 4: Запустить — тесты падают.**
-- [ ] **Step 5: Реализовать.** Шаг CI в `vps-smoke`: `docker compose -f deploy/vps/compose.yaml -f
-  deploy/vps/compose.stand.yaml --env-file <тестовый stand.vars из standinit vars> config -q`.
+- [ ] **Step 5: Реализовать.** Отдельный шаг CI для пары стенда не нужен: `smoke.sh` в `vps-smoke` и так делает
+  настоящие `senim init` и `up` на паре стенда.
 - [ ] **Step 6: `go test ./tools/...`, `go vet`, lint. Commit** — `feat(vps): общий compose и пара стенда, режим каталога`.
 
 ### Task 9: Боевой режим — `compose.prod.yaml`, `init --prod`, секреты SIGEX, `senim admin`
@@ -511,7 +519,10 @@ POSIX sh (`deploy/vps/senim`), docker compose.
   - в prod `reseed` и `memo` отвечают «в боевом режиме сида нет»;
   - права и проверки §4.6.
 - Modify: `tools/services/services_test.go` — правило сверки образца prod: образец стенда без `STAND_*_TOTP_SECRET` и без лимитов `IDENTITY_OTP_*`/`IDENTITY_EMAIL_*`, плюс семь ключей владельца и `SENIM_MODE`
-- Modify: `.github/workflows/v2.yml` (`vps-smoke`: `config -q` для пары prod с тестовым `stand.vars` из `standinit vars -prod`)
+- Modify: `.github/workflows/v2.yml` — в `vps-smoke` после сборки образа `senim/tools:local`:
+  `docker run --rm --entrypoint standinit -v "$tmp:/out" senim/tools:local vars -prod -domain smoke.test -out /out`
+  (в задаче нет Go), затем `docker compose -f deploy/vps/compose.yaml -f deploy/vps/compose.prod.yaml --env-file
+  "$tmp/stand.vars" config -q`
 - Test: `tools/standinit/main_test.go`, `bundle_test.go`, `senim_test.go`
 
 **Interfaces:**
@@ -530,10 +541,11 @@ POSIX sh (`deploy/vps/senim`), docker compose.
   - `FEATURE_REVIEWS: ${FEATURE_REVIEWS:-}`, `FEATURE_DEAL_PORTFOLIO: ${FEATURE_DEAL_PORTFOLIO:-}`;
   - `V2_ENABLED: "true"`, `FEATURE_SUBMERCHANT_REGISTRY: "true"`;
   - ни одного `STAND_*`.
-- `cron`: то же окружение, если он берёт окружение web.
 - identity и identity-migrate: `APP_ENV: prod`; `IDENTITY_OTP_PROVIDER: ${IDENTITY_OTP_PROVIDER:-}`,
   `IDENTITY_EMAIL_PROVIDER: ${IDENTITY_EMAIL_PROVIDER:-}`; лимиты не задаются.
 - Ключи владельца задаются только как `${X:-}`. Пустое значение ловит проверка §4.6, а не `need_vars`.
+- В `stand.vars.prod.example` и в комментарии рядом: выключенный флаг `FEATURE_*` задаётся явным `false`, пустая
+  строка останавливает `senim up`.
 
 - [ ] **Step 1: Тесты.**
   - Комплект и переменные:
