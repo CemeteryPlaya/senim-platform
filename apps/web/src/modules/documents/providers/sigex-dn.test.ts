@@ -20,6 +20,12 @@ describe("subjectName", () => {
     expect(name).not.toMatch(/\d{12}/);
     expect(name).toBe("ИВАНОВ ИВАН");
   });
+
+  it("cuts runs of 12 or more digits", () => {
+    const name = subjectName([rdn("2.5.4.3", "ИВАНОВ ИВАН 9001013001234")]);
+    expect(name).not.toMatch(/\d{12}/);
+    expect(name).toBe("ИВАНОВ ИВАН");
+  });
 });
 
 describe("iinOf", () => {

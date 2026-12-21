@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { logger } from "@/platform/logger";
 import { createSigexClient, SigexError, type SigexTransport } from "./sigex-client";
 
 type Req = Parameters<SigexTransport>[0];
@@ -16,6 +17,7 @@ function fake(responses: (Res | Error)[]) {
 }
 const ok = (obj: unknown): Res => ({ status: 200, body: JSON.stringify(obj) });
 const signal = () => new AbortController().signal;
+const item = (signId: number) => ({ signId, userId: "IIN900101300123", businessId: "", subjectStructure: [[{ oid: "2.5.4.3", value: "X" }]] });
 const OID = "2.16.840.1.101.3.4.2.1";
 
 async function rejects(p: Promise<unknown>) {
@@ -119,7 +121,7 @@ describe("sigex client", () => {
   });
 
   it("signatures follows lastSignId", async () => {
-    const { calls, transport } = fake([ok({ signatures: [{ signId: 1 }] }), ok({ signatures: [{ signId: 2 }] }), ok({ signatures: [] })]);
+    const { calls, transport } = fake([ok({ signatures: [item(1)] }), ok({ signatures: [item(2)] }), ok({ signatures: [] })]);
     const r = await createSigexClient(transport).signatures({ sigexDocumentId: "AbC123" }, signal());
     expect(r.map((s) => s.signId)).toEqual([1, 2]);
     expect(calls[0].path).toBe("/api/AbC123");
@@ -132,7 +134,7 @@ describe("sigex client", () => {
     const transport: SigexTransport = async (req) => {
       calls.push(req);
       n += 1;
-      return ok({ signatures: [{ signId: n }] });
+      return ok({ signatures: [item(n)] });
     };
     const r = await createSigexClient(transport).signatures({ sigexDocumentId: "AbC123" }, signal());
     expect(calls).toHaveLength(5);
@@ -169,5 +171,64 @@ describe("sigex client", () => {
     const e = await rejects(createSigexClient(transport).cms({ sigexDocumentId: "AbC123", signId: 7 }, ac.signal));
     expect(e.kind).toBe("unavailable");
     expect(calls).toHaveLength(1);
+  });
+  it("does not log iin digits from message, keeps sigexMessage and Error.message clean", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const { transport } = fake([ok({ message: "bad user 900101300123 denied", requestID: 5 })]);
+      const e = await rejects(createSigexClient(transport).register({ title: "T", description: "D", tempStorageMs: 1 }, signal()));
+      expect(e.sigexMessage).toBe("bad user 900101300123 denied");
+      expect(e.message).not.toMatch(/\d{12}/);
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/\d{12}/);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("non-string message is rejected without sigexMessage", async () => {
+    const { transport } = fake([ok({ message: { a: 1 }, requestID: 2 })]);
+    const e = await rejects(createSigexClient(transport).register({ title: "T", description: "D", tempStorageMs: 1 }, signal()));
+    expect(e.kind).toBe("rejected");
+    expect(e.sigexMessage).toBeUndefined();
+  });
+
+  it("4xx json without message is rejected and GET is not retried", async () => {
+    const { calls, transport } = fake([{ status: 404, body: JSON.stringify({ x: 1 }) }]);
+    const e = await rejects(createSigexClient(transport).cms({ sigexDocumentId: "AbC123", signId: 7 }, signal()));
+    expect(e.kind).toBe("rejected");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("5xx json without message is unavailable", async () => {
+    const { transport } = fake([{ status: 503, body: JSON.stringify({ x: 1 }) }]);
+    const e = await rejects(createSigexClient(transport).register({ title: "T", description: "D", tempStorageMs: 1 }, signal()));
+    expect(e.kind).toBe("unavailable");
+  });
+
+  it("signatures validates every item", async () => {
+    const good = {
+      signId: 1,
+      userId: "IIN900101300123",
+      businessId: "",
+      subjectStructure: [[{ oid: "2.5.4.3", value: "X" }]],
+    };
+    const bads: unknown[] = [
+      null,
+      { ...good, signId: undefined },
+      { ...good, signId: 1.5 },
+      { ...good, userId: 5 },
+      { ...good, subjectStructure: "x" },
+      { ...good, subjectStructure: [["x"]] },
+      { ...good, subjectStructure: [[{ oid: 1, value: "X" }]] },
+    ];
+    for (const item of bads) {
+      const { calls, transport } = fake([ok({ signatures: [item] })]);
+      const e = await rejects(createSigexClient(transport).signatures({ sigexDocumentId: "AbC123" }, signal()));
+      expect(e).toBeInstanceOf(SigexError);
+      expect(calls).toHaveLength(1);
+    }
+    const { transport } = fake([ok({ signatures: [good] }), ok({ signatures: [] })]);
+    expect(await createSigexClient(transport).signatures({ sigexDocumentId: "AbC123" }, signal())).toHaveLength(1);
   });
 });

@@ -13,7 +13,7 @@ function pick(structure: Rdn, oid: string): string | undefined {
 
 function clean(s: string): string {
   return s
-    .replace(/(?:IIN)?\d{12}/gi, " ")
+    .replace(/(?:IIN)?\d{12,}/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }

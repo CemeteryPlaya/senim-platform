@@ -1,5 +1,5 @@
 import https from "node:https";
-import { logger } from "@/platform/logger";
+import { errorMessage, logger } from "@/platform/logger";
 
 /** HTTP-клиент SIGEX (sigex.kz) по mTLS. Форматы ответов — спека запуска в prod, §2 и §3.2. */
 
@@ -61,6 +61,15 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isAbort = (e: unknown) => e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");
 
+function isSignatureItem(v: unknown): v is SigexSignatureItem {
+  if (!isObj(v) || !Number.isInteger(v.signId) || typeof v.userId !== "string") return false;
+  const ss = v.subjectStructure;
+  return (
+    Array.isArray(ss) &&
+    ss.every((rdn) => Array.isArray(rdn) && rdn.every((a) => isObj(a) && typeof a.oid === "string" && typeof a.value === "string"))
+  );
+}
+
 export function createSigexClient(transport: SigexTransport): SigexClient {
   async function once(
     op: string,
@@ -82,11 +91,13 @@ export function createSigexClient(transport: SigexTransport): SigexClient {
       throw new SigexError("unavailable");
     }
     if (!isObj(parsed)) throw new SigexError("unavailable");
-    if (typeof parsed.message === "string") {
+    if ("message" in parsed && parsed.message !== undefined && parsed.message !== null) {
       const requestId = parsed.requestID === undefined ? undefined : String(parsed.requestID);
-      logger.warn("sigex: ответ с ошибкой", { op, requestID: requestId, message: parsed.message });
-      throw new SigexError("rejected", parsed.message, requestId);
+      const text = typeof parsed.message === "string" ? parsed.message : undefined;
+      logger.warn("sigex: ответ с ошибкой", { op, requestID: requestId, message: errorMessage(parsed.message).slice(0, 200) });
+      throw new SigexError("rejected", text, requestId);
     }
+    if (res.status >= 400 && res.status < 500) throw new SigexError("rejected");
     if (res.status < 200 || res.status >= 300) throw new SigexError("unavailable");
     return parsed;
   }
@@ -181,8 +192,10 @@ export function createSigexClient(transport: SigexTransport): SigexClient {
       for (let page = 0; page < MAX_SIGNATURE_PAGES; page++) {
         const q = last === undefined ? "" : `?lastSignId=${last}`;
         const r = await call("signatures", { method: "GET", path: `/api/${id(sigexDocumentId)}${q}` }, signal);
-        const items = Array.isArray(r.signatures) ? (r.signatures as SigexSignatureItem[]) : [];
+        if (r.signatures !== undefined && !Array.isArray(r.signatures)) throw bad("signatures");
+        const items: unknown[] = r.signatures ?? [];
         if (items.length === 0) break;
+        if (!items.every(isSignatureItem)) throw bad("signatures");
         out.push(...items);
         last = items[items.length - 1].signId;
       }
