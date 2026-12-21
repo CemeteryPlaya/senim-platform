@@ -3,6 +3,7 @@
 //   SIGEX_TLS_CERT_FILE, SIGEX_TLS_KEY_FILE — пути к mTLS-сертификату и ключу;
 //   SIGEX_TEMP_STORAGE_DAYS — срок хранения после регистрации, по умолчанию 14;
 //   SIGEX_BASE_URL — по умолчанию https://sigex.kz:10443.
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
@@ -106,6 +107,8 @@ async function main(): Promise<number> {
   });
   if (!first) return 1;
   out(`   sha256: ${first.sha256}`);
+  const local = createHash("sha256").update(pdf).digest("hex");
+  out(first.sha256 === local ? "   sha256 совпал с локальным" : `   НЕ совпал: локальный ${local}`);
 
   out("3. повторный uploadData");
   try {
