@@ -13,8 +13,8 @@
 #                           если он задан: набор без mode= — стенда). Имя набора занимается атомарно (mkdir каталога
 #                           .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7 последних наборов; брошенные
 #                           .tmp-* старше 2 часов удаляются.
-#   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (edge, cron, web, mesh и identity
-#                           остановлены — это делает senim restore).
+#   restore <набор>       — обе базы и файлы целиком (edge, cron, web, mesh и identity остановлены — это делает senim
+#                           restore). В базах остаётся ровно то, что в наборе: таблицы миграций новее набора удаляются.
 set -eu
 
 BACKUPS=/backups
@@ -176,6 +176,50 @@ cmd_now() {
   prune
 }
 
+# Очистка базы перед восстановлением. pg_restore --clean удаляет только то, что есть в наборе: таблица более новой миграции
+# пережила бы откат (и следующее обновление упало бы на её CREATE TABLE), а её внешний ключ сорвал бы сам откат. Поэтому
+# удаляется всё содержимое схем, что бы там ни было. Остаются схема public с владельцем и правами (их ставит
+# postgres/init) и расширения с их объектами.
+clean_sql() {
+  cat <<'EOF'
+SET client_min_messages = warning;
+DO $clean$
+DECLARE
+  obj record;
+BEGIN
+  FOR obj IN
+    SELECT n.nspname FROM pg_namespace n
+    WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname !~ '^pg_'
+      AND NOT EXISTS (SELECT FROM pg_depend e WHERE e.classid = 'pg_namespace'::regclass AND e.objid = n.oid AND e.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP SCHEMA %I CASCADE', obj.nspname);
+  END LOOP;
+  -- По одному: CASCADE уносит и другие объекты списка. e — часть расширения, i — часть другого объекта (последовательность
+  -- столбца IDENTITY), удаляется вместе с ним; секционированная таблица так зависит от самой себя.
+  LOOP
+    SELECT i.type, i.identity INTO obj
+    FROM pg_depend d, pg_identify_object(d.classid, d.objid, d.objsubid) i
+    WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = 'public'::regnamespace
+      AND d.classid <> 'pg_extension'::regclass
+      AND NOT EXISTS (
+        SELECT FROM pg_depend e
+        WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype IN ('e', 'i')
+          AND (e.refclassid, e.refobjid) <> (d.classid, d.objid)
+      )
+    LIMIT 1;
+    EXIT WHEN NOT FOUND;
+    EXECUTE format('DROP %s %s CASCADE', obj.type, obj.identity);
+  END LOOP;
+END
+$clean$;
+EOF
+}
+
+# restore_db <роль> <база> — очистка и SQL набора одной транзакцией: сбой посередине оставляет прежние данные.
+restore_db() {
+  psql -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -U "$1" -d "$2" -f "$work/clean.sql" -f "$work/$2.sql"
+}
+
 cmd_restore() {
   [ $# -eq 1 ] || usage
   case "$1" in
@@ -187,10 +231,17 @@ cmd_restore() {
   for f in web.dump identity.dump storage.tar.gz manifest; do
     [ -f "$dir/$f" ] || die "в наборе $1 нет $f"
   done
-  # Одна транзакция на базу: сбой посередине не оставляет полубазу.
-  pg_restore --clean --if-exists --single-transaction --exit-on-error -U web -d web "$dir/web.dump"
+  # SQL обоих дампов — сначала целиком в файлы (каталог 0700 во временном контейнере), а не конвейером в psql: в sh нет pipefail, и
+  # оборванное чтение дампа выглядело бы концом SQL. Повреждённый набор — отказ, пока обе базы нетронуты.
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  clean_sql >"$work/clean.sql"
+  for db in web identity; do
+    pg_restore -f "$work/$db.sql" "$dir/$db.dump" || die "набор $1: $db.dump не читается, данные не тронуты"
+  done
+  restore_db web web
   echo "backup: база web восстановлена из $1"
-  pg_restore --clean --if-exists --single-transaction --exit-on-error -U identity_owner -d identity "$dir/identity.dump"
+  restore_db identity_owner identity
   echo "backup: база identity восстановлена из $1"
   find "$STORAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   tar -xzf "$dir/storage.tar.gz" -C "$STORAGE"

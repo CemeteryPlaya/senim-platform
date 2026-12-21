@@ -88,6 +88,15 @@ psql_web() {
   compose exec -T postgres psql -U postgres -d web -tA -c "$1"
 }
 
+# later_migration <начало> <конец> — изменения схемы, как у миграции новее набора копий, в обеих базах от их владельцев:
+# новый тип и таблица с внешним ключом на таблицу из набора. BEGIN и ROLLBACK — только проверить, что проходит.
+later_migration() {
+  psql_web "$1; SET LOCAL ROLE web; CREATE TYPE \"SmokeLaterKind\" AS ENUM ('A');
+    CREATE TABLE \"SmokeLater\" (\"userId\" TEXT NOT NULL REFERENCES \"User\"(\"id\"), \"kind\" \"SmokeLaterKind\" NOT NULL); $2" >/dev/null &&
+    compose exec -T postgres psql -U postgres -d identity -tA -c "$1; SET LOCAL ROLE identity_owner;
+      CREATE TABLE smoke_later (id bigint GENERATED ALWAYS AS IDENTITY, user_id uuid NOT NULL REFERENCES users(id)); $2" >/dev/null
+}
+
 stand_ready() {
   [ -f "$SENIM_DIR/compose.yaml" ] && [ -f "$SENIM_DIR/stand.vars" ]
 }
@@ -468,6 +477,10 @@ SECOND_ID=$(id_of second)
 request_exists "$SECOND_ID" || fail "черновика $SECOND_ID нет в базе"
 ok "черновик $SECOND_ID"
 
+step "обе базы: миграция новее набора"
+later_migration BEGIN COMMIT || fail "миграция не прошла"
+ok "таблицы SmokeLater и smoke_later ссылаются на людей"
+
 step "senim restore $SET — вторая заявка исчезла, первая на месте, сайт отвечает"
 senim restore "$SET" >"$LOG.restore" 2>&1 || { cat "$LOG.restore"; fail "restore"; }
 if request_exists "$SECOND_ID"; then fail "черновик $SECOND_ID остался после restore"; fi
@@ -475,6 +488,10 @@ request_exists "$CF_ID" || fail "черновика $CF_ID нет после res
 https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
 [ "$(head -n 1 "$LOG")" = 200 ] || fail "после restore код $(head -n 1 "$LOG")"
 ok "в базе — $CF_ID, без $SECOND_ID; / — 200"
+
+step "после отката та же миграция проходит снова: в базах только то, что в наборе"
+later_migration BEGIN ROLLBACK || fail "миграция новее набора пережила restore — следующее обновление упало бы на ней"
+ok "обе базы принимают миграцию"
 
 step "senim restore — страховочный набор до восстановления"
 SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — SENIM_TAG=local senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
