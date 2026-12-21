@@ -1,10 +1,11 @@
 import { DisputeReason } from "@/generated/prisma/enums";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { masterDispute } from "@/i18n/ru/app/master-dispute";
 import type { MoneyBlock } from "@/modules/payments";
 import type { DealSide } from "../../../_shell/side";
 
-/** Тексты спора по стороне: покупатель — `ru.app.deal.dispute`, мастер — `ru.app.masterDispute` (структура общая). */
-export const disputeTexts = (side: DealSide) => (side === "CLIENT" ? ru.app.deal.dispute : ru.app.masterDispute);
+/** Тексты спора по стороне: покупатель — `dealApp.dispute`, мастер — `masterDispute` (структура общая). */
+export const disputeTexts = (side: DealSide) => (side === "CLIENT" ? dealApp.dispute : masterDispute);
 
 /**
  * Кто открыл последний спор — по истории сделки (`dispute.opened`, актёр): `null`, если события нет. Причину спора
@@ -17,7 +18,7 @@ export function disputeOpenedBy(history: readonly { action: string; actorRole: s
 
 /** Причина спора словами открывшей стороны (неизвестно кто — словами покупателя, как было). */
 export function reasonText(reason: DisputeReason, openedBy: DealSide | null): string {
-  return (openedBy === "EXECUTOR" ? ru.app.masterDispute.reasons : ru.app.deal.dispute.reasons)[reason];
+  return (openedBy === "EXECUTOR" ? masterDispute.reasons : dealApp.dispute.reasons)[reason];
 }
 
 /** Позиции спора: своя и другой стороны — по стороне смотрящего. */
@@ -31,7 +32,7 @@ export const TEXT_MAX = 2000;
 /** Сколько фото можно приложить к спору (модуль принимает до 12). */
 export const MAX_PHOTOS = 5;
 
-/** Причины спора — перечисление модуля (`DisputeReason`); текст каждой — `ru.app.deal.dispute.reasons[причина]` (сверяет тест). */
+/** Причины спора — перечисление модуля (`DisputeReason`); текст каждой — `dealApp.dispute.reasons[причина]` (сверяет тест). */
 export const REASONS: readonly DisputeReason[] = Object.values(DisputeReason);
 
 /** Какой экран показать по состоянию спора: форма, открытый, решённый или карточка сделки. */

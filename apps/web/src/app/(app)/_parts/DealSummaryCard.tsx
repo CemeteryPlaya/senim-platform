@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { Card, Progress, StatusChip, Steps } from "@/kit";
+import { Card, IntentLink, Progress, StatusChip, Steps } from "@/kit";
 import type { DealListItem } from "@/modules/deal-core";
 import { to } from "../_shell/paths";
 import type { DealSide } from "../_shell/side";
@@ -27,9 +26,9 @@ export function DealSummaryCard({ deal, side, chip, progressLabel }: { deal: Dea
       {/* flex-wrap: при крупном шрифте блок денег уходит строкой ниже целиком, а не сжимает название в полоску. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <h3 className="min-w-0 text-headline text-ink wrap-break-word">
-          <Link href={to(`/deals/${encodeURIComponent(deal.id)}`)} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
+          <IntentLink href={to(`/deals/${encodeURIComponent(deal.id)}`)} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
             {deal.title}
-          </Link>
+          </IntentLink>
         </h3>
         <DealMoney money={money} />
       </div>

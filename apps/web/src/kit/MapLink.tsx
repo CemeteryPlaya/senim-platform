@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { googleMapsHref, yandexMapsHref, type MapPoint } from "./external-links";
 
 export type MapLinkProps = {
@@ -18,7 +18,7 @@ const LINK = "inline-flex min-h-control items-center gap-1 text-body font-medium
  * адрес или точку (после оферты). Серверный компонент.
  */
 export function MapLink({ point = null, address = null }: MapLinkProps) {
-  const t = ru.app.kit.map;
+  const t = kit.map;
   const all: { name: string; href: string | null }[] = [
     { name: t.yandex, href: yandexMapsHref(point) },
     { name: t.google, href: googleMapsHref(point, address) },
@@ -31,7 +31,7 @@ export function MapLink({ point = null, address = null }: MapLinkProps) {
         <a key={item.name} href={item.href} target="_blank" rel="noopener noreferrer" className={LINK}>
           <span className="sr-only">{`${t.open}: `}</span>
           {item.name}
-          <span className="sr-only"> ({ru.app.kit.externalHint})</span>
+          <span className="sr-only"> ({kit.externalHint})</span>
           <ExternalLink aria-hidden className="size-4 shrink-0 text-muted" />
         </a>
       ))}

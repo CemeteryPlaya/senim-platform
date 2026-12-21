@@ -426,7 +426,9 @@ type User struct {
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Учётную запись создал сид стенда (SeedUsers): только такие сид перезаписывает, а сброс
 	// стенда (ResetStand) чистит их согласия и второй фактор.
-	Seeded        bool `protobuf:"varint,8,opt,name=seeded,proto3" json:"seeded,omitempty"`
+	Seeded bool `protobuf:"varint,8,opt,name=seeded,proto3" json:"seeded,omitempty"`
+	// Имя для обращения (SetDisplayName); не юридическое ФИО. Пусто — имени нет.
+	DisplayName   string `protobuf:"bytes,9,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -508,6 +510,13 @@ func (x *User) GetSeeded() bool {
 		return x.Seeded
 	}
 	return false
+}
+
+func (x *User) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
 }
 
 // Session — сессия входа. Сам токен сессии в сообщении не передаётся.
@@ -1458,8 +1467,12 @@ type SeedUser struct {
 	// этим секретом (вход по-прежнему требует код); только у оператора или администратора,
 	// иначе invalid_request. Пусто — фактор не меняется.
 	TotpSecretBase32 string `protobuf:"bytes,13,opt,name=totp_secret_base32,json=totpSecretBase32,proto3" json:"totp_secret_base32,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Имя для обращения (User.display_name) по правилу SetDisplayName, иначе
+	// display_name_invalid; у сотрудника (оператор, замерщик, администратор) — invalid_request.
+	// Пусто — имя не меняется.
+	DisplayName   string `protobuf:"bytes,14,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SeedUser) Reset() {
@@ -1572,6 +1585,13 @@ func (x *SeedUser) GetConsentTextSha256() string {
 func (x *SeedUser) GetTotpSecretBase32() string {
 	if x != nil {
 		return x.TotpSecretBase32
+	}
+	return ""
+}
+
+func (x *SeedUser) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
 	}
 	return ""
 }
@@ -3048,6 +3068,117 @@ func (x *RecordPersonResponse) GetPerson() *Person {
 	return nil
 }
 
+// SetDisplayNameRequest — имя для обращения своего аккаунта (шаг входа «Как к вам
+// обращаться?» и смена из профиля). Только у ролей CLIENT и EXECUTOR (иначе role_forbidden).
+// Пробелы по краям убираются, внутри схлопываются; затем 1–60 кодовых единиц UTF-16, хотя бы
+// одна буква, без управляющих (Cc) и форматных (Cf) символов Unicode — иначе
+// display_name_invalid. Имя можно менять; то же
+// имя ещё раз — тот же ответ без записи и аудита. Аудит — user.display_name_changed без
+// значения.
+type SetDisplayNameRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	SessionToken   string                 `protobuf:"bytes,1,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	DisplayName    string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SetDisplayNameRequest) Reset() {
+	*x = SetDisplayNameRequest{}
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDisplayNameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDisplayNameRequest) ProtoMessage() {}
+
+func (x *SetDisplayNameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDisplayNameRequest.ProtoReflect.Descriptor instead.
+func (*SetDisplayNameRequest) Descriptor() ([]byte, []int) {
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SetDisplayNameRequest) GetSessionToken() string {
+	if x != nil {
+		return x.SessionToken
+	}
+	return ""
+}
+
+func (x *SetDisplayNameRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *SetDisplayNameRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type SetDisplayNameResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	User          *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDisplayNameResponse) Reset() {
+	*x = SetDisplayNameResponse{}
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDisplayNameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDisplayNameResponse) ProtoMessage() {}
+
+func (x *SetDisplayNameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDisplayNameResponse.ProtoReflect.Descriptor instead.
+func (*SetDisplayNameResponse) Descriptor() ([]byte, []int) {
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *SetDisplayNameResponse) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
 type UpdateContactsRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	SessionToken   string                 `protobuf:"bytes,1,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
@@ -3063,7 +3194,7 @@ type UpdateContactsRequest struct {
 
 func (x *UpdateContactsRequest) Reset() {
 	*x = UpdateContactsRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[39]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3075,7 +3206,7 @@ func (x *UpdateContactsRequest) String() string {
 func (*UpdateContactsRequest) ProtoMessage() {}
 
 func (x *UpdateContactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[39]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3088,7 +3219,7 @@ func (x *UpdateContactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateContactsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateContactsRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{39}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UpdateContactsRequest) GetSessionToken() string {
@@ -3135,7 +3266,7 @@ type UpdateContactsResponse struct {
 
 func (x *UpdateContactsResponse) Reset() {
 	*x = UpdateContactsResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[40]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3147,7 +3278,7 @@ func (x *UpdateContactsResponse) String() string {
 func (*UpdateContactsResponse) ProtoMessage() {}
 
 func (x *UpdateContactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[40]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3160,7 +3291,7 @@ func (x *UpdateContactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateContactsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateContactsResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{40}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *UpdateContactsResponse) GetPerson() *Person {
@@ -3182,7 +3313,7 @@ type RequestEmailCodeRequest struct {
 
 func (x *RequestEmailCodeRequest) Reset() {
 	*x = RequestEmailCodeRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[41]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3194,7 +3325,7 @@ func (x *RequestEmailCodeRequest) String() string {
 func (*RequestEmailCodeRequest) ProtoMessage() {}
 
 func (x *RequestEmailCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[41]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3207,7 +3338,7 @@ func (x *RequestEmailCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestEmailCodeRequest.ProtoReflect.Descriptor instead.
 func (*RequestEmailCodeRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{41}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RequestEmailCodeRequest) GetSessionToken() string {
@@ -3243,7 +3374,7 @@ type RequestEmailCodeResponse struct {
 
 func (x *RequestEmailCodeResponse) Reset() {
 	*x = RequestEmailCodeResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[42]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3255,7 +3386,7 @@ func (x *RequestEmailCodeResponse) String() string {
 func (*RequestEmailCodeResponse) ProtoMessage() {}
 
 func (x *RequestEmailCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[42]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3268,7 +3399,7 @@ func (x *RequestEmailCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestEmailCodeResponse.ProtoReflect.Descriptor instead.
 func (*RequestEmailCodeResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{42}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RequestEmailCodeResponse) GetExpiresAt() *timestamppb.Timestamp {
@@ -3302,7 +3433,7 @@ type VerifyEmailCodeRequest struct {
 
 func (x *VerifyEmailCodeRequest) Reset() {
 	*x = VerifyEmailCodeRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[43]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3314,7 +3445,7 @@ func (x *VerifyEmailCodeRequest) String() string {
 func (*VerifyEmailCodeRequest) ProtoMessage() {}
 
 func (x *VerifyEmailCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[43]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3327,7 +3458,7 @@ func (x *VerifyEmailCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyEmailCodeRequest.ProtoReflect.Descriptor instead.
 func (*VerifyEmailCodeRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{43}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *VerifyEmailCodeRequest) GetSessionToken() string {
@@ -3367,7 +3498,7 @@ type VerifyEmailCodeResponse struct {
 
 func (x *VerifyEmailCodeResponse) Reset() {
 	*x = VerifyEmailCodeResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[44]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3379,7 +3510,7 @@ func (x *VerifyEmailCodeResponse) String() string {
 func (*VerifyEmailCodeResponse) ProtoMessage() {}
 
 func (x *VerifyEmailCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[44]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3392,7 +3523,7 @@ func (x *VerifyEmailCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyEmailCodeResponse.ProtoReflect.Descriptor instead.
 func (*VerifyEmailCodeResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{44}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *VerifyEmailCodeResponse) GetPerson() *Person {
@@ -3411,7 +3542,7 @@ type GetProfileRequest struct {
 
 func (x *GetProfileRequest) Reset() {
 	*x = GetProfileRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[45]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3423,7 +3554,7 @@ func (x *GetProfileRequest) String() string {
 func (*GetProfileRequest) ProtoMessage() {}
 
 func (x *GetProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[45]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3436,7 +3567,7 @@ func (x *GetProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProfileRequest.ProtoReflect.Descriptor instead.
 func (*GetProfileRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{45}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GetProfileRequest) GetSessionToken() string {
@@ -3457,7 +3588,7 @@ type GetProfileResponse struct {
 
 func (x *GetProfileResponse) Reset() {
 	*x = GetProfileResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[46]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3469,7 +3600,7 @@ func (x *GetProfileResponse) String() string {
 func (*GetProfileResponse) ProtoMessage() {}
 
 func (x *GetProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[46]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3482,7 +3613,7 @@ func (x *GetProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProfileResponse.ProtoReflect.Descriptor instead.
 func (*GetProfileResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{46}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetProfileResponse) GetPerson() *Person {
@@ -3514,7 +3645,7 @@ type RegisterPartyRequest struct {
 
 func (x *RegisterPartyRequest) Reset() {
 	*x = RegisterPartyRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[47]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3526,7 +3657,7 @@ func (x *RegisterPartyRequest) String() string {
 func (*RegisterPartyRequest) ProtoMessage() {}
 
 func (x *RegisterPartyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[47]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3539,7 +3670,7 @@ func (x *RegisterPartyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterPartyRequest.ProtoReflect.Descriptor instead.
 func (*RegisterPartyRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{47}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RegisterPartyRequest) GetSessionToken() string {
@@ -3600,7 +3731,7 @@ type RegisterPartyResponse struct {
 
 func (x *RegisterPartyResponse) Reset() {
 	*x = RegisterPartyResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[48]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3612,7 +3743,7 @@ func (x *RegisterPartyResponse) String() string {
 func (*RegisterPartyResponse) ProtoMessage() {}
 
 func (x *RegisterPartyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[48]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3625,7 +3756,7 @@ func (x *RegisterPartyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterPartyResponse.ProtoReflect.Descriptor instead.
 func (*RegisterPartyResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{48}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RegisterPartyResponse) GetParty() *Party {
@@ -3651,7 +3782,7 @@ type ProvisionExecutorRequest struct {
 
 func (x *ProvisionExecutorRequest) Reset() {
 	*x = ProvisionExecutorRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[49]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3663,7 +3794,7 @@ func (x *ProvisionExecutorRequest) String() string {
 func (*ProvisionExecutorRequest) ProtoMessage() {}
 
 func (x *ProvisionExecutorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[49]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3676,7 +3807,7 @@ func (x *ProvisionExecutorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionExecutorRequest.ProtoReflect.Descriptor instead.
 func (*ProvisionExecutorRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{49}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ProvisionExecutorRequest) GetSessionToken() string {
@@ -3745,7 +3876,7 @@ type ProvisionExecutorResponse struct {
 
 func (x *ProvisionExecutorResponse) Reset() {
 	*x = ProvisionExecutorResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[50]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3757,7 +3888,7 @@ func (x *ProvisionExecutorResponse) String() string {
 func (*ProvisionExecutorResponse) ProtoMessage() {}
 
 func (x *ProvisionExecutorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[50]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3770,7 +3901,7 @@ func (x *ProvisionExecutorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvisionExecutorResponse.ProtoReflect.Descriptor instead.
 func (*ProvisionExecutorResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{50}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ProvisionExecutorResponse) GetUser() *User {
@@ -3798,7 +3929,7 @@ type SetPayoutIbanRequest struct {
 
 func (x *SetPayoutIbanRequest) Reset() {
 	*x = SetPayoutIbanRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[51]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3810,7 +3941,7 @@ func (x *SetPayoutIbanRequest) String() string {
 func (*SetPayoutIbanRequest) ProtoMessage() {}
 
 func (x *SetPayoutIbanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[51]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3823,7 +3954,7 @@ func (x *SetPayoutIbanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPayoutIbanRequest.ProtoReflect.Descriptor instead.
 func (*SetPayoutIbanRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{51}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *SetPayoutIbanRequest) GetSessionToken() string {
@@ -3859,7 +3990,7 @@ type SetPayoutIbanResponse struct {
 
 func (x *SetPayoutIbanResponse) Reset() {
 	*x = SetPayoutIbanResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[52]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3871,7 +4002,7 @@ func (x *SetPayoutIbanResponse) String() string {
 func (*SetPayoutIbanResponse) ProtoMessage() {}
 
 func (x *SetPayoutIbanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[52]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3884,7 +4015,7 @@ func (x *SetPayoutIbanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPayoutIbanResponse.ProtoReflect.Descriptor instead.
 func (*SetPayoutIbanResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{52}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *SetPayoutIbanResponse) GetParty() *Party {
@@ -3915,7 +4046,7 @@ type VerifySignerIinRequest struct {
 
 func (x *VerifySignerIinRequest) Reset() {
 	*x = VerifySignerIinRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[53]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3927,7 +4058,7 @@ func (x *VerifySignerIinRequest) String() string {
 func (*VerifySignerIinRequest) ProtoMessage() {}
 
 func (x *VerifySignerIinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[53]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3940,7 +4071,7 @@ func (x *VerifySignerIinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifySignerIinRequest.ProtoReflect.Descriptor instead.
 func (*VerifySignerIinRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{53}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *VerifySignerIinRequest) GetUserId() string {
@@ -3973,7 +4104,7 @@ type VerifySignerIinResponse struct {
 
 func (x *VerifySignerIinResponse) Reset() {
 	*x = VerifySignerIinResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[54]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3985,7 +4116,7 @@ func (x *VerifySignerIinResponse) String() string {
 func (*VerifySignerIinResponse) ProtoMessage() {}
 
 func (x *VerifySignerIinResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[54]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3998,7 +4129,7 @@ func (x *VerifySignerIinResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifySignerIinResponse.ProtoReflect.Descriptor instead.
 func (*VerifySignerIinResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{54}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *VerifySignerIinResponse) GetMatches() bool {
@@ -4022,7 +4153,7 @@ type RevealPartyDetailsRequest struct {
 
 func (x *RevealPartyDetailsRequest) Reset() {
 	*x = RevealPartyDetailsRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[55]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4034,7 +4165,7 @@ func (x *RevealPartyDetailsRequest) String() string {
 func (*RevealPartyDetailsRequest) ProtoMessage() {}
 
 func (x *RevealPartyDetailsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[55]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4047,7 +4178,7 @@ func (x *RevealPartyDetailsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevealPartyDetailsRequest.ProtoReflect.Descriptor instead.
 func (*RevealPartyDetailsRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{55}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RevealPartyDetailsRequest) GetActorSessionToken() string {
@@ -4087,7 +4218,7 @@ type RevealPartyDetailsResponse struct {
 
 func (x *RevealPartyDetailsResponse) Reset() {
 	*x = RevealPartyDetailsResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[56]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4099,7 +4230,7 @@ func (x *RevealPartyDetailsResponse) String() string {
 func (*RevealPartyDetailsResponse) ProtoMessage() {}
 
 func (x *RevealPartyDetailsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[56]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4112,7 +4243,7 @@ func (x *RevealPartyDetailsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevealPartyDetailsResponse.ProtoReflect.Descriptor instead.
 func (*RevealPartyDetailsResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{56}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RevealPartyDetailsResponse) GetParties() []*PartyDetails {
@@ -4134,7 +4265,7 @@ type SubmitKycRequest struct {
 
 func (x *SubmitKycRequest) Reset() {
 	*x = SubmitKycRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[57]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4146,7 +4277,7 @@ func (x *SubmitKycRequest) String() string {
 func (*SubmitKycRequest) ProtoMessage() {}
 
 func (x *SubmitKycRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[57]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4159,7 +4290,7 @@ func (x *SubmitKycRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitKycRequest.ProtoReflect.Descriptor instead.
 func (*SubmitKycRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{57}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SubmitKycRequest) GetSessionToken() string {
@@ -4199,7 +4330,7 @@ type SubmitKycResponse struct {
 
 func (x *SubmitKycResponse) Reset() {
 	*x = SubmitKycResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[58]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4211,7 +4342,7 @@ func (x *SubmitKycResponse) String() string {
 func (*SubmitKycResponse) ProtoMessage() {}
 
 func (x *SubmitKycResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[58]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4224,7 +4355,7 @@ func (x *SubmitKycResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitKycResponse.ProtoReflect.Descriptor instead.
 func (*SubmitKycResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{58}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *SubmitKycResponse) GetParty() *Party {
@@ -4243,7 +4374,7 @@ type ListKycQueueRequest struct {
 
 func (x *ListKycQueueRequest) Reset() {
 	*x = ListKycQueueRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[59]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4255,7 +4386,7 @@ func (x *ListKycQueueRequest) String() string {
 func (*ListKycQueueRequest) ProtoMessage() {}
 
 func (x *ListKycQueueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[59]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4268,7 +4399,7 @@ func (x *ListKycQueueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKycQueueRequest.ProtoReflect.Descriptor instead.
 func (*ListKycQueueRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{59}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ListKycQueueRequest) GetSessionToken() string {
@@ -4288,7 +4419,7 @@ type ListKycQueueResponse struct {
 
 func (x *ListKycQueueResponse) Reset() {
 	*x = ListKycQueueResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[60]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4300,7 +4431,7 @@ func (x *ListKycQueueResponse) String() string {
 func (*ListKycQueueResponse) ProtoMessage() {}
 
 func (x *ListKycQueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[60]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4313,7 +4444,7 @@ func (x *ListKycQueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKycQueueResponse.ProtoReflect.Descriptor instead.
 func (*ListKycQueueResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{60}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ListKycQueueResponse) GetParties() []*Party {
@@ -4348,7 +4479,7 @@ type ReviewKycRequest struct {
 
 func (x *ReviewKycRequest) Reset() {
 	*x = ReviewKycRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[61]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4360,7 +4491,7 @@ func (x *ReviewKycRequest) String() string {
 func (*ReviewKycRequest) ProtoMessage() {}
 
 func (x *ReviewKycRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[61]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4373,7 +4504,7 @@ func (x *ReviewKycRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewKycRequest.ProtoReflect.Descriptor instead.
 func (*ReviewKycRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{61}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ReviewKycRequest) GetSessionToken() string {
@@ -4427,7 +4558,7 @@ type ReviewKycResponse struct {
 
 func (x *ReviewKycResponse) Reset() {
 	*x = ReviewKycResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[62]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4439,7 +4570,7 @@ func (x *ReviewKycResponse) String() string {
 func (*ReviewKycResponse) ProtoMessage() {}
 
 func (x *ReviewKycResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[62]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4452,7 +4583,7 @@ func (x *ReviewKycResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewKycResponse.ProtoReflect.Descriptor instead.
 func (*ReviewKycResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{62}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ReviewKycResponse) GetParty() *Party {
@@ -4477,7 +4608,7 @@ type GrantConsentRequest struct {
 
 func (x *GrantConsentRequest) Reset() {
 	*x = GrantConsentRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[63]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4489,7 +4620,7 @@ func (x *GrantConsentRequest) String() string {
 func (*GrantConsentRequest) ProtoMessage() {}
 
 func (x *GrantConsentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[63]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4502,7 +4633,7 @@ func (x *GrantConsentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantConsentRequest.ProtoReflect.Descriptor instead.
 func (*GrantConsentRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{63}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GrantConsentRequest) GetSessionToken() string {
@@ -4563,7 +4694,7 @@ type GrantConsentResponse struct {
 
 func (x *GrantConsentResponse) Reset() {
 	*x = GrantConsentResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[64]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4575,7 +4706,7 @@ func (x *GrantConsentResponse) String() string {
 func (*GrantConsentResponse) ProtoMessage() {}
 
 func (x *GrantConsentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[64]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4588,7 +4719,7 @@ func (x *GrantConsentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantConsentResponse.ProtoReflect.Descriptor instead.
 func (*GrantConsentResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{64}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *GrantConsentResponse) GetConsent() *Consent {
@@ -4609,7 +4740,7 @@ type RevokeConsentRequest struct {
 
 func (x *RevokeConsentRequest) Reset() {
 	*x = RevokeConsentRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[65]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4621,7 +4752,7 @@ func (x *RevokeConsentRequest) String() string {
 func (*RevokeConsentRequest) ProtoMessage() {}
 
 func (x *RevokeConsentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[65]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4634,7 +4765,7 @@ func (x *RevokeConsentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeConsentRequest.ProtoReflect.Descriptor instead.
 func (*RevokeConsentRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{65}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *RevokeConsentRequest) GetSessionToken() string {
@@ -4667,7 +4798,7 @@ type RevokeConsentResponse struct {
 
 func (x *RevokeConsentResponse) Reset() {
 	*x = RevokeConsentResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[66]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4679,7 +4810,7 @@ func (x *RevokeConsentResponse) String() string {
 func (*RevokeConsentResponse) ProtoMessage() {}
 
 func (x *RevokeConsentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[66]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4692,7 +4823,7 @@ func (x *RevokeConsentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeConsentResponse.ProtoReflect.Descriptor instead.
 func (*RevokeConsentResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{66}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *RevokeConsentResponse) GetRevocation() *ConsentRevocation {
@@ -4711,7 +4842,7 @@ type ListMyConsentsRequest struct {
 
 func (x *ListMyConsentsRequest) Reset() {
 	*x = ListMyConsentsRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[67]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4723,7 +4854,7 @@ func (x *ListMyConsentsRequest) String() string {
 func (*ListMyConsentsRequest) ProtoMessage() {}
 
 func (x *ListMyConsentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[67]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4736,7 +4867,7 @@ func (x *ListMyConsentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyConsentsRequest.ProtoReflect.Descriptor instead.
 func (*ListMyConsentsRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{67}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ListMyConsentsRequest) GetSessionToken() string {
@@ -4757,7 +4888,7 @@ type ListMyConsentsResponse struct {
 
 func (x *ListMyConsentsResponse) Reset() {
 	*x = ListMyConsentsResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[68]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4769,7 +4900,7 @@ func (x *ListMyConsentsResponse) String() string {
 func (*ListMyConsentsResponse) ProtoMessage() {}
 
 func (x *ListMyConsentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[68]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4782,7 +4913,7 @@ func (x *ListMyConsentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyConsentsResponse.ProtoReflect.Descriptor instead.
 func (*ListMyConsentsResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{68}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ListMyConsentsResponse) GetConsents() []*Consent {
@@ -4810,7 +4941,7 @@ type HasConsentsRequest struct {
 
 func (x *HasConsentsRequest) Reset() {
 	*x = HasConsentsRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[69]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4822,7 +4953,7 @@ func (x *HasConsentsRequest) String() string {
 func (*HasConsentsRequest) ProtoMessage() {}
 
 func (x *HasConsentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[69]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4835,7 +4966,7 @@ func (x *HasConsentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HasConsentsRequest.ProtoReflect.Descriptor instead.
 func (*HasConsentsRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{69}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *HasConsentsRequest) GetUserIds() []string {
@@ -4868,7 +4999,7 @@ type HasConsentsResponse struct {
 
 func (x *HasConsentsResponse) Reset() {
 	*x = HasConsentsResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[70]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4880,7 +5011,7 @@ func (x *HasConsentsResponse) String() string {
 func (*HasConsentsResponse) ProtoMessage() {}
 
 func (x *HasConsentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[70]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4893,7 +5024,7 @@ func (x *HasConsentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HasConsentsResponse.ProtoReflect.Descriptor instead.
 func (*HasConsentsResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{70}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *HasConsentsResponse) GetGrantedUserIds() []string {
@@ -4912,7 +5043,7 @@ type ListConsentRevocationsRequest struct {
 
 func (x *ListConsentRevocationsRequest) Reset() {
 	*x = ListConsentRevocationsRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[71]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4924,7 +5055,7 @@ func (x *ListConsentRevocationsRequest) String() string {
 func (*ListConsentRevocationsRequest) ProtoMessage() {}
 
 func (x *ListConsentRevocationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[71]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4937,7 +5068,7 @@ func (x *ListConsentRevocationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConsentRevocationsRequest.ProtoReflect.Descriptor instead.
 func (*ListConsentRevocationsRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{71}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ListConsentRevocationsRequest) GetSessionToken() string {
@@ -4957,7 +5088,7 @@ type ListConsentRevocationsResponse struct {
 
 func (x *ListConsentRevocationsResponse) Reset() {
 	*x = ListConsentRevocationsResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[72]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4969,7 +5100,7 @@ func (x *ListConsentRevocationsResponse) String() string {
 func (*ListConsentRevocationsResponse) ProtoMessage() {}
 
 func (x *ListConsentRevocationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[72]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4982,7 +5113,7 @@ func (x *ListConsentRevocationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConsentRevocationsResponse.ProtoReflect.Descriptor instead.
 func (*ListConsentRevocationsResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{72}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ListConsentRevocationsResponse) GetRevocations() []*ConsentRevocation {
@@ -5013,7 +5144,7 @@ type ResolveConsentRevocationRequest struct {
 
 func (x *ResolveConsentRevocationRequest) Reset() {
 	*x = ResolveConsentRevocationRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[73]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5025,7 +5156,7 @@ func (x *ResolveConsentRevocationRequest) String() string {
 func (*ResolveConsentRevocationRequest) ProtoMessage() {}
 
 func (x *ResolveConsentRevocationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[73]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5038,7 +5169,7 @@ func (x *ResolveConsentRevocationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveConsentRevocationRequest.ProtoReflect.Descriptor instead.
 func (*ResolveConsentRevocationRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{73}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ResolveConsentRevocationRequest) GetSessionToken() string {
@@ -5085,7 +5216,7 @@ type ResolveConsentRevocationResponse struct {
 
 func (x *ResolveConsentRevocationResponse) Reset() {
 	*x = ResolveConsentRevocationResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[74]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5097,7 +5228,7 @@ func (x *ResolveConsentRevocationResponse) String() string {
 func (*ResolveConsentRevocationResponse) ProtoMessage() {}
 
 func (x *ResolveConsentRevocationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[74]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5110,7 +5241,7 @@ func (x *ResolveConsentRevocationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveConsentRevocationResponse.ProtoReflect.Descriptor instead.
 func (*ResolveConsentRevocationResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{74}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ResolveConsentRevocationResponse) GetRevocation() *ConsentRevocation {
@@ -5128,7 +5259,7 @@ type GetSigningKeysRequest struct {
 
 func (x *GetSigningKeysRequest) Reset() {
 	*x = GetSigningKeysRequest{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[75]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5140,7 +5271,7 @@ func (x *GetSigningKeysRequest) String() string {
 func (*GetSigningKeysRequest) ProtoMessage() {}
 
 func (x *GetSigningKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[75]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5153,7 +5284,7 @@ func (x *GetSigningKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSigningKeysRequest.ProtoReflect.Descriptor instead.
 func (*GetSigningKeysRequest) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{75}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{77}
 }
 
 type GetSigningKeysResponse struct {
@@ -5165,7 +5296,7 @@ type GetSigningKeysResponse struct {
 
 func (x *GetSigningKeysResponse) Reset() {
 	*x = GetSigningKeysResponse{}
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[76]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5177,7 +5308,7 @@ func (x *GetSigningKeysResponse) String() string {
 func (*GetSigningKeysResponse) ProtoMessage() {}
 
 func (x *GetSigningKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_senim_identity_v1_identity_proto_msgTypes[76]
+	mi := &file_senim_identity_v1_identity_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5190,7 +5321,7 @@ func (x *GetSigningKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSigningKeysResponse.ProtoReflect.Descriptor instead.
 func (*GetSigningKeysResponse) Descriptor() ([]byte, []int) {
-	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{76}
+	return file_senim_identity_v1_identity_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *GetSigningKeysResponse) GetKeys() []*SigningKey {
@@ -5204,7 +5335,7 @@ var File_senim_identity_v1_identity_proto protoreflect.FileDescriptor
 
 const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\n" +
-	" senim/identity/v1/identity.proto\x12\x11senim.identity.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb4\x02\n" +
+	" senim/identity/v1/identity.proto\x12\x11senim.identity.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd7\x02\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05phone\x18\x02 \x01(\tR\x05phone\x12:\n" +
@@ -5214,7 +5345,8 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"blocked_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tblockedAt\x129\n" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x16\n" +
-	"\x06seeded\x18\b \x01(\bR\x06seededJ\x04\b\x05\x10\x06R\ais_demo\"\xb9\x02\n" +
+	"\x06seeded\x18\b \x01(\bR\x06seeded\x12!\n" +
+	"\fdisplay_name\x18\t \x01(\tR\vdisplayNameJ\x04\b\x05\x10\x06R\ais_demo\"\xb9\x02\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x128\n" +
 	"\vactive_role\x18\x02 \x01(\x0e2\x17.senim.identity.v1.RoleR\n" +
@@ -5318,7 +5450,7 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x1f\n" +
 	"\vtext_sha256\x18\x04 \x01(\tR\n" +
 	"textSha256\x12!\n" +
-	"\freference_id\x18\x05 \x01(\tR\vreferenceId\"\xf3\x03\n" +
+	"\freference_id\x18\x05 \x01(\tR\vreferenceId\"\x96\x04\n" +
 	"\bSeedUser\x12\x14\n" +
 	"\x05phone\x18\x01 \x01(\tR\x05phone\x12:\n" +
 	"\fdefault_role\x18\x02 \x01(\x0e2\x17.senim.identity.v1.RoleR\vdefaultRole\x12-\n" +
@@ -5333,7 +5465,8 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	" \x01(\v2\x1c.senim.identity.v1.SeedPartyR\x05party\x12'\n" +
 	"\x0fconsent_version\x18\v \x01(\tR\x0econsentVersion\x12.\n" +
 	"\x13consent_text_sha256\x18\f \x01(\tR\x11consentTextSha256\x12,\n" +
-	"\x12totp_secret_base32\x18\r \x01(\tR\x10totpSecretBase32J\x04\b\x04\x10\x05R\ais_demo\"o\n" +
+	"\x12totp_secret_base32\x18\r \x01(\tR\x10totpSecretBase32\x12!\n" +
+	"\fdisplay_name\x18\x0e \x01(\tR\vdisplayNameJ\x04\b\x04\x10\x05R\ais_demo\"o\n" +
 	"\x11RequestOtpRequest\x12\x14\n" +
 	"\x05phone\x18\x01 \x01(\tR\x05phone\x12\x1b\n" +
 	"\tclient_ip\x18\x02 \x01(\tR\bclientIp\x12'\n" +
@@ -5421,7 +5554,13 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\x03iin\x18\x03 \x01(\tR\x03iin\x12'\n" +
 	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\"I\n" +
 	"\x14RecordPersonResponse\x121\n" +
-	"\x06person\x18\x01 \x01(\v2\x19.senim.identity.v1.PersonR\x06person\"\xb8\x01\n" +
+	"\x06person\x18\x01 \x01(\v2\x19.senim.identity.v1.PersonR\x06person\"\x88\x01\n" +
+	"\x15SetDisplayNameRequest\x12#\n" +
+	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x12!\n" +
+	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"E\n" +
+	"\x16SetDisplayNameResponse\x12+\n" +
+	"\x04user\x18\x01 \x01(\v2\x17.senim.identity.v1.UserR\x04user\"\xb8\x01\n" +
 	"\x15UpdateContactsRequest\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x12\x1c\n" +
 	"\tinstagram\x18\x02 \x01(\tR\tinstagram\x12\x14\n" +
@@ -5606,7 +5745,7 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\x1dREVOCATION_STATUS_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bREVOCATION_STATUS_REQUESTED\x10\x01\x12\x1f\n" +
 	"\x1bREVOCATION_STATUS_COMPLETED\x10\x02\x12\x1d\n" +
-	"\x19REVOCATION_STATUS_REFUSED\x10\x032\xa9\x1a\n" +
+	"\x19REVOCATION_STATUS_REFUSED\x10\x032\x90\x1b\n" +
 	"\x0fIdentityService\x12Y\n" +
 	"\n" +
 	"RequestOtp\x12$.senim.identity.v1.RequestOtpRequest\x1a%.senim.identity.v1.RequestOtpResponse\x12V\n" +
@@ -5626,7 +5765,8 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\x15ConfirmTotpEnrollment\x12/.senim.identity.v1.ConfirmTotpEnrollmentRequest\x1a0.senim.identity.v1.ConfirmTotpEnrollmentResponse\x12q\n" +
 	"\x12VerifySecondFactor\x12,.senim.identity.v1.VerifySecondFactorRequest\x1a-.senim.identity.v1.VerifySecondFactorResponse\x12_\n" +
 	"\fRecordPerson\x12&.senim.identity.v1.RecordPersonRequest\x1a'.senim.identity.v1.RecordPersonResponse\x12e\n" +
-	"\x0eUpdateContacts\x12(.senim.identity.v1.UpdateContactsRequest\x1a).senim.identity.v1.UpdateContactsResponse\x12k\n" +
+	"\x0eUpdateContacts\x12(.senim.identity.v1.UpdateContactsRequest\x1a).senim.identity.v1.UpdateContactsResponse\x12e\n" +
+	"\x0eSetDisplayName\x12(.senim.identity.v1.SetDisplayNameRequest\x1a).senim.identity.v1.SetDisplayNameResponse\x12k\n" +
 	"\x10RequestEmailCode\x12*.senim.identity.v1.RequestEmailCodeRequest\x1a+.senim.identity.v1.RequestEmailCodeResponse\x12h\n" +
 	"\x0fVerifyEmailCode\x12).senim.identity.v1.VerifyEmailCodeRequest\x1a*.senim.identity.v1.VerifyEmailCodeResponse\x12Y\n" +
 	"\n" +
@@ -5660,7 +5800,7 @@ func file_senim_identity_v1_identity_proto_rawDescGZIP() []byte {
 }
 
 var file_senim_identity_v1_identity_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_senim_identity_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
+var file_senim_identity_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 79)
 var file_senim_identity_v1_identity_proto_goTypes = []any{
 	(Role)(0),                                // 0: senim.identity.v1.Role
 	(LegalForm)(0),                           // 1: senim.identity.v1.LegalForm
@@ -5708,81 +5848,83 @@ var file_senim_identity_v1_identity_proto_goTypes = []any{
 	(*VerifySecondFactorResponse)(nil),       // 43: senim.identity.v1.VerifySecondFactorResponse
 	(*RecordPersonRequest)(nil),              // 44: senim.identity.v1.RecordPersonRequest
 	(*RecordPersonResponse)(nil),             // 45: senim.identity.v1.RecordPersonResponse
-	(*UpdateContactsRequest)(nil),            // 46: senim.identity.v1.UpdateContactsRequest
-	(*UpdateContactsResponse)(nil),           // 47: senim.identity.v1.UpdateContactsResponse
-	(*RequestEmailCodeRequest)(nil),          // 48: senim.identity.v1.RequestEmailCodeRequest
-	(*RequestEmailCodeResponse)(nil),         // 49: senim.identity.v1.RequestEmailCodeResponse
-	(*VerifyEmailCodeRequest)(nil),           // 50: senim.identity.v1.VerifyEmailCodeRequest
-	(*VerifyEmailCodeResponse)(nil),          // 51: senim.identity.v1.VerifyEmailCodeResponse
-	(*GetProfileRequest)(nil),                // 52: senim.identity.v1.GetProfileRequest
-	(*GetProfileResponse)(nil),               // 53: senim.identity.v1.GetProfileResponse
-	(*RegisterPartyRequest)(nil),             // 54: senim.identity.v1.RegisterPartyRequest
-	(*RegisterPartyResponse)(nil),            // 55: senim.identity.v1.RegisterPartyResponse
-	(*ProvisionExecutorRequest)(nil),         // 56: senim.identity.v1.ProvisionExecutorRequest
-	(*ProvisionExecutorResponse)(nil),        // 57: senim.identity.v1.ProvisionExecutorResponse
-	(*SetPayoutIbanRequest)(nil),             // 58: senim.identity.v1.SetPayoutIbanRequest
-	(*SetPayoutIbanResponse)(nil),            // 59: senim.identity.v1.SetPayoutIbanResponse
-	(*VerifySignerIinRequest)(nil),           // 60: senim.identity.v1.VerifySignerIinRequest
-	(*VerifySignerIinResponse)(nil),          // 61: senim.identity.v1.VerifySignerIinResponse
-	(*RevealPartyDetailsRequest)(nil),        // 62: senim.identity.v1.RevealPartyDetailsRequest
-	(*RevealPartyDetailsResponse)(nil),       // 63: senim.identity.v1.RevealPartyDetailsResponse
-	(*SubmitKycRequest)(nil),                 // 64: senim.identity.v1.SubmitKycRequest
-	(*SubmitKycResponse)(nil),                // 65: senim.identity.v1.SubmitKycResponse
-	(*ListKycQueueRequest)(nil),              // 66: senim.identity.v1.ListKycQueueRequest
-	(*ListKycQueueResponse)(nil),             // 67: senim.identity.v1.ListKycQueueResponse
-	(*ReviewKycRequest)(nil),                 // 68: senim.identity.v1.ReviewKycRequest
-	(*ReviewKycResponse)(nil),                // 69: senim.identity.v1.ReviewKycResponse
-	(*GrantConsentRequest)(nil),              // 70: senim.identity.v1.GrantConsentRequest
-	(*GrantConsentResponse)(nil),             // 71: senim.identity.v1.GrantConsentResponse
-	(*RevokeConsentRequest)(nil),             // 72: senim.identity.v1.RevokeConsentRequest
-	(*RevokeConsentResponse)(nil),            // 73: senim.identity.v1.RevokeConsentResponse
-	(*ListMyConsentsRequest)(nil),            // 74: senim.identity.v1.ListMyConsentsRequest
-	(*ListMyConsentsResponse)(nil),           // 75: senim.identity.v1.ListMyConsentsResponse
-	(*HasConsentsRequest)(nil),               // 76: senim.identity.v1.HasConsentsRequest
-	(*HasConsentsResponse)(nil),              // 77: senim.identity.v1.HasConsentsResponse
-	(*ListConsentRevocationsRequest)(nil),    // 78: senim.identity.v1.ListConsentRevocationsRequest
-	(*ListConsentRevocationsResponse)(nil),   // 79: senim.identity.v1.ListConsentRevocationsResponse
-	(*ResolveConsentRevocationRequest)(nil),  // 80: senim.identity.v1.ResolveConsentRevocationRequest
-	(*ResolveConsentRevocationResponse)(nil), // 81: senim.identity.v1.ResolveConsentRevocationResponse
-	(*GetSigningKeysRequest)(nil),            // 82: senim.identity.v1.GetSigningKeysRequest
-	(*GetSigningKeysResponse)(nil),           // 83: senim.identity.v1.GetSigningKeysResponse
-	(*timestamppb.Timestamp)(nil),            // 84: google.protobuf.Timestamp
+	(*SetDisplayNameRequest)(nil),            // 46: senim.identity.v1.SetDisplayNameRequest
+	(*SetDisplayNameResponse)(nil),           // 47: senim.identity.v1.SetDisplayNameResponse
+	(*UpdateContactsRequest)(nil),            // 48: senim.identity.v1.UpdateContactsRequest
+	(*UpdateContactsResponse)(nil),           // 49: senim.identity.v1.UpdateContactsResponse
+	(*RequestEmailCodeRequest)(nil),          // 50: senim.identity.v1.RequestEmailCodeRequest
+	(*RequestEmailCodeResponse)(nil),         // 51: senim.identity.v1.RequestEmailCodeResponse
+	(*VerifyEmailCodeRequest)(nil),           // 52: senim.identity.v1.VerifyEmailCodeRequest
+	(*VerifyEmailCodeResponse)(nil),          // 53: senim.identity.v1.VerifyEmailCodeResponse
+	(*GetProfileRequest)(nil),                // 54: senim.identity.v1.GetProfileRequest
+	(*GetProfileResponse)(nil),               // 55: senim.identity.v1.GetProfileResponse
+	(*RegisterPartyRequest)(nil),             // 56: senim.identity.v1.RegisterPartyRequest
+	(*RegisterPartyResponse)(nil),            // 57: senim.identity.v1.RegisterPartyResponse
+	(*ProvisionExecutorRequest)(nil),         // 58: senim.identity.v1.ProvisionExecutorRequest
+	(*ProvisionExecutorResponse)(nil),        // 59: senim.identity.v1.ProvisionExecutorResponse
+	(*SetPayoutIbanRequest)(nil),             // 60: senim.identity.v1.SetPayoutIbanRequest
+	(*SetPayoutIbanResponse)(nil),            // 61: senim.identity.v1.SetPayoutIbanResponse
+	(*VerifySignerIinRequest)(nil),           // 62: senim.identity.v1.VerifySignerIinRequest
+	(*VerifySignerIinResponse)(nil),          // 63: senim.identity.v1.VerifySignerIinResponse
+	(*RevealPartyDetailsRequest)(nil),        // 64: senim.identity.v1.RevealPartyDetailsRequest
+	(*RevealPartyDetailsResponse)(nil),       // 65: senim.identity.v1.RevealPartyDetailsResponse
+	(*SubmitKycRequest)(nil),                 // 66: senim.identity.v1.SubmitKycRequest
+	(*SubmitKycResponse)(nil),                // 67: senim.identity.v1.SubmitKycResponse
+	(*ListKycQueueRequest)(nil),              // 68: senim.identity.v1.ListKycQueueRequest
+	(*ListKycQueueResponse)(nil),             // 69: senim.identity.v1.ListKycQueueResponse
+	(*ReviewKycRequest)(nil),                 // 70: senim.identity.v1.ReviewKycRequest
+	(*ReviewKycResponse)(nil),                // 71: senim.identity.v1.ReviewKycResponse
+	(*GrantConsentRequest)(nil),              // 72: senim.identity.v1.GrantConsentRequest
+	(*GrantConsentResponse)(nil),             // 73: senim.identity.v1.GrantConsentResponse
+	(*RevokeConsentRequest)(nil),             // 74: senim.identity.v1.RevokeConsentRequest
+	(*RevokeConsentResponse)(nil),            // 75: senim.identity.v1.RevokeConsentResponse
+	(*ListMyConsentsRequest)(nil),            // 76: senim.identity.v1.ListMyConsentsRequest
+	(*ListMyConsentsResponse)(nil),           // 77: senim.identity.v1.ListMyConsentsResponse
+	(*HasConsentsRequest)(nil),               // 78: senim.identity.v1.HasConsentsRequest
+	(*HasConsentsResponse)(nil),              // 79: senim.identity.v1.HasConsentsResponse
+	(*ListConsentRevocationsRequest)(nil),    // 80: senim.identity.v1.ListConsentRevocationsRequest
+	(*ListConsentRevocationsResponse)(nil),   // 81: senim.identity.v1.ListConsentRevocationsResponse
+	(*ResolveConsentRevocationRequest)(nil),  // 82: senim.identity.v1.ResolveConsentRevocationRequest
+	(*ResolveConsentRevocationResponse)(nil), // 83: senim.identity.v1.ResolveConsentRevocationResponse
+	(*GetSigningKeysRequest)(nil),            // 84: senim.identity.v1.GetSigningKeysRequest
+	(*GetSigningKeysResponse)(nil),           // 85: senim.identity.v1.GetSigningKeysResponse
+	(*timestamppb.Timestamp)(nil),            // 86: google.protobuf.Timestamp
 }
 var file_senim_identity_v1_identity_proto_depIdxs = []int32{
 	0,   // 0: senim.identity.v1.User.default_role:type_name -> senim.identity.v1.Role
 	0,   // 1: senim.identity.v1.User.roles:type_name -> senim.identity.v1.Role
-	84,  // 2: senim.identity.v1.User.blocked_at:type_name -> google.protobuf.Timestamp
-	84,  // 3: senim.identity.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	86,  // 2: senim.identity.v1.User.blocked_at:type_name -> google.protobuf.Timestamp
+	86,  // 3: senim.identity.v1.User.created_at:type_name -> google.protobuf.Timestamp
 	0,   // 4: senim.identity.v1.Session.active_role:type_name -> senim.identity.v1.Role
-	84,  // 5: senim.identity.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
-	84,  // 6: senim.identity.v1.Session.idle_expires_at:type_name -> google.protobuf.Timestamp
-	84,  // 7: senim.identity.v1.Session.mfa_verified_at:type_name -> google.protobuf.Timestamp
+	86,  // 5: senim.identity.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
+	86,  // 6: senim.identity.v1.Session.idle_expires_at:type_name -> google.protobuf.Timestamp
+	86,  // 7: senim.identity.v1.Session.mfa_verified_at:type_name -> google.protobuf.Timestamp
 	1,   // 8: senim.identity.v1.Party.legal_form:type_name -> senim.identity.v1.LegalForm
 	2,   // 9: senim.identity.v1.Party.kyc_status:type_name -> senim.identity.v1.KycStatus
-	84,  // 10: senim.identity.v1.Party.kyc_submitted_at:type_name -> google.protobuf.Timestamp
-	84,  // 11: senim.identity.v1.Party.kyc_reviewed_at:type_name -> google.protobuf.Timestamp
+	86,  // 10: senim.identity.v1.Party.kyc_submitted_at:type_name -> google.protobuf.Timestamp
+	86,  // 11: senim.identity.v1.Party.kyc_reviewed_at:type_name -> google.protobuf.Timestamp
 	1,   // 12: senim.identity.v1.PartyDetails.legal_form:type_name -> senim.identity.v1.LegalForm
 	3,   // 13: senim.identity.v1.Consent.kind:type_name -> senim.identity.v1.ConsentKind
-	84,  // 14: senim.identity.v1.Consent.granted_at:type_name -> google.protobuf.Timestamp
-	84,  // 15: senim.identity.v1.Consent.revoked_at:type_name -> google.protobuf.Timestamp
+	86,  // 14: senim.identity.v1.Consent.granted_at:type_name -> google.protobuf.Timestamp
+	86,  // 15: senim.identity.v1.Consent.revoked_at:type_name -> google.protobuf.Timestamp
 	3,   // 16: senim.identity.v1.ConsentRevocation.kind:type_name -> senim.identity.v1.ConsentKind
-	84,  // 17: senim.identity.v1.ConsentRevocation.requested_at:type_name -> google.protobuf.Timestamp
-	84,  // 18: senim.identity.v1.ConsentRevocation.due_at:type_name -> google.protobuf.Timestamp
+	86,  // 17: senim.identity.v1.ConsentRevocation.requested_at:type_name -> google.protobuf.Timestamp
+	86,  // 18: senim.identity.v1.ConsentRevocation.due_at:type_name -> google.protobuf.Timestamp
 	6,   // 19: senim.identity.v1.ConsentRevocation.status:type_name -> senim.identity.v1.RevocationStatus
-	84,  // 20: senim.identity.v1.ConsentRevocation.decided_at:type_name -> google.protobuf.Timestamp
+	86,  // 20: senim.identity.v1.ConsentRevocation.decided_at:type_name -> google.protobuf.Timestamp
 	1,   // 21: senim.identity.v1.SeedParty.legal_form:type_name -> senim.identity.v1.LegalForm
 	2,   // 22: senim.identity.v1.SeedParty.kyc_status:type_name -> senim.identity.v1.KycStatus
 	3,   // 23: senim.identity.v1.SeedConsent.kind:type_name -> senim.identity.v1.ConsentKind
 	0,   // 24: senim.identity.v1.SeedUser.default_role:type_name -> senim.identity.v1.Role
 	0,   // 25: senim.identity.v1.SeedUser.roles:type_name -> senim.identity.v1.Role
-	84,  // 26: senim.identity.v1.SeedUser.created_at:type_name -> google.protobuf.Timestamp
+	86,  // 26: senim.identity.v1.SeedUser.created_at:type_name -> google.protobuf.Timestamp
 	15,  // 27: senim.identity.v1.SeedUser.party:type_name -> senim.identity.v1.SeedParty
-	84,  // 28: senim.identity.v1.RequestOtpResponse.expires_at:type_name -> google.protobuf.Timestamp
+	86,  // 28: senim.identity.v1.RequestOtpResponse.expires_at:type_name -> google.protobuf.Timestamp
 	7,   // 29: senim.identity.v1.VerifyOtpResponse.user:type_name -> senim.identity.v1.User
 	8,   // 30: senim.identity.v1.VerifyOtpResponse.session:type_name -> senim.identity.v1.Session
 	7,   // 31: senim.identity.v1.AuthenticateResponse.user:type_name -> senim.identity.v1.User
 	8,   // 32: senim.identity.v1.AuthenticateResponse.session:type_name -> senim.identity.v1.Session
-	84,  // 33: senim.identity.v1.AuthenticateResponse.access_expires_at:type_name -> google.protobuf.Timestamp
+	86,  // 33: senim.identity.v1.AuthenticateResponse.access_expires_at:type_name -> google.protobuf.Timestamp
 	13,  // 34: senim.identity.v1.AuthenticateResponse.consents:type_name -> senim.identity.v1.Consent
 	0,   // 35: senim.identity.v1.SwitchRoleRequest.role:type_name -> senim.identity.v1.Role
 	7,   // 36: senim.identity.v1.SwitchRoleResponse.user:type_name -> senim.identity.v1.User
@@ -5795,107 +5937,110 @@ var file_senim_identity_v1_identity_proto_depIdxs = []int32{
 	8,   // 43: senim.identity.v1.ConfirmTotpEnrollmentResponse.session:type_name -> senim.identity.v1.Session
 	8,   // 44: senim.identity.v1.VerifySecondFactorResponse.session:type_name -> senim.identity.v1.Session
 	10,  // 45: senim.identity.v1.RecordPersonResponse.person:type_name -> senim.identity.v1.Person
-	10,  // 46: senim.identity.v1.UpdateContactsResponse.person:type_name -> senim.identity.v1.Person
-	84,  // 47: senim.identity.v1.RequestEmailCodeResponse.expires_at:type_name -> google.protobuf.Timestamp
-	10,  // 48: senim.identity.v1.VerifyEmailCodeResponse.person:type_name -> senim.identity.v1.Person
-	10,  // 49: senim.identity.v1.GetProfileResponse.person:type_name -> senim.identity.v1.Person
-	11,  // 50: senim.identity.v1.GetProfileResponse.party:type_name -> senim.identity.v1.Party
-	1,   // 51: senim.identity.v1.RegisterPartyRequest.legal_form:type_name -> senim.identity.v1.LegalForm
-	11,  // 52: senim.identity.v1.RegisterPartyResponse.party:type_name -> senim.identity.v1.Party
-	1,   // 53: senim.identity.v1.ProvisionExecutorRequest.legal_form:type_name -> senim.identity.v1.LegalForm
-	7,   // 54: senim.identity.v1.ProvisionExecutorResponse.user:type_name -> senim.identity.v1.User
-	11,  // 55: senim.identity.v1.ProvisionExecutorResponse.party:type_name -> senim.identity.v1.Party
-	11,  // 56: senim.identity.v1.SetPayoutIbanResponse.party:type_name -> senim.identity.v1.Party
-	5,   // 57: senim.identity.v1.VerifySignerIinRequest.side:type_name -> senim.identity.v1.SigningSide
-	4,   // 58: senim.identity.v1.RevealPartyDetailsRequest.purpose:type_name -> senim.identity.v1.RevealPurpose
-	12,  // 59: senim.identity.v1.RevealPartyDetailsResponse.parties:type_name -> senim.identity.v1.PartyDetails
-	11,  // 60: senim.identity.v1.SubmitKycResponse.party:type_name -> senim.identity.v1.Party
-	11,  // 61: senim.identity.v1.ListKycQueueResponse.parties:type_name -> senim.identity.v1.Party
-	10,  // 62: senim.identity.v1.ListKycQueueResponse.people:type_name -> senim.identity.v1.Person
-	84,  // 63: senim.identity.v1.ReviewKycRequest.expected_submitted_at:type_name -> google.protobuf.Timestamp
-	11,  // 64: senim.identity.v1.ReviewKycResponse.party:type_name -> senim.identity.v1.Party
-	3,   // 65: senim.identity.v1.GrantConsentRequest.kind:type_name -> senim.identity.v1.ConsentKind
-	13,  // 66: senim.identity.v1.GrantConsentResponse.consent:type_name -> senim.identity.v1.Consent
-	3,   // 67: senim.identity.v1.RevokeConsentRequest.kind:type_name -> senim.identity.v1.ConsentKind
-	14,  // 68: senim.identity.v1.RevokeConsentResponse.revocation:type_name -> senim.identity.v1.ConsentRevocation
-	13,  // 69: senim.identity.v1.ListMyConsentsResponse.consents:type_name -> senim.identity.v1.Consent
-	14,  // 70: senim.identity.v1.ListMyConsentsResponse.revocations:type_name -> senim.identity.v1.ConsentRevocation
-	3,   // 71: senim.identity.v1.HasConsentsRequest.kind:type_name -> senim.identity.v1.ConsentKind
-	14,  // 72: senim.identity.v1.ListConsentRevocationsResponse.revocations:type_name -> senim.identity.v1.ConsentRevocation
-	10,  // 73: senim.identity.v1.ListConsentRevocationsResponse.people:type_name -> senim.identity.v1.Person
-	14,  // 74: senim.identity.v1.ResolveConsentRevocationResponse.revocation:type_name -> senim.identity.v1.ConsentRevocation
-	9,   // 75: senim.identity.v1.GetSigningKeysResponse.keys:type_name -> senim.identity.v1.SigningKey
-	18,  // 76: senim.identity.v1.IdentityService.RequestOtp:input_type -> senim.identity.v1.RequestOtpRequest
-	20,  // 77: senim.identity.v1.IdentityService.VerifyOtp:input_type -> senim.identity.v1.VerifyOtpRequest
-	22,  // 78: senim.identity.v1.IdentityService.Authenticate:input_type -> senim.identity.v1.AuthenticateRequest
-	24,  // 79: senim.identity.v1.IdentityService.SignOut:input_type -> senim.identity.v1.SignOutRequest
-	26,  // 80: senim.identity.v1.IdentityService.SignOutEverywhere:input_type -> senim.identity.v1.SignOutEverywhereRequest
-	28,  // 81: senim.identity.v1.IdentityService.SwitchRole:input_type -> senim.identity.v1.SwitchRoleRequest
-	30,  // 82: senim.identity.v1.IdentityService.GrantRole:input_type -> senim.identity.v1.GrantRoleRequest
-	32,  // 83: senim.identity.v1.IdentityService.SeedUsers:input_type -> senim.identity.v1.SeedUsersRequest
-	34,  // 84: senim.identity.v1.IdentityService.SeedConsents:input_type -> senim.identity.v1.SeedConsentsRequest
-	36,  // 85: senim.identity.v1.IdentityService.ResetStand:input_type -> senim.identity.v1.ResetStandRequest
-	82,  // 86: senim.identity.v1.IdentityService.GetSigningKeys:input_type -> senim.identity.v1.GetSigningKeysRequest
-	38,  // 87: senim.identity.v1.IdentityService.StartTotpEnrollment:input_type -> senim.identity.v1.StartTotpEnrollmentRequest
-	40,  // 88: senim.identity.v1.IdentityService.ConfirmTotpEnrollment:input_type -> senim.identity.v1.ConfirmTotpEnrollmentRequest
-	42,  // 89: senim.identity.v1.IdentityService.VerifySecondFactor:input_type -> senim.identity.v1.VerifySecondFactorRequest
-	44,  // 90: senim.identity.v1.IdentityService.RecordPerson:input_type -> senim.identity.v1.RecordPersonRequest
-	46,  // 91: senim.identity.v1.IdentityService.UpdateContacts:input_type -> senim.identity.v1.UpdateContactsRequest
-	48,  // 92: senim.identity.v1.IdentityService.RequestEmailCode:input_type -> senim.identity.v1.RequestEmailCodeRequest
-	50,  // 93: senim.identity.v1.IdentityService.VerifyEmailCode:input_type -> senim.identity.v1.VerifyEmailCodeRequest
-	52,  // 94: senim.identity.v1.IdentityService.GetProfile:input_type -> senim.identity.v1.GetProfileRequest
-	54,  // 95: senim.identity.v1.IdentityService.RegisterParty:input_type -> senim.identity.v1.RegisterPartyRequest
-	56,  // 96: senim.identity.v1.IdentityService.ProvisionExecutor:input_type -> senim.identity.v1.ProvisionExecutorRequest
-	58,  // 97: senim.identity.v1.IdentityService.SetPayoutIban:input_type -> senim.identity.v1.SetPayoutIbanRequest
-	60,  // 98: senim.identity.v1.IdentityService.VerifySignerIin:input_type -> senim.identity.v1.VerifySignerIinRequest
-	62,  // 99: senim.identity.v1.IdentityService.RevealPartyDetails:input_type -> senim.identity.v1.RevealPartyDetailsRequest
-	64,  // 100: senim.identity.v1.IdentityService.SubmitKyc:input_type -> senim.identity.v1.SubmitKycRequest
-	66,  // 101: senim.identity.v1.IdentityService.ListKycQueue:input_type -> senim.identity.v1.ListKycQueueRequest
-	68,  // 102: senim.identity.v1.IdentityService.ReviewKyc:input_type -> senim.identity.v1.ReviewKycRequest
-	70,  // 103: senim.identity.v1.IdentityService.GrantConsent:input_type -> senim.identity.v1.GrantConsentRequest
-	72,  // 104: senim.identity.v1.IdentityService.RevokeConsent:input_type -> senim.identity.v1.RevokeConsentRequest
-	74,  // 105: senim.identity.v1.IdentityService.ListMyConsents:input_type -> senim.identity.v1.ListMyConsentsRequest
-	76,  // 106: senim.identity.v1.IdentityService.HasConsents:input_type -> senim.identity.v1.HasConsentsRequest
-	78,  // 107: senim.identity.v1.IdentityService.ListConsentRevocations:input_type -> senim.identity.v1.ListConsentRevocationsRequest
-	80,  // 108: senim.identity.v1.IdentityService.ResolveConsentRevocation:input_type -> senim.identity.v1.ResolveConsentRevocationRequest
-	19,  // 109: senim.identity.v1.IdentityService.RequestOtp:output_type -> senim.identity.v1.RequestOtpResponse
-	21,  // 110: senim.identity.v1.IdentityService.VerifyOtp:output_type -> senim.identity.v1.VerifyOtpResponse
-	23,  // 111: senim.identity.v1.IdentityService.Authenticate:output_type -> senim.identity.v1.AuthenticateResponse
-	25,  // 112: senim.identity.v1.IdentityService.SignOut:output_type -> senim.identity.v1.SignOutResponse
-	27,  // 113: senim.identity.v1.IdentityService.SignOutEverywhere:output_type -> senim.identity.v1.SignOutEverywhereResponse
-	29,  // 114: senim.identity.v1.IdentityService.SwitchRole:output_type -> senim.identity.v1.SwitchRoleResponse
-	31,  // 115: senim.identity.v1.IdentityService.GrantRole:output_type -> senim.identity.v1.GrantRoleResponse
-	33,  // 116: senim.identity.v1.IdentityService.SeedUsers:output_type -> senim.identity.v1.SeedUsersResponse
-	35,  // 117: senim.identity.v1.IdentityService.SeedConsents:output_type -> senim.identity.v1.SeedConsentsResponse
-	37,  // 118: senim.identity.v1.IdentityService.ResetStand:output_type -> senim.identity.v1.ResetStandResponse
-	83,  // 119: senim.identity.v1.IdentityService.GetSigningKeys:output_type -> senim.identity.v1.GetSigningKeysResponse
-	39,  // 120: senim.identity.v1.IdentityService.StartTotpEnrollment:output_type -> senim.identity.v1.StartTotpEnrollmentResponse
-	41,  // 121: senim.identity.v1.IdentityService.ConfirmTotpEnrollment:output_type -> senim.identity.v1.ConfirmTotpEnrollmentResponse
-	43,  // 122: senim.identity.v1.IdentityService.VerifySecondFactor:output_type -> senim.identity.v1.VerifySecondFactorResponse
-	45,  // 123: senim.identity.v1.IdentityService.RecordPerson:output_type -> senim.identity.v1.RecordPersonResponse
-	47,  // 124: senim.identity.v1.IdentityService.UpdateContacts:output_type -> senim.identity.v1.UpdateContactsResponse
-	49,  // 125: senim.identity.v1.IdentityService.RequestEmailCode:output_type -> senim.identity.v1.RequestEmailCodeResponse
-	51,  // 126: senim.identity.v1.IdentityService.VerifyEmailCode:output_type -> senim.identity.v1.VerifyEmailCodeResponse
-	53,  // 127: senim.identity.v1.IdentityService.GetProfile:output_type -> senim.identity.v1.GetProfileResponse
-	55,  // 128: senim.identity.v1.IdentityService.RegisterParty:output_type -> senim.identity.v1.RegisterPartyResponse
-	57,  // 129: senim.identity.v1.IdentityService.ProvisionExecutor:output_type -> senim.identity.v1.ProvisionExecutorResponse
-	59,  // 130: senim.identity.v1.IdentityService.SetPayoutIban:output_type -> senim.identity.v1.SetPayoutIbanResponse
-	61,  // 131: senim.identity.v1.IdentityService.VerifySignerIin:output_type -> senim.identity.v1.VerifySignerIinResponse
-	63,  // 132: senim.identity.v1.IdentityService.RevealPartyDetails:output_type -> senim.identity.v1.RevealPartyDetailsResponse
-	65,  // 133: senim.identity.v1.IdentityService.SubmitKyc:output_type -> senim.identity.v1.SubmitKycResponse
-	67,  // 134: senim.identity.v1.IdentityService.ListKycQueue:output_type -> senim.identity.v1.ListKycQueueResponse
-	69,  // 135: senim.identity.v1.IdentityService.ReviewKyc:output_type -> senim.identity.v1.ReviewKycResponse
-	71,  // 136: senim.identity.v1.IdentityService.GrantConsent:output_type -> senim.identity.v1.GrantConsentResponse
-	73,  // 137: senim.identity.v1.IdentityService.RevokeConsent:output_type -> senim.identity.v1.RevokeConsentResponse
-	75,  // 138: senim.identity.v1.IdentityService.ListMyConsents:output_type -> senim.identity.v1.ListMyConsentsResponse
-	77,  // 139: senim.identity.v1.IdentityService.HasConsents:output_type -> senim.identity.v1.HasConsentsResponse
-	79,  // 140: senim.identity.v1.IdentityService.ListConsentRevocations:output_type -> senim.identity.v1.ListConsentRevocationsResponse
-	81,  // 141: senim.identity.v1.IdentityService.ResolveConsentRevocation:output_type -> senim.identity.v1.ResolveConsentRevocationResponse
-	109, // [109:142] is the sub-list for method output_type
-	76,  // [76:109] is the sub-list for method input_type
-	76,  // [76:76] is the sub-list for extension type_name
-	76,  // [76:76] is the sub-list for extension extendee
-	0,   // [0:76] is the sub-list for field type_name
+	7,   // 46: senim.identity.v1.SetDisplayNameResponse.user:type_name -> senim.identity.v1.User
+	10,  // 47: senim.identity.v1.UpdateContactsResponse.person:type_name -> senim.identity.v1.Person
+	86,  // 48: senim.identity.v1.RequestEmailCodeResponse.expires_at:type_name -> google.protobuf.Timestamp
+	10,  // 49: senim.identity.v1.VerifyEmailCodeResponse.person:type_name -> senim.identity.v1.Person
+	10,  // 50: senim.identity.v1.GetProfileResponse.person:type_name -> senim.identity.v1.Person
+	11,  // 51: senim.identity.v1.GetProfileResponse.party:type_name -> senim.identity.v1.Party
+	1,   // 52: senim.identity.v1.RegisterPartyRequest.legal_form:type_name -> senim.identity.v1.LegalForm
+	11,  // 53: senim.identity.v1.RegisterPartyResponse.party:type_name -> senim.identity.v1.Party
+	1,   // 54: senim.identity.v1.ProvisionExecutorRequest.legal_form:type_name -> senim.identity.v1.LegalForm
+	7,   // 55: senim.identity.v1.ProvisionExecutorResponse.user:type_name -> senim.identity.v1.User
+	11,  // 56: senim.identity.v1.ProvisionExecutorResponse.party:type_name -> senim.identity.v1.Party
+	11,  // 57: senim.identity.v1.SetPayoutIbanResponse.party:type_name -> senim.identity.v1.Party
+	5,   // 58: senim.identity.v1.VerifySignerIinRequest.side:type_name -> senim.identity.v1.SigningSide
+	4,   // 59: senim.identity.v1.RevealPartyDetailsRequest.purpose:type_name -> senim.identity.v1.RevealPurpose
+	12,  // 60: senim.identity.v1.RevealPartyDetailsResponse.parties:type_name -> senim.identity.v1.PartyDetails
+	11,  // 61: senim.identity.v1.SubmitKycResponse.party:type_name -> senim.identity.v1.Party
+	11,  // 62: senim.identity.v1.ListKycQueueResponse.parties:type_name -> senim.identity.v1.Party
+	10,  // 63: senim.identity.v1.ListKycQueueResponse.people:type_name -> senim.identity.v1.Person
+	86,  // 64: senim.identity.v1.ReviewKycRequest.expected_submitted_at:type_name -> google.protobuf.Timestamp
+	11,  // 65: senim.identity.v1.ReviewKycResponse.party:type_name -> senim.identity.v1.Party
+	3,   // 66: senim.identity.v1.GrantConsentRequest.kind:type_name -> senim.identity.v1.ConsentKind
+	13,  // 67: senim.identity.v1.GrantConsentResponse.consent:type_name -> senim.identity.v1.Consent
+	3,   // 68: senim.identity.v1.RevokeConsentRequest.kind:type_name -> senim.identity.v1.ConsentKind
+	14,  // 69: senim.identity.v1.RevokeConsentResponse.revocation:type_name -> senim.identity.v1.ConsentRevocation
+	13,  // 70: senim.identity.v1.ListMyConsentsResponse.consents:type_name -> senim.identity.v1.Consent
+	14,  // 71: senim.identity.v1.ListMyConsentsResponse.revocations:type_name -> senim.identity.v1.ConsentRevocation
+	3,   // 72: senim.identity.v1.HasConsentsRequest.kind:type_name -> senim.identity.v1.ConsentKind
+	14,  // 73: senim.identity.v1.ListConsentRevocationsResponse.revocations:type_name -> senim.identity.v1.ConsentRevocation
+	10,  // 74: senim.identity.v1.ListConsentRevocationsResponse.people:type_name -> senim.identity.v1.Person
+	14,  // 75: senim.identity.v1.ResolveConsentRevocationResponse.revocation:type_name -> senim.identity.v1.ConsentRevocation
+	9,   // 76: senim.identity.v1.GetSigningKeysResponse.keys:type_name -> senim.identity.v1.SigningKey
+	18,  // 77: senim.identity.v1.IdentityService.RequestOtp:input_type -> senim.identity.v1.RequestOtpRequest
+	20,  // 78: senim.identity.v1.IdentityService.VerifyOtp:input_type -> senim.identity.v1.VerifyOtpRequest
+	22,  // 79: senim.identity.v1.IdentityService.Authenticate:input_type -> senim.identity.v1.AuthenticateRequest
+	24,  // 80: senim.identity.v1.IdentityService.SignOut:input_type -> senim.identity.v1.SignOutRequest
+	26,  // 81: senim.identity.v1.IdentityService.SignOutEverywhere:input_type -> senim.identity.v1.SignOutEverywhereRequest
+	28,  // 82: senim.identity.v1.IdentityService.SwitchRole:input_type -> senim.identity.v1.SwitchRoleRequest
+	30,  // 83: senim.identity.v1.IdentityService.GrantRole:input_type -> senim.identity.v1.GrantRoleRequest
+	32,  // 84: senim.identity.v1.IdentityService.SeedUsers:input_type -> senim.identity.v1.SeedUsersRequest
+	34,  // 85: senim.identity.v1.IdentityService.SeedConsents:input_type -> senim.identity.v1.SeedConsentsRequest
+	36,  // 86: senim.identity.v1.IdentityService.ResetStand:input_type -> senim.identity.v1.ResetStandRequest
+	84,  // 87: senim.identity.v1.IdentityService.GetSigningKeys:input_type -> senim.identity.v1.GetSigningKeysRequest
+	38,  // 88: senim.identity.v1.IdentityService.StartTotpEnrollment:input_type -> senim.identity.v1.StartTotpEnrollmentRequest
+	40,  // 89: senim.identity.v1.IdentityService.ConfirmTotpEnrollment:input_type -> senim.identity.v1.ConfirmTotpEnrollmentRequest
+	42,  // 90: senim.identity.v1.IdentityService.VerifySecondFactor:input_type -> senim.identity.v1.VerifySecondFactorRequest
+	44,  // 91: senim.identity.v1.IdentityService.RecordPerson:input_type -> senim.identity.v1.RecordPersonRequest
+	48,  // 92: senim.identity.v1.IdentityService.UpdateContacts:input_type -> senim.identity.v1.UpdateContactsRequest
+	46,  // 93: senim.identity.v1.IdentityService.SetDisplayName:input_type -> senim.identity.v1.SetDisplayNameRequest
+	50,  // 94: senim.identity.v1.IdentityService.RequestEmailCode:input_type -> senim.identity.v1.RequestEmailCodeRequest
+	52,  // 95: senim.identity.v1.IdentityService.VerifyEmailCode:input_type -> senim.identity.v1.VerifyEmailCodeRequest
+	54,  // 96: senim.identity.v1.IdentityService.GetProfile:input_type -> senim.identity.v1.GetProfileRequest
+	56,  // 97: senim.identity.v1.IdentityService.RegisterParty:input_type -> senim.identity.v1.RegisterPartyRequest
+	58,  // 98: senim.identity.v1.IdentityService.ProvisionExecutor:input_type -> senim.identity.v1.ProvisionExecutorRequest
+	60,  // 99: senim.identity.v1.IdentityService.SetPayoutIban:input_type -> senim.identity.v1.SetPayoutIbanRequest
+	62,  // 100: senim.identity.v1.IdentityService.VerifySignerIin:input_type -> senim.identity.v1.VerifySignerIinRequest
+	64,  // 101: senim.identity.v1.IdentityService.RevealPartyDetails:input_type -> senim.identity.v1.RevealPartyDetailsRequest
+	66,  // 102: senim.identity.v1.IdentityService.SubmitKyc:input_type -> senim.identity.v1.SubmitKycRequest
+	68,  // 103: senim.identity.v1.IdentityService.ListKycQueue:input_type -> senim.identity.v1.ListKycQueueRequest
+	70,  // 104: senim.identity.v1.IdentityService.ReviewKyc:input_type -> senim.identity.v1.ReviewKycRequest
+	72,  // 105: senim.identity.v1.IdentityService.GrantConsent:input_type -> senim.identity.v1.GrantConsentRequest
+	74,  // 106: senim.identity.v1.IdentityService.RevokeConsent:input_type -> senim.identity.v1.RevokeConsentRequest
+	76,  // 107: senim.identity.v1.IdentityService.ListMyConsents:input_type -> senim.identity.v1.ListMyConsentsRequest
+	78,  // 108: senim.identity.v1.IdentityService.HasConsents:input_type -> senim.identity.v1.HasConsentsRequest
+	80,  // 109: senim.identity.v1.IdentityService.ListConsentRevocations:input_type -> senim.identity.v1.ListConsentRevocationsRequest
+	82,  // 110: senim.identity.v1.IdentityService.ResolveConsentRevocation:input_type -> senim.identity.v1.ResolveConsentRevocationRequest
+	19,  // 111: senim.identity.v1.IdentityService.RequestOtp:output_type -> senim.identity.v1.RequestOtpResponse
+	21,  // 112: senim.identity.v1.IdentityService.VerifyOtp:output_type -> senim.identity.v1.VerifyOtpResponse
+	23,  // 113: senim.identity.v1.IdentityService.Authenticate:output_type -> senim.identity.v1.AuthenticateResponse
+	25,  // 114: senim.identity.v1.IdentityService.SignOut:output_type -> senim.identity.v1.SignOutResponse
+	27,  // 115: senim.identity.v1.IdentityService.SignOutEverywhere:output_type -> senim.identity.v1.SignOutEverywhereResponse
+	29,  // 116: senim.identity.v1.IdentityService.SwitchRole:output_type -> senim.identity.v1.SwitchRoleResponse
+	31,  // 117: senim.identity.v1.IdentityService.GrantRole:output_type -> senim.identity.v1.GrantRoleResponse
+	33,  // 118: senim.identity.v1.IdentityService.SeedUsers:output_type -> senim.identity.v1.SeedUsersResponse
+	35,  // 119: senim.identity.v1.IdentityService.SeedConsents:output_type -> senim.identity.v1.SeedConsentsResponse
+	37,  // 120: senim.identity.v1.IdentityService.ResetStand:output_type -> senim.identity.v1.ResetStandResponse
+	85,  // 121: senim.identity.v1.IdentityService.GetSigningKeys:output_type -> senim.identity.v1.GetSigningKeysResponse
+	39,  // 122: senim.identity.v1.IdentityService.StartTotpEnrollment:output_type -> senim.identity.v1.StartTotpEnrollmentResponse
+	41,  // 123: senim.identity.v1.IdentityService.ConfirmTotpEnrollment:output_type -> senim.identity.v1.ConfirmTotpEnrollmentResponse
+	43,  // 124: senim.identity.v1.IdentityService.VerifySecondFactor:output_type -> senim.identity.v1.VerifySecondFactorResponse
+	45,  // 125: senim.identity.v1.IdentityService.RecordPerson:output_type -> senim.identity.v1.RecordPersonResponse
+	49,  // 126: senim.identity.v1.IdentityService.UpdateContacts:output_type -> senim.identity.v1.UpdateContactsResponse
+	47,  // 127: senim.identity.v1.IdentityService.SetDisplayName:output_type -> senim.identity.v1.SetDisplayNameResponse
+	51,  // 128: senim.identity.v1.IdentityService.RequestEmailCode:output_type -> senim.identity.v1.RequestEmailCodeResponse
+	53,  // 129: senim.identity.v1.IdentityService.VerifyEmailCode:output_type -> senim.identity.v1.VerifyEmailCodeResponse
+	55,  // 130: senim.identity.v1.IdentityService.GetProfile:output_type -> senim.identity.v1.GetProfileResponse
+	57,  // 131: senim.identity.v1.IdentityService.RegisterParty:output_type -> senim.identity.v1.RegisterPartyResponse
+	59,  // 132: senim.identity.v1.IdentityService.ProvisionExecutor:output_type -> senim.identity.v1.ProvisionExecutorResponse
+	61,  // 133: senim.identity.v1.IdentityService.SetPayoutIban:output_type -> senim.identity.v1.SetPayoutIbanResponse
+	63,  // 134: senim.identity.v1.IdentityService.VerifySignerIin:output_type -> senim.identity.v1.VerifySignerIinResponse
+	65,  // 135: senim.identity.v1.IdentityService.RevealPartyDetails:output_type -> senim.identity.v1.RevealPartyDetailsResponse
+	67,  // 136: senim.identity.v1.IdentityService.SubmitKyc:output_type -> senim.identity.v1.SubmitKycResponse
+	69,  // 137: senim.identity.v1.IdentityService.ListKycQueue:output_type -> senim.identity.v1.ListKycQueueResponse
+	71,  // 138: senim.identity.v1.IdentityService.ReviewKyc:output_type -> senim.identity.v1.ReviewKycResponse
+	73,  // 139: senim.identity.v1.IdentityService.GrantConsent:output_type -> senim.identity.v1.GrantConsentResponse
+	75,  // 140: senim.identity.v1.IdentityService.RevokeConsent:output_type -> senim.identity.v1.RevokeConsentResponse
+	77,  // 141: senim.identity.v1.IdentityService.ListMyConsents:output_type -> senim.identity.v1.ListMyConsentsResponse
+	79,  // 142: senim.identity.v1.IdentityService.HasConsents:output_type -> senim.identity.v1.HasConsentsResponse
+	81,  // 143: senim.identity.v1.IdentityService.ListConsentRevocations:output_type -> senim.identity.v1.ListConsentRevocationsResponse
+	83,  // 144: senim.identity.v1.IdentityService.ResolveConsentRevocation:output_type -> senim.identity.v1.ResolveConsentRevocationResponse
+	111, // [111:145] is the sub-list for method output_type
+	77,  // [77:111] is the sub-list for method input_type
+	77,  // [77:77] is the sub-list for extension type_name
+	77,  // [77:77] is the sub-list for extension extendee
+	0,   // [0:77] is the sub-list for field type_name
 }
 
 func init() { file_senim_identity_v1_identity_proto_init() }
@@ -5909,7 +6054,7 @@ func file_senim_identity_v1_identity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_senim_identity_v1_identity_proto_rawDesc), len(file_senim_identity_v1_identity_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   77,
+			NumMessages:   79,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

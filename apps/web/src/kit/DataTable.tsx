@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 import { EmptyState } from "./EmptyState";
 
@@ -67,7 +67,7 @@ function cellClass<Row>(column: DataTableColumn<Row>): string {
 export function DataTable<Row>({ caption, captionHidden = false, columns, rows, rowKey, footer, empty }: DataTableProps<Row>) {
   if (rows.length === 0) return <EmptyState title={empty.title} body={empty.body} action={empty.action} />;
   return (
-    <div role="region" aria-label={ru.app.kit.table.region(caption)} tabIndex={0} data-table-region className="max-w-full min-w-0 overflow-x-auto rounded-card bg-surface">
+    <div role="region" aria-label={kit.table.region(caption)} tabIndex={0} data-table-region className="max-w-full min-w-0 overflow-x-auto rounded-card bg-surface">
       <table className="w-full border-collapse text-body text-ink">
         <caption className={captionHidden ? "sr-only" : "px-card pt-4 pb-1 text-left text-headline text-ink"}>{caption}</caption>
         <thead>

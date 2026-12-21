@@ -1,14 +1,17 @@
-import { ru } from "@/i18n/ru";
-import { Card, CityField, Explain, IinField, List, ListRow, Notice, RadioCard, RadioGroup, Section, Stack, TextField } from "@/kit";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import { identity } from "@/i18n/ru/identity";
+import { Card, CityField, Explain, IinField, List, ListRow, Notice, RadioCard, RadioGroup, Section, Stack, TextField, TextLink } from "@/kit";
 import { SUGGESTED_CITIES } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
+import { SUPPORT_HREF } from "../../_shell/support";
 import { LEGAL_FORMS, type AnswerField, type Answers } from "./_parts/schema";
 import { stepHref, summaryRows } from "./_parts/steps";
 
 // Поля шагов анкеты мастера — только вид: значения, ошибки и изменения приходят пропсами от RegisterWizard. Постоянных
 // подсказок под полями нет; ошибка — сразу у поля.
 
-const t = ru.app.masterRegister;
+const t = masterRegister;
+const person = identity.clientIdentity;
 
 export type StepErrors = Partial<Record<AnswerField, string>>;
 
@@ -60,8 +63,9 @@ export function FormFields({ answers, errors, onChange }: FieldsProps) {
 
 /**
  * Шаг 2: наименование и подписант по форме работы. Самозанятый — ФИО; ИП — наименование и владелец; ТОО — наименование,
- * БИН, директор и его ИИН. У самозанятого и ИП номер — ИИН из знакомства: только последние 4 цифры, ввести его нельзя; отказ
- * сервиса по этому номеру — плашкой под ним.
+ * БИН, директор и его ИИН. У самозанятого и ИП номер — свой ИИН: уже записан в личности — только последние 4 цифры (отказ
+ * сервиса по нему — плашкой под ними); нет — поле «Ваш ИИН (12 цифр)», под ним при «ИИН уже в другом профиле» — ссылка
+ * «Написать в поддержку».
  */
 export function NameFields({ answers, errors, onChange, ownIinLast4 }: FieldsProps & { ownIinLast4: string | null }) {
   const form = answers.legalForm === "" ? "SELF_EMPLOYED" : answers.legalForm;
@@ -71,21 +75,24 @@ export function NameFields({ answers, errors, onChange, ownIinLast4 }: FieldsPro
       <Field {...props} name="legalName" label={t.name.legalName[form]} autoComplete={form === "SELF_EMPLOYED" ? "name" : "organization"} maxLength={200} />
       {form === "TOO" ? (
         <IinField label={t.name.bin} name="binIin" kind="bin" defaultValue={answers.binIin} error={errors.binIin} onValueChange={(digits) => onChange("binIin", digits)} />
-      ) : (
+      ) : ownIinLast4 !== null ? (
         <Stack gap="tight">
-          {ownIinLast4 !== null && (
-            <Card padded={false}>
-              <List>
-                <ListRow label={t.name.ownIin} value={t.check.masked(ownIinLast4)} />
-              </List>
-            </Card>
-          )}
-          {errors.binIin && (
+          <Card padded={false}>
+            <List>
+              <ListRow label={t.name.ownIin} value={t.check.masked(ownIinLast4)} />
+            </List>
+          </Card>
+          {errors.ownIin && (
             <Notice tone="danger" live>
-              {errors.binIin}
+              {errors.ownIin}
             </Notice>
           )}
         </Stack>
+      ) : (
+        <div className="flex flex-col">
+          <IinField label={identity.registration.ownIinLabel} name="ownIin" kind="iin" defaultValue={answers.ownIin} error={errors.ownIin} onValueChange={(digits) => onChange("ownIin", digits)} />
+          {errors.ownIin === person.iinTaken && <TextLink href={SUPPORT_HREF}>{person.supportLink}</TextLink>}
+        </div>
       )}
       {form === "IP" && (
         <Section title={t.name.owner.title}>
@@ -115,8 +122,11 @@ export function PlaceFields(props: FieldsProps) {
   );
 }
 
-/** Шаг 4: сводка — каждая строка ведёт на свой шаг; номера — последние 4 цифры. */
-export function CheckSummary({ answers, ownIinLast4 }: { answers: Answers; ownIinLast4: string | null }) {
+/**
+ * Шаг 4: сводка — каждая строка ведёт на свой шаг; номера — последние 4 цифры. Последняя строка — почта: подтверждённый
+ * адрес или «Не указана» (тогда главное действие шага — «Добавить почту»); `undefined` — адрес не прочитать, строки нет.
+ */
+export function CheckSummary({ answers, ownIinLast4, email }: { answers: Answers; ownIinLast4: string | null; email: string | null | undefined }) {
   return (
     <Stack>
       <Card padded={false}>
@@ -124,6 +134,7 @@ export function CheckSummary({ answers, ownIinLast4 }: { answers: Answers; ownIi
           {summaryRows(answers, ownIinLast4).map((row) => (
             <ListRow key={row.label} label={row.label} value={row.value} href={stepHref(row.step)} stacked />
           ))}
+          {email !== undefined && <ListRow label={t.check.email} value={email ?? t.check.noEmail} stacked />}
         </List>
       </Card>
       <p className="text-sub text-muted">{t.check.footnote}</p>

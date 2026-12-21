@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
 
 /** Заготовка строк текста, пока грузятся данные. Без мерцания: статичная, диктор слышит «Загрузка». */
 export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div role="status" className="flex flex-col gap-3">
-      <span className="sr-only">{ru.app.kit.loading}</span>
+      <span className="sr-only">{kit.loading}</span>
       {Array.from({ length: lines }, (_, i) => (
         <div
           key={i}
@@ -47,7 +47,7 @@ export type SkeletonScreenProps = {
 export function SkeletonScreen({ children, className }: SkeletonScreenProps) {
   return (
     <div role="status" aria-busy="true" data-skeleton-screen className={cn("skeleton-screen flex flex-col gap-stack-section", className)}>
-      <span className="sr-only">{ru.app.kit.loading}</span>
+      <span className="sr-only">{kit.loading}</span>
       {children}
     </div>
   );

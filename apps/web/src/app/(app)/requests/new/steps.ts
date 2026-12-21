@@ -1,6 +1,8 @@
 import type { Segment } from "@/generated/prisma/enums";
 import { formatDate } from "@/features/format/format";
-import { ru } from "@/i18n/ru";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
+import { requests as requestsTexts } from "@/i18n/ru/requests";
 import { formatMoney, type UploaderItem } from "@/kit";
 import {
   SEGMENTS,
@@ -17,7 +19,7 @@ import { to } from "../../_shell/paths";
 // Чистая логика мастера заявки (без React и браузера): адреса шагов, «Назад», разбор полей формы шага в шаг модуля,
 // ошибки у полей, начальные значения и сводка. Проверяет её steps.test.ts.
 
-const t = ru.app.requests.wizard;
+const t = requestsApp.wizard;
 
 /** Всего шагов мастера (пять экранов модуля: start → segment → room → place → send). */
 export const TOTAL_STEPS = WIZARD_SCREENS.length;
@@ -66,11 +68,11 @@ export function wizardBack(
 
 /** Тексты модуля requests (словари v1: «исполнитель», «шаги мастера») → тексты экрана v2. Прочие — как есть. */
 const V2_MESSAGES: ReadonlyMap<string, string> = new Map([
-  [ru.requests.validation.chooseOrUnknown, t.errors.chooseOrUnknown],
-  [ru.requests.errors.targetUnavailable, t.errors.targetUnavailable],
-  [ru.requests.errors.selfDeal, t.errors.selfDeal],
-  [ru.requests.errors.notDraft, t.errors.notDraft],
-  [ru.requests.errors.incomplete, t.errors.incomplete],
+  [requestsTexts.validation.chooseOrUnknown, t.errors.chooseOrUnknown],
+  [requestsTexts.errors.targetUnavailable, t.errors.targetUnavailable],
+  [requestsTexts.errors.selfDeal, t.errors.selfDeal],
+  [requestsTexts.errors.notDraft, t.errors.notDraft],
+  [requestsTexts.errors.incomplete, t.errors.incomplete],
 ]);
 
 export function v2Message(message: string): string {
@@ -159,7 +161,7 @@ export function stepErrors(screen: WizardScreen, fd: Fields, now: number = Date.
   }
   // Желаемая дата — не раньше сегодняшней (Астана); схема модуля проверяет только формат даты.
   const date = screen === "place" ? text(fd, "desiredDate") : "";
-  if (date !== "" && date < todayAstana(now)) errors.desiredDate ??= ru.app.requests.wizard.place.datePast;
+  if (date !== "" && date < todayAstana(now)) errors.desiredDate ??= requestsApp.wizard.place.datePast;
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
@@ -169,7 +171,7 @@ export function stepErrors(screen: WizardScreen, fd: Fields, now: number = Date.
  * шаг фото — хотя бы одно фото (ошибка шага `form`: у загрузчика поля ошибки нет). `null` — шаг верен.
  */
 export function selfMeasureErrors(screen: WizardScreen, fd: Fields): Record<string, string> | null {
-  const w = ru.app.buyerPreContract.wizard;
+  const w = buyerPreContract.wizard;
   const errors: Record<string, string> = {};
   if (screen === "start") {
     for (const name of ["widthCm", "heightCm", "depthCm"] as const) {
@@ -290,7 +292,7 @@ export function segmentOptions(prices: Readonly<Record<Segment, PriceHint | null
   const s = t.segment;
   return SEGMENTS.map((segment) => {
     const hint = prices[segment];
-    const explain = `${ru.requests.wizard.segment.explain[segment]}.`;
+    const explain = `${requestsTexts.wizard.segment.explain[segment]}.`;
     if (!hint) return { value: segment, label: SEGMENT_NAMES[segment], description: explain };
     const price = hint.source === "materials" ? s.materials.price(kzt(hint.from), kzt(hint.to)) : s.price(kzt(hint.from), kzt(hint.to));
     return { value: segment, label: SEGMENT_NAMES[segment], description: `${explain} ${price}` };

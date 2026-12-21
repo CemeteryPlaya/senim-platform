@@ -11,6 +11,7 @@ function client(over: Partial<StepUser> = {}): StepUser {
     roles: ["CLIENT"],
     executor: null,
     fullName: "Сапаров Ерлан",
+    displayName: null,
     iinLast4: "1234",
     emailVerified: true,
     mfa: { required: false, verifiedAt: null },
@@ -20,22 +21,26 @@ function client(over: Partial<StepUser> = {}): StepUser {
   };
 }
 
-describe("onboardingPosition: «Шаг N из 3», последовательность постоянна", () => {
-  it("новичок: 1/3 → 2/3 → 3/3, без отката", () => {
-    expect(onboardingPosition("consent")).toEqual({ step: 1, total: 3 });
-    expect(onboardingPosition("welcome")).toEqual({ step: 2, total: 3 });
-    expect(onboardingPosition("email")).toEqual({ step: 3, total: 3 });
+describe("onboardingPosition: «Шаг N из 2», последовательность постоянна", () => {
+  it("новичок: 1/2 (согласие) → 2/2 (имя), без отката", () => {
+    expect(onboardingPosition("consent")).toEqual({ step: 1, total: 2 });
+    expect(onboardingPosition("welcome")).toEqual({ step: 2, total: 2 });
   });
 });
 
 describe("pendingOnboarding: что осталось пройти", () => {
-  it("новый человек: все три шага по порядку", () => {
-    expect(pendingOnboarding(client({ consents: [], fullName: null, iinLast4: null, emailVerified: false }))).toEqual(["consent", "welcome", "email"]);
+  it("новый человек: согласие и имя по порядку; почты среди шагов нет", () => {
+    expect(pendingOnboarding(client({ consents: [], fullName: null, iinLast4: null, emailVerified: false }))).toEqual(["consent", "welcome"]);
   });
 
-  it("вернувшийся с согласием: знакомство и почта; с согласием и ФИО — только почта", () => {
-    expect(pendingOnboarding(client({ fullName: null, iinLast4: null, emailVerified: false }))).toEqual(["welcome", "email"]);
-    expect(pendingOnboarding(client({ emailVerified: false }))).toEqual(["email"]);
+  it("вернувшийся с согласием: только имя; с именем или ФИО — ничего", () => {
+    expect(pendingOnboarding(client({ fullName: null, iinLast4: null }))).toEqual(["welcome"]);
+    expect(pendingOnboarding(client({ fullName: null, iinLast4: null, displayName: "Ерлан" }))).toEqual([]);
+    expect(pendingOnboarding(client({ displayName: null }))).toEqual([]);
+  });
+
+  it("без подтверждённой почты — пусто: оболочка обычная", () => {
+    expect(pendingOnboarding(client({ fullName: null, iinLast4: null, displayName: "Ерлан", emailVerified: false }))).toEqual([]);
   });
 
   it("всё пройдено — пусто (обычная оболочка)", () => {

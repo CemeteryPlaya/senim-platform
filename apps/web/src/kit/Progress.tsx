@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 
 export type ProgressProps = {
   value: number;
@@ -25,7 +25,7 @@ export function Progress({ value, max, label, segmented = false }: ProgressProps
     "aria-valuemin": 0,
     "aria-valuemax": max,
     "aria-valuenow": now,
-    "aria-valuetext": ru.app.kit.progress(now, max),
+    "aria-valuetext": kit.progress(now, max),
   } as const;
   if (segmented && Number.isInteger(max) && max <= MAX_SEGMENTS) {
     const done = Math.floor(now);

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { toast, Uploader, type UploaderItem } from "@/kit";
 
-const t = ru.app.kit.showcase.master;
+const t = kitTexts.showcase.master;
 
 const START_ITEMS: UploaderItem[] = [
   { id: "a", name: t.uploaderNames[0], state: "done", kind: "document" },

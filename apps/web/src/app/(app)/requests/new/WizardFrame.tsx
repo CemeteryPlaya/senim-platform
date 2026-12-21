@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { ActionDock, Button, Notice, Stack, toast, WizardHeader } from "@/kit";
 import { WIZARD_SCREENS, type WizardScreen } from "@/modules/requests/client";
 import { FormError } from "../../_shell/FormError";
@@ -11,7 +11,7 @@ import { saveStepAction } from "./actions";
 import { readStep, stepErrors, TOTAL_STEPS } from "./steps";
 import { forgetStep } from "./wizard-memory";
 
-const t = ru.app.requests.wizard;
+const t = requestsApp.wizard;
 
 /** id формы шага: кнопка дока стоит вне формы и связана с ней атрибутом `form`. */
 export const WIZARD_FORM = "request-wizard";
@@ -118,6 +118,8 @@ type FrameProps = {
   busy?: boolean;
   /** Под формой, над доком (сноска последнего шага). */
   footer?: ReactNode;
+  /** Своя кнопка справа в строке заголовка шага (`WizardHeader action`): «Как это работает» на первом шаге. */
+  action?: ReactNode;
   children: ReactNode;
 };
 
@@ -127,7 +129,7 @@ type FrameProps = {
  * (диктор прочитает её текст), у группы карточек — на её первый вариант. Тосты прошлого шага закрываются при открытии
  * этого. Компьютер — колонка формы не шире 560 px по центру; телефон — кнопка над панелью вкладок.
  */
-export function WizardFrame({ base, title, lead, form, submitLabel = t.next, busy = false, footer, children }: FrameProps) {
+export function WizardFrame({ base, title, lead, form, submitLabel = t.next, busy = false, footer, action, children }: FrameProps) {
   const ownRef = useRef<HTMLFormElement>(null);
   const formRef = form.formRef ?? ownRef;
   const { onBack } = form;
@@ -144,13 +146,22 @@ export function WizardFrame({ base, title, lead, form, submitLabel = t.next, bus
     onBack(formRef.current);
   }
 
+  // Цели подсказки «buyer-request-new» (спека 2026-12-15, §4.2) — только на первом шаге, где сценарий и показывается:
+  // шапка шага («Шаг 1 из 5», заголовок) и «Назад».
+  const first = base.index === 0;
   return (
     <div className="desktop:mx-auto desktop:max-w-narrow">
       <Stack gap="section">
         <Stack gap="tight">
           {/* Перехват нажатия на ссылку «Назад» внутри шапки (клавиатура даёт то же событие click). */}
-          <div onClickCapture={interceptBack}>
-            <WizardHeader step={base.index + 1} total={TOTAL_STEPS} title={title} back={base.back} />
+          <div onClickCapture={interceptBack} data-guide={first ? "request-step" : undefined}>
+            <WizardHeader
+              step={base.index + 1}
+              total={TOTAL_STEPS}
+              title={title}
+              back={first ? { ...base.back, guide: "request-back" } : base.back}
+              action={action}
+            />
           </div>
           {base.direct !== null && <p className="text-body text-ink">{t.directFor(base.direct)}</p>}
           {lead && <p className="text-body text-muted">{lead}</p>}

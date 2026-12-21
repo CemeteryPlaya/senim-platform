@@ -1,46 +1,34 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { testIin } from "@/seed/kz-id";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { CONSENT_DOCUMENTS } from "@/i18n/ru/consent";
 import { getCurrentUser } from "@/modules/identity";
 import type { ActionResult } from "@/platform/action";
 import { db } from "@/platform/db";
-import { freshBrowser, setEnv } from "../../../../test/factories/identity";
+import { makeOperator } from "../../../../test/factories";
+import { deletedCookies, freshBrowser, setEnv } from "../../../../test/factories/identity";
+import { signInAs } from "../../../../test/factories/session";
 import { FAKE_OTP_CODE, identityFake } from "../../../../test/stubs/identity";
+import { recallRole, roleCookieName } from "../_shell/role-cookie";
 import { grantConsentAction } from "../consent/actions";
-import { requestCodeAction, verifyCodeAction } from "../login/actions";
-import { introduceAction } from "./actions";
+import { chooseRoleAction, requestCodeAction, verifyCodeAction } from "../login/actions";
+import { nameAction } from "./actions";
 
-// Шаг первых шагов меняет оболочку (сосредоточенная → с меню): действие просит перерисовать layout.
+// Шаг имени меняет оболочку (сосредоточенная → с меню) и монограмму в шапке: действие просит перерисовать layout.
 const h = vi.hoisted(() => ({ revalidated: [] as unknown[][] }));
 vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => void h.revalidated.push(args) }));
 vi.mock("next/headers", async () => (await import("../../../../test/factories/identity")).nextHeadersMock);
 
-const t = ru.app.onboarding.welcome.errors;
-const ci = ru.identity.clientIdentity;
+const t = ru.app.onboarding.welcome;
 const NEXT = "/deals/1";
-const IIN = testIin("870304", 3, 61);
-const OTHER_IIN = testIin("900101", 3, 62);
+/** 58 букв и эмодзи (2 кодовые единицы UTF-16) — ровно 60; ещё одна буква — 61 (та же строка, что в Go-тесте). */
+const AT_60 = `${"а".repeat(58)}😀`;
+const AT_61 = `${"а".repeat(59)}😀`;
 
 beforeEach(() => {
   h.revalidated = [];
   freshBrowser({ "user-agent": "vitest" });
   setEnv({ SMS_PROVIDER: "mock" });
-});
-
-/** Всё, что ушло в консоль (логгер пишет JSON-строки через console.log/warn/error) с включённым уровнем debug. */
-function captureLogs() {
-  process.env.LOG_LEVEL = "debug";
-  const lines: string[] = [];
-  const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
-    vi.spyOn(console, m).mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" "))),
-  );
-  return { lines, stop: () => spies.forEach((s) => s.mockRestore()) };
-}
-
-afterEach(() => {
-  delete process.env.LOG_LEVEL;
 });
 
 async function run<T>(p: Promise<ActionResult<T>>): Promise<{ redirect: string } | ActionResult<T>> {
@@ -52,107 +40,120 @@ async function run<T>(p: Promise<ActionResult<T>>): Promise<{ redirect: string }
   }
 }
 
-/** Вход новым номером и согласие: человек на шаге знакомства. */
-async function atWelcome(phone: string, consent = true) {
+const setNameCalls = () => identityFake.calls.filter((c) => c.method === "setDisplayName");
+
+/** Вход новым номером и согласие (по желанию — с выбором роли на входе): человек на шаге имени. */
+async function atName(phone: string, opts: { consent?: boolean; role?: "client" | "executor" } = {}) {
+  if (opts.role) await run(chooseRoleAction({ role: opts.role, next: "" }));
   await run(requestCodeAction({ phone }));
   await run(verifyCodeAction({ phone, code: FAKE_OTP_CODE, next: "" }));
-  if (consent) await run(grantConsentAction({ agreed: "on", version: CONSENT_DOCUMENTS.PD_PROCESSING.version }));
+  if (opts.consent !== false) await run(grantConsentAction({ agreed: "on", version: CONSENT_DOCUMENTS.PD_PROCESSING.version }));
   return (await getCurrentUser())!;
 }
 
-describe("introduceAction", () => {
-  it("ФИО и ИИН записывает identity, в проекции — ФИО и последние 4 цифры; дальше — подтверждение почты с возвратом", async () => {
-    const user = await atWelcome("+77000007901");
+describe("nameAction: шаг входа «Как к вам обращаться?»", () => {
+  it("имя записывает identity (пробелы схлопнуты), в проекции — оно же; дальше next: почта и ФИО не шаги входа", async () => {
+    const user = await atName("+77000007901");
+    expect(user).toMatchObject({ displayName: null, fullName: null, emailVerified: false });
 
-    // Пробелы в ИИН и по краям ФИО убираются.
-    const res = await run(introduceAction({ fullName: "  Сапаров  Ерлан ", iin: `${IIN.slice(0, 6)} ${IIN.slice(6)}`, next: NEXT }));
-    expect(res).toEqual({ redirect: `/email?next=${encodeURIComponent(NEXT)}` });
+    expect(await run(nameAction({ name: "  Ерлан \t Ага ", next: NEXT }))).toEqual({ redirect: NEXT });
 
-    expect(identityFake.personOf(user.id)).toMatchObject({ fullName: "Сапаров Ерлан", iinLast4: IIN.slice(-4) });
-    expect(await db.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ fullName: "Сапаров Ерлан", iinLast4: IIN.slice(-4) });
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).displayName).toBe("Ерлан Ага");
+    expect(await getCurrentUser()).toMatchObject({ displayName: "Ерлан Ага", fullName: null, iinLast4: null });
+    expect(setNameCalls().at(-1)?.request).toMatchObject({ displayName: "Ерлан Ага" });
   });
 
-  it("после записи оболочка перерисовывается: знакомство может быть последним шагом (почта уже подтверждена в identity)", async () => {
-    // Стенд после пересева базы web: identity помнит человека (согласие, почта), а в проекции нет ФИО — знакомство
-    // оказывается последним шагом. Без перерисовки layout клиентский роутер оставлял сосредоточенную шапку без меню.
-    await atWelcome("+77000007919");
-    await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }));
+  it("без next — дом покупателя; чужой next отбрасывается; оболочка перерисовывается", async () => {
+    await atName("+77000007902");
+    expect(await run(nameAction({ name: "Ерлан", next: "https://evil.example/x" }))).toEqual({ redirect: "/" });
     expect(h.revalidated).toContainEqual(["/(app)", "layout"]);
   });
 
-  it("чужой next отбрасывается", async () => {
-    await atWelcome("+77000007902");
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "https://evil.example/x" }))).toEqual({ redirect: "/email" });
+  it("пустое имя — ошибка у поля, identity не вызывается", async () => {
+    await atName("+77000007903");
+    expect(await run(nameAction({ name: "  \t ", next: "" }))).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { name: [t.nameRequired] } });
+    expect(setNameCalls()).toHaveLength(0);
   });
 
-  it("пустые поля — ошибки у полей, identity не вызывается", async () => {
-    await atWelcome("+77000007903");
-    const calls = () => identityFake.calls.filter((c) => c.method === "recordPerson");
-    expect(await run(introduceAction({ fullName: "  ", iin: " ", next: "" }))).toMatchObject({
-      ok: false,
-      code: "VALIDATION",
-      fieldErrors: { fullName: [t.fullNameRequired], iin: [t.iinRequired] },
-    });
-    expect(calls()).toHaveLength(0);
+  it("граница 60/61 кодовых единиц UTF-16 с эмодзи: 60 — принято, 61 — ошибка у поля без вызова identity", async () => {
+    const user = await atName("+77000007904");
+    expect(await run(nameAction({ name: AT_61, next: "" }))).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { name: [t.nameInvalid] } });
+    expect(setNameCalls()).toHaveLength(0);
+    expect(await run(nameAction({ name: AT_60, next: "" }))).toEqual({ redirect: "/" });
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).displayName).toBe(AT_60);
   });
 
-  it("неверный ИИН и ФИО из одного слова — отказы identity у своих полей", async () => {
-    await atWelcome("+77000007904");
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: "123", next: "" }))).toMatchObject({
-      ok: false,
-      fieldErrors: { iin: [ci.iinInvalid] },
-    });
-    expect(await run(introduceAction({ fullName: "Ерлан", iin: IIN, next: "" }))).toMatchObject({
-      ok: false,
-      fieldErrors: { fullName: [ci.fullNameInvalid] },
-    });
+  it("без букв и со скрытыми символами (смена направления текста) — ошибка у поля", async () => {
+    await atName("+77000007905");
+    for (const name of ["12345", "Ер‮лан", "Ерлан​"]) {
+      expect(await run(nameAction({ name, next: "" })), JSON.stringify(name)).toMatchObject({ ok: false, fieldErrors: { name: [t.nameInvalid] } });
+    }
+    expect(setNameCalls()).toHaveLength(0);
   });
 
-  it("ИИН уже у другого человека — ошибка у поля ИИН, ИИН в тексте нет", async () => {
-    const first = await atWelcome("+77000007905");
-    await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }));
-    expect(identityFake.personOf(first.id)).toBeDefined();
-
-    freshBrowser({ "user-agent": "vitest" });
-    await atWelcome("+77000007906");
-    const res = await run(introduceAction({ fullName: "Другой Человек", iin: IIN, next: "" }));
-    expect(res).toMatchObject({ ok: false, code: "CONFLICT", error: t.iinTaken, fieldErrors: { iin: [t.iinTaken] } });
-    expect(JSON.stringify(res)).not.toContain(IIN);
+  it("отказ identity display_name_invalid — тот же текст у поля", async () => {
+    await atName("+77000007906");
+    identityFake.passNext(); // Authenticate (requireUser)
+    identityFake.failNextWithCode("display_name_invalid");
+    expect(await run(nameAction({ name: "Ерлан", next: "" }))).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { name: [t.nameInvalid] } });
   });
 
-  it("уже указанные не меняются: другой ИИН — CONFLICT, тот же — тот же ответ (повтор формы безопасен)", async () => {
-    await atWelcome("+77000007907");
-    await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }));
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: OTHER_IIN, next: "" }))).toMatchObject({
-      ok: false,
-      code: "CONFLICT",
-      fieldErrors: { iin: [expect.any(String)] },
-    });
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }))).toEqual({ redirect: "/email" });
+  it("выбравший «Я мастер» на входе — после имени анкета мастера; выбор живёт до отправки анкеты", async () => {
+    await atName("+77000007907", { role: "executor" });
+    expect(await recallRole()).toBe("EXECUTOR");
+    expect(await run(nameAction({ name: "Ерлан", next: "" }))).toEqual({ redirect: "/register/executor" });
+    expect(deletedCookies.map((c) => c.name)).not.toContain(roleCookieName());
+    expect(await recallRole()).toBe("EXECUTOR");
   });
 
-  it("без согласия — CONSENT_REQUIRED (форма уводит на согласие)", async () => {
-    await atWelcome("+77000007908", false);
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }))).toMatchObject({ ok: false, code: "CONSENT_REQUIRED" });
+  it("выбравший «Заказать мебель» на входе — дом покупателя; выбор забыт", async () => {
+    await atName("+77000007908", { role: "client" });
+    expect(await recallRole()).toBe("CLIENT");
+    expect(await run(nameAction({ name: "Ерлан", next: "" }))).toEqual({ redirect: "/" });
+    expect(deletedCookies.map((c) => c.name)).toContain(roleCookieName());
+    expect(await recallRole()).toBeNull();
+  });
+
+  it("без согласия — CONSENT_REQUIRED (форма уводит на согласие), identity имени не получает", async () => {
+    await atName("+77000007909", { consent: false });
+    expect(await run(nameAction({ name: "Ерлан", next: "" }))).toMatchObject({ ok: false, code: "CONSENT_REQUIRED" });
+    expect(setNameCalls()).toHaveLength(0);
   });
 
   it("гость — UNAUTHENTICATED", async () => {
-    expect(await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }))).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(await run(nameAction({ name: "Ерлан", next: "" }))).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
   });
 
-  it("ИИН не попадает в журнал ни при успехе, ни при ошибке (формат, конфликт, сбой identity)", async () => {
-    await atWelcome("+77000007909");
-    const logs = captureLogs();
-    try {
-      await run(introduceAction({ fullName: "Сапаров Ерлан", iin: "123", next: "" }));
-      await run(introduceAction({ fullName: "Сапаров Ерлан", iin: OTHER_IIN, next: "" }));
-      identityFake.failNextWithCode("some_unmapped_failure");
-      await run(introduceAction({ fullName: "Сапаров Ерлан", iin: OTHER_IIN, next: "" }));
-      await run(introduceAction({ fullName: "Сапаров Ерлан", iin: IIN, next: "" }));
-    } finally {
-      logs.stop();
-    }
-    const all = logs.lines.join("\n");
-    for (const secret of [IIN, OTHER_IIN, IIN.slice(0, 6), "Сапаров"]) expect(all, secret).not.toContain(secret);
+  it("сотрудник — FORBIDDEN, identity не вызывается (имя сотрудникам не задаётся)", async () => {
+    await signInAs(await makeOperator());
+    expect(await run(nameAction({ name: "Динара", next: "" }))).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(setNameCalls()).toHaveLength(0);
+  });
+
+  it("двойное нажатие — одно событие аудита (то же имя identity не пишет второй раз)", async () => {
+    await atName("+77000007910");
+    await Promise.allSettled([run(nameAction({ name: "Ерлан", next: "" })), run(nameAction({ name: "Ерлан", next: "" }))]);
+    expect(identityFake.auditEvents.filter((e) => e.action === "user.display_name_changed")).toHaveLength(1);
+  });
+});
+
+describe("nameAction: смена имени из «Моих данных» (change=1)", () => {
+  it("новое имя сохраняется, возврат — в «Мои данные»; выбор роли не трогается", async () => {
+    const user = await atName("+77000007911", { role: "executor" });
+    await run(nameAction({ name: "Ерлан", next: "" }));
+
+    expect(await run(nameAction({ name: "Ержан", change: "1", next: "" }))).toEqual({ redirect: "/profile/data" });
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).displayName).toBe("Ержан");
+    expect(await recallRole()).toBe("EXECUTOR");
+    expect(h.revalidated).toContainEqual(["/(app)", "layout"]);
+    expect(identityFake.auditEvents.filter((e) => e.action === "user.display_name_changed").map((e) => [e.before, e.after])).toEqual([
+      [{ set: false }, { set: true }],
+      [{ set: true }, { set: true }],
+    ]);
+  });
+
+  it("ошибка — у поля, как на шаге входа", async () => {
+    await atName("+77000007912");
+    expect(await run(nameAction({ name: "", change: "1", next: "" }))).toMatchObject({ ok: false, fieldErrors: { name: [t.nameRequired] } });
   });
 });

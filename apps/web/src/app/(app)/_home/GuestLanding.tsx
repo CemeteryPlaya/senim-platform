@@ -1,10 +1,9 @@
 import Image from "next/image";
-import Link from "next/link";
 import { ArrowDown, ArrowRight, ChevronDown, ChevronRight, Hammer, Landmark, UserRound } from "lucide-react";
 import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
 import { computeDealMoney } from "@/modules/payments";
-import { ButtonLink, Money, PhoneFrame, TextLink, TopBarOverPhoto } from "@/kit";
+import { ButtonLink, IntentLink, Money, PhoneFrame, TextLink, TopBarOverPhoto } from "@/kit";
 import type { Device } from "@/platform/device";
 import { to } from "../_shell/paths";
 import { ABOUT_ANCHORS } from "../about/anchors";
@@ -47,13 +46,13 @@ export function DesktopHero({ photo }: { photo: LandingImage }) {
           <ButtonLink variant="inverse" href={loginHref("client")}>
             {t.clientAction}
           </ButtonLink>
-          <Link
+          <IntentLink
             href={loginHref("executor")}
             className="inline-flex min-h-control items-center gap-1 text-body font-medium text-on-photo no-underline hover:underline"
           >
             {t.executorLink}
             <ChevronRight aria-hidden className="size-4 shrink-0" />
-          </Link>
+          </IntentLink>
         </div>
       </div>
     </section>
@@ -212,7 +211,7 @@ export function Works({ device, tiles }: { device: Device; tiles: WorkTile[] }) 
       >
         {tiles.map((tile) => (
           <li key={tile.key} className={device === "desktop" ? "min-w-0" : "w-hero-tile shrink-0 snap-start"}>
-            <Link href={tile.href} className="group flex flex-col gap-3 no-underline">
+            <IntentLink href={tile.href} className="group flex flex-col gap-3 no-underline">
               <div className="photo-frame aspect-4/3 rounded-card">
                 <Image
                   src={tile.image.src}
@@ -223,7 +222,7 @@ export function Works({ device, tiles }: { device: Device; tiles: WorkTile[] }) 
                 />
               </div>
               <p className="text-headline text-ink group-hover:underline">{tile.title}</p>
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ul>

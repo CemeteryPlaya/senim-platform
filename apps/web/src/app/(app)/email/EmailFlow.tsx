@@ -2,20 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { onboarding } from "@/i18n/ru/app/onboarding";
+import { profile } from "@/i18n/ru/app/profile";
 import { ActionDock, Button, CodeField, EmailField, Explain, HiddenField, Notice, PageTitle, Stack, TextLink } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
-import { OnboardingHeader } from "../_shell/OnboardingHeader";
 import { ResendCode } from "../_shell/ResendCode";
-import { to } from "../_shell/paths";
 import { ShownCode } from "../_shell/ShownCode";
 import { requestEmailCodeAction, verifyEmailCodeAction } from "./actions";
 import { EMAIL_RESEND_SECONDS, emailStepHref, type EmailStep } from "./steps";
 
-const t = ru.app.onboarding.email;
-const c = ru.app.profile.emailChange;
+const t = onboarding.email;
+const c = profile.emailChange;
 
 /**
  * id форм: кнопки стоят вне форм и связаны с ними атрибутом `form`. У всех форм `method="post"`: нажатие до загрузки
@@ -41,24 +40,24 @@ type Sent = {
   notice: SentNotice;
 };
 
-type Position = { step: number; total: number };
+/** «Назад» экрана: туда, откуда пришли (`next`), по умолчанию — «Контакты» профиля. */
+export type Back = { href: string; label: string };
 
 type Props = {
   /** Шаг из адреса страницы. */
   step: EmailStep;
-  /** Возврат после первых шагов (уже проверен safeNext). */
+  /** Куда вернуться после подтверждения (уже проверен safeNext); null — «Контакты» профиля. */
   next: string | null;
-  /** Смена уже подтверждённой почты из профиля: вместо шапки анкеты — «Назад: Контакты», возврат — в контакты. */
+  /** «Назад» в шапке. */
+  back: Back;
+  /** Почта уже подтверждена: экран смены («Новая почта»), иначе — первый ввод. */
   change?: boolean;
-  /** «Шаг N из M» онбординга (onboardingPosition). */
-  position: Position;
   device: Device;
 };
 
-/** Шапка экрана: у анкеты — счётчик шагов, у смены почты — «Назад: Контакты» и заголовок (один `<h1>` в обоих). */
-function Header({ change, position, title }: { change: boolean; position: Position; title: string }) {
-  if (!change) return <OnboardingHeader step={position.step} total={position.total} title={title} />;
-  return <PageTitle title={title} back={{ href: to("/profile/contacts"), label: c.back }} />;
+/** Шапка экрана: «Назад» и заголовок (один `<h1>`); счётчика шагов нет — почта не шаг входа. */
+function Header({ back, title }: { back: Back; title: string }) {
+  return <PageTitle title={title} back={back} />;
 }
 
 /**
@@ -79,14 +78,14 @@ export function sentAfter(previous: Sent | null, data: SentData, resent: boolean
  * отправлен (запрос раньше минуты), повторный «Получить код» ведёт обратно на шаг кода с пояснением, а не в тупик.
  * При смене шага фокус переходит на первое поле нового шага.
  */
-export function EmailFlow({ step: requested, next, change = false, position, device }: Props) {
+export function EmailFlow({ step: requested, next, back, change = false, device }: Props) {
   const router = useRouter();
   const [sent, setSent] = useState<Sent | null>(null);
   const step: EmailStep = requested === "code" && sent === null ? "address" : requested;
 
   useEffect(() => {
-    if (requested === "code" && sent === null) router.replace(emailStepHref("address", next, change));
-  }, [requested, sent, next, change, router]);
+    if (requested === "code" && sent === null) router.replace(emailStepHref("address", next));
+  }, [requested, sent, next, router]);
 
   const root = useRef<HTMLDivElement>(null);
   const focusField = () => root.current?.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.focus();
@@ -103,21 +102,20 @@ export function EmailFlow({ step: requested, next, change = false, position, dev
       {step === "address" && (
         <AddressStep
           next={next}
+          back={back}
           change={change}
-          position={position}
           device={device}
           email={sent?.email}
           onSent={(data) => {
             setSent((previous) => sentAfter(previous, data, false, Date.now()));
-            router.push(emailStepHref("code", next, change));
+            router.push(emailStepHref("code", next));
           }}
         />
       )}
       {step === "code" && sent !== null && (
         <CodeStep
           next={next}
-          change={change}
-          position={position}
+          back={back}
           device={device}
           sent={sent}
           onResent={(data) => {
@@ -133,8 +131,8 @@ export function EmailFlow({ step: requested, next, change = false, position, dev
 
 type AddressProps = {
   next: string | null;
+  back: Back;
   change?: boolean;
-  position: Position;
   device: Device;
   /** Адрес, на который уже отправляли код в этой странице («Изменить адрес» возвращает его в поле). */
   email: string | undefined;
@@ -154,7 +152,7 @@ export function refusalAfter(shown: string | undefined, data: SentData): string 
  * Шаг 1: адрес. Ошибка формата и «код уже отправлен на другой адрес» — у поля, лимиты — общей плашкой; зачем почта — по
  * нажатию (Explain).
  */
-export function AddressStep({ next, change = false, position, device, email, onSent }: AddressProps) {
+export function AddressStep({ next, back, change = false, device, email, onSent }: AddressProps) {
   const [refused, setRefused] = useState<string | null>(null);
   const form = useActionForm(requestEmailCodeAction, {
     onSuccess: (data) => {
@@ -167,7 +165,7 @@ export function AddressStep({ next, change = false, position, device, email, onS
   return (
     <Stack gap="section">
       <Stack gap="tight">
-        <Header change={change} position={position} title={change ? c.addressTitle : t.address.title} />
+        <Header back={back} title={change ? c.addressTitle : t.address.title} />
         <p className="text-body text-muted">{change ? c.addressLead : t.address.lead}</p>
         {/* Кнопка пояснения встаёт по левой линии текста, а не по центру растянутой колонки. */}
         <div>
@@ -180,7 +178,6 @@ export function AddressStep({ next, change = false, position, device, email, onS
         <Stack gap="section">
           <EmailField label={t.address.label} labelHidden name="email" maxLength={254} defaultValue={email} error={fieldError} />
           <HiddenField name="next" value={next ?? ""} />
-          {change && <HiddenField name="change" value="1" />}
           <FormError error={form.error} atField={Boolean(form.fieldErrors.email)} />
         </Stack>
       </form>
@@ -195,8 +192,7 @@ export function AddressStep({ next, change = false, position, device, email, onS
 
 type CodeProps = {
   next: string | null;
-  change?: boolean;
-  position: Position;
+  back: Back;
   device: Device;
   sent: Sent;
   onResent: (data: SentData) => void;
@@ -208,7 +204,7 @@ type CodeProps = {
  * сразу под полем; на компьютере док в потоке — повтор и ссылка ниже него. Неверный, устаревший код и исчерпанные
  * попытки — у поля, лимиты — плашкой.
  */
-export function CodeStep({ next, change = false, position, device, sent, onResent }: CodeProps) {
+export function CodeStep({ next, back, device, sent, onResent }: CodeProps) {
   const code = useActionForm(verifyEmailCodeAction);
   const resend = useActionForm(requestEmailCodeAction, { onSuccess: onResent });
 
@@ -229,14 +225,14 @@ export function CodeStep({ next, change = false, position, device, sent, onResen
         label={t.code.resend}
         waitLabel={t.code.resendIn}
       />
-      <TextLink href={emailStepHref("address", next, change)}>{t.code.changeEmail}</TextLink>
+      <TextLink href={emailStepHref("address", next)}>{t.code.changeEmail}</TextLink>
     </div>
   );
 
   return (
     <Stack gap="section">
       <Stack gap="tight">
-        <Header change={change} position={position} title={t.code.title} />
+        <Header back={back} title={t.code.title} />
         {/* Длинный адрес без пробелов переносится, а не растягивает экран вбок. */}
         <p className="text-body text-muted wrap-anywhere">{t.code.sentTo(sent.email)}</p>
       </Stack>
@@ -256,12 +252,10 @@ export function CodeStep({ next, change = false, position, device, sent, onResen
             {/* Подтверждается ровно этот адрес (identity сверяет его с адресом действующего кода). */}
             <HiddenField name="email" value={sent.email} />
             <HiddenField name="next" value={next ?? ""} />
-            {change && <HiddenField name="change" value="1" />}
           </form>
           <form id={FORM.resend} method="post" onSubmit={resend.onSubmit} noValidate>
             <HiddenField name="email" value={sent.email} />
             <HiddenField name="next" value={next ?? ""} />
-            {change && <HiddenField name="change" value="1" />}
           </form>
         </div>
         <FormError error={code.error} atField={Boolean(code.fieldErrors.code)} />

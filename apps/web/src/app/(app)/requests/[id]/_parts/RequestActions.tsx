@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { requestCard } from "@/i18n/ru/app/request-card";
 import { ConfirmDialog, Menu, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../../_shell/form";
 import { cancelRequestAction } from "../actions";
 
-const t = ru.app.requestCard.actions;
+const t = requestCard.actions;
 
 /**
  * «Действия с заявкой» за кнопкой «три точки»: отмена с подтверждением, где названы последствия. Двойное нажатие даёт один

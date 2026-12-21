@@ -1,11 +1,11 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { profile as profileApp } from "@/i18n/ru/app/profile";
 import { Button, ConfirmDialog, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { logoutEverywhere } from "./session-actions";
 
-const t = ru.app.profile.logoutEverywhere;
+const t = profileApp.logoutEverywhere;
 
 /**
  * «Выйти на всех устройствах» внизу профиля: тихая кнопка по левой линии заголовков и карточек (`flush`) и окно подтверждения с последствиями (необратимо для других

@@ -1,12 +1,12 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { operatorDisputes } from "@/i18n/ru/app/operator-disputes";
 import { Button, HiddenField, Stack, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { setRequestFileHiddenAction } from "./actions";
 
-const t = ru.app.operatorDisputes.requestFiles;
+const t = operatorDisputes.requestFiles;
 
 /**
  * «Скрыть» или «Вернуть» один файл дизайн-проекта. Кнопка второстепенная (на экране нет главного действия), подпись для

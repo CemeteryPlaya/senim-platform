@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { documents as documentsText } from "@/i18n/ru/documents";
 import type { SigningDocumentView, StartedSigning } from "@/modules/documents/client";
 
 /** Способы, которые выбирает пользователь (MOCK — только внутри мок-провайдера). */
@@ -100,7 +100,7 @@ export function focusTargetAfter(was: SigningState["step"], now: SigningState["s
  * Тексты разные для шагов: одинаковый текст второй раз диктор не прочитал бы.
  */
 export function signedAnnouncement(kind: "hand" | "ecp", fullySigned: boolean): string {
-  const t = ru.documents.panel;
+  const t = documentsText.panel;
   if (fullySigned) return t.fullySigned;
   return kind === "hand" ? t.handSignedOk : t.signedOk;
 }
@@ -118,7 +118,7 @@ export function signatureProgress(doc: Pick<SigningDocumentView, "parties">): { 
 
 /** Метка документа: без подписи — «Подпись не нужна», подписан — «Подписан», иначе «Подписи: N из M». */
 export function documentBadge(doc: Pick<SigningDocumentView, "signable" | "status" | "parties">): { tone: "success" | "warning" | "neutral"; text: string } {
-  const t = ru.documents;
+  const t = documentsText;
   if (!doc.signable) return { tone: "neutral", text: t.status.NOT_REQUIRED };
   if (doc.status !== "SIGNING") return { tone: doc.status === "SIGNED" ? "success" : "neutral", text: t.status[doc.status] };
   const { done, total } = signatureProgress(doc);

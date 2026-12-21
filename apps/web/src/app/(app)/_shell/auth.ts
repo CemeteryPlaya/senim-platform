@@ -6,8 +6,7 @@ import {
   getCurrentUser,
   getShellUser,
   needsConsent,
-  needsEmail,
-  needsIntroduction,
+  needsName,
   needsSecondFactor,
   roleToSwitch,
   safeReturnTo,
@@ -23,7 +22,7 @@ import { isDealSide, type DealSide } from "./side";
 /** Пользователь в том объёме, что нужен барьерам и выбору дома (подмножество CurrentUser). */
 export type StepUser = Pick<
   CurrentUser,
-  "role" | "roles" | "executor" | "fullName" | "iinLast4" | "emailVerified" | "mfa" | "consents" | "consentRevocationOpen"
+  "role" | "roles" | "executor" | "fullName" | "displayName" | "iinLast4" | "emailVerified" | "mfa" | "consents" | "consentRevocationOpen"
 >;
 
 const SAME_ORIGIN = "http://x";
@@ -107,15 +106,15 @@ export const OPERATOR_MFA_SCREEN = "/operator/mfa";
 
 /**
  * Первый непройденный обязательный шаг после входа или `null`: второй фактор оператора и администратора (экран v2
- * `/operator/mfa`) → согласие на обработку ПДн → ФИО и ИИН → подтверждённая почта. Операторов и прочий персонал
- * согласие, знакомство и почта не касаются (needsConsent, needsIntroduction, needsEmail). `next` переносится на шаг, чтобы
- * после него вернуться; у второго шага без `next` возврат — дом человека (главная оператора, админка).
+ * `/operator/mfa`) → согласие на обработку ПДн → имя («Как к вам обращаться?», `/welcome`). Почта — не шаг входа (спека
+ * входа «телефон + имя», п. 5): её просят анкета мастера и профиль. Операторов и прочий персонал согласие и имя не
+ * касаются (needsConsent, needsName). `next` переносится на шаг, чтобы после него вернуться; у второго шага без `next`
+ * возврат — дом человека (главная оператора, админка).
  */
 export function barrierFor(user: StepUser, next: string | null, chosen: ChosenRole | null = null): string | null {
   if (needsSecondFactor(user)) return stepWithNext(OPERATOR_MFA_SCREEN, next ?? homeFor(user, chosen));
   if (needsConsent(user)) return stepWithNext("/consent", next);
-  if (needsIntroduction(user)) return stepWithNext("/welcome", next);
-  if (needsEmail(user)) return stepWithNext("/email", next);
+  if (needsName(user)) return stepWithNext("/welcome", next);
   return null;
 }
 
@@ -144,14 +143,15 @@ function backFrom(returnTo: string): string | null {
 /**
  * Для страниц v2: вошедший пользователь с одной из ролей. Нет сессии — вход v2 с возвратом сюда (`returnTo` — адрес этой
  * страницы, его знает она сама). Нужная роль выдана, но не активна — экран переключения роли v2 с возвратом; не выдана —
- * дом человека. Не пройден обязательный шаг — на него (nextStepFor), кроме экрана самого этого шага: страницы согласия,
- * знакомства и почты тоже берут пользователя здесь и не уводят сами на себя.
+ * дом человека. Не пройден обязательный шаг — на него (nextStepFor), кроме экрана самого этого шага: страницы согласия
+ * и имени тоже берут пользователя здесь и не уводят сами на себя.
  *
  * Это граница экрана, а не прав: действия и сервисы по-прежнему проверяют пользователя сами (requireUser).
  *
  * Правила для новых страниц — иначе возможна петля переходов:
- * 1. Страница шага (согласие, знакомство, почта) вызывает `requireV2User(<свой адрес с next>)` БЕЗ ролей и сама проверяет,
- *    что шаг ещё нужен; не нужен — `redirect(nextStepFor(user, next, chosen))`. Барьер на её собственном адресе молчит
+ * 1. Страница шага вызывает `requireV2User(<свой адрес с next>)` и сама проверяет, что шаг ещё нужен. Страница согласия —
+ *    БЕЗ ролей; страница имени — с ролями CLIENT и EXECUTOR: сотрудник (оператор, админ, замерщик) имени не задаёт и уходит
+ *    в свой дом, а не на форму. Шаг не нужен — `redirect(nextStepFor(user, next, chosen))`. Барьер на её собственном адресе молчит
  *    (сравнение путей), на чужом ведёт на первый непройденный шаг, поэтому «шаг пройден» страница шага не требует.
  * 2. «Дом» (`homeFor`) не должен требовать роль, которой у человека может не быть: страница, куда ведёт дом, берёт
  *    пользователя с теми ролями, для которых она дом. Регистрация мастера — дом и заказчика без профиля, и мастера, поэтому
@@ -184,7 +184,7 @@ export function pageHref(screen: string, params: Record<string, string | string[
 
 /**
  * Для страниц, открытых гостю (каталог, «О сервисе», профиль мастера): вошедший с непройденными первыми шагами (согласие,
- * знакомство, почта) уходит на первый из них с возвратом сюда (`here` — адрес этой страницы с параметрами, проходит
+ * имя) уходит на первый из них с возвратом сюда (`here` — адрес этой страницы с параметрами, проходит
  * safeNext). Иначе — вошедший пользователь или `null` (гость; identity недоступен — тоже как гость, страница открыта всем).
  * Сотрудников площадки первые шаги не касаются (pendingOnboarding пуст) — их страница не уводит никуда, в том числе на
  * второй фактор: это граница первых шагов, а не прав.

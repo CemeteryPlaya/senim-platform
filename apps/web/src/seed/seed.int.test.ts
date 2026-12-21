@@ -302,10 +302,14 @@ describe("данные стенда", () => {
   });
 
   it("не дают засеять непустую базу повторно, а reseedStand пересоздаёт её с теми же объёмами", { timeout: 240_000 }, async () => {
+    // Засеянные люди — без знакомства и подсказок (R10): «Не показывать подсказки» у каждого после сида и после пересева.
+    const guidesOffForAll = async () => expect(await db.guideMark.count({ where: { key: "guides:off" } })).toBe(await db.user.count());
     await seedStand(db);
+    await guidesOffForAll();
     const before = { users: await db.user.count(), deals: await db.deal.count(), requests: await db.request.count(), money: await db.moneyTransaction.count() };
     await expect(seedStand(db)).rejects.toThrow(/не пуста/);
     await reseedStand(db);
+    await guidesOffForAll();
     expect({ users: await db.user.count(), deals: await db.deal.count(), requests: await db.request.count(), money: await db.moneyTransaction.count() }).toEqual(before);
     expect((await db.request.findFirstOrThrow({ orderBy: { number: "asc" } })).number).toBe(1);
   });

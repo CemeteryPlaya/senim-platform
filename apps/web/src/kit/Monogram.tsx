@@ -14,7 +14,8 @@ export function monogramOf(name: string | null | undefined): string | null {
   if (words.length === 0) return null;
   return words
     .slice(0, 2)
-    .map((word) => word[0].toLocaleUpperCase("ru"))
+    // Первый символ целиком (Array.from): у слова на эмодзи word[0] — половина суррогатной пары.
+    .map((word) => (Array.from(word)[0] ?? "").toLocaleUpperCase("ru"))
     .join("");
 }
 

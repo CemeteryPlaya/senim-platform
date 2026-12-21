@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 
 /**
  * Длина из текста поля → целые сантиметры (единица, которую ждёт схема заявки). Понимает «240», «240 см», «2,4 м»,
@@ -12,7 +12,7 @@ const MM_ABOVE = 2000;
 /** Ниже этого числа с дробной частью без единицы — метры. */
 const METERS_BELOW = 20;
 
-const WORDS = ru.app.kit.fields.lengthWords;
+const WORDS = kit.fields.lengthWords;
 const unitOf = (word: string): "mm" | "cm" | "m" | null => {
   const bare = word.replace(/\.$/, "");
   for (const key of ["mm", "cm", "m"] as const) if ((WORDS[key] as readonly string[]).includes(bare)) return key;

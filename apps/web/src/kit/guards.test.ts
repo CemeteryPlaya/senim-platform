@@ -267,8 +267,10 @@ export function findKitInternalImport(src: string): Hit[] {
  * Модули kit, которых нет в `@/kit` намеренно: `theme` (cookies() из next/headers — только сервер), `fonts`
  * (next/font) и `tokens` (значения цветов для метаданных). В общем входе они притянули бы серверный код в клиентские
  * компоненты, импортирующие `@/kit`.
+ * Слой подсказок `Guide`, `Intro`, `Milestone` (спека 2026-12-15, §4.3) грузится лениво из `_guides/runtime.tsx` (и
+ * показывается на `/ui-kit`): в общем входе `@/kit` он попал бы в общий чанк каждой страницы.
  */
-const KIT_DIRECT_MODULES = ["theme", "fonts", "tokens"];
+const KIT_DIRECT_MODULES = ["theme", "fonts", "tokens", "Guide", "Intro", "Milestone"];
 
 /**
  * 11. Код вне `src/kit` берёт kit только из `@/kit` (не `@/kit/Button`, не `../kit/cn`): внутреннее устройство kit
@@ -561,7 +563,7 @@ describe("правило 7: нет кириллицы в разметке и с�
   });
   it("в .ts и .tsx из kit и (app) нет кириллицы вне комментариев", () => {
     expectClean(
-      "Правило 7: тексты — только из ru.app (src/i18n/ru/app).",
+      "Правило 7: тексты — только из ru.app (src/i18n/ru/app); в клиентском коде — из листового модуля (@/i18n/ru/app/<экран>), не из корня @/i18n/ru.",
       scan([...KIT_ONLY, ...APP_ONLY], findCyrillic),
     );
   });
@@ -697,12 +699,15 @@ describe("правило 11: вне src/kit kit импортируется то�
     expect(findKitDeepImport('import { getTheme } from "@/kit/theme";')).toHaveLength(0);
     expect(findKitDeepImport('import { fontVariables } from "@/kit/fonts";')).toHaveLength(0);
     expect(findKitDeepImport('import { TOKENS } from "@/kit/tokens";')).toHaveLength(0);
+    expect(findKitDeepImport('const { Guide } = await import("@/kit/Guide");')).toHaveLength(0);
+    expect(findKitDeepImport('import { Milestone } from "@/kit/Milestone";')).toHaveLength(0);
+    expect(findKitDeepImport('import { guideSteps } from "@/kit/guide-logic";')).toHaveLength(1);
     expect(findKitDeepImport('vi.mock("@/kit/theme", () => ({}));', true)).toHaveLength(0);
     expect(findKitDeepImport('import { x } from "./kitchen/a";')).toHaveLength(0);
     expect(findKitDeepImport('import { x } from "@/modules/toolkit/a";')).toHaveLength(0);
     expect(findKitDeepImport('// import { cn } from "@/kit/cn"')).toHaveLength(0);
   });
-  it("вне src/kit (с тестами) нет @/kit/<модуль>, кроме theme, fonts, tokens и test-utils в тестах", () => {
+  it("вне src/kit (с тестами) нет @/kit/<модуль>, кроме theme, fonts, tokens, слоя подсказок и test-utils в тестах", () => {
     const violations: string[] = [];
     for (const f of OUTSIDE_KIT_WITH_TESTS) {
       for (const h of findKitDeepImport(f.text, /\.test\.tsx?$/.test(f.rel))) violations.push(`${f.rel}:${h.line}  ${h.text}`);
@@ -761,5 +766,386 @@ describe("правило 13: поля денег, телефона, ИИН/БИ�
     const violations: string[] = [];
     for (const f of APP_ONLY) for (const h of findBareMaskedField(f.text)) violations.push(`${f.rel}:${h.line}  ${h.text}`);
     expectClean("Правило 13: деньги, телефон, ИИН/БИН, IBAN — MoneyField, PhoneField, IinField, IbanField из @/kit.", violations);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 14–15. Сбой действия — через handleActionError (устаревшая вкладка после выкладки, спека 2026-12-15, §3.1)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Весь src без тестов: правила 14 и 15 смотрят и kit, и экраны, и модули. */
+const ALL_SRC = collect(readdirSync(SRC));
+
+/**
+ * 14. Прямой вызов `failureOf(` или `networkFailureText(`: текст сбоя связи без проверки устаревшей вкладки. Вызывающий
+ * берёт `handleActionError` (`@/kit`), который сам зовёт `failureOf`. Импорт и упоминание в комментарии — не вызов.
+ */
+export function findFailureCall(src: string): Hit[] {
+  return matchLines(stripComments(src), /\b(?:failureOf|networkFailureText)\s*\(/);
+}
+
+/** Где вызов `failureOf(` / `networkFailureText(` разрешён: их дом и единственная обёртка. */
+const FAILURE_CALL_HOMES = ["src/kit/network.ts", "src/kit/stale-action.ts"];
+
+/** Директива модуля (`"use client"` / `"use server"` первой строкой кода, комментарии над ней не мешают) или `null`. */
+export function directiveOf(src: string): "client" | "server" | null {
+  const m = /^\s*["']use (client|server)["']/.exec(stripComments(src));
+  return m ? (m[1] as "client" | "server") : null;
+}
+
+/** Откуда файл берёт значения: `import … from "x"` и `export … from "x"`, без `import type` / `export type`. */
+export function valueImports(src: string): string[] {
+  const code = stripComments(src);
+  return [...code.matchAll(/\b(import|export)\s+(?!type\b)[^"';]*?\bfrom\s*["']([^"']+)["']/g)].map((m) => m[2] ?? "");
+}
+
+/**
+ * Путь импорта → известный файл (`@/…` и относительные; `.ts`, `.tsx`, `index`), иначе `null` (пакеты, тесты). Пути —
+ * как `SourceFile.rel` (`src/…`, через «/»).
+ */
+function resolveImport(fromRel: string, spec: string, known: ReadonlySet<string>): string | null {
+  let base: string;
+  if (spec.startsWith("@/")) base = `src/${spec.slice(2)}`;
+  else if (spec.startsWith(".")) base = path.posix.join(path.posix.dirname(fromRel), spec);
+  else return null;
+  return [`${base}.ts`, `${base}.tsx`, base, `${base}/index.ts`, `${base}/index.tsx`].find((candidate) => known.has(candidate)) ?? null;
+}
+
+/**
+ * Файл сам разбирает сбой действия: общий помощник, распознавание устаревшей вкладки, форма или окно подтверждения kit.
+ *
+ * Сторож смотрит файл, а не вызов: файл с одним из этих имён проходит целиком, даже если какой-то вызов в нём ошибку
+ * не разбирает. Такие вызовы (на 15.12.2026) намеренно уходят в границу ошибок (`(app)/error.tsx`: перезагрузка или
+ * «Сайт обновился»), а в `ERROR_BOUNDARY_ONLY` не записаны, потому что файл проходит за счёт соседнего вызова:
+ * - `src/app/(app)/login/LoginFlow.tsx` — `haveAccountAction` в `HaveAccount` (`startTransition` без `catch`; отказ
+ *   сервера — тостом), файл проходит за счёт `useActionForm`;
+ * - `src/app/(app)/register/executor/RegisterWizard.tsx` — `forgetMasterChoiceAction` (`startTransition` без `catch`),
+ *   проходит за счёт `useActionForm`;
+ * - `src/app/(app)/operator/disputes/[id]/ResolveForm.tsx` — `previewSplitAction` (`try/finally` без `catch`),
+ *   проходит за счёт `ConfirmDialog`.
+ * Новый такой вызов — тоже сюда, с файлом и причиной.
+ */
+const HANDLES_ACTION_ERROR = /\b(?:handleActionError|isStaleAction|useActionForm|ConfirmDialog)\b/;
+
+/**
+ * Клиентские файлы, где ошибка действия намеренно уходит в границу ошибок (`(app)/error.tsx`, `global-error.tsx`; там
+ * `useStaleRecovery`: перезагрузка или «Сайт обновился»), — с причиной.
+ */
+const ERROR_BOUNDARY_ONLY: Record<string, string> = {
+  "src/app/(app)/_shell/LogoutButton.tsx": "выход — startTransition без catch: сбой уходит в границу ошибок",
+  "src/app/(app)/_shell/AvatarMenu.tsx": "выход и тема в меню профиля — startTransition без catch: сбой уходит в global-error",
+};
+
+/** Клиентские файлы, которые вызывают действие через обёртку, а она сама разбирает сбой (и сама проходит сторож). */
+const HANDLED_BY: Record<string, string> = {
+  "src/app/(app)/deals/[id]/sign/[docId]/_parts/SignArea.tsx": "src/app/(app)/deals/[id]/sign/[docId]/_parts/sign-call.ts",
+  "src/app/(app)/operator/consents/_parts/RevocationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/new/AddExecutorForm.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/[id]/_parts/ReviewForms.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/executors/[id]/_parts/SegmentForm.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/kyc/_parts/KycDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/money/_parts/OperationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
+  "src/app/(app)/operator/settings/SettingsForms.tsx": "src/app/(app)/operator/_parts/form.ts",
+};
+
+/**
+ * 15. Клиентский файл (`"use client"`), который импортирует модуль `"use server"`, разбирает сбой действия сам
+ * (`HANDLES_ACTION_ERROR`), через обёртку из `HANDLED_BY` (файл импортирует её, она проходит правило) или стоит в
+ * `ERROR_BOUNDARY_ONLY`. Ответ — нарушители (пути).
+ */
+export function findUnhandledActionCallers(files: SourceFile[]): string[] {
+  const byRel = new Map(files.map((f) => [f.rel, f]));
+  const handles = (f: SourceFile | undefined) => f !== undefined && HANDLES_ACTION_ERROR.test(stripComments(f.text));
+  return actionCallers(files)
+    .filter(({ file, imported }) => {
+      if (handles(file) || file.rel in ERROR_BOUNDARY_ONLY) return false;
+      const wrapper = HANDLED_BY[file.rel];
+      return !(wrapper !== undefined && imported.includes(wrapper) && handles(byRel.get(wrapper)));
+    })
+    .map(({ file }) => file.rel);
+}
+
+/** Клиентские файлы, которые импортируют модуль `"use server"`, и что они импортируют (известные файлы). */
+function actionCallers(files: SourceFile[]): { file: SourceFile; imported: (string | null)[] }[] {
+  const known = new Set(files.map((f) => f.rel));
+  const servers = new Set(files.filter((f) => directiveOf(f.text) === "server").map((f) => f.rel));
+  return files
+    .filter((f) => directiveOf(f.text) === "client")
+    .map((file) => ({ file, imported: valueImports(file.text).map((spec) => resolveImport(file.rel, spec, known)) }))
+    .filter(({ imported }) => imported.some((rel) => rel !== null && servers.has(rel)));
+}
+
+describe("правило 14: текст сбоя связи — только через handleActionError", () => {
+  it("самопроверка", () => {
+    expect(findFailureCall("state.setError(networkFailureText(env.online?.()));")).toHaveLength(1);
+    expect(findFailureCall("const text = failureOf(error, online);")).toHaveLength(1);
+    expect(findFailureCall("toast.error(networkFailureText ());")).toHaveLength(1);
+    expect(findFailureCall('import { failureOf, networkFailureText } from "@/kit";')).toHaveLength(0);
+    expect(findFailureCall("// раньше: networkFailureText()")).toHaveLength(0);
+    expect(findFailureCall("const view = handleActionError(e, { online });")).toHaveLength(0);
+  });
+  it("вызовы failureOf( и networkFailureText( — только в kit/network.ts и kit/stale-action.ts", () => {
+    expectClean("Правило 14: сбой действия — handleActionError из @/kit (устаревшая вкладка перезагружается).", scan(ALL_SRC, findFailureCall, FAILURE_CALL_HOMES));
+  });
+});
+
+describe("правило 15: каждый клиентский вызов server action разбирает сбой", () => {
+  it("самопроверка: директивы и импорты", () => {
+    expect(directiveOf('"use client";\nimport x from "y";')).toBe("client");
+    expect(directiveOf("// шапка\n/* ещё */\n'use server';\n")).toBe("server");
+    expect(directiveOf('import "x";\n"use client";')).toBeNull();
+    expect(valueImports('import { a } from "./actions";\nimport type { B } from "./types";\nexport { c } from "../c";')).toEqual(["./actions", "../c"]);
+    expect(valueImports('import {\n  a,\n  b,\n} from "@/x";')).toEqual(["@/x"]);
+    expect(valueImports('// import { a } from "./actions";')).toEqual([]);
+  });
+  it("самопроверка: нарушитель ловится, разбор сам, обёртка и граница ошибок — нет", () => {
+    const file = (rel: string, text: string): SourceFile => ({ rel, ext: ".tsx", text });
+    const actions = file("src/app/(app)/x/actions.ts", '"use server";\nexport async function goAction() {}');
+    const bare = file("src/app/(app)/x/Bare.tsx", '"use client";\nimport { goAction } from "./actions";\nvoid goAction();');
+    const typeOnly = file("src/app/(app)/x/TypeOnly.tsx", '"use client";\nimport type { goAction } from "./actions";');
+    const own = file("src/app/(app)/x/Own.tsx", '"use client";\nimport { handleActionError } from "@/kit";\nimport { goAction } from "./actions";');
+    const server = file("src/app/(app)/x/page.tsx", 'import { goAction } from "./actions";\n<form action={goAction} />');
+    expect(findUnhandledActionCallers([actions, bare, typeOnly, own, server])).toEqual(["src/app/(app)/x/Bare.tsx"]);
+    // Файлы в ERROR_BOUNDARY_ONLY и HANDLED_BY существуют (переименование не оставит запись-призрак).
+    for (const rel of [...Object.keys(ERROR_BOUNDARY_ONLY), ...Object.keys(HANDLED_BY), ...Object.values(HANDLED_BY)]) {
+      expect(ALL_SRC.some((f) => f.rel === rel), rel).toBe(true);
+    }
+  });
+  it("клиентский файл с server action: handleActionError / isStaleAction / useActionForm / ConfirmDialog, обёртка или граница ошибок", () => {
+    // Обход видит настоящие вызовы (на 15.12.2026 — несколько десятков клиентских файлов), а не пустое множество.
+    expect(actionCallers(ALL_SRC).length).toBeGreaterThan(50);
+    expectClean(
+      "Правило 15: сбой server action — handleActionError (или useActionForm / ConfirmDialog); иначе — HANDLED_BY или ERROR_BOUNDARY_ONLY с причиной.",
+      findUnhandledActionCallers(ALL_SRC),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 16. Ссылки next/link — только в kit и оболочке (предзагрузка, спека 2026-12-15, §3.2)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Где импорт значения из `next/link` разрешён: kit (`IntentLink`, `ButtonLink`, `BackLink`, …) и оболочка (вкладки, меню). */
+const LINK_HOMES = ["src/kit/", "src/app/(app)/_shell/"];
+
+/**
+ * 16. Импорт значения из `next/link` (сам `Link`: по умолчанию, `default as`, `* as`, реэкспорт, `import()`): экран сам
+ * решал бы, предзагружать ли адрес. Экраны берут `IntentLink` (по намерению) или ссылки kit. `useLinkStatus` и типы
+ * (`import type`, `{ type LinkProps }`) — не нарушение.
+ */
+export function findLinkImport(src: string): Hit[] {
+  const code = stripComments(src);
+  const lineOf = (index: number) => code.slice(0, index).split("\n").length;
+  const hits: Hit[] = [];
+  for (const m of code.matchAll(/\b(?:import|export)\s+(?!type\b)([^"';]*?)\bfrom\s*["']next\/link["']/g)) {
+    const clause = m[1] ?? "";
+    const braced = /\{([^}]*)\}/.exec(clause);
+    const outside = clause.replace(/\{[^}]*\}/, "").replace(/,/g, "").trim();
+    const named = (braced?.[1] ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "" && !/^type\s/.test(part) && !/^useLinkStatus(?:\s+as\s+\w+)?$/.test(part));
+    if (outside !== "" || named.length > 0) hits.push({ line: lineOf(m.index), text: m[0].replace(/\s+/g, " ").trim() });
+  }
+  for (const m of code.matchAll(/\bimport\s*\(\s*["'`]next\/link["'`]\s*\)/g)) hits.push({ line: lineOf(m.index), text: m[0] });
+  return hits;
+}
+
+describe("правило 16: next/link импортируют только kit и оболочка", () => {
+  it("самопроверка", () => {
+    expect(findLinkImport('import Link from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import Link, { useLinkStatus } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import { default as L } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import * as L from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('export { default } from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('const L = await import("next/link");')).toHaveLength(1);
+    expect(findLinkImport('import {\n  default as L,\n} from "next/link";')).toHaveLength(1);
+    expect(findLinkImport('import { useLinkStatus } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import type { LinkProps } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import { type LinkProps, useLinkStatus } from "next/link";')).toHaveLength(0);
+    expect(findLinkImport('import { IntentLink } from "@/kit";')).toHaveLength(0);
+    expect(findLinkImport('import Link from "next/linkish";')).toHaveLength(0);
+    expect(findLinkImport('// import Link from "next/link";')).toHaveLength(0);
+  });
+  it("вне src/kit и src/app/(app)/_shell нет импорта Link из next/link", () => {
+    // Обход видит настоящие импорты (kit и оболочка), а не пустое множество.
+    expect(ALL_SRC.filter((f) => findLinkImport(f.text).length > 0).length).toBeGreaterThan(10);
+    const outside = ALL_SRC.filter((f) => !LINK_HOMES.some((home) => f.rel.startsWith(home)));
+    expectClean(
+      "Правило 16: экран берёт IntentLink (предзагрузка по намерению) или ссылку kit (ButtonLink, BackLink, ListRow, TextLink), а не next/link.",
+      scan(outside, findLinkImport),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 17. Распознавание устаревшего действия — только в клиентском модуле (спека 2026-12-15, §3.1)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 17. Упоминание `unstable_isUnrecognizedActionError` в коде (импорт, реэкспорт, вызов; комментарий — не в счёт).
+ * `next/navigation` запрещает его в графе серверных компонентов, а `check` проект не собирает: ошибку увидит только
+ * `next build` (так она дожила от A1 до A4). Поэтому модуль, который его упоминает, — только с `"use client"`; чистые
+ * проверки для серверной отрисовки (`isStaleText`) — в модуле без директивы (`kit/network.ts`).
+ */
+export function findUnrecognizedActionApi(src: string): Hit[] {
+  return matchLines(stripComments(src), /\bunstable_isUnrecognizedActionError\b/);
+}
+
+/** Нарушители правила 17: файлы без `"use client"`, где код упоминает `unstable_isUnrecognizedActionError`. */
+export function findServerReachableStaleApi(files: SourceFile[]): string[] {
+  return scan(
+    files.filter((f) => directiveOf(f.text) !== "client"),
+    findUnrecognizedActionApi,
+  );
+}
+
+describe("правило 17: unstable_isUnrecognizedActionError — только в модулях с \"use client\"", () => {
+  it("самопроверка", () => {
+    const file = (rel: string, text: string): SourceFile => ({ rel, ext: ".ts", text });
+    const client = file("src/kit/a.ts", '"use client";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const shared = file("src/kit/b.ts", 'import { unstable_isUnrecognizedActionError as known } from "next/navigation";');
+    const reexport = file("src/kit/c.ts", 'export { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const server = file("src/kit/d.ts", '"use server";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    const comment = file("src/kit/e.ts", "// unstable_isUnrecognizedActionError — только в клиентском модуле\nexport const x = 1;");
+    const late = file("src/kit/f.ts", 'import "x";\n"use client";\nimport { unstable_isUnrecognizedActionError } from "next/navigation";');
+    expect(findServerReachableStaleApi([client, shared, reexport, server, comment, late]).map((v) => v.split(":")[0])).toEqual([
+      "src/kit/b.ts",
+      "src/kit/c.ts",
+      "src/kit/d.ts",
+      "src/kit/f.ts",
+    ]);
+  });
+  it("в src без тестов модуль, упоминающий unstable_isUnrecognizedActionError, начинается с \"use client\"", () => {
+    // Обход видит настоящее использование (kit/stale-action.ts), а не пустое множество.
+    expect(ALL_SRC.filter((f) => findUnrecognizedActionApi(f.text).length > 0).map((f) => f.rel)).toContain("src/kit/stale-action.ts");
+    expectClean(
+      'Правило 17: unstable_isUnrecognizedActionError — только в модуле с "use client" (kit/stale-action.ts); чистую проверку для серверной отрисовки кладите в модуль без директивы (kit/network.ts).',
+      findServerReachableStaleApi(ALL_SRC),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 18. Слой подсказок — только из ленивого runtime и витрины (спека 2026-12-15, §4.3, R8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Кто может брать `@/kit/Guide`, `@/kit/Intro`, `@/kit/Milestone` (правило 11 разрешает их как прямые модули): ленивый
+ * `runtime` подсказок (его грузят `import()` из `GuideMount` и листа «Как это работает») и витрина `/ui-kit`. Статический
+ * импорт с экрана или из оболочки тихо втянул бы слой в общий чанк каждой страницы — маркер `check-chunks` ловит тексты,
+ * а не код kit.
+ */
+const GUIDE_LAYER_HOMES = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/ui-kit/"];
+
+/** 18. Импорт слоя подсказок (`from`, `import()`, `export … from`; `@/kit/…` и относительный путь в kit). */
+export function findGuideLayerImport(src: string): Hit[] {
+  return matchLines(stripComments(src), /["'`](?:@\/kit\/|(?:\.{1,2}\/)+(?:[^"'`]*\/)?kit\/)(?:Guide|Intro|Milestone)["'`]/);
+}
+
+describe("правило 18: Guide, Intro и Milestone импортируют только _guides/runtime.tsx и /ui-kit", () => {
+  it("самопроверка", () => {
+    expect(findGuideLayerImport('import { Guide } from "@/kit/Guide";')).toHaveLength(1);
+    expect(findGuideLayerImport('const { Intro } = await import("@/kit/Intro");')).toHaveLength(1);
+    expect(findGuideLayerImport('export { Milestone } from "../../../kit/Milestone";')).toHaveLength(1);
+    expect(findGuideLayerImport('import type { GuideStep } from "@/kit/Guide";')).toHaveLength(1);
+    expect(findGuideLayerImport('import { Guidelines } from "@/kit/Guidelines";')).toHaveLength(0);
+    expect(findGuideLayerImport('import { Button } from "@/kit";')).toHaveLength(0);
+    expect(findGuideLayerImport('// import { Guide } from "@/kit/Guide";')).toHaveLength(0);
+  });
+  it("вне src/kit (без тестов) слой подсказок берут только runtime подсказок и витрина", () => {
+    // Обход видит настоящий импорт (ленивый runtime), а не пустое множество.
+    expect(OUTSIDE_KIT.filter((f) => findGuideLayerImport(f.text).length > 0).map((f) => f.rel)).toContain("src/app/(app)/_guides/runtime.tsx");
+    const outside = OUTSIDE_KIT.filter((f) => !GUIDE_LAYER_HOMES.some((home) => f.rel === home || (home.endsWith("/") && f.rel.startsWith(home))));
+    expectClean(
+      "Правило 18: Guide, Intro и Milestone — только из src/app/(app)/_guides/runtime.tsx (лениво) и /ui-kit; экран подключает подсказки через GuideMount.",
+      scan(outside, findGuideLayerImport),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 19. Слой подсказок и лист «Как это работает» — только лениво (спека 2026-12-15, §4.3; m2 ревью B3)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Модули, которые грузятся только `import()` (или `next/dynamic`): слой подсказок с текстами и kit-слоем, лист «Как
+ * это работает» и сценарии экранов с текстами ролей (их берёт только ленивый `runtime`; Minor 2 итогового ревью B).
+ * Статический импорт с экрана или из оболочки втянул бы их в JS каждой страницы, а `check-chunks` смотрит только
+ * `/login`. `import type` стирается при сборке — разрешён.
+ */
+const LAZY_ONLY = ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/HowItWorksSheet.tsx", "src/app/(app)/_guides/scenarios.ts"];
+/** Точки входа: их грузит `import()` (обход проверяет, что так и есть). `scenarios` приходит вместе с `runtime`. */
+const LAZY_ENTRIES = LAZY_ONLY.slice(0, 2);
+/** Кому статический импорт ленивого модуля можно: его собственные тесты и ленивый модуль, который его законно берёт. */
+const LAZY_ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  "src/app/(app)/_guides/runtime.tsx": ["src/app/(app)/_guides/runtime.dom.test.tsx"],
+  "src/app/(app)/_guides/HowItWorksSheet.tsx": ["src/app/(app)/_guides/HowItWorksSheet.dom.test.tsx"],
+  "src/app/(app)/_guides/scenarios.ts": ["src/app/(app)/_guides/runtime.tsx", "src/app/(app)/_guides/scenarios.test.ts"],
+};
+/** Сам сторож: образцы самопроверки — в строках. */
+const LAZY_OWN_TESTS = ["src/kit/guards.test.ts"];
+
+/** Весь src вместе с тестами: правило 19 смотрит и тесты (кроме собственных тестов ленивых модулей). */
+const ALL_SRC_WITH_TESTS = collect(readdirSync(SRC), true);
+const ALL_SRC_KNOWN = new Set(ALL_SRC_WITH_TESTS.map((f) => f.rel));
+
+/** Статические импорты значений: `import … from`, `export … from` (без `import type`) и `import "x"` ради побочного эффекта. */
+export function staticImports(src: string): string[] {
+  const bare = [...stripComments(src).matchAll(/\bimport\s+["']([^"']+)["']/g)].map((m) => m[1] ?? "");
+  return [...valueImports(src), ...bare];
+}
+
+/** 19. Какие ленивые модули файл `fromRel` импортирует статически (`known` — известные файлы для разрешения путей). */
+export function findEagerLazyImport(fromRel: string, src: string, known: ReadonlySet<string>): string[] {
+  return staticImports(src)
+    .map((spec) => resolveImport(fromRel, spec, known))
+    .filter((target): target is string => target !== null && LAZY_ONLY.includes(target));
+}
+
+/** 19. Статические импорты ленивых модулей, которые файлу `fromRel` не разрешены (`LAZY_ALLOWED`). */
+export function findLazyViolations(fromRel: string, src: string, known: ReadonlySet<string>): string[] {
+  if (LAZY_OWN_TESTS.includes(fromRel)) return [];
+  return findEagerLazyImport(fromRel, src, known).filter((target) => !(LAZY_ALLOWED[target] ?? []).includes(fromRel));
+}
+
+describe("правило 19: _guides/runtime, HowItWorksSheet и scenarios — только через import()", () => {
+  it("самопроверка", () => {
+    const known = new Set([...LAZY_ONLY, "src/app/(app)/_guides/runtime-extra.ts"]);
+    const mountRel = "src/app/(app)/_guides/GuideMount.tsx";
+    const shellRel = "src/app/(app)/_shell/TitleBell.tsx";
+    expect(findEagerLazyImport(mountRel, 'import { GuideRuntime } from "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findEagerLazyImport(mountRel, 'import "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findEagerLazyImport(shellRel, 'export { HowItWorksSheet } from "../_guides/HowItWorksSheet";', known)).toEqual([LAZY_ONLY[1]]);
+    expect(findEagerLazyImport(shellRel, 'import { HowItWorksSheet } from "@/app/(app)/_guides/HowItWorksSheet";', known)).toEqual([LAZY_ONLY[1]]);
+    expect(findEagerLazyImport(mountRel, 'const m = await import("./runtime");', known)).toEqual([]);
+    expect(findEagerLazyImport(shellRel, 'const Sheet = dynamic(() => import("../_guides/HowItWorksSheet"));', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, 'import type { GuideRuntimeProps } from "./runtime";', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, 'import { x } from "./runtime-extra";', known)).toEqual([]);
+    expect(findEagerLazyImport(mountRel, '// import { GuideRuntime } from "./runtime";', known)).toEqual([]);
+    // Сценарии с текстами ролей: экран и оболочка — нарушение; ленивый runtime и тест сценариев — можно.
+    const scenarios = "src/app/(app)/_guides/scenarios.ts";
+    expect(findLazyViolations(mountRel, 'import { scenarioOf } from "./scenarios";', known)).toEqual([scenarios]);
+    expect(findLazyViolations("src/app/(app)/_home/MasterHomeView.tsx", 'import { SCENARIOS } from "@/app/(app)/_guides/scenarios";', known)).toEqual([scenarios]);
+    expect(findLazyViolations("src/app/(app)/_guides/runtime.tsx", 'import { scenarioOf } from "./scenarios";', known)).toEqual([]);
+    expect(findLazyViolations("src/app/(app)/_guides/scenarios.test.ts", 'import { SCENARIOS } from "./scenarios";', known)).toEqual([]);
+    expect(findLazyViolations(mountRel, 'import type { Scenario } from "./scenarios";', known)).toEqual([]);
+    // Разрешение — для своего модуля: тест сценариев не может статически брать runtime.
+    expect(findLazyViolations("src/app/(app)/_guides/scenarios.test.ts", 'import { GuideRuntime } from "./runtime";', known)).toEqual([LAZY_ONLY[0]]);
+    expect(findLazyViolations("src/app/(app)/_guides/runtime.dom.test.tsx", 'import { GuideRuntime } from "./runtime";', known)).toEqual([]);
+  });
+  it("в src (с тестами) runtime, лист и сценарии статически импортируют только разрешённые файлы", () => {
+    // Обход разрешает настоящие пути: import() в GuideMount и в кнопке ведёт ровно к ленивым модулям.
+    const lazyTargets = ALL_SRC_WITH_TESTS.flatMap((f) =>
+      [...stripComments(f.text).matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => resolveImport(f.rel, m[1] ?? "", ALL_SRC_KNOWN)),
+    );
+    for (const target of LAZY_ENTRIES) expect(lazyTargets).toContain(target);
+    // Обход не пуст: runtime статически берёт сценарии — это разрешённый, а не пропущенный импорт.
+    expect(findEagerLazyImport("src/app/(app)/_guides/runtime.tsx", ALL_SRC_WITH_TESTS.find((f) => f.rel === LAZY_ONLY[0])?.text ?? "", ALL_SRC_KNOWN)).toContain(LAZY_ONLY[2]);
+    const violations = ALL_SRC_WITH_TESTS.flatMap((f) => findLazyViolations(f.rel, f.text, ALL_SRC_KNOWN).map((target) => `${f.rel} → ${target}`));
+    expectClean(
+      "Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic, _guides/scenarios.ts — только из runtime.tsx (import type можно).",
+      violations,
+    );
   });
 });

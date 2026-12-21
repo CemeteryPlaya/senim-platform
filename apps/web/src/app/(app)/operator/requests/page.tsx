@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { Button, Chips, DataTable, PageTitle, Stack, StatusChip, TextField } from "@/kit";
+import { operatorNameOf } from "@/modules/identity";
 import { listStaleRequests, staleRequestsSchema } from "@/modules/operator";
 import { listAwaitingSiteMeasurer, listRetryCandidates } from "@/modules/requests";
 import { isEnabled } from "@/platform/features";
@@ -86,7 +87,7 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
             width: "mid",
             cell: (r) => (
               <span className="flex flex-col items-start">
-                <span>{r.client.fullName}</span>
+                <span>{operatorNameOf(r.client) ?? ru.operator.nameNotSet}</span>
                 <a href={`tel:${r.client.phone}`} aria-label={t.phoneCall(r.client.phone)} className="inline-flex min-h-control items-center text-ink underline desktop:min-h-control-sm">
                   {r.client.phone}
                 </a>

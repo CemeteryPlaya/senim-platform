@@ -1,9 +1,9 @@
 // Чистые помощники экранов админки (сервер и клиентская форма): значение для показа, значение для формы правки,
 // правка из полей формы и разбор адреса таблицы. Типы — из модуля admin (только типы: клиентская форма не тянет сервер).
-import { ru } from "@/i18n/ru";
+import { admin as adminTexts } from "@/i18n/ru/app/admin";
 import type { AdminFieldInfo, AdminValue, FieldChange, RecordsQuery } from "@/modules/admin";
 
-const t = ru.app.admin.data;
+const t = adminTexts.data;
 
 /** Параметры адреса страницы, как их отдаёт Next. */
 export type SearchParams = Record<string, string | string[] | undefined>;

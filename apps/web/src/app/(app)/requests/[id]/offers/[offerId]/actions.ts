@@ -1,10 +1,11 @@
 "use server";
 
 import { ru } from "@/i18n/ru";
-import { requireUser, type CurrentUser } from "@/modules/identity";
+import { isPersonError, requireUser, type CurrentUser } from "@/modules/identity";
 import { acceptPrice, cancelRequestSchema, chooseOffer, getClientRequest, getNegotiation, offerRefSchema, proposePrice, withdrawPrice } from "@/modules/requests";
 import { action } from "@/platform/action";
 import { AppError, isAppError, type ErrorCode } from "@/platform/errors";
+import { forBuyer, identityInput } from "../../../../_parts/identity-input";
 import { preFailure } from "../../_parts/pre-failure";
 import { acceptSchema, proposeSchema, withdrawSchema } from "./_parts/schema";
 
@@ -27,12 +28,15 @@ function retext(e: unknown, texts: Partial<Record<ErrorCode, string>>, field?: {
 /**
  * «Предложить свою цену» (и встречная на цену мастера). Своё открытое предложение сначала отзывают (FORBIDDEN), та же
  * цена, что у мастера, — не встречная (VALIDATION с текстом sameAmount модуля, у поля), торг закрыт или гонка двух встречных — CONFLICT.
+ * Покупатель без ФИО и ИИН присылает их здесь же (мастер может принять его цену — и сделка создастся); ошибки личности
+ * (IDENTITY_REQUIRED, отказы identity) — у полей ФИО и ИИН, не у суммы.
  */
-export const proposePriceAction = action("app.offer.proposePrice", proposeSchema, async ({ offerId, amount }) => {
+export const proposePriceAction = action("app.offer.proposePrice", proposeSchema, async ({ offerId, amount, fullName, iin }) => {
   const user = await requireUser("CLIENT");
   try {
-    return await proposePrice(user, { offerId, amountKzt: amount });
+    return await proposePrice(user, { offerId, amountKzt: amount, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
+    if (isPersonError(e)) throw forBuyer(e);
     // «Та же цена» модуль отличает только текстом отказа (ru.requests.errors.sameAmount); прочие отказы проверки — общий текст.
     const same = isAppError(e) && e.code === "VALIDATION" && e.message === ru.requests.errors.sameAmount;
     const validation = same ? t.sameAmount : t.proposeFailed;
@@ -53,15 +57,17 @@ async function acceptedDeal(user: CurrentUser, offerId: string, proposalId: stri
  * Мастер успел заменить или отозвать его — модуль отвечает CONFLICT, сделки по устаревшей цене нет. Повтор и двойное
  * нажатие: модуль создаёт одну сделку (условные обновления), а этот обработчик отвечает на повтор той же сделкой —
  * сначала до вызова модуля (уже принято), затем после CONFLICT гонки (параллельный вызов успел первым).
- * Предложение должно принадлежать отклику `offerId` (иначе NOT_FOUND).
+ * Предложение должно принадлежать отклику `offerId` (иначе NOT_FOUND). Покупатель без ФИО и ИИН присылает их здесь же:
+ * без них сделка не создаётся; ошибки личности — у полей ФИО и ИИН, а не «экран устарел».
  */
-export const acceptPriceAction = action("app.offer.acceptPrice", acceptSchema, async ({ offerId, proposalId }) => {
+export const acceptPriceAction = action("app.offer.acceptPrice", acceptSchema, async ({ offerId, proposalId, fullName, iin }) => {
   const user = await requireUser("CLIENT");
   try {
     const earlier = await acceptedDeal(user, offerId, proposalId);
     if (earlier) return earlier;
-    return await acceptPrice(user, { proposalId });
+    return await acceptPrice(user, { proposalId, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
+    if (isPersonError(e)) throw forBuyer(e);
     if (isAppError(e) && e.code === "CONFLICT") {
       const raced = await acceptedDeal(user, offerId, proposalId).catch(() => null);
       if (raced) return raced;

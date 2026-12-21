@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
@@ -20,6 +21,7 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 const { default: MasterRequestPage, metadata } = await import("./page");
+const { GuideMount } = await import("../../../_guides/GuideMount");
 
 const t = ru.app.masterOffer;
 
@@ -55,9 +57,42 @@ async function master(opts: Parameters<typeof makeExecutor>[0] = { segment: "COM
   return executor;
 }
 
+/** Пропсы `GuideMount` в дереве экрана (сценарий подсказок); нет — `null`. */
+function guideMountOf(node: ReactNode): Record<string, unknown> | null {
+  if (Array.isArray(node)) {
+    for (const child of node as ReactNode[]) {
+      const found = guideMountOf(child);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  const props = node.props as Record<string, unknown> & { children?: ReactNode };
+  if (node.type === GuideMount) return props;
+  return guideMountOf(props.children);
+}
+
 function expectNoBuyer(out: string) {
   for (const secret of [BUYER.name, "Сапаров", BUYER.phone, BUYER.email]) expect(out).not.toContain(secret);
 }
+
+describe("заявка мастера: подсказка «Назовите цену» (master-request)", () => {
+  it.each(["mobile", "desktop"] as const)("%s: форма — сценарий master-request, цель name-price на кнопке отправки; предложение отправлено — сценария нет", async (device) => {
+    h.device = device;
+    const { requestId } = await buyerRequest();
+    const executor = await master();
+    const page = await MasterRequestPage({ params: Promise.resolve({ id: requestId }) });
+    expect(guideMountOf(page)).toMatchObject({ scenario: "master-request", role: "EXECUTOR", intro: false });
+    const out = renderToStaticMarkup(page);
+    expect(out).toMatch(/<button [^>]*data-guide="name-price"[^>]*>|<button [^>]*>[^]*?data-guide="name-price"/);
+    expect(count(out, 'data-guide="name-price"')).toBe(1);
+
+    await sendOffer(executor, offerInput(requestId));
+    const after = await MasterRequestPage({ params: Promise.resolve({ id: requestId }) });
+    expect(guideMountOf(after)).toBeNull();
+    expect(renderToStaticMarkup(after)).not.toContain('data-guide="name-price"');
+  });
+});
 
 describe("заявка мастера: состояния", () => {
   it.each(["mobile", "desktop"] as const)("%s форма: «Отправить предложение» — единственное главное, адреса нет (ни строки, ни пояснения), покупатель не назван", async (device) => {

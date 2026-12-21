@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { formatDate, formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { DecisionQueue, Notice, PageTitle, QueueCard, Stack, StatusChip } from "@/kit";
-import { consentRevocationQueue, type CurrentUser } from "@/modules/identity";
+import { consentRevocationQueue, operatorNameOf, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../_shell/auth";
@@ -50,7 +50,7 @@ export default async function ConsentRevocationsPage() {
             {queue.map((item) => (
               <QueueCard
                 key={item.id}
-                title={item.fullName ?? t.noName}
+                title={operatorNameOf(item) ?? t.noName}
                 meta={
                   <span className="flex flex-col items-start gap-2">
                     {item.dueAt < now && <StatusChip tone="danger">{t.overdue}</StatusChip>}

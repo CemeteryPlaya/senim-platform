@@ -1,11 +1,12 @@
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import type { ActionResult } from "@/platform/action";
 import { to } from "../../../_shell/paths";
 import { digitsOf, STEPS, type AnswerField, type Answers, type LegalForm, type RegisterStep } from "./schema";
 
 // Чистая логика экрана регистрации мастера (без React и браузера): адреса шагов, «Назад», начальные значения, что можно
 // хранить в браузере, сводка последнего шага. Проверяет steps.test.ts.
 
-const t = ru.app.masterRegister;
+const t = masterRegister;
 
 /** Адрес экрана: без шага — анкета (нет профиля) или статус проверки. */
 export const REGISTER_PATH = to("/register/executor");
@@ -42,6 +43,7 @@ export function initialAnswers(previous: { legalForm: LegalForm; legalName: stri
   return {
     legalForm: previous?.legalForm ?? "",
     legalName: previous?.legalName ?? "",
+    ownIin: "",
     binIin: "",
     ownerName: "",
     directorName: "",
@@ -52,8 +54,8 @@ export function initialAnswers(previous: { legalForm: LegalForm; legalName: stri
 }
 
 /**
- * После выбора формы работы: ФИО из знакомства подставляется туда, где подписант — сам человек (наименование самозанятого,
- * владелец ИП), если поле ещё пустое; введённое не стирается.
+ * После выбора формы работы: ФИО личности (если уже записано) подставляется туда, где подписант — сам человек
+ * (наименование самозанятого, владелец ИП), если поле ещё пустое; введённое не стирается.
  */
 export function prefillSigner(a: Answers, fullName: string | null): Answers {
   if (!fullName) return a;
@@ -63,10 +65,14 @@ export function prefillSigner(a: Answers, fullName: string | null): Answers {
 }
 
 /**
- * Поля, которые не хранятся в браузере даже на время анкеты: БИН и ИИН директора живут только в памяти страницы. После
- * перезагрузки их вводят заново — зато полного номера нет ни в адресе, ни в хранилище вкладки.
+ * Поля, которые не хранятся в браузере даже на время анкеты: свой ИИН, БИН и ИИН директора живут только в памяти
+ * страницы. После перезагрузки (и после экрана почты) их вводят заново — зато полного номера нет ни в адресе, ни в
+ * хранилище вкладки.
  */
-export const SECRET_FIELDS: readonly AnswerField[] = ["binIin", "directorIin"];
+export const SECRET_FIELDS: readonly AnswerField[] = ["ownIin", "binIin", "directorIin"];
+
+/** «Добавить почту» на шаге проверки: экран почты, после подтверждения — снова шаг проверки. */
+export const addEmailHref = (): string => `${to("/email")}?${new URLSearchParams({ next: stepHref("check") })}`;
 
 /** То, что можно положить в хранилище вкладки: анкета без номеров. */
 export function persistable(a: Answers): Partial<Answers> {
@@ -91,19 +97,20 @@ export const last4 = (value: string): string => digitsOf(value).slice(-4);
 export type SummaryRow = { label: string; value: string; step: RegisterStep };
 
 /**
- * Сводка последнего шага: каждая строка ведёт на шаг, где её поменять. Номера — только последние 4 цифры: ИИН из
- * знакомства у самозанятого и ИП, БИН и ИИН директора у ТОО.
+ * Сводка последнего шага: каждая строка ведёт на шаг, где её поменять. Номера — только последние 4 цифры: свой ИИН у
+ * самозанятого и ИП (записанный в личности, а если его нет — введённый в анкете), БИН и ИИН директора у ТОО.
  */
 export function summaryRows(a: Answers, ownIinLast4: string | null): SummaryRow[] {
   const c = t.check;
   if (a.legalForm === "") return [];
+  const ownLast4 = ownIinLast4 ?? (digitsOf(a.ownIin) ? last4(a.ownIin) : null);
   const rows: (SummaryRow | null)[] = [
     { label: c.form, value: t.form.legalForms[a.legalForm], step: "form" },
     { label: a.legalForm === "SELF_EMPLOYED" ? c.fullName : c.legalName, value: a.legalName.trim(), step: "name" },
     a.legalForm === "TOO"
       ? { label: c.bin, value: c.masked(last4(a.binIin)), step: "name" }
-      : ownIinLast4
-        ? { label: c.ownIin, value: c.masked(ownIinLast4), step: "name" }
+      : ownLast4
+        ? { label: c.ownIin, value: c.masked(ownLast4), step: "name" }
         : null,
     a.legalForm === "IP" ? { label: c.signer, value: a.ownerName.trim(), step: "name" } : null,
     a.legalForm === "TOO" ? { label: c.signer, value: a.directorName.trim(), step: "name" } : null,
@@ -112,4 +119,17 @@ export function summaryRows(a: Answers, ownIinLast4: string | null): SummaryRow[
     { label: c.experience, value: c.experienceValue(Number(a.yearsExperience.trim())), step: "place" },
   ];
   return rows.filter((row): row is SummaryRow => row !== null);
+}
+
+/**
+ * Отправка анкеты, после отказа обновляющая страницу (`router.refresh`): identity мог записать ИИН личности, а дальше шаг
+ * отказал — серверные данные страницы (`needsOwnIin`, 4 цифры ИИН) устарели, и без обновления человек правил бы поле,
+ * которое сервер уже игнорирует. Уход (сессия истекла, нужно согласие) страницу не обновляет — он и так уводит.
+ */
+export function refreshAfterFailure<I, T>(submit: (input: I) => Promise<ActionResult<T>>, refresh: () => void): (input: I) => Promise<ActionResult<T>> {
+  return async (input) => {
+    const result = await submit(input);
+    if (!result.ok && result.code !== "UNAUTHENTICATED" && result.code !== "CONSENT_REQUIRED") refresh();
+    return result;
+  };
 }

@@ -73,6 +73,7 @@ export {
 } from "./profile";
 export {
   attachPortfolioPhotos,
+  countOwnPublishedWorks,
   createPortfolioItem,
   deletePortfolioItem,
   getOwnPortfolioItem,

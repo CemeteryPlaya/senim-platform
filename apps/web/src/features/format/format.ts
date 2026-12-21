@@ -1,4 +1,4 @@
-import { ru } from "@/i18n/ru";
+import { common as commonText } from "@/i18n/ru/common";
 
 /** Все даты показываем по времени Астаны (с 2024 года — UTC+5, зона Asia/Almaty). */
 export const TIME_ZONE = "Asia/Almaty";
@@ -19,7 +19,7 @@ function toDate(value: DateInput): Date {
 /** Сумма в тенге: «1 250 000 ₸» (пробелы неразрывные — сумма не переносится). */
 export function formatMoney(amount: number): string {
   const grouped = moneyFormat.format(Math.round(amount)).replace(/\s/g, NBSP);
-  return `${grouped}${NBSP}${ru.common.currency}`;
+  return `${grouped}${NBSP}${commonText.currency}`;
 }
 
 /**
@@ -32,7 +32,7 @@ export function formatTiyn(tiyn: bigint): string {
   const whole = moneyFormat.format(abs / 100n).replace(/\s/g, NBSP);
   const cents = abs % 100n;
   const fraction = cents === 0n ? "" : `,${cents.toString().padStart(2, "0")}`;
-  return `${sign}${whole}${fraction}${NBSP}${ru.common.currency}`;
+  return `${sign}${whole}${fraction}${NBSP}${commonText.currency}`;
 }
 
 /**
@@ -110,11 +110,11 @@ export function formatRelative(value: DateInput, now: Date = new Date()): string
 }
 
 const pluralRules = new Intl.PluralRules(LOCALE);
-type Unit = keyof typeof ru.common.units;
+type Unit = keyof typeof commonText.units;
 
 /** «35 дней», «21 день», «3 дня»: число и полное слово в нужной форме, без переноса между ними. */
 function formatCount(n: number, unit: Unit): string {
-  const [one, few, many] = ru.common.units[unit];
+  const [one, few, many] = commonText.units[unit];
   const rule = pluralRules.select(n);
   const word = rule === "one" ? one : rule === "few" ? few : many;
   return `${n}${NBSP}${word}`;

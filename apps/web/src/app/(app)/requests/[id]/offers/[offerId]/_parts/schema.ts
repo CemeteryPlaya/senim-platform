@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
+import { bothOrNeither, identityFields } from "../../../../../_parts/buyer-identity";
 
 const t = ru.app.offer.errors;
 
@@ -23,11 +24,17 @@ export const amountKzt = z
   .transform(Number)
   .pipe(z.number().min(1, t.amount).max(MAX_PRICE_KZT, t.amountMax).int(t.amount));
 
-/** «Предложить свою цену»: отклик и сумма в тенге (тиыны считает модуль). */
-export const proposeSchema = z.strictObject({ offerId: id, amount: amountKzt });
+/**
+ * «Предложить свою цену»: отклик и сумма в тенге (тиыны считает модуль); у покупателя без ФИО и ИИН — они же (плоские поля,
+ * оба или ни одного; только ИИН — когда ФИО уже записано).
+ */
+export const proposeSchema = z.strictObject({ offerId: id, amount: amountKzt, ...identityFields }).superRefine(bothOrNeither);
 
-/** «Принять»: именно то предложение цены, что было на экране (`proposalId`), и его отклик — для проверки и повтора. */
-export const acceptSchema = z.strictObject({ offerId: id, proposalId: id });
+/**
+ * «Принять»: именно то предложение цены, что было на экране (`proposalId`), и его отклик — для проверки и повтора; у
+ * покупателя без ФИО и ИИН — они же (как у своей цены).
+ */
+export const acceptSchema = z.strictObject({ offerId: id, proposalId: id, ...identityFields }).superRefine(bothOrNeither);
 
 /** «Отозвать мою цену»: своё открытое предложение цены. */
 export const withdrawSchema = z.strictObject({ proposalId: id });

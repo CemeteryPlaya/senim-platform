@@ -150,7 +150,8 @@ describe("страницы профиля", () => {
     const contacts = await render(ContactsPage);
     expect(contacts.html).toContain(EMAIL);
     expect(contacts.html).toContain(ru.app.profile.contacts.email.confirmed);
-    expect(contacts.html).toContain('href="/email?change=1"');
+    // «Изменить» — экран почты без признаков: возврат по умолчанию — в «Контакты».
+    expect(contacts.html).toContain('href="/email"');
     expect(contacts.html!.split("<h1").length - 1).toBe(1);
     expect(contacts.html!.split("data-primary-action").length - 1).toBe(1);
   });
@@ -177,6 +178,26 @@ describe("страницы профиля", () => {
 
     await buyer();
     expect((await render(ProfilePage)).html).not.toContain(ru.app.masterProfile.sectionsTitle);
+  });
+
+  it("готовность профиля: одобренному мастеру — блок над разделами; на проверке и покупателю — нет", async () => {
+    const label = ru.app.masterGuides.readiness.label(0, 5);
+    const approved = await makeExecutor();
+    await db.user.update({ where: { id: approved.id }, data: { emailVerifiedAt: new Date() } });
+    await signInAs(approved);
+    const full = (await render(ProfilePage)).html!;
+    expect(full).toContain('data-guide="readiness"');
+    expect(full).toContain(label);
+    expect(full.indexOf(label)).toBeLessThan(full.indexOf(ru.app.masterProfile.sectionsTitle));
+    expect(full).toContain('data-guide="portfolio"');
+
+    const pending = await makeExecutor({ status: "PENDING" });
+    await db.user.update({ where: { id: pending.id }, data: { emailVerifiedAt: new Date() } });
+    await signInAs(pending);
+    expect((await render(ProfilePage)).html).not.toContain('data-guide="readiness"');
+
+    await buyer();
+    expect((await render(ProfilePage)).html).not.toContain('data-guide="readiness"');
   });
 
   it("профиль покупателя: счётчики, история со ссылками в v2 и вопросы про статусы; у мастера истории нет", async () => {

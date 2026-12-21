@@ -17,6 +17,8 @@ RUN npm ci --no-audit --no-fund
 FROM deps AS build
 COPY apps/web/ ./
 RUN npm run build
+# В JS страницы входа не должно быть текстов оператора и правовых документов.
+RUN node scripts/check-chunks.mjs
 
 # Миграции legacy-базы web: полный node_modules с CLI Prisma, без исходников приложения.
 FROM deps AS migrate

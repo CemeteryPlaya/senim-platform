@@ -3,15 +3,15 @@ import { ru } from "@/i18n/ru";
 import { formatShortDate } from "@/features/format/format";
 import type { BuyerHistory, BuyerHistoryState } from "@/modules/requests";
 import type { StatusTone } from "@/kit";
-import { formatPhone, isStaffRole, switchTargets, type CurrentUser } from "@/modules/identity";
+import { formatPhone, isStaffRole, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
 import { masterStatusOf, switchRoleTo } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 
 const t = ru.app.profile;
 const m = ru.app.masterProfile.rows;
 
-/** Строка раздела: подпись и адрес v2. */
-export type ProfileLink = { label: string; href: string };
+/** Строка раздела: подпись и адрес v2; `guide` — цель подсказки экрана на строке. */
+export type ProfileLink = { label: string; href: string; guide?: string };
 
 /** Строка истории: заголовок, статус с тоном (только у законченных; у идущего — `null`), мастер, цена (тиыны), дата и адрес v2. */
 export type HistoryRowModel = {
@@ -76,7 +76,7 @@ export type ProfileModel = {
   history: HistoryModel | null;
 };
 
-type ProfileUser = Pick<CurrentUser, "role" | "roles" | "fullName" | "phone"> & Partial<Pick<CurrentUser, "executor">>;
+type ProfileUser = Pick<CurrentUser, "role" | "roles" | "fullName" | "displayName" | "phone"> & Partial<Pick<CurrentUser, "executor">>;
 
 const isParty = (role: Role): boolean => role === "CLIENT" || role === "EXECUTOR";
 
@@ -103,7 +103,8 @@ export function masterLinks(executor: CurrentUser["executor"] | undefined): Prof
     { label: m.company, href: to("/executor/profile") },
     { label: m.documents, href: to("/executor/profile/kyc") },
     { label: m.payout, href: to("/executor/profile/payout") },
-    { label: m.portfolio, href: to("/executor/portfolio") },
+    // Цель подсказки «Ваши работы» сценария `master-profile` (спека 2026-12-15, §4.2).
+    { label: m.portfolio, href: to("/executor/portfolio"), guide: "portfolio" },
   ];
   if (status !== "approved" || !executor) return [...links, { label: m.status, href: to("/register/executor") }];
   return [...links, { label: m.finance, href: to("/executor/finance") }];
@@ -122,7 +123,7 @@ export function profileModel(user: ProfileUser, history?: BuyerHistory, more: re
   sections.push({ label: t.rows.notifications, href: to("/notifications") });
   if (!isStaffRole(user.role)) sections.push({ label: t.rows.help, href: to("/help") });
   return {
-    name: user.fullName ?? t.nameMissing,
+    name: nameOf(user) ?? user.fullName ?? t.nameMissing,
     phone: formatPhone(user.phone),
     roleLine: switchTargets(user).length > 0 ? t.roleLine(t.roleNames[user.role]) : null,
     work: user.role === "EXECUTOR" ? masterLinks(user.executor) : [],

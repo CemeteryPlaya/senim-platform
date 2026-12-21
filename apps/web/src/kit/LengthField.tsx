@@ -1,6 +1,6 @@
 "use client";
 
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { InputField, type FieldProps } from "./fields";
 import { HiddenField } from "./HiddenField";
 import { lengthNote, parseLengthCm } from "./length-logic";
@@ -32,13 +32,13 @@ export function LengthField({ value, onChange, name, enterKeyHint, ...field }: L
         onBlur={() => {
           if (cm !== null) onChange(String(cm));
         }}
-        suffix={ru.app.kit.fields.lengthUnit}
+        suffix={kit.fields.lengthUnit}
         inputMode="decimal"
         enterKeyHint={enterKeyHint}
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
-        after={note !== null ? <p className="text-sub text-muted">{ru.app.kit.fields.lengthAs(note)}</p> : undefined}
+        after={note !== null ? <p className="text-sub text-muted">{kit.fields.lengthAs(note)}</p> : undefined}
       />
       <HiddenField name={name} value={cm === null ? value.trim() : String(cm)} />
     </>

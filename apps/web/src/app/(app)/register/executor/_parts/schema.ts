@@ -1,12 +1,15 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterRegister } from "@/i18n/ru/app/master-register";
+import { identity as identityTexts } from "@/i18n/ru/identity";
 import { isValidBin, isValidFullName, isValidIin } from "@/modules/identity/client";
 
 // Анкета мастера v2: поля, шаги и проверка (без React и сервера — её берут и форма в браузере, и действие на сервере).
-// Правила те же, что у схемы модуля (`executorRegistrationSchema`), тексты — v2 (`ru.app.masterRegister.errors`); всё, что
+// Правила те же, что у схемы модуля (`executorRegistrationSchema`), тексты — v2 (`masterRegister.errors`); всё, что
 // пропускает эта схема, пропускает и схема модуля (schema.test.ts сверяет обе).
 
-const t = ru.app.masterRegister.errors;
+const t = masterRegister.errors;
+/** Свой ИИН мастера — те же тексты, что у полей ИИН при записи личности (ошибки RecordPerson приходят ими же). */
+const person = identityTexts.clientIdentity;
 
 export const LEGAL_FORMS = ["SELF_EMPLOYED", "IP", "TOO"] as const;
 export type LegalForm = (typeof LEGAL_FORMS)[number];
@@ -21,6 +24,11 @@ export type RegisterStep = (typeof STEPS)[number];
 export type Answers = {
   legalForm: LegalForm | "";
   legalName: string;
+  /**
+   * Свой ИИН — только у самозанятого и ИП, когда ИИН личности ещё не записан (иначе поля нет). Записывается в личность при
+   * отправке; в хранилище браузера не попадает (SECRET_FIELDS).
+   */
+  ownIin: string;
   /** БИН — только у ТОО. */
   binIin: string;
   /** ФИО владельца — только у ИП. */
@@ -38,7 +46,7 @@ export type AnswerField = keyof Answers;
 /** Поля шагов в порядке на экране: по нему ищется шаг и поле первой ошибки. */
 export const STEP_FIELDS: Readonly<Record<Exclude<RegisterStep, "check">, readonly AnswerField[]>> = {
   form: ["legalForm"],
-  name: ["legalName", "binIin", "ownerName", "directorName", "directorIin"],
+  name: ["legalName", "ownIin", "binIin", "ownerName", "directorName", "directorIin"],
   place: ["city", "yearsExperience"],
 };
 
@@ -66,14 +74,25 @@ function signerIssues(a: Answers): Issue[] {
   }
 }
 
-function nameIssues(a: Answers): Issue[] {
+/**
+ * Свой ИИН (самозанятый и ИП): указан — 12 цифр с верной контрольной; пустой — ошибка, только если `needsOwnIin` (ИИН
+ * личности ещё нет). У ТОО не проверяется: номер организации — БИН, подписант — директор.
+ */
+function ownIinIssues(a: Answers, needsOwnIin: boolean): Issue[] {
+  if (a.legalForm !== "SELF_EMPLOYED" && a.legalForm !== "IP") return [];
+  const iin = digitsOf(a.ownIin);
+  if (iin === "") return needsOwnIin ? [{ field: "ownIin", message: person.iinRequired }] : [];
+  return isValidIin(iin) ? [] : [{ field: "ownIin", message: person.iinInvalid }];
+}
+
+function nameIssues(a: Answers, needsOwnIin: boolean): Issue[] {
   const legalName = a.legalName.trim();
   const bin = digitsOf(a.binIin);
   const binIssues: Issue[] = a.legalForm === "TOO" && !isValidBin(bin) ? [{ field: "binIin", message: bin ? t.bin : t.binRequired }] : [];
   // Длина наименования — первой: подписанта самозанятого по тому же полю проверять уже незачем.
   const nameLength: Issue[] = legalName.length < 2 || legalName.length > 200 ? [{ field: "legalName", message: t.legalName }] : [];
   const signer = nameLength.length > 0 ? signerIssues(a).filter((issue) => issue.field !== "legalName") : signerIssues(a);
-  return [...nameLength, ...binIssues, ...signer];
+  return [...nameLength, ...ownIinIssues(a, needsOwnIin), ...binIssues, ...signer];
 }
 
 function placeIssues(a: Answers): Issue[] {
@@ -85,17 +104,21 @@ function placeIssues(a: Answers): Issue[] {
   ];
 }
 
-/** Ошибки одного шага (у проверки — всех шагов) в порядке полей на экране. */
-export function stepIssues(step: RegisterStep, a: Answers): Issue[] {
+/**
+ * Ошибки одного шага (у проверки — всех шагов) в порядке полей на экране. `needsOwnIin` — у человека ещё нет ИИН личности:
+ * самозанятый и ИП должны указать свой ИИН (в браузере его считает страница; схема действия передаёт `false` —
+ * обязательность проверяет модуль, он знает пользователя).
+ */
+export function stepIssues(step: RegisterStep, a: Answers, needsOwnIin: boolean): Issue[] {
   switch (step) {
     case "form":
       return a.legalForm === "" ? [{ field: "legalForm", message: t.legalForm }] : [];
     case "name":
-      return orderOf("name", nameIssues(a));
+      return orderOf("name", nameIssues(a, needsOwnIin));
     case "place":
       return placeIssues(a);
     case "check":
-      return [...stepIssues("form", a), ...stepIssues("name", a), ...stepIssues("place", a)];
+      return [...stepIssues("form", a, needsOwnIin), ...stepIssues("name", a, needsOwnIin), ...stepIssues("place", a, needsOwnIin)];
   }
 }
 
@@ -113,8 +136,8 @@ export function errorsOf(issues: readonly Issue[]): Partial<Record<AnswerField, 
 }
 
 /** Номер первого шага с ошибкой; всё верно — шаг проверки. */
-export function firstInvalidStep(a: Answers): number {
-  const index = STEPS.findIndex((step) => step !== "check" && stepIssues(step, a).length > 0);
+export function firstInvalidStep(a: Answers, needsOwnIin: boolean): number {
+  const index = STEPS.findIndex((step) => step !== "check" && stepIssues(step, a, needsOwnIin).length > 0);
   return index < 0 ? STEPS.length - 1 : index;
 }
 
@@ -129,12 +152,14 @@ const text = (max: number, message: string) => z.string({ error: message }).max(
 
 /**
  * Вход действия «Отправить на проверку»: вся анкета строками. Проверка — та же, что у шагов в браузере (stepIssues), ошибки —
- * у полей. Выход — анкета с выбранной формой работы.
+ * у полей. Схема выполняется до `requireUser` и пользователя не знает: свой ИИН проверяется по формату, только если указан
+ * (`needsOwnIin = false`), а нужен ли он — решает модуль (`registerExecutor`). Выход — анкета с выбранной формой работы.
  */
 export const answersSchema = z
   .object({
     legalForm: z.string().max(20),
     legalName: text(400, t.legalName),
+    ownIin: text(40, person.iinInvalid),
     binIin: text(40, t.bin),
     ownerName: text(400, t.ownerName),
     directorName: text(400, t.directorName),
@@ -144,7 +169,7 @@ export const answersSchema = z
   })
   .superRefine((raw, ctx) => {
     const legalForm = isLegalForm(raw.legalForm) ? raw.legalForm : "";
-    for (const issue of stepIssues("check", { ...raw, legalForm })) ctx.addIssue({ code: "custom", path: [issue.field], message: issue.message });
+    for (const issue of stepIssues("check", { ...raw, legalForm }, false)) ctx.addIssue({ code: "custom", path: [issue.field], message: issue.message });
   })
   .transform((raw) => ({ ...raw, legalForm: raw.legalForm as LegalForm }));
 
@@ -152,12 +177,15 @@ export type SubmittedAnswers = z.infer<typeof answersSchema>;
 
 /**
  * Проверенная анкета → вход схемы модуля (`executorRegistrationSchema`): лишние для формы работы поля не передаются,
- * номера без пробелов, опыт — числом. ИП и самозанятый номер не вводят: identity берёт ИИН из знакомства.
+ * номера без пробелов, опыт — числом. ИП и самозанятый номер стороны не вводят (identity берёт ИИН личности); свой ИИН —
+ * только у них и только указанный: модуль запишет его в личность, если её ИИН ещё нет.
  */
 export function moduleInput(a: SubmittedAnswers) {
+  const ownIin = a.legalForm === "TOO" ? "" : digitsOf(a.ownIin);
   return {
     legalForm: a.legalForm,
     legalName: a.legalName.trim(),
+    ownIin: ownIin === "" ? undefined : ownIin,
     binIin: a.legalForm === "TOO" ? digitsOf(a.binIin) : "",
     city: a.city.trim(),
     yearsExperience: Number(a.yearsExperience.trim()),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { InputField, type FieldProps } from "./fields";
 import { instagramEdit, instagramName } from "./field-logic";
 
@@ -35,8 +35,8 @@ export function InstagramField({ defaultValue = "", error, ...field }: Instagram
     <InputField
       {...field}
       ref={input}
-      error={error ?? (post ? ru.app.kit.fields.instagramPost : undefined)}
-      prefix={ru.app.kit.fields.instagramPrefix}
+      error={error ?? (post ? kit.fields.instagramPost : undefined)}
+      prefix={kit.fields.instagramPrefix}
       value={value}
       onChange={(e) => {
         const el = e.currentTarget;

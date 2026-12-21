@@ -8,6 +8,7 @@ const t = ru.app.profile.data;
 const data = (over: Partial<MyData> = {}): MyData => ({
   phone: "+77001234567",
   fullName: "Сапаров Ерлан",
+  displayName: null,
   iinLast4: "1234",
   instagram: null,
   email: "e@mail.kz",
@@ -78,5 +79,22 @@ describe("dataView", () => {
     expect(dataView(data(), new Map()).canRevoke).toBe(true);
     const open = { id: "r", status: "REQUESTED" as const, requestedAt: new Date(), dueAt: new Date(), decidedAt: null, reason: null };
     expect(dataView(data({ revocation: open }), new Map()).canRevoke).toBe(false);
+  });
+
+  it("строка «Имя» первой: nameOf, затем ФИО, затем «Имя не указано»; «Изменить» ведёт на смену имени", () => {
+    const nameRow = (over: Partial<MyData>) => dataView(data(over), new Map()).person[0];
+    expect(nameRow({ displayName: "Ерлан" })).toEqual({ label: t.rows.name, value: "Ерлан", stacked: false, change: { label: t.nameChange, href: "/welcome?change=1" } });
+    expect(nameRow({ displayName: null, fullName: "Сапаров Ерлан Маратович" })?.value).toBe("Ерлан");
+    expect(nameRow({ displayName: null, fullName: "Сапаров Ерлан" })?.value).toBe("Сапаров Ерлан");
+    expect(nameRow({ displayName: null, fullName: null })?.value).toBe(t.nameMissing);
+  });
+
+  it("ФИО и ИИН — как раньше, без «Изменить»; пустые — «Не указаны — понадобятся для оферты»", () => {
+    const rows = dataView(data(), new Map()).person;
+    expect(rows.map((r) => r.label).slice(1, 3)).toEqual([t.rows.fullName, t.rows.iin]);
+    expect(rows.slice(1).every((r) => r.change === undefined)).toBe(true);
+    const empty = dataView(data({ fullName: null, iinLast4: null }), new Map()).person;
+    expect(empty[1]?.value).toBe(t.forContract);
+    expect(empty[2]?.value).toBe(t.forContract);
   });
 });

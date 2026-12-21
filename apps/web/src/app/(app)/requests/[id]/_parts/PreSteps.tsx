@@ -1,10 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { ru } from "@/i18n/ru";
-import { ActionDock, Button, ConfirmDialog, Dialog, HiddenField, Notice, Sheet, Stack, TextArea, toast } from "@/kit";
+import { useRef, useState, type RefObject } from "react";
+import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
+import { common } from "@/i18n/ru/common";
+import { ActionDock, Button, ConfirmDialog, Dialog, handleActionError, HiddenField, Sheet, Stack, TextArea, toast, toastActionError } from "@/kit";
 import type { Device } from "@/platform/device";
+import { hasBuyerIdentity, type BuyerIdentity } from "../../../_parts/buyer-identity";
+import { focusFirstField, IdentityFields, identityErrorAtField, useIdentityFields } from "../../../_parts/IdentityFields";
+import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { LinkButton } from "../../../_shell/LinkButton";
 import { to } from "../../../_shell/paths";
@@ -16,8 +20,8 @@ import { agreeToOfferAction, approveProjectAction, markDepositPaidAction, measur
 // тост и обновлённый экран (следующий шаг), отказ — тост и обновлённый экран. Двойное нажатие гасит окно подтверждения
 // (кнопка в ожидании), повтор после успеха — отказ модуля без второго эффекта.
 
-const t = ru.app.buyerPreContract;
-const CANCEL = ru.common.actions.cancel;
+const t = buyerPreContract;
+const CANCEL = common.actions.cancel;
 
 /** «Я внёс залог мастеру напрямую»: главное действие шага, с подтверждением (как в v1). */
 export function DepositMark({ device, offerId }: { device: Device; offerId: string }) {
@@ -60,11 +64,7 @@ function ChangesForm({ device, projectId, onDone }: { device: Device; projectId:
           rows={4}
           {...(form.fieldErrors.comment ? { error: form.fieldErrors.comment } : {})}
         />
-        {form.error && !form.fieldErrors.comment && (
-          <Notice tone="danger" live>
-            {form.error}
-          </Notice>
-        )}
+        <FormError error={form.error} atField={Boolean(form.fieldErrors.comment)} />
         <Button type="submit" full={device === "mobile"} pending={form.pending}>
           {t.project.changes.submit}
         </Button>
@@ -133,9 +133,17 @@ export function ProjectApprove({ device, projectId, afterOffer }: { device: Devi
 
 /**
  * «Согласен, перейти к оферте» (как `AgreeForm` v1): одна кнопка в доке; пока ответ идёт — кнопка в ожидании и повтор не
- * уходит. Успех — на экран сделки (оферта ждёт подписи); отказ — тост и обновлённый экран.
+ * уходит. Успех — на экран сделки (оферта ждёт подписи); отказ — тост и обновлённый экран (IDENTITY_REQUIRED, если ФИО и
+ * ИИН пропали, пока экран был открыт, — тот же тост: экран перерисуется с формой). У покупателя без ФИО и ИИН кнопка
+ * открывает окно с их полями (`AgreeWithIdentity`): без них сделка с офертой не создаётся.
  */
-export function AgreeButton({ requestId }: { requestId: string }) {
+export function AgreeButton({ requestId, device, identity }: { requestId: string; device: Device; identity: BuyerIdentity }) {
+  return hasBuyerIdentity(identity) ? <AgreeNow requestId={requestId} /> : <AgreeWithIdentity requestId={requestId} device={device} identity={identity} />;
+}
+
+const dealHref = (dealId: string) => to(`/deals/${encodeURIComponent(dealId)}`);
+
+function AgreeNow({ requestId }: { requestId: string }) {
   const router = useRouter();
   const settle = useSettle();
   const [pending, setPending] = useState(false);
@@ -143,7 +151,11 @@ export function AgreeButton({ requestId }: { requestId: string }) {
     if (pending) return;
     setPending(true);
     try {
-      settle(await agreeToOfferAction({ requestId }), ({ dealId }) => router.push(to(`/deals/${encodeURIComponent(dealId)}`)));
+      settle(await agreeToOfferAction({ requestId }), ({ dealId }) => router.push(dealHref(dealId)));
+    } catch (e) {
+      // Сбой связи — тост; устаревшая вкладка — перезагрузка или тост с кнопкой «Обновить».
+      const view = handleActionError(e);
+      if (view) toastActionError(view);
     } finally {
       setPending(false);
     }
@@ -153,6 +165,56 @@ export function AgreeButton({ requestId }: { requestId: string }) {
       <Button pending={pending} onClick={() => void agree()}>
         {t.agree.submit}
       </Button>
+    </ActionDock>
+  );
+}
+
+/**
+ * Согласие с ФИО и ИИН внутри окна: монтируется при каждом открытии. Ошибки — у полей (формат, «ИИН уже указан» со
+ * ссылкой в поддержку, лимит), прочие — общей строкой; успех — экран сделки.
+ */
+export function AgreeForm({
+  requestId,
+  device,
+  identity,
+  formRef,
+}: {
+  requestId: string;
+  device: Device;
+  identity: BuyerIdentity;
+  formRef?: RefObject<HTMLFormElement | null>;
+}) {
+  const router = useRouter();
+  const form = useActionForm(agreeToOfferAction, { onSuccess: ({ dealId }) => router.push(dealHref(dealId)) });
+  const shown = useIdentityFields(identity, form.fieldErrors);
+  return (
+    <form method="post" ref={formRef} onSubmit={form.onSubmit} noValidate>
+      <Stack>
+        <HiddenField name="requestId" value={requestId} />
+        <IdentityFields identity={identity} shown={shown} errors={form.fieldErrors} />
+        <FormError error={form.error} atField={identityErrorAtField(form.fieldErrors)} />
+        <Button type="submit" full={device === "mobile"} pending={form.pending}>
+          {t.agree.identity.submit}
+        </Button>
+      </Stack>
+    </form>
+  );
+}
+
+function AgreeWithIdentity({ requestId, device, identity }: { requestId: string; device: Device; identity: BuyerIdentity }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const Window = device === "mobile" ? Sheet : Dialog;
+  return (
+    <ActionDock>
+      <Window
+        title={t.agree.identity.title}
+        trigger={<Button>{t.agree.submit}</Button>}
+        onOpenAutoFocus={(event) => {
+          if (focusFirstField(formRef.current)) event.preventDefault();
+        }}
+      >
+        <AgreeForm requestId={requestId} device={device} identity={identity} formRef={formRef} />
+      </Window>
     </ActionDock>
   );
 }

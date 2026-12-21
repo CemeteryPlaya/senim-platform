@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Check } from "lucide-react";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 
 export type FilterListProps = {
   /** Заголовок группы; он же имя навигации для диктора. */
@@ -19,7 +19,7 @@ export function FilterList({ title, items }: FilterListProps) {
       <ul>
         {items.map((item) => (
           <li key={item.href}>
-            <Link
+            <IntentLink
               href={item.href}
               aria-current={item.active ? "true" : undefined}
               className={cn(
@@ -29,7 +29,7 @@ export function FilterList({ title, items }: FilterListProps) {
             >
               <span className="min-w-0">{item.label}</span>
               {item.active && <Check aria-hidden className="size-4 shrink-0" />}
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ul>

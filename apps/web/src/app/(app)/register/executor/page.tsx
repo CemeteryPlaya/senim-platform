@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
 import { listDeals } from "@/modules/deal-core";
-import { getMyRegistration, getOwnKyc, getShellUser, type CurrentUser } from "@/modules/identity";
+import { getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { masterStatusOf, requireV2User } from "../../_shell/auth";
@@ -25,8 +25,9 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
  * - на проверке, одобрено, отказ — экран статуса (у мастера со сделками — ссылка «Ваши сделки»); после отказа `?step=` открывает ту же анкету заново.
  *
  * Ворота — `requireV2User` с обеими ролями (правило 2 у requireV2User), а не `requireMaster`: заказчик без профиля тоже
- * попадает сюда. Оператор и замерщик уходят в свой дом, непройденные первые шаги (согласие, ФИО и ИИН, почта) — на них.
- * В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
+ * попадает сюда. Оператор и замерщик уходят в свой дом, непройденные первые шаги (согласие, имя) — на них. ИИН (у
+ * самозанятого и ИП, если ИИН личности ещё нет) и подтверждённая почта — условия отправки анкеты: поле на шаге названия
+ * и «Добавить почту» на шаге проверки. В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
  */
 export default async function RegisterExecutorPage({ searchParams }: Props) {
   const step = parseStep(one((await searchParams).step));
@@ -44,7 +45,8 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
 
   const rejected = registration !== null;
   // Анкета — дом (homeFor): у мастера без профиля и у идущего к профилю мастера; «Назад» на главную вело бы сюда же.
-  const toMaster = becomingMaster(user, await recallRole());
+  const [chosen, email] = await Promise.all([recallRole(), user.emailVerified ? emailOf(user) : null]);
+  const toMaster = becomingMaster(user, chosen);
   const isHome = toMaster || (user.role === "EXECUTOR" && masterStatusOf(user) === "none");
   return (
     <RegisterWizard
@@ -53,7 +55,10 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       origin={rejected ? "status" : "home"}
       rejectReason={registration?.rejectReason ?? null}
       ownIinLast4={user.iinLast4}
+      needsOwnIin={user.iinLast4 === null}
       fullName={user.fullName}
+      emailVerified={user.emailVerified}
+      email={email}
       keepsBuyer={user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
       isHome={isHome}
       becomingMaster={toMaster}
@@ -61,6 +66,19 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       device={device}
     />
   );
+}
+
+/**
+ * Адрес подтверждённой почты для строки «Почта» на шаге проверки (в сессии — только признак `emailVerified`, адрес — у
+ * identity). Сбой чтения — `null`: строки нет, отправка остаётся (почта подтверждена).
+ */
+async function emailOf(user: CurrentUser): Promise<string | null> {
+  try {
+    return (await getOwnContacts(user)).email;
+  } catch (e) {
+    logger.warn("app.masterRegister.email_unavailable", { error: e });
+    return null;
+  }
 }
 
 /**

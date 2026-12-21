@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { common } from "@/i18n/ru/common";
+import { requests } from "@/i18n/ru/requests";
 import { Button, HiddenField, Notice, Select, Stack, TextField, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { allowOfferRetryAction, assignSiteMeasurerAction } from "../actions";
 
-const t = ru.requests.pre.operator;
+const t = requests.pre.operator;
 const REASON_MAX = 300;
 
 /**
@@ -30,7 +31,7 @@ export function AssignMeasurerForm({ requestId, measurers, label }: { requestId:
         </Select>
         <FormError error={form.error} />
         <div className="flex">
-          <Button type="submit" variant="secondary" size="sm" pending={form.pending} aria-label={ru.common.ui.actionFor(t.assign, label)}>
+          <Button type="submit" variant="secondary" size="sm" pending={form.pending} aria-label={common.ui.actionFor(t.assign, label)}>
             {t.assign}
           </Button>
         </div>
@@ -58,7 +59,7 @@ export function AllowRetryForm({ requestId, executorId, label }: { requestId: st
         <TextField label={t.retryReason} name="reason" maxLength={REASON_MAX} autoComplete="off" error={form.fieldErrors.reason} />
         <FormError error={form.error} atField={Boolean(form.fieldErrors.reason)} />
         <div className="flex">
-          <Button type="submit" variant="secondary" size="sm" pending={form.pending} aria-label={ru.common.ui.actionFor(t.retry, label)}>
+          <Button type="submit" variant="secondary" size="sm" pending={form.pending} aria-label={common.ui.actionFor(t.retry, label)}>
             {t.retry}
           </Button>
         </div>

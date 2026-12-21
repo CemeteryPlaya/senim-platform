@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { Uploader, type UploaderItem } from "@/kit";
 
-const t = ru.app.operatorQueues.money;
+const t = operatorQueues.money;
 
 /** Что принимает поле: PDF, JPEG, PNG (политика BANK_DOCUMENT в files принимает фото или PDF). */
 export const SCAN_ACCEPT = "application/pdf,image/jpeg,image/png";

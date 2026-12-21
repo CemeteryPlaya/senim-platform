@@ -1,8 +1,8 @@
 import { GeolocationError, requestLocation, type RequestLocationOptions } from "@/features/delivery/request-location";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
 import type { GeoPoint } from "@/modules/requests/client";
 
-const t = ru.app.deal.address;
+const t = dealApp.address;
 
 export type LocateResult = { point: GeoPoint; accuracyM: number } | { error: string };
 

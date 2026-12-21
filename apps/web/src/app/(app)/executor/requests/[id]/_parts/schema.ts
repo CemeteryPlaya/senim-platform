@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { masterOffer } from "@/i18n/ru/app/master-offer";
+import { masterPreContract } from "@/i18n/ru/app/master-pre-contract";
 import { INVITATION_REASON } from "@/modules/requests/client";
 
-const t = ru.app.masterOffer.errors;
+const t = masterOffer.errors;
 
 /** Потолок цены в тенге — как у `money` в схеме модуля requests (sendOfferSchema, proposePriceSchema); совпадение держит schema.test.ts. */
 export const MAX_PRICE_KZT = 100_000_000;
@@ -44,7 +45,7 @@ export function parsePriceKzt(raw: string): number | null {
 /** Условия замера в предложении (сценарии до оферты, флаг preContractFlows) — те же значения, что у модуля. */
 export const MEASUREMENT_TERMS = ["FREE", "INCLUDED", "FEE_IF_NO_DEAL"] as const;
 
-const fee = ru.app.masterPreContract.offer.feeRequired;
+const fee = masterPreContract.offer.feeRequired;
 
 /**
  * «Отправить предложение»: цена, срок, гарантия, комментарий. На пути ТЗ условий замера нет; в сценарии до оферты форма

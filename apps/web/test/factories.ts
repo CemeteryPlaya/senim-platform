@@ -24,16 +24,57 @@ function testIin(birthYymmdd: string, n: number): string {
   throw new Error(`нет тестового ИИН для ${n}`);
 }
 
-export async function makeUser(role: Role, fullName = `Тест ${role} ${seq + 1}`, roles: Role[] = [role]): Promise<CurrentUser> {
-  const iin = testIin("900101", seq + 1);
+/**
+ * Настройки пользователя фабрики. `fullName` — ФИО (по умолчанию «Тест <роль> N»); `identity: false` — без ФИО и ИИН (как
+ * новичок после шага имени: ФИО и ИИН указываются при заключении оферты); `emailVerified: true` — подтверждённая почта
+ * (в проекции заданы и `email`, и `emailVerifiedAt`: projectPerson без адреса снимает подтверждение); `displayName` — имя
+ * для обращения.
+ */
+export type UserOptions = { fullName?: string; roles?: Role[]; identity?: boolean; emailVerified?: boolean; displayName?: string | null };
+
+/**
+ * Пользователь в старой базе (проекции). Прежние вызовы — позиционно: `makeUser(role, fullName?, roles?)`; новые —
+ * настройками: `makeUser("CLIENT", { identity: false, emailVerified: true })`.
+ */
+export async function makeUser(role: Role, nameOrOptions: string | UserOptions = {}, roles?: Role[]): Promise<CurrentUser> {
+  const options: UserOptions = typeof nameOrOptions === "string" ? { fullName: nameOrOptions } : nameOrOptions;
+  const n = seq + 1;
+  const withIdentity = options.identity !== false;
+  const fullName = withIdentity ? (options.fullName ?? `Тест ${role} ${n}`) : null;
+  const iin = withIdentity ? testIin("900101", n) : null;
+  const ownRoles = roles ?? options.roles ?? [role];
+  const email = options.emailVerified ? `user${n}@example.kz` : null;
+  const displayName = options.displayName ?? null;
   const user = await db.user.create({
     // id — UUID, как у пользователей identity (проекция пишет их id; ReviewKyc принимает только UUID).
-    data: { id: randomUUID(), role, roles, phone: nextPhone(), fullName, iinEnc: encryptPii(iin), iinHash: hashPii(iin), iinLast4: last4(iin) },
+    data: {
+      id: randomUUID(),
+      role,
+      roles: ownRoles,
+      phone: nextPhone(),
+      fullName,
+      displayName,
+      ...(iin && { iinEnc: encryptPii(iin), iinHash: hashPii(iin), iinLast4: last4(iin) }),
+      ...(email && { email, emailVerifiedAt: new Date() }),
+    },
   });
   // Оператор и администратор — как после входа с пройденной второй ступенью (сейчас).
   const needsMfa = role === "OPERATOR" || role === "ADMIN";
   const mfa = { required: needsMfa, verifiedAt: needsMfa ? new Date() : null };
-  return { id: user.id, role, roles, phone: user.phone, fullName, iinLast4: user.iinLast4, emailVerified: false, executor: null, mfa, consents: [], consentRevocationOpen: false };
+  return {
+    id: user.id,
+    role,
+    roles: ownRoles,
+    phone: user.phone,
+    fullName,
+    displayName,
+    iinLast4: user.iinLast4,
+    emailVerified: email !== null,
+    executor: null,
+    mfa,
+    consents: [],
+    consentRevocationOpen: false,
+  };
 }
 
 export async function makeExecutor(
@@ -59,7 +100,8 @@ export async function makeExecutor(
   return { ...user, executor: { id: profile.id, publicNumber: profile.publicNumber, status: profile.status } };
 }
 
-export const makeClient = (name?: string) => makeUser("CLIENT", name);
+/** Заказчик: ФИО строкой (прежние вызовы) или настройки makeUser (`{ identity: false }`, `{ emailVerified: true }`). */
+export const makeClient = (nameOrOptions?: string | UserOptions) => makeUser("CLIENT", nameOrOptions);
 
 /** Тот же человек в другой активной роли (ADR-004): роль должна быть среди выданных. */
 export function actingAs<U extends CurrentUser>(user: U, role: Role): U {

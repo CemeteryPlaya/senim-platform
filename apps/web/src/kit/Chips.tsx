@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { useId } from "react";
 import { ChipsRail } from "./ChipsRail";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 
 export type ChipItem = { href: string; label: string; active: boolean };
 
@@ -35,7 +35,7 @@ export function Chips({ items, label, caption }: ChipsProps) {
       <ChipsRail className="-my-1 flex gap-2 overflow-x-auto py-1 mobile:rail-bleed desktop:flex-wrap desktop:overflow-visible">
         {items.map((item) => (
           <li key={item.href} className="shrink-0">
-            <Link
+            <IntentLink
               href={item.href}
               aria-current={item.active ? "true" : undefined}
               className={cn(
@@ -44,7 +44,7 @@ export function Chips({ items, label, caption }: ChipsProps) {
               )}
             >
               {item.label}
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ChipsRail>

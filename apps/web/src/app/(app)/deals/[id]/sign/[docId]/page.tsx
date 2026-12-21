@@ -11,6 +11,7 @@ import { getDevice } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { pageHref, partyDeal, requireV2User } from "../../../../_shell/auth";
 import { dealHrefs } from "../../_parts/deal-card";
+import { ActCopyNote } from "./_parts/ActCopyNote";
 import { ConsentStep } from "./_parts/ConsentStep";
 import { SignArea } from "./_parts/SignArea";
 import { farWarning, isSignKind, signTitle, stepView, whatRows, type WhatRow } from "./_parts/sign-view";
@@ -125,16 +126,20 @@ export default async function SignPage({ params, searchParams }: Props) {
     </Notice>
   );
   const meaning = kind === "ACCEPTANCE_ACT" && (
-    <Card>
-      {master ? (
-        <p className="text-body text-ink">{tm.act.meaning}</p>
-      ) : (
-        <Stack gap="tight">
-          <p className="text-body text-ink">{t.act.meaning}</p>
-          <p className="text-body text-muted">{t.act.notLiked}</p>
-        </Stack>
-      )}
-    </Card>
+    <>
+      <Card>
+        {master ? (
+          <p className="text-body text-ink">{tm.act.meaning}</p>
+        ) : (
+          <Stack gap="tight">
+            <p className="text-body text-ink">{t.act.meaning}</p>
+            <p className="text-body text-muted">{t.act.notLiked}</p>
+          </Stack>
+        )}
+      </Card>
+      {/* Копия акта уходит на почту; у покупателя без почты — строка со ссылкой (подпись не блокируется). */}
+      {!master && <ActCopyNote emailVerified={user.emailVerified} nextHref={card} />}
+    </>
   );
   // Согласие мастера для банка уже дано — подпись открыта; строка об этом над подписью.
   const consentGiven = bank?.mine && (

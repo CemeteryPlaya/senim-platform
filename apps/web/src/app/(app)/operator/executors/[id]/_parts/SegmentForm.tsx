@@ -1,14 +1,14 @@
 "use client";
 
 import { useRef } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { Button, Card, HiddenField, Section, Select, Stack, TextArea } from "@/kit";
 import { FormError } from "../../../../_shell/FormError";
 import { useDecisionDone } from "../../../_parts/decision";
 import { useOperatorForm } from "../../../_parts/form";
 import { changeSegmentAction } from "../../actions";
 
-const q = ru.app.operatorQueues;
+const q = operatorQueues;
 const c = q.executors.card;
 const SEGMENTS = ["ECONOMY", "COMFORT", "PREMIUM"] as const;
 type Segment = (typeof SEGMENTS)[number];

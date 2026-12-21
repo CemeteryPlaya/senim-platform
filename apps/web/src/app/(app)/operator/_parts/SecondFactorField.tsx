@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { ru } from "@/i18n/ru";
+import { operator as operatorApp } from "@/i18n/ru/app/operator";
 import { CodeField } from "@/kit";
 import { MFA_CODE_FIELD, type ActionForm } from "../../_shell/form";
 
@@ -19,7 +19,7 @@ export function SecondFactorField({ form }: { form: Pick<ActionForm, "needsCode"
       <p id={reasonId} className="text-body text-ink">
         {form.codeReason}
       </p>
-      <CodeField label={ru.app.operator.secondFactor.label} name={MFA_CODE_FIELD} aria-describedby={reasonId} error={form.fieldErrors[MFA_CODE_FIELD]} />
+      <CodeField label={operatorApp.secondFactor.label} name={MFA_CODE_FIELD} aria-describedby={reasonId} error={form.fieldErrors[MFA_CODE_FIELD]} />
     </div>
   );
 }

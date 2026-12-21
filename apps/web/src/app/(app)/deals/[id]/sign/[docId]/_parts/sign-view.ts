@@ -1,12 +1,13 @@
 import { formatDate, formatDays, formatMonths } from "@/features/format/format";
 import type { SignMethodChoice, SignStep } from "@/features/signing/state";
-import { ru } from "@/i18n/ru";
+import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { masterSteps } from "@/i18n/ru/app/master-steps";
 import type { SigningDocumentView } from "@/modules/documents/client";
 import type { Device } from "@/platform/device";
 import type { DealSide } from "../../../../../_shell/side";
 
-const t = ru.app.deal.sign;
-const tm = ru.app.masterSteps.sign;
+const t = dealApp.sign;
+const tm = masterSteps.sign;
 
 /** Документы, которые подписывают стороны на этом экране. */
 export type SignKind = "CONTRACT" | "ACCEPTANCE_ACT";

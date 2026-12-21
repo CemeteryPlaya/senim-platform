@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Card } from "./Card";
 import { cn } from "./cn";
 
@@ -21,7 +21,7 @@ export type NowNextProps = {
  * с загрузки, а живая область объявляла бы его при каждой подстановке данных.
  */
 export function NowNext({ now, next, action }: NowNextProps) {
-  const t = ru.app.kit.nowNext;
+  const t = kit.nowNext;
   return (
     <Card as="section">
       {next && <p className="text-small text-muted">{t.now}</p>}

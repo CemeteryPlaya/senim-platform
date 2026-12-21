@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { ActionDock, Button, Card, Checkbox, List, ListItem, MoneyField, PhotoSlot, RadioCard, RadioGroup, Select, Stack, TextArea, TextField, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -12,8 +12,8 @@ import { createWorkFromDealAction } from "../actions";
 import { DESCRIPTION_MAX, PLACE_MAX, TITLE_MAX, type FromDealWorkInput } from "./work-schema";
 import { STYLE_OPTIONS, toPrice, workHref, type WorkValues } from "./work-view";
 
-const t = ru.app.masterPortfolio.fromDeal;
-const w = ru.app.masterPortfolio.form;
+const t = masterPortfolio.fromDeal;
+const w = masterPortfolio.form;
 const FORM = "from-deal-form";
 
 type Props = {

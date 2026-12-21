@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FocusEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { afterPress } from "./after-press";
 import type { FieldProps } from "./fields";
 import { checkIdentity, type IdCheck, type IdentityKind } from "./id-check";
@@ -19,7 +19,7 @@ export type IinFieldProps = FieldProps & {
   onBlur?: (event: FocusEvent<HTMLInputElement>) => void;
 };
 
-const t = ru.app.kit.fields;
+const t = kit.fields;
 
 /** Текст ошибки по итогу проверки; `null` — ошибки нет (номер верный или ещё набирается). */
 function problemOf(kind: IdentityKind, check: IdCheck): string | null {

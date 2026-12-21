@@ -1,12 +1,12 @@
 "use client";
 
 import { useTransition } from "react";
-import { ru } from "@/i18n/ru";
+import { shell } from "@/i18n/ru/app/shell";
 import { Button, toast } from "@/kit";
 import { logout } from "./session-actions";
 
 /**
- * Кнопка «Выйти» в шапке сосредоточенной оболочки (первые шаги: согласие, знакомство): выйти можно всегда. После выхода
+ * Кнопка «Выйти» в шапке сосредоточенной оболочки (первые шаги: согласие, имя): выйти можно всегда. После выхода
  * действие ведёт на вход v2; сбой выхода (identity недоступен) — тостом, как в меню профиля. Не главное действие экрана:
  * вид `quiet` (телефон) или `secondary` (компьютер) — решает оболочка. Размер `sm`: внутренний отступ 16 px — текст «Выйти»
  * встаёт на правую линию содержимого телефона (см. safe-bar). `flush` — внизу профиля: подпись по левой линии заголовков и
@@ -21,7 +21,7 @@ export function LogoutButton({ variant = "quiet", flush = false }: { variant?: "
     });
   return (
     <Button variant={variant} size="sm" flush={flush} pending={pending} onClick={signOut}>
-      {ru.app.shell.logout}
+      {shell.logout}
     </Button>
   );
 }

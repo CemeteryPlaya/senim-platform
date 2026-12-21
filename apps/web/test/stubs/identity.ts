@@ -58,6 +58,8 @@ import {
   SeedUsersRequestSchema,
   SeedUsersResponseSchema,
   SessionSchema,
+  SetDisplayNameRequestSchema,
+  SetDisplayNameResponseSchema,
   SetPayoutIbanRequestSchema,
   SetPayoutIbanResponseSchema,
   SignOutEverywhereRequestSchema,
@@ -134,6 +136,11 @@ import { consentDocument, consentTextSha256 } from "@/modules/identity/consent-t
  * указать ИИН в час фиксированным окном, тот же ИИН ещё раз — тот же ответ без попытки, другой поверх записанного —
  * person_already_recorded, чужой — iin_taken; UpdateContacts — полное новое состояние, только активной роли CLIENT или
  * EXECUTOR). ИИН хранится открыто (в Go — шифртекст и HMAC); события аудита — в `auditEvents`, без значений.
+ *
+ * Имя для обращения (display_name.go) повторено по Go: SetDisplayName — порядок проверок (ключ, имя по правилу displayName
+ * — display_name_invalid, сессия и активная роль CLIENT или EXECUTOR — role_forbidden; дальше повтор по ключу), то же имя —
+ * тот же ответ без записи и аудита, иначе запись и `user.display_name_changed` (только «было / стало задано»). Имя — в
+ * `User.display_name` каждого ответа; SeedUsers пишет `display_name` (сотруднику — invalid_request, пусто — без изменений).
  *
  * Реквизиты исполнителя (party.go) повторены по Go: RegisterParty, ProvisionExecutor и SetPayoutIban — порядок проверок
  * (ключ, формат, сессия и роль; дальше повтор по ключу и «транзакция») и коды. ИП и самозанятый в RegisterParty работают
@@ -214,6 +221,21 @@ const EMAIL_LIMITS = [
   { key: "day", limit: 10, windowMs: 24 * 3600_000, reason: "email_code_too_many" },
 ] as const;
 const INSTAGRAM_RE = /^[A-Za-z0-9._]*$/;
+/** displayNameMax в Go (kzid.go): предел имени для обращения в кодовых единицах UTF-16 (jsLen = JS length). */
+const DISPLAY_NAME_MAX = 60;
+
+/**
+ * displayName в Go (kzid.go), тем же порядком: пробелы по краям убраны, внутри схлопнуты (normalizeFullName) → 1–60
+ * кодовых единиц UTF-16 → хотя бы одна буква (\p{L}) → ни одного управляющего (Cc) или форматного (Cf) символа; иначе
+ * display_name_invalid.
+ */
+function checkDisplayName(raw: string): string {
+  const name = normalizeFullName(raw);
+  if (name.length === 0 || name.length > DISPLAY_NAME_MAX || !/\p{L}/u.test(name) || /[\p{Cc}\p{Cf}]/u.test(name)) {
+    throw codedError("display_name_invalid", Code.InvalidArgument);
+  }
+  return name;
+}
 
 /** Код почты (email_codes в Go): адрес-кандидат, код открыто (в Go — HMAC), попытки, срок, погашен ли. */
 type StoredEmailCode = { email: string; code: string; attempts: number; expiresAt: Date; consumed: boolean };
@@ -474,6 +496,8 @@ export type FakeUserInit = {
   /** Засеян ли (users.seeded): SeedUsers ставит true; пользователь теста по умолчанию — настоящий. */
   seeded?: boolean;
   blocked?: boolean;
+  /** Имя для обращения (users.display_name), уже записанное в identity: null и пусто — не указано. */
+  displayName?: string | null;
   /** Личность, уже записанная в identity (как сид SeedUsers): null и пусто — поле не указано. */
   person?: { fullName?: string | null; iin?: string | null; instagram?: string | null; email?: string | null; emailVerified?: boolean };
   /** Сторона (реквизиты исполнителя), уже записанная в identity. */
@@ -522,6 +546,7 @@ const STATUS_BY_CODE: Record<string, Code> = {
   email_code_wrong: Code.InvalidArgument,
   email_code_attempts_exhausted: Code.ResourceExhausted,
   email_already_verified: Code.FailedPrecondition,
+  display_name_invalid: Code.InvalidArgument,
   idempotency_key_reused: Code.InvalidArgument,
   full_name_invalid: Code.InvalidArgument,
   iin_invalid: Code.InvalidArgument,
@@ -699,6 +724,7 @@ export class FakeIdentity {
       defaultRole,
       roles: init.roles ?? [defaultRole],
       seeded: init.seeded ?? false,
+      displayName: init.displayName ?? "",
       createdAt: timestampFromDate(new Date()),
     });
     this.users.set(user.id, user);
@@ -829,6 +855,11 @@ export class FakeIdentity {
       signerIin: party?.signerIin ?? "",
       payoutIban: party?.payoutIban ?? "",
     });
+  }
+
+  /** Имя для обращения в обход SetDisplayName (как смена в другом браузере) — для тестов проекции. Пусто — имени нет. */
+  setDisplayNameOf(userId: string, displayName: string): void {
+    this.mustUser(userId).displayName = displayName;
   }
 
   /** Личность пользователя, как её отдаёт identity (ИИН — последними 4 цифрами), — для проверок в тестах. */
@@ -1409,12 +1440,19 @@ export class FakeIdentity {
           for (const u of req.users ?? []) {
             const phone = normalizePhone(u.phone ?? "");
             if ([...this.users.values()].some((x) => x.phone === phone && !x.seeded)) throw codedError("invalid_request", Code.InvalidArgument);
+            // Имя для обращения: сотруднику не задаётся (invalid_request), неверное — display_name_invalid (stand.go).
+            if (u.displayName) {
+              if ((u.roles ?? []).some((r) => STAFF.includes(r as Role))) throw codedError("invalid_request", Code.InvalidArgument);
+              checkDisplayName(u.displayName);
+            }
           }
           const seeded: User[] = [];
           for (const u of req.users ?? []) {
             const phone = normalizePhone(u.phone ?? "");
             const existing = [...this.users.values()].find((x) => x.phone === phone);
-            const user = this.addUser({ id: existing?.id, phone, defaultRole: u.defaultRole, roles: [...new Set((u.roles ?? []) as Role[])], seeded: true, consent: false });
+            // Пустое имя сида — имя не меняется (прежнее у существующего пользователя остаётся).
+            const displayName = u.displayName ? checkDisplayName(u.displayName) : (existing?.displayName ?? "");
+            const user = this.addUser({ id: existing?.id, phone, defaultRole: u.defaultRole, roles: [...new Set((u.roles ?? []) as Role[])], seeded: true, consent: false, displayName });
             const createdAt = u.createdAt ? create(TimestampSchema, u.createdAt) : existing?.createdAt;
             if (createdAt) user.createdAt = createdAt;
             this.blocked.delete(user.id);
@@ -1504,6 +1542,30 @@ export class FakeIdentity {
         },
       ),
       getSigningKeys: unimplemented,
+      // Имя для обращения — Task 2 плана входа «телефон + имя».
+      setDisplayName: mutating(
+        "setDisplayName",
+        SetDisplayNameRequestSchema,
+        async (req) => {
+          // Транзакция Go: сессия под блокировкой, роль заново; то же имя — тот же ответ без записи и аудита.
+          const { user, session } = await this.sessionOf(req.sessionToken ?? "");
+          if (session.activeRole !== Role.CLIENT && session.activeRole !== Role.EXECUTOR) throw codedError("role_forbidden", Code.PermissionDenied);
+          const name = checkDisplayName(req.displayName ?? "");
+          if (user.displayName !== name) {
+            const before = user.displayName !== "";
+            user.displayName = name;
+            this.auditEvents.push({ userId: user.id, actorRole: session.activeRole, action: "user.display_name_changed", before: { set: before }, after: { set: true } });
+          }
+          return create(SetDisplayNameResponseSchema, { user: this.view(user) });
+        },
+        async (req) => {
+          // Порядок Go (display_name.go): ключ, имя (формат), сессия и активная роль — сторона сделки; дальше повтор по ключу.
+          this.checkKey(req.idempotencyKey);
+          checkDisplayName(req.displayName ?? "");
+          const { session } = await this.sessionOf(req.sessionToken ?? "");
+          if (session.activeRole !== Role.CLIENT && session.activeRole !== Role.EXECUTOR) throw codedError("role_forbidden", Code.PermissionDenied);
+        },
+      ),
       startTotpEnrollment: async (req: MessageInitShape<typeof StartTotpEnrollmentRequestSchema>) => {
         let userId = "";
         const res = await this.once(

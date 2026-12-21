@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 import { ActionDock, Button, Card, Explain, Stack, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -13,7 +13,7 @@ import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { submitKycAction } from "./actions";
 import { documentItems, KYC_MAX } from "./kyc-view";
 
-const t = ru.app.masterCompany.kyc.form;
+const t = masterCompany.kyc.form;
 const FORM = "kyc-form";
 /** Фото и PDF: свидетельство ИП и справка ТОО с eGov приходят PDF. */
 const ACCEPT = `${PHOTO_ACCEPT},application/pdf,.pdf`;

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { count, html, text } from "@/kit/test-utils";
 import type { DealListItem } from "@/modules/deal-core";
 import type { Device } from "@/platform/device";
+import { GuideProvider } from "../_guides/GuideContext";
 import { BuyerHomeView } from "./BuyerHomeView";
 import { buyerHome, type HomeDealInput, type HomeInput, type HomeRequestInput } from "./buyer-home";
 
@@ -96,6 +97,23 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
   it("справа или в конце — «Помощь»", () => {
     const out = render({ deals: [], requests: [] }, device);
     expect(out).toContain(ru.app.kit.help.title);
+  });
+
+  it("в «Помощи» первая строка — «Подсказки и знакомство с сервисом» (открывает лист «Как это работает»), вопроса how нет", () => {
+    const out = html(
+      <GuideProvider role="CLIENT" device={device} owner="user-a">
+        <BuyerHomeView view={buyerHome({ deals: [], requests: [] })} name="Иван" deal={null} device={device} />
+      </GuideProvider>,
+    );
+    // Блок «Помощь» — до конца его раздела (док телефона ниже несёт свою цель home-primary).
+    const from = out.indexOf(ru.app.kit.help.title);
+    const help = out.slice(from, out.indexOf("</section>", from));
+    expect(help).toContain(ru.app.guides.helpItem);
+    expect(help.indexOf(ru.app.guides.helpItem)).toBeLessThan(help.indexOf('href="/help#price"'));
+    expect(out).not.toContain('href="/help#how"');
+    // Пункт открывает лист, а не ведёт на /help; цель подсказки how-it-works — только у кнопки оболочки.
+    expect(help).toContain('aria-haspopup="dialog"');
+    expect(help).not.toContain("data-guide");
   });
 
   it("карточка-герой сделки: название ссылкой, ход, сумма под защитой из данных крупно; пометок «тестовый» нет", () => {
@@ -266,5 +284,24 @@ describe("главная покупателя: устройства", () => {
     const out = render({ deals: [], requests: [] }, "desktop");
     expect(out).toMatch(/^<div class="[^"]*gap-stack-section/);
     expect(out).toContain("gap-stack-group");
+  });
+});
+
+describe.each(["mobile", "desktop"] as const)("главная покупателя: цели подсказок (%s)", (device) => {
+  const target = (out: string, name: string) => count(out, `data-guide="${name}"`);
+
+  it("главная кнопка экрана — цель home-primary (на самой кнопке); без главной кнопки цели нет", () => {
+    const out = render({ deals: [], requests: [] }, device);
+    expect(target(out, "home-primary")).toBe(1);
+    expect(out).toMatch(/<a [^>]*data-guide="home-primary"[^>]*data-primary-action|<a [^>]*data-primary-action[^>]*data-guide="home-primary"/);
+    expect(target(render({ deals: [], requests: [request()] }, device), "home-primary")).toBe(0);
+  });
+
+  it("«Первые шаги» — цель first-steps, пока список виден; после оплаты цели нет", () => {
+    const out = render({ deals: [], requests: [] }, device);
+    expect(target(out, "first-steps")).toBe(1);
+    const block = out.slice(out.indexOf('data-guide="first-steps"'));
+    expect(block.indexOf(t.steps.order)).toBeGreaterThan(-1);
+    expect(target(render({ deals: [dealInput()], requests: [] }, device, listItem()), "first-steps")).toBe(0);
   });
 });

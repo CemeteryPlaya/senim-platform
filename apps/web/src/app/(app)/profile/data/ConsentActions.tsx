@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { profile } from "@/i18n/ru/app/profile";
 import { ConfirmDialog, Menu, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { outcomeOf } from "../../_shell/form";
 import { revokeConsentAction } from "./actions";
 
-const t = ru.app.profile.data;
+const t = profile.data;
 
 /**
  * Тихое действие «Отозвать согласие на обработку данных» за кнопкой «три точки» и подтверждение с точным текстом

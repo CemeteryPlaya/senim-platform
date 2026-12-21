@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ru } from "@/i18n/ru";
+import { requests as requestsText } from "@/i18n/ru/requests";
 import { LIMITS, MAX_PRICE_KZT } from "./schema";
 
 /**
@@ -7,8 +7,8 @@ import { LIMITS, MAX_PRICE_KZT } from "./schema";
  * Без server-only: формы проверяют ввод теми же схемами, что и Server Actions.
  */
 
-const t = ru.requests.validation;
-const pe = ru.requests.pre.errors;
+const t = requestsText.validation;
+const pe = requestsText.pre.errors;
 
 const id = z.string().min(1).max(64);
 const money = z.number({ error: t.price }).int(t.price).min(1, t.price).max(MAX_PRICE_KZT, t.price);

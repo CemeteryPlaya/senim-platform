@@ -60,6 +60,7 @@ import { ThemeSwitch } from "../_shell/ThemeSwitch";
 import { to } from "../_shell/paths";
 import { BuyerKit } from "./BuyerKit";
 import { FormSample } from "./FormSample";
+import { GuideSamples } from "./GuideSamples";
 import { MaskSamples } from "./MaskSamples";
 import { MasterKit } from "./MasterKit";
 import { OperatorKit } from "./OperatorKit";
@@ -897,6 +898,13 @@ export default async function UiKit({ searchParams }: { searchParams: Promise<Re
 
       <Section title={s.sections.overlays}>
         <OverlaySamples device={device} />
+      </Section>
+
+      <Section title={s.sections.guides}>
+        <Stack>
+          <p className="text-sub text-muted">{s.guides.note}</p>
+          <GuideSamples device={device} />
+        </Stack>
       </Section>
 
       <Section title={s.sections.form}>

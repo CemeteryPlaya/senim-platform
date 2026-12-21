@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { disablePush, enablePush, pushDenied, readPushState } from "@/features/pwa/push-client";
 import type { PushState } from "@/features/pwa/push-state";
-import { ru } from "@/i18n/ru";
+import { chat } from "@/i18n/ru/app/chat";
 import { Button, Card, Notice } from "@/kit";
 
-const t = ru.app.chat.push;
+const t = chat.push;
 
 /**
  * Уведомления на этом устройстве. Состояние читается из браузера после показа страницы (до этого блок без текста

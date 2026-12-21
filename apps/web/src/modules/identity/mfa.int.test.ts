@@ -147,6 +147,7 @@ describe("requireRecentMfa: свежий код перед действием с
     roles: ["OPERATOR"],
     phone: "+77000000001",
     fullName: null,
+    displayName: null,
     iinLast4: null,
     emailVerified: false,
     executor: null,

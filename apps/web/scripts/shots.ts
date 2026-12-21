@@ -3,7 +3,7 @@
 //   npx tsx scripts/shots.ts "" ui-kit catalog [--out <папка>] [--as <телефон> [--role client|executor]]
 //
 // --as <телефон>: перед съёмкой войти этим номером через /login (код берётся из плашки на экране) и снимать пути вошедшим.
-// Номер новый — скрипт сам проходит онбординг (согласие, знакомство с новым ИИН, дальше шаги, которые есть в
+// Номер новый — скрипт сам проходит онбординг (согласие и имя — шаги, которые есть в
 // e2e-v2/support.ts passOnboarding); роль по умолчанию — покупатель, `--role executor` — мастер (роль выбирается только на
 // первом шаге входа и для уже известного номера ничего не меняет). Номер должен быть новым для identity стенда: берите
 // случайный (+7 7XX …), повтор кода раньше минуты стенд отвергает. Состояние входа (cookie) лежит во временной папке ОС на
@@ -34,7 +34,7 @@ const BASE = (process.env.SHOTS_BASE ?? "http://localhost:3110").replace(/\/+$/,
 const SHOWCASE = "/ui-kit";
 const USAGE = "Запуск: npx tsx scripts/shots.ts \"\" ui-kit catalog [--out <папка>] [--as <телефон> [--role client|executor]]";
 /** Шаги онбординга: если после входа адрес остался на них, пути за входом отправят обратно на шаг. */
-const ONBOARDING_PATHS = ["/consent", "/welcome", "/email"];
+const ONBOARDING_PATHS = ["/consent", "/welcome"];
 /**
  * Выше этой высоты (CSS px) окно для полного снимка не растягивается: огромное окно Chromium рисует медленно и может
  * упереться в предел текстуры. Тогда — штатный fullPage с предупреждением (прилипшая панель может застыть посередине).
@@ -112,7 +112,7 @@ async function signIn(browser: Browser, phone: string, role: LoginRole, stateFil
     await loginV2(page, phone, { role });
     await passOnboarding(page);
     const final = new URL(page.url()).pathname.replace(/\/+$/, "");
-    // passOnboarding проходит все шаги (согласие, знакомство, почта); остаться на шаге — сбой входа, а не повод снимать.
+    // passOnboarding проходит все шаги (согласие, имя); остаться на шаге — сбой входа, а не повод снимать.
     if (ONBOARDING_PATHS.includes(final)) throw new Error(`После входа адрес остался на шаге онбординга (${final}).`);
     say(`Вход выполнен (${phone}, роль ${role}); адрес после входа: ${final || "/"}`);
     await context.storageState({ path: stateFile });

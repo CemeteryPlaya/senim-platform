@@ -46,6 +46,7 @@ describe("подделка identity: ключ идемпотентности", (
     ["resetStand", () => fake.client.resetStand({})],
     ["recordPerson", () => fake.client.recordPerson({ sessionToken: token(1), fullName: "Сапаров Ерлан", iin: "870304300614" })],
     ["updateContacts", () => fake.client.updateContacts({ sessionToken: token(1) })],
+    ["setDisplayName", () => fake.client.setDisplayName({ sessionToken: token(1), displayName: "Ерлан" })],
   ];
 
   it.each(mutators)("%s без ключа — InvalidArgument invalid_request", async (_name, call) => {
@@ -531,6 +532,63 @@ describe("подделка identity: личность и контакты (ка�
     const user = await signedIn();
     expect((await fake.client.getProfile({ sessionToken: token(1) })).person).toMatchObject({ userId: user.id, fullName: "", iinLast4: "" });
     expect(await rejection(fake.client.getProfile({ sessionToken: token(9) }))).toEqual({ code: Code.Unauthenticated, detail: "session_invalid" });
+  });
+});
+
+describe("подделка identity: имя для обращения (как display_name.go)", () => {
+  let n = 0;
+  const key = () => `dn-${++n}`;
+  const setName = (t: number, displayName: string, idempotencyKey = key()) => fake.client.setDisplayName({ sessionToken: token(t), displayName, idempotencyKey });
+  // 29 эмодзи (по 2 кодовые единицы UTF-16) и две буквы: 60 единиц; ещё одна буква — 61.
+  const AT_60 = `${"😀".repeat(29)}Ая`;
+
+  it("порядок проверок: ключ, имя, сессия; правило имени — как displayName в Go", async () => {
+    expect(await rejection(fake.client.setDisplayName({ sessionToken: token(9), displayName: "" }))).toEqual({ code: Code.InvalidArgument, detail: "invalid_request" });
+    for (const bad of ["", "   ", "123", "😀", `${AT_60}б`, "Ерлан\u200b", "\u202eЕрлан", "Ер\u0085лан", "Ер\u200dлан"]) {
+      expect(await rejection(setName(9, bad)), JSON.stringify(bad)).toEqual({ code: Code.InvalidArgument, detail: "display_name_invalid" });
+    }
+    expect(await rejection(setName(9, "Ерлан"))).toEqual({ code: Code.Unauthenticated, detail: "session_invalid" });
+  });
+
+  it("запись: пробелы схлопнуты (табуляция и перевод строки — пробел), имя — в User; граница 60 единиц UTF-16 с эмодзи", async () => {
+    const user = await signedIn();
+    expect((await setName(1, "  Ерлан\t\nАга ")).user).toMatchObject({ id: user.id, displayName: "Ерлан Ага" });
+    expect((await setName(1, AT_60)).user?.displayName).toBe(AT_60);
+    expect((await fake.client.authenticate({ sessionToken: token(1) })).user?.displayName).toBe(AT_60);
+  });
+
+  it("смена имени пишет аудит без значения; то же имя — тот же ответ без аудита; повтор по ключу — тот же ответ", async () => {
+    await signedIn();
+    await setName(1, "Ерлан");
+    await setName(1, "Ерлан");
+    await setName(1, "Ержан", "same-key");
+    expect((await setName(1, "Ержан", "same-key")).user?.displayName).toBe("Ержан");
+    expect(await rejection(setName(1, "Другое", "same-key"))).toEqual({ code: Code.InvalidArgument, detail: "idempotency_key_reused" });
+    expect(fake.auditEvents.map((e) => [e.action, e.before, e.after])).toEqual([
+      ["user.display_name_changed", { set: false }, { set: true }],
+      ["user.display_name_changed", { set: true }, { set: true }],
+    ]);
+  });
+
+  it("только активная роль заказчика или мастера — иначе role_forbidden", async () => {
+    const op = fake.addUser({ phone: "+77001110001", defaultRole: Role.OPERATOR });
+    fake.signIn(op.id, token(3));
+    expect(await rejection(setName(3, "Оператор"))).toEqual({ code: Code.PermissionDenied, detail: "role_forbidden" });
+  });
+
+  it("SeedUsers: имя пишется, пустое — прежнее остаётся; сотруднику — invalid_request, неверное — display_name_invalid", async () => {
+    const seed = (users: Parameters<typeof fake.client.seedUsers>[0]["users"]) => fake.client.seedUsers({ users, idempotencyKey: key() });
+    const res = await seed([{ phone: "+77001112233", defaultRole: Role.CLIENT, roles: [Role.CLIENT], displayName: " Айгерим " }]);
+    expect(res.users[0]?.displayName).toBe("Айгерим");
+    expect((await seed([{ phone: "+77001112233", defaultRole: Role.CLIENT, roles: [Role.CLIENT] }])).users[0]?.displayName).toBe("Айгерим");
+    expect(await rejection(seed([{ phone: "+77001112234", defaultRole: Role.OPERATOR, roles: [Role.OPERATOR], displayName: "Оператор" }]))).toEqual({
+      code: Code.InvalidArgument,
+      detail: "invalid_request",
+    });
+    expect(await rejection(seed([{ phone: "+77001112235", defaultRole: Role.CLIENT, roles: [Role.CLIENT], displayName: "123" }]))).toEqual({
+      code: Code.InvalidArgument,
+      detail: "display_name_invalid",
+    });
   });
 });
 

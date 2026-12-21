@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ru } from "@/i18n/ru";
+import { onboarding } from "@/i18n/ru/app/onboarding";
+import { consent as consentTexts } from "@/i18n/ru/consent";
 import type { ConsentDocument } from "@/i18n/ru/consent";
 import { ActionDock, Button, Card, Checkbox, cn, Explain, HiddenField, Stack } from "@/kit";
 import type { ActionResult } from "@/platform/action";
@@ -12,8 +13,8 @@ import { useActionForm } from "../_shell/form";
 import { OnboardingHeader } from "../_shell/OnboardingHeader";
 import { grantConsentAction } from "./actions";
 
-const t = ru.app.onboarding.consent;
-const screen = ru.consent.screen;
+const t = onboarding.consent;
+const screen = consentTexts.screen;
 const FORM = "consent-form";
 
 /** Допуск (px) на дробные размеры: область считается прокрученной до конца, если до нижнего края меньше двух пикселей. */

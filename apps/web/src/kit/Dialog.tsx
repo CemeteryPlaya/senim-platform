@@ -4,15 +4,16 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { Button } from "./Button";
 import { FADE, presence } from "./motion";
-import { failureOf } from "./network";
 import { Notice } from "./Notice";
 import { createConfirmRunner, useOpenState, useReturnFocus, type ConfirmAction } from "./overlay-state";
 import { Sheet } from "./Sheet";
+import { handleActionError, type ActionErrorView } from "./stale-action";
+import { StaleNotice } from "./StaleNotice";
 
 export type DialogProps = {
   /** Открыт ли диалог. Без `open` диалог управляется сам и открывается триггером. */
@@ -93,7 +94,7 @@ export function Dialog({
                   )}
                   {children && <div className="mt-5">{children}</div>}
                   <DialogPrimitive.Close
-                    aria-label={ru.app.kit.close}
+                    aria-label={kit.close}
                     disabled={!dismissible}
                     className="absolute top-3 right-3 inline-flex size-control items-center justify-center rounded-control text-muted pressable hover:bg-fill disabled:opacity-50"
                   >
@@ -126,8 +127,9 @@ export type ConfirmDialogProps = {
    * - вернуло ничего или `true` — окно закрывается;
    * - вернуло `false` — окно остаётся открытым (например, сервер отказал, и действие уже показало тост);
    * - бросило исключение или промис отклонён (обрыв сети, сбой сервера) — окно остаётся открытым, над кнопками —
-   *   текст сбоя связи (`failureOf`, `role="alert"`), ошибка пишется в лог; повторное нажатие повторяет действие.
-   *   `redirect()` в действии — уход со страницы, а не сбой: текста нет.
+   *   текст сбоя связи (`handleActionError`, `role="alert"`), ошибка пишется в лог; повторное нажатие повторяет действие.
+   *   `redirect()` в действии — уход со страницы, а не сбой: текста нет. Устаревшая вкладка (сайт выложен заново) —
+   *   перезагрузка страницы, а если она была только что — «Сайт обновился…» с кнопкой «Обновить» (`StaleNotice`).
    *
    * Отказ сервера по существу (результат с текстом) показывает сам `onConfirm` — тостом `toast.error(...)`: окно этого
    * текста не знает.
@@ -149,7 +151,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = ru.app.kit.cancel,
+  cancelLabel = kit.cancel,
   tone = "primary",
   onConfirm,
   trigger,
@@ -160,16 +162,16 @@ export function ConfirmDialog({
   const [isOpen, setOpen] = useOpenState(open, onOpenChange);
   const [pending, setPending] = useState(false);
   // Сбой связи при последнем подтверждении: текст над кнопками, пока окно открыто; новое нажатие или закрытие его снимают.
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ActionErrorView | null>(null);
   const actions = useRef<HTMLDivElement>(null);
   const [runner] = useState(() =>
     createConfirmRunner({
       setPending,
       onError: (error) => {
-        const text = failureOf(error);
-        if (text === null) return;
+        const view = handleActionError(error);
+        if (view === null) return;
         logger.warn("kit.confirm-dialog: onConfirm failed", { error });
-        setFailure(text);
+        setFailure(view);
       },
     }),
   );
@@ -188,11 +190,15 @@ export function ConfirmDialog({
   };
 
   const mobile = device === "mobile";
-  const failureNotice = failure && (
-    <Notice tone="danger" live>
-      {failure}
-    </Notice>
-  );
+  const failureNotice =
+    failure &&
+    (failure.stale ? (
+      <StaleNotice />
+    ) : (
+      <Notice tone="danger" live>
+        {failure.text}
+      </Notice>
+    ));
   const confirmButton = (
     <Button
       variant={tone === "danger" ? "danger" : "primary"}

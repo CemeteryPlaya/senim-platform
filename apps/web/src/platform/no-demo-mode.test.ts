@@ -57,11 +57,16 @@ describe("демо-режима нет", () => {
   it("в src/ нет «demo» в именах экспортов (кроме сторожей, которые ищут это слово)", () => {
     // Сторож слова «демо» в текстах ru.app: имя называет то, что он ищет.
     const allowed = new Set(["findDemoWord"]);
+    // Слово «demo» в имени — как слово camelCase или SCREAMING_CASE: demo…, …Demo…, DEMO. Без учёта регистра сторож
+    // ловил бы стык слов («GuiDEMOunt» в GuideMount).
+    const demoWord = /demo|Demo|DEMO/;
+    expect(["demoMode", "isDemo", "DEMO_MODE", "DemoBanner"].filter((name) => !demoWord.test(name))).toEqual([]);
+    expect(["GuideMount", "GuideMountProps"].filter((name) => demoWord.test(name))).toEqual([]);
     const exported = /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|type|interface|enum)\s+([A-Za-z0-9_$]+)/g;
     const offenders = sourceFiles(SRC).flatMap((file) =>
       [...readFileSync(file, "utf8").matchAll(exported)]
         .map((m) => m[1] ?? "")
-        .filter((name) => /demo/i.test(name) && !allowed.has(name))
+        .filter((name) => demoWord.test(name) && !allowed.has(name))
         .map((name) => `${path.relative(WEB, file)}: ${name}`),
     );
     expect(offenders).toEqual([]);

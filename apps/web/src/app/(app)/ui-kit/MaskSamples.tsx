@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { Button, Card, CodeField, EmailField, IbanField, IinField, InstagramField, Money, MoneyField, PhoneField, Stack } from "@/kit";
 import { computeDealMoney, MAX_PRICE_TIYN } from "@/modules/payments/client";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
 import { codeSampleAction, maskSampleAction } from "./form-sample-actions";
 
-const t = ru.app.kit.showcase.masks;
+const t = kitTexts.showcase.masks;
 
 /** «Вы получите» под ценой — та же формула, что у сделки (`computeDealMoney`); вне границ цены — ничего. */
 function YouGet({ tiyn }: { tiyn: bigint | null }) {

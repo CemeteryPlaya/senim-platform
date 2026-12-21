@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { masterCompany } from "@/i18n/ru/app/master-company";
 import { ActionDock, Button, Card, Checkbox, CityField, Columns, MoneyField, Notice, RadioCard, RadioGroup, Stack, TextArea, TextField, toast } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import { SUGGESTED_CITIES } from "@/modules/requests/client";
@@ -13,7 +13,7 @@ import { saveCompanyAction } from "./actions";
 import { companySchema, MEASUREMENT_TERMS, toNumber, type CompanyInput } from "./_parts/company-schema";
 import type { CompanyValues } from "./_parts/company-view";
 
-const t = ru.app.masterCompany.company.form;
+const t = masterCompany.company.form;
 const FORM = "company-form";
 
 /** Плата за замер из состояния формы → тиыны для начального значения поля (нет числа — пусто). */

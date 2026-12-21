@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Button } from "./Button";
 import { TextField } from "./fields";
 import { drawDot, drawSegment, drawStrokes, hasInk, toPoint, typedSignature, type Pen, type Point, type SignatureValue } from "./signature-logic";
@@ -33,7 +33,7 @@ export type SignaturePadProps = {
  * текстовым полем. Клиентский компонент.
  */
 export function SignaturePad({ onChange, label, name = "signature-name", defaultTypedName = "" }: SignaturePadProps) {
-  const t = ru.app.kit.signature;
+  const t = kit.signature;
   const hintId = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Point[][]>([]);

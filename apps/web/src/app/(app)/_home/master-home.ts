@@ -148,26 +148,68 @@ export function shownDeals<T extends { id: string }>(running: readonly T[], nowI
   return { shown: ordered.slice(0, SHOWN_DEALS), more: Math.max(0, ordered.length - SHOWN_DEALS) };
 }
 
-/** Состояние первого шага: сделан и, если нет, куда вести. */
-export type MasterStepState = { done: boolean; href?: string };
+/** Пункты готовности профиля мастера по порядку §4.5 (спека 2026-12-15): тексты — `masterGuides.readiness.items`. */
+export const READINESS_ITEMS = ["documents", "payout", "about", "works", "price"] as const;
+export type ReadinessItem = (typeof READINESS_ITEMS)[number];
+export const READINESS_TOTAL = READINESS_ITEMS.length;
+/** Опубликованных работ в портфолио, с которых пункт «работы» выполнен. */
+export const READINESS_MIN_WORKS = 3;
 
-/** Первые шаги мастера: профиль → документы → счёт → первое предложение. */
-export type MasterFirstSteps = { documents: MasterStepState; payout: MasterStepState; offer: MasterStepState };
+/** Куда ведёт невыполненный пункт. */
+export const READINESS_HREFS: Record<ReadinessItem, string> = {
+  documents: MASTER_HREFS.kyc,
+  payout: MASTER_HREFS.payout,
+  about: MASTER_HREFS.company,
+  works: to("/executor/portfolio"),
+  price: MASTER_HREFS.requests,
+};
 
 /**
- * Первые шаги мастера на главной; `null` — не показывать (все сделаны или документы не прочитались). Профиль к этому
- * экрану уже проверен (шаги — только у одобренного), поэтому он всегда сделан. Документы сделаны, когда загружены (на
- * проверке или проверены; отказ — нет), счёт — когда указан, первое предложение — когда есть хоть одно предложение или
- * сделка. Шаг, на который уже ведёт главное действие «Сейчас», без ссылки: действие на экране одно. Только чтение данных
- * модулей, ничего не считается.
+ * Данные готовности (читает `readinessInput`, `executor/_parts/readiness.ts`). `null` в поле — чтение не удалось: готовность
+ * не показывается и «Профиль готов» не выдаётся.
  */
-export function masterFirstSteps({ docs, offered, primaryHref }: { docs: MasterDocsInput | null; offered: boolean; primaryHref: string | null }): MasterFirstSteps | null {
-  if (docs === null) return null;
-  const link = (done: boolean, href: string): MasterStepState => (done ? { done } : primaryHref === href ? { done } : { done, href });
-  const steps: MasterFirstSteps = {
-    documents: link(docs.kyc === "PENDING" || docs.kyc === "VERIFIED", MASTER_HREFS.kyc),
-    payout: link(docs.payoutSet, MASTER_HREFS.payout),
-    offer: link(offered, MASTER_HREFS.requests),
+export type ReadinessInput = {
+  docs: MasterDocsInput | null;
+  /** «О себе» из профиля мастера. */
+  about: string | null;
+  /** Сколько работ портфолио опубликовано. */
+  publishedWorks: number | null;
+  /** Мастер назвал хоть одну цену (есть своё предложение). */
+  offered: boolean | null;
+};
+
+export type MasterReadiness = {
+  /** Выполненные / 5, вниз до целого (0–100). Та же формула, что у подписи `masterGuides.readiness.label(done, total)`. */
+  percent: number;
+  items: Record<ReadinessItem, boolean>;
+  /** Первый невыполненный пункт; `href: null` — пункт совпадает с главным действием экрана (действие одно). */
+  next: { item: ReadinessItem; href: string | null } | null;
+};
+
+/**
+ * Готовность профиля мастера (спека 2026-12-15, §4.5) — вместо прежних «Первых шагов» мастера. Пункты — только то, чего
+ * нет по умолчанию: документы на проверке или проверены (отказ — нет), счёт для оплаты указан, «О себе» не пустое после
+ * `trim`, не меньше 3 опубликованных работ, названа первая цена. Имя и город не считаются: они всегда заполнены. Хоть
+ * одно чтение не удалось — `null` (блока нет). `primaryHref` — главное действие экрана (`null` — его нет).
+ */
+export function masterReadiness({ docs, about, publishedWorks, offered, primaryHref }: ReadinessInput & { primaryHref: string | null }): MasterReadiness | null {
+  if (docs === null || about === null || publishedWorks === null || offered === null) return null;
+  const items: Record<ReadinessItem, boolean> = {
+    documents: docs.kyc === "PENDING" || docs.kyc === "VERIFIED",
+    payout: docs.payoutSet,
+    about: about.trim() !== "",
+    works: publishedWorks >= READINESS_MIN_WORKS,
+    price: offered,
   };
-  return Object.values(steps).every((step) => step.done) ? null : steps;
+  const done = READINESS_ITEMS.filter((item) => items[item]).length;
+  const item = READINESS_ITEMS.find((key) => !items[key]);
+  const href = item === undefined ? null : READINESS_HREFS[item];
+  return {
+    percent: Math.floor((done * 100) / READINESS_TOTAL),
+    items,
+    next: item === undefined ? null : { item, href: href === primaryHref ? null : href },
+  };
 }
+
+/** Профиль готов на 100% — для «Профиль готов» (B4: `pendingMilestones`, `profileReady`); чтение не удалось — нет. */
+export const profileReady = (input: ReadinessInput): boolean => masterReadiness({ ...input, primaryHref: null })?.percent === 100;

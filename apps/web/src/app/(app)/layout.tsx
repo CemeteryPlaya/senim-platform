@@ -80,7 +80,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   // getShellUser() идёт первым: без cookie он не обращается к БД, а env() (features) читается уже во время запроса.
   const { user, unavailable } = await getShellUser();
   const [theme, device] = await Promise.all([getTheme(), getDevice()]);
-  // Пока не пройдены первые шаги (согласие, знакомство, почта; у оператора — второй шаг входа) — сосредоточенная оболочка:
+  // Пока не пройдены первые шаги (согласие, имя; у оператора — второй шаг входа) — сосредоточенная оболочка:
   // только название и «Выйти». Меню оператора без второго шага вело бы на разделы, которые всё равно вернут на код.
   const focus = user !== null && (pendingOnboarding(user).length > 0 || needsSecondFactor(user));
   // Идущий к профилю мастера (выбрал «Я мастер», профиля нет) — вкладки неодобренного мастера, без «Заказать мебель».

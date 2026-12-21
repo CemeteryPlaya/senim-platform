@@ -2,7 +2,15 @@ import "server-only";
 import type { PriceProposal } from "@/generated/prisma/client";
 import type { SignParty } from "@/generated/prisma/enums";
 import { createDeal } from "@/modules/deal-core";
-import { actorOf, type CurrentUser } from "@/modules/identity";
+import {
+  actorOf,
+  CLIENT_IDENTITY_MISSING,
+  IDENTITY_REQUIRED,
+  recordPersonIdentity,
+  requirePersonIdentity,
+  type CurrentUser,
+  type PersonIdentity,
+} from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { kztToTiyn, partyEstimate } from "@/modules/payments";
 import { ru } from "@/i18n/ru";
@@ -12,7 +20,7 @@ import { formatTiyn } from "@/features/format/format";
 import { auditByUser, declineOtherOffers, links, loadExecutor, requestTitle } from "./access";
 import { pathOf, TZ_PATH } from "./flows";
 import { negotiationState } from "./negotiation-state";
-import type { ProposePriceInput } from "./schema";
+import type { AcceptPriceInput, ProposePriceInput } from "./schema";
 import { OFFER_TRANSITIONS, PROPOSAL_TRANSITIONS, REQUEST_TRANSITIONS, stored, transition, type ProposalWho } from "./transitions";
 
 /**
@@ -70,24 +78,55 @@ export async function openNegotiation(tx: Tx, offer: { id: string; priceTiyn: bi
 }
 
 /**
+ * (б) спеки 2026-12-13, п. 7.2 — ДО транзакции действия: пришли ФИО и ИИН — сначала проверка чтением, что шаг пройдёт
+ * (`step`: прежние отказы шага — раньше любых слов об ИИН; запись в identity необратима и не откатывается вместе с
+ * транзакцией), затем запись — только от покупателя: поля от мастера — отказ без записи. ФИО и ИИН уже есть — запись
+ * ничего не делает. Повтор безопасен: тот же ИИН — тот же ответ identity.
+ */
+async function recordBuyerIdentity(user: CurrentUser, identity: PersonIdentity | undefined, step: () => Promise<SignParty>): Promise<void> {
+  if (!identity) return;
+  if ((await step()) !== "CLIENT") fail.validation(ru.common.errors.invalid);
+  await recordPersonIdentity(user, identity);
+}
+
+/**
+ * Шаг «своя цена или встречная» — и проверка чтением (`db`), и транзакция (`tx`): сторона отклика, торг идёт, своё
+ * открытое предложение не перебить (FORBIDDEN `waitAnswer`), та же цена — не встречная (VALIDATION `sameAmount`).
+ */
+async function proposeStep(tx: Db, user: CurrentUser, input: { offerId: string; amountKzt: number }) {
+  const amountTiyn = kztToTiyn(input.amountKzt);
+  const { offer, party } = await partyOf(tx, user, await loadOffer(tx, input.offerId));
+  requireLive(offer);
+  const open = await tx.priceProposal.findFirst({ where: { offerId: offer.id, status: "PROPOSED" } });
+  if (!open) {
+    transition(PROPOSAL_TRANSITIONS, "propose", "NONE", "AUTHOR");
+    return { offer, party, amountTiyn, counter: null };
+  }
+  const to = stored(transition(PROPOSAL_TRANSITIONS, "counter", open.status, roleTo(open, party), undefined, e.waitAnswer));
+  if (open.amountTiyn === amountTiyn) fail.validation(e.sameAmount);
+  return { offer, party, amountTiyn, counter: { open, to } };
+}
+
+/**
  * Своя цена или встречная. Открытое предложение другой стороны становится SUPERSEDED, новое — PROPOSED.
  * Своё открытое предложение сначала отзывают. Две встречные одновременно — одна PROPOSED, вторая — CONFLICT.
+ * Цену покупателя мастер может принять без участия покупателя — и сделка с офертой создастся: поэтому покупатель без ФИО
+ * и ИИН предлагает цену только вместе с ними (`identity`), иначе IDENTITY_REQUIRED у полей формы.
  */
 export async function proposePrice(user: CurrentUser, input: ProposePriceInput): Promise<{ proposalId: string }> {
-  const amountTiyn = kztToTiyn(input.amountKzt);
+  await recordBuyerIdentity(user, input.identity, async () => (await proposeStep(db, user, input)).party);
   try {
     return await transaction(async (tx) => {
-      const { offer, party } = await partyOf(tx, user, await loadOffer(tx, input.offerId));
-      requireLive(offer);
-      const open = await tx.priceProposal.findFirst({ where: { offerId: offer.id, status: "PROPOSED" } });
-      if (open) {
-        const to = stored(transition(PROPOSAL_TRANSITIONS, "counter", open.status, roleTo(open, party), undefined, e.waitAnswer));
-        if (open.amountTiyn === amountTiyn) fail.validation(e.sameAmount);
+      const { offer, party, amountTiyn, counter } = await proposeStep(tx, user, input);
+      if (party === "CLIENT") await requirePersonIdentity(tx, user.id, IDENTITY_REQUIRED);
+      const open = counter?.open ?? null;
+      if (counter) {
         expectOneUpdated(
-          await tx.priceProposal.updateMany({ where: { id: open.id, status: open.status }, data: { status: to, decidedAt: new Date(), decidedById: user.id } }),
+          await tx.priceProposal.updateMany({
+            where: { id: counter.open.id, status: counter.open.status },
+            data: { status: counter.to, decidedAt: new Date(), decidedById: user.id },
+          }),
         );
-      } else {
-        transition(PROPOSAL_TRANSITIONS, "propose", "NONE", "AUTHOR");
       }
       // Второе открытое предложение по отклику упирается в частичный уникальный индекс → CONFLICT ниже.
       const created = await tx.priceProposal.create({ data: { offerId: offer.id, authorId: user.id, party, amountTiyn } });
@@ -145,18 +184,31 @@ export async function withdrawPrice(user: CurrentUser, input: { proposalId: stri
 }
 
 /**
+ * Шаг «принять цену» — и проверка чтением (`db`), и транзакция (`tx`): сторона отклика, торг идёт, принять можно только
+ * чужое открытое предложение (FORBIDDEN `ownProposal`), переходы предложения, заявки и отклика — по таблицам.
+ */
+async function acceptStep(tx: Db, user: CurrentUser, input: { proposalId: string }) {
+  const { proposal, offer, party } = await loadProposal(tx, user, input.proposalId);
+  requireLive(offer);
+  const r = offer.request;
+  const to = stored(transition(PROPOSAL_TRANSITIONS, "accept", proposal.status, roleTo(proposal, party), undefined, e.ownProposal));
+  const requestTo = transition(REQUEST_TRANSITIONS, "priceAccepted", r.status, party, pathOf(r));
+  const offerTo = transition(OFFER_TRANSITIONS, "priceAccepted", offer.status, party);
+  return { proposal, offer, party, r, to, requestTo, offerTo };
+}
+
+/**
  * Принять цену другой стороны: предложение ACCEPTED, отклик ACCEPTED, остальные отправленные отклики DECLINED,
  * заявка OPEN → CONTRACTING и сделка с офертой (deal-core.createDeal) — всё в одной транзакции.
  * Двойной клик и одновременный акцепт по двум откликам — одна сделка (условные обновления).
+ * Сделка не создаётся, пока у покупателя нет ФИО и ИИН (сторона оферты, подпись ЭЦП): покупатель передаёт их здесь
+ * (`identity`), без них — IDENTITY_REQUIRED у полей; мастер, принимающий цену такого покупателя, — CLIENT_IDENTITY_MISSING.
  */
-export async function acceptPrice(user: CurrentUser, input: { proposalId: string }): Promise<{ dealId: string }> {
+export async function acceptPrice(user: CurrentUser, input: AcceptPriceInput): Promise<{ dealId: string }> {
+  await recordBuyerIdentity(user, input.identity, async () => (await acceptStep(db, user, input)).party);
   return transaction(async (tx) => {
-    const { proposal, offer, party } = await loadProposal(tx, user, input.proposalId);
-    requireLive(offer);
-    const r = offer.request;
-    const to = stored(transition(PROPOSAL_TRANSITIONS, "accept", proposal.status, roleTo(proposal, party), undefined, e.ownProposal));
-    const requestTo = transition(REQUEST_TRANSITIONS, "priceAccepted", r.status, party, pathOf(r));
-    const offerTo = transition(OFFER_TRANSITIONS, "priceAccepted", offer.status, party);
+    const { proposal, offer, party, r, to, requestTo, offerTo } = await acceptStep(tx, user, input);
+    await requirePersonIdentity(tx, r.clientId, party === "CLIENT" ? IDENTITY_REQUIRED : CLIENT_IDENTITY_MISSING);
 
     expectOneUpdated(
       await tx.priceProposal.updateMany({ where: { id: proposal.id, status: proposal.status }, data: { status: to, decidedAt: new Date(), decidedById: user.id } }),

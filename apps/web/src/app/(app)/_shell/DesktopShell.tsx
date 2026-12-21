@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { ru } from "@/i18n/ru";
 import { cn, NavHistory } from "@/kit";
 import type { Theme } from "@/kit/theme";
+import { GuideProvider } from "../_guides/GuideContext";
+import { HowItWorksButton } from "../_guides/HowItWorksButton";
 import { AvatarMenu } from "./AvatarMenu";
 import { LogoutButton } from "./LogoutButton";
 import type { AppNav } from "./nav";
@@ -15,8 +17,11 @@ import { MAIN_ID, SkipLink, UnavailableNotice } from "./ShellParts";
 import { SiteFooter } from "./SiteFooter";
 import { TopNav } from "./TopNav";
 
-/** Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. */
-export type DesktopUser = { fullName: string | null };
+/**
+ * Что шапке нужно от вошедшего пользователя (подмножество CurrentUser); null — гость. В клиентское меню аватара уходит
+ * только это (объект собирается заново): всё, что передано клиентскому компоненту, попадает в RSC-поток.
+ */
+export type DesktopUser = { fullName: string | null; displayName: string | null };
 
 export type DesktopShellProps = {
   nav: AppNav;
@@ -34,7 +39,8 @@ export type DesktopShellProps = {
  * Оболочка компьютера — меню сверху (эталон docs/design/v3/reference/desktop-layout.html, вариант A). Шапка 52 px
  * прилипает к верху; материал — стекло glass-bar: содержимое прокручивается под ним и растворяется у нижнего края (без линии).
  * Слева название продукта (ссылка на главную), затем разделы строкой; справа действие роли (тихой кнопкой со значком — главная
- * кнопка принадлежит экрану), колокольчик и аватар с меню. Гостю справа — «Войти» такой же тихой кнопкой (на экранах входа её нет: человек уже там).
+ * кнопка принадлежит экрану), колокольчик и аватар с меню. У покупателя и мастера первой справа — «Как это работает»
+ * (спека 2026-12-15, §4.4). Гостю справа — «Войти» такой же тихой кнопкой (на экранах входа её нет: человек уже там).
  * Сосредоточенная оболочка (`nav.focus`, первые шаги после входа): слева только название, справа только «Выйти»
  * (вторичная кнопка), без разделов, действия, колокольчика и аватара.
  * Содержимое по центру, до 1100 px. Брейкпоинтов нет: в узком окне оболочка не становится телефонной. Узкое окно (меньше
@@ -57,7 +63,7 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
       {children}
     </>
   );
-  return (
+  const shell = (
     // min-w-shell (1024px): в узком окне шапка и содержимое не сжимаются по слову в строке — страница прокручивается вбок
     // (спека, раздел 5; разбор 3.9).
     <div data-desktop-shell className="flex min-h-dvh min-w-shell flex-col">
@@ -76,10 +82,11 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
           )}
           {nav.sections.length > 0 && <TopNav items={nav.sections} />}
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            {nav.guides && <HowItWorksButton variant="nav" />}
             <ShellAction action={nav.action} />
             {nav.focus && <LogoutButton variant="secondary" />}
             {user && !nav.focus && <NotificationsLink unread={unread} />}
-            {user && !nav.focus && <AvatarMenu fullName={user.fullName} theme={theme} />}
+            {user && !nav.focus && <AvatarMenu user={{ fullName: user.fullName, displayName: user.displayName }} theme={theme} />}
           </div>
         </div>
       </header>
@@ -103,5 +110,13 @@ export function DesktopShell({ nav, user, theme = "system", unread = 0, unavaila
       {/* Подвал гостя — после main, в колонке содержимого (на лендинге тоже: его main во всю ширину, подвал — нет). */}
       {nav.guest && <SiteFooter device="desktop" />}
     </div>
+  );
+  // Подсказки покупателя и мастера (спека 2026-12-15, §4.3): лёгкий контекст вокруг оболочки, слой грузится лениво.
+  return nav.guides ? (
+    <GuideProvider role={nav.guides.role} device="desktop" owner={nav.guides.owner}>
+      {shell}
+    </GuideProvider>
+  ) : (
+    shell
   );
 }

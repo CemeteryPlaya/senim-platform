@@ -2,14 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ru } from "@/i18n/ru";
+import { operatorQueues } from "@/i18n/ru/app/operator-queues";
 import { ActionDock, Button, IinField, PhoneField, Select, Stack, TextField } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { to } from "../../../_shell/paths";
 import { useOperatorForm } from "../../_parts/form";
 import { addExecutorAction } from "../actions";
 
-const q = ru.app.operatorQueues;
+const q = operatorQueues;
 const f = q.executors.form;
 const FORM = "add-executor-form";
 const LEGAL_FORMS = ["SELF_EMPLOYED", "IP", "TOO"] as const;

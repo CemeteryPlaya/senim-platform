@@ -23,6 +23,7 @@ import { getClientRequest, getNegotiation, getOfferForClient, TZ_PATH } from "@/
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
+import { buyerIdentityOf, type BuyerIdentity } from "../../../../_parts/buyer-identity";
 import { requireBuyer } from "../../../../_shell/auth";
 import { to } from "../../../../_shell/paths";
 import { AcceptButton, ChooseButton, ProposeButton, WithdrawButton } from "./_parts/OfferActions";
@@ -58,8 +59,11 @@ async function load(user: CurrentUser, requestId: string, offerId: string) {
   notFound();
 }
 
-/** Главное действие (не больше одного) — единственная кнопка дока; дети дока — кнопки напрямую. */
-function Actions({ view, device, offerId, requestId }: { view: OfferViewModel; device: Device; offerId: string; requestId: string }) {
+/**
+ * Главное действие (не больше одного) — единственная кнопка дока; дети дока — кнопки напрямую. `identity` — ФИО и ИИН
+ * покупателя: без них «Принять цену» и «Предложить свою цену» спрашивают их в своём окне.
+ */
+function Actions({ view, device, offerId, requestId, identity }: { view: OfferViewModel; device: Device; offerId: string; requestId: string; identity: BuyerIdentity }) {
   const { primary } = view;
   if (!primary) return null;
   return (
@@ -82,9 +86,10 @@ function Actions({ view, device, offerId, requestId }: { view: OfferViewModel; d
           label={primary.label}
           confirmTitle={primary.confirmTitle}
           confirmDescription={primary.confirmDescription}
+          identity={identity}
         />
       )}
-      {primary.kind === "propose" && <ProposeButton device={device} offerId={offerId} primary description={view.proposeDescription} />}
+      {primary.kind === "propose" && <ProposeButton device={device} offerId={offerId} primary description={view.proposeDescription} identity={identity} />}
       {primary.kind === "deal" && <ButtonLink href={primary.href}>{primary.label}</ButtonLink>}
     </ActionDock>
   );
@@ -95,14 +100,14 @@ function Actions({ view, device, offerId, requestId }: { view: OfferViewModel; d
  * у закрытого торга — ссылка к заявке.
  * Обёртка-ряд: в колонке кнопка растянулась бы на всю ширину, и подпись встала бы по центру.
  */
-function Secondary({ view, device, offerId }: { view: OfferViewModel; device: Device; offerId: string }) {
+function Secondary({ view, device, offerId, identity }: { view: OfferViewModel; device: Device; offerId: string; identity: BuyerIdentity }) {
   const { secondary } = view;
   if (!secondary) return null;
   if (secondary.kind === "link") return <TextLink href={secondary.href}>{secondary.label}</TextLink>;
   return (
     <div className="flex">
       {secondary.kind === "propose" ? (
-        <ProposeButton device={device} offerId={offerId} primary={false} description={view.proposeDescription} />
+        <ProposeButton device={device} offerId={offerId} primary={false} description={view.proposeDescription} identity={identity} />
       ) : (
         <WithdrawButton device={device} proposalId={secondary.proposalId} />
       )}
@@ -249,7 +254,9 @@ export default async function OfferPage({ params }: Props) {
   const reviews = reviewsView(offer.reviews, isEnabled("reviews"));
   const title = <PageTitle title={view.title} back={view.back} lead={view.executorLabel} />;
   const now = <NowNext now={view.now} next={view.next} />;
-  const secondary = <Secondary view={view} device={device} offerId={offer.id} />;
+  // ФИО и ИИН покупателя (спека 2026-12-13, п. 7.3): без них сделка не создаётся — их спрашивают окна принятия и своей цены.
+  const identity = buyerIdentityOf(user);
+  const secondary = <Secondary view={view} device={device} offerId={offer.id} identity={identity} />;
 
   if (device === "desktop") {
     return (
@@ -260,7 +267,7 @@ export default async function OfferPage({ params }: Props) {
             <Stack gap="section">
               <Stack>
                 {now}
-                <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} />
+                <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} identity={identity} />
                 {secondary}
               </Stack>
               <Conditions view={view} />
@@ -291,7 +298,7 @@ export default async function OfferPage({ params }: Props) {
       <Executor view={view} />
       <Reviews reviews={reviews} />
       <History view={view} />
-      <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} />
+      <Actions view={view} device={device} offerId={offer.id} requestId={offer.request.id} identity={identity} />
     </Stack>
   );
 }

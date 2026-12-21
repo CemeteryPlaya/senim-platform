@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { brand } from "@/config/brand";
-import { BackLink, Checkbox, EmptyState, FirstSteps, HelpBlock, NowNext, RadioCard, WizardHeader } from "./index";
+import { BackLink, Checkbox, EmptyState, FirstSteps, HelpBlock, ListRow, NowNext, RadioCard, WizardHeader } from "./index";
 import { count, hasClass, html, text } from "./test-utils";
 
 describe("FirstSteps", () => {
@@ -111,9 +111,52 @@ describe("HelpBlock", () => {
     expect(out.indexOf("Где деньги?")).toBeLessThan(out.indexOf("Что со спором?"));
     expect(out.indexOf("Что со спором?")).toBeLessThan(out.indexOf("mailto:a@b.kz"));
   });
+
+  it("action — первая строка списка, до вопросов (кнопку передаёт экран: HelpBlock серверный)", () => {
+    const out = html(
+      <HelpBlock
+        action={<ListRow label="Подсказки и знакомство" onSelect={() => undefined} />}
+        items={[{ question: "Где деньги?", href: "/help/money" }]}
+        supportEmail="a@b.kz"
+      />,
+    );
+    expect(count(out, "<li")).toBe(3);
+    expect(out.indexOf("Подсказки и знакомство")).toBeLessThan(out.indexOf("Где деньги?"));
+    expect(out.indexOf("<li")).toBeLessThan(out.indexOf("Подсказки и знакомство"));
+  });
+});
+
+describe("ListRow: строка-кнопка (onSelect)", () => {
+  it("кнопка type=button во всю строку, вид как у строки-ссылки, шеврон справа; opensDialog — aria-haspopup", () => {
+    const out = html(<ListRow label="Открыть лист" onSelect={() => undefined} opensDialog />);
+    const tag = out.slice(out.indexOf("<button"), out.indexOf(">", out.indexOf("<button")) + 1);
+    expect(tag).toContain('type="button"');
+    expect(tag).toContain('aria-haspopup="dialog"');
+    for (const cls of ["min-h-control", "w-full", "px-card", "text-left", "hover:bg-canvas"]) expect(hasClass(tag, cls), cls).toBe(true);
+    expect(out).toContain("lucide-chevron-right");
+    expect(out).not.toContain("<a ");
+    expect(html(<ListRow label="Б" onSelect={() => undefined} />)).not.toContain("aria-haspopup");
+  });
+});
+
+describe("ListRow: цель подсказки (guide)", () => {
+  it("data-guide — на самой строке (ссылка, кнопка, строка-действие, простая строка); без guide атрибута нет", () => {
+    const tagOf = (out: string, tag: string) => out.slice(out.indexOf(`<${tag}`), out.indexOf(">", out.indexOf(`<${tag}`)) + 1);
+    expect(tagOf(html(<ListRow label="Портфолио" href="/executor/portfolio" guide="portfolio" />), "a")).toContain('data-guide="portfolio"');
+    expect(tagOf(html(<ListRow label="Лист" onSelect={() => undefined} guide="x" />), "button")).toContain('data-guide="x"');
+    expect(tagOf(html(<ListRow label="Отправить" action={async () => undefined} guide="y" />), "button")).toContain('data-guide="y"');
+    expect(html(<ListRow label="Город" value="Астана" guide="z" />)).toContain('data-guide="z"');
+    expect(html(<ListRow label="Портфолио" href="/executor/portfolio" />)).not.toContain("data-guide");
+  });
 });
 
 describe("WizardHeader", () => {
+  it("action — справа в строке заголовка, после h1", () => {
+    const out = html(<WizardHeader step={1} total={3} title="Почта" action={<span data-help-button>?</span>} />);
+    expect(out).toContain("data-help-button");
+    expect(out.indexOf("data-help-button")).toBeGreaterThan(out.indexOf("<h1"));
+  });
+
   it("«Шаг N из M», прогресс и единственный h1", () => {
     const out = html(<WizardHeader step={2} total={5} title="Почта" />);
     expect(text(<WizardHeader step={2} total={5} title="Почта" />)).toContain("Шаг 2 из 5");

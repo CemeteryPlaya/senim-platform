@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { Card } from "./Card";
 import { cn } from "./cn";
+import { IntentLink } from "./IntentLink";
 import { Money } from "./Money";
 import { PhotoSlot } from "./PhotoSlot";
 
@@ -51,16 +51,16 @@ export function WorkCard({ href, title, meta, byline, priceFrom, media = "none",
   const price =
     priceFrom !== undefined ? (
       <>
-        {ru.app.kit.workCard.priceFrom} <Money tiyn={priceFrom} tone={priceOnPhoto ? "inherit" : "ink"} />
+        {kit.workCard.priceFrom} <Money tiyn={priceFrom} tone={priceOnPhoto ? "inherit" : "ink"} />
       </>
     ) : null;
   const text = (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <Heading className="text-headline text-ink">
         {href ? (
-          <Link href={href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
+          <IntentLink href={href} className="text-ink no-underline after:absolute after:inset-0 after:rounded-card focus-visible:outline-none">
             {title}
-          </Link>
+          </IntentLink>
         ) : (
           title
         )}

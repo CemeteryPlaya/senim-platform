@@ -47,7 +47,7 @@ async function signInNewcomer(phone: string) {
 }
 
 describe("grantConsentAction", () => {
-  it("записывает согласие текущей редакции с версией и хэшем текста и ведёт на знакомство с возвратом", async () => {
+  it("записывает согласие текущей редакции с версией и хэшем текста и ведёт на шаг имени с возвратом", async () => {
     const user = await signInNewcomer("+77000007801");
 
     expect(await run(grantConsentAction({ agreed: "on", version: PD.version, next: NEXT }))).toEqual({
@@ -65,7 +65,7 @@ describe("grantConsentAction", () => {
     expect(h.revalidated).toContainEqual(["/(app)", "layout"]);
   });
 
-  it("без next — на знакомство без параметра; чужой next отбрасывается", async () => {
+  it("без next — на шаг имени без параметра; чужой next отбрасывается", async () => {
     await signInNewcomer("+77000007802");
     expect(await run(grantConsentAction({ agreed: "on", version: PD.version, next: "//evil.example/" }))).toEqual({ redirect: "/welcome" });
   });
@@ -99,7 +99,7 @@ describe("grantConsentAction", () => {
     expect(identityFake.consentsOf(user.id)).toHaveLength(0);
   });
 
-  it("выбравший «Я мастер» после согласия идёт на знакомство, а не мимо него; выбор сохраняется до конца шагов", async () => {
+  it("выбравший «Я мастер» после согласия идёт на шаг имени, а не мимо него; выбор сохраняется до конца шагов", async () => {
     await run(chooseRoleAction({ role: "executor", next: "" }));
     await signInNewcomer("+77000007806");
     expect(await run(grantConsentAction({ agreed: "on", version: PD.version, next: "" }))).toEqual({ redirect: "/welcome" });

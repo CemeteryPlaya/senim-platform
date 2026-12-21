@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { formatDate } from "@/features/format/format";
 import type { Segment } from "@/generated/prisma/enums";
-import { ru } from "@/i18n/ru";
+import { operatorSettings } from "@/i18n/ru/app/operator-settings";
 import { ActionDock, Button, Card, Checkbox, Columns, HiddenField, Money, MoneyField, Select, StatusChip, Stack, TextField, toast } from "@/kit";
 import type { MaterialPriceRow } from "@/modules/operator";
 import { MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/verticals/furniture";
@@ -12,8 +12,8 @@ import { useActionForm } from "../../_shell/form";
 import { FormError } from "../../_shell/FormError";
 import { addMaterialPriceAction, changeMaterialPriceAction, setMaterialPriceActiveAction } from "./actions";
 
-const t = ru.app.operatorSettings.materials;
-const segmentNames = ru.app.operatorSettings.segments;
+const t = operatorSettings.materials;
+const segmentNames = operatorSettings.segments;
 const SEGMENTS: readonly Segment[] = ["ECONOMY", "COMFORT", "PREMIUM"];
 const ADD_FORM = "add-material-form";
 

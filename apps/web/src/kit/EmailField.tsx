@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ru } from "@/i18n/ru";
+import { kit } from "@/i18n/ru/app/kit";
 import { InputField, type FieldProps, type LabelHiddenProp } from "./fields";
 import { suggestEmail } from "./field-logic";
 import { useMountFocus } from "./useMountFocus";
@@ -100,7 +100,7 @@ export function EmailField({ defaultValue = "", autoFocus, maxLength = 254, ...f
               onClick={() => accept(suggestion)}
               className="flex min-h-control w-fit items-center text-left text-body text-ink underline underline-offset-4 wrap-anywhere"
             >
-              {ru.app.kit.fields.emailSuggest(suggestion)}
+              {kit.fields.emailSuggest(suggestion)}
             </button>
           )}
         </div>

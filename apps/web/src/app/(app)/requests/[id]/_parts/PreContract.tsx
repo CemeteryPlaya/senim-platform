@@ -1,6 +1,7 @@
 import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, Money, Section, Stack, StatusChip, Steps } from "@/kit";
 import type { Device } from "@/platform/device";
+import type { BuyerIdentity } from "../../../_parts/buyer-identity";
 import type { FlowView } from "../../../deals/[id]/_parts/flow-view";
 import type { BuyerPreView, ProjectCardView, SummaryView } from "./pre-view";
 import { AgreeButton, DepositMark, NoDealButton, ProjectApprove, ProjectChanges } from "./PreSteps";
@@ -116,8 +117,11 @@ export function PreSecondary({ pre, device }: { pre: BuyerPreView; device: Devic
   return pre.noDeal ? <NoDealButton device={device} measurementId={pre.noDeal.measurementId} fee={pre.noDeal.fee} /> : null;
 }
 
-/** Действие шага: подтверждение или кнопка; главная кнопка каждого — в `ActionDock`, поэтому блок ставится последним. */
-export function PreStep({ pre, device }: { pre: BuyerPreView; device: Device }) {
+/**
+ * Действие шага: подтверждение или кнопка; главная кнопка каждого — в `ActionDock`, поэтому блок ставится последним.
+ * `identity` — ФИО и ИИН покупателя: без них согласие на оферту спрашивает их в окне.
+ */
+export function PreStep({ pre, device, identity }: { pre: BuyerPreView; device: Device; identity: BuyerIdentity }) {
   const block = pre.block;
   if (!block) return null;
   switch (block.kind) {
@@ -126,6 +130,6 @@ export function PreStep({ pre, device }: { pre: BuyerPreView; device: Device }) 
     case "decide":
       return <ProjectApprove device={device} projectId={block.projectId} afterOffer={block.afterOffer} />;
     case "agree":
-      return <AgreeButton requestId={block.requestId} />;
+      return <AgreeButton requestId={block.requestId} device={device} identity={identity} />;
   }
 }

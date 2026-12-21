@@ -2,6 +2,8 @@ export { Button, ButtonLink, buttonClasses } from "./Button";
 export type { ButtonLinkProps, ButtonLook, ButtonProps, ButtonSize, ButtonVariant } from "./Button";
 export { BackLink } from "./BackLink";
 export type { BackLinkProps } from "./BackLink";
+export { IntentLink } from "./IntentLink";
+export type { IntentLinkProps } from "./IntentLink";
 export { NavHistory } from "./NavHistory";
 export { TopBarOverPhoto } from "./TopBarOverPhoto";
 export { CopyButton } from "./CopyButton";
@@ -41,8 +43,15 @@ export { ConfirmDialog, Dialog } from "./Dialog";
 export type { ConfirmDialogProps, DialogProps } from "./Dialog";
 export { Explain } from "./Explain";
 export type { ExplainProps } from "./Explain";
-export { Toaster, toast } from "./Toaster";
-export { failureOf, networkFailureText } from "./network";
+export { Toaster, toast, toastActionError } from "./Toaster";
+export { failureOf, isStaleText, networkFailureText } from "./network";
+export { handleActionError, isStaleAction, recoverStaleAction, STALE_RELOAD_KEY } from "./stale-action";
+export type { ActionErrorView, StaleDeps } from "./stale-action";
+export { StaleNotice, useStaleRecovery } from "./StaleNotice";
+// Проверка «открыто ли окно над страницей» — чистая функция слоя подсказок (несколько строк). Сам слой (`Guide`,
+// `Intro`, `Milestone`) из бочки не выходит: он грузится лениво (`_guides/runtime.tsx`).
+export { overlayOpen } from "./guide-logic";
+export type { StaleRecovery } from "./StaleNotice";
 export { presence, SPRING } from "./motion";
 export { NavLens } from "./NavLens";
 export { Monogram, monogramOf } from "./Monogram";

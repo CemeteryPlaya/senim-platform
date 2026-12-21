@@ -3,7 +3,7 @@ import { z } from "zod";
 import { recordAudit, SYSTEM } from "@/modules/audit";
 import { maskContacts, sanitizeExecutorText } from "@/modules/companies";
 import { createDeal } from "@/modules/deal-core";
-import { actorOf, hasClientIdentity, recordPersonIdentity, requirePersonIdentity, type CurrentUser } from "@/modules/identity";
+import { actorOf, hasClientIdentity, IDENTITY_REQUIRED, recordPersonIdentity, requirePersonIdentity, type CurrentUser } from "@/modules/identity";
 import { notify, notifyTemplate } from "@/modules/notifications";
 import { kztToTiyn } from "@/modules/payments";
 import { ru } from "@/i18n/ru";
@@ -201,16 +201,17 @@ async function contractStep(tx: Db, user: CurrentUser, requestId: string) {
  */
 export async function agreeToContract(user: CurrentUser, input: { requestId: string; identity?: { fullName: string; iin: string } }): Promise<{ dealId: string }> {
   requireClient(user);
-  // Сторона договора: без ФИО и ИИН договор не составить и не подписать ЭЦП. Их пишет identity — до транзакции (её
-  // запись не откатить вместе с нашей; повтор безопасен), но после проверок шага чтением: ответ «ИИН занят» — только
-  // на настоящем шаге договора, а не любому заказчику с любой заявкой.
-  if (!(await hasClientIdentity(user.id))) {
+  // Сторона договора: без ФИО и ИИН договор не составить и не подписать ЭЦП. Пришли поля — их пишет identity до
+  // транзакции (её запись не откатить вместе с нашей; повтор безопасен), но после проверок шага чтением: запись
+  // необратима, а ответ «ИИН занят» — только на настоящем шаге договора, а не любому заказчику с любой заявкой. Не
+  // пришли — отказ IDENTITY_REQUIRED в транзакции, после проверок шага (у полей ФИО и ИИН формы).
+  if (input.identity && !(await hasClientIdentity(user.id))) {
     await contractStep(db, user, input.requestId);
     await recordPersonIdentity(user, input.identity);
   }
   return transaction(async (tx) => {
     const { r, flow, to, offer, totalAmount } = await contractStep(tx, user, input.requestId);
-    await requirePersonIdentity(tx, user.id);
+    await requirePersonIdentity(tx, user.id, IDENTITY_REQUIRED);
 
     expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to } }));
     const title = requestTitle(r);
