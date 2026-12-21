@@ -43,7 +43,8 @@ export type SignAreaProps = {
   consent: { document: ConsentDocument } | null;
 };
 
-function useHandle(dealHref: string) {
+/** `gated` — отметка согласия для банка есть на экране. */
+function useHandle(dealHref: string, gated: boolean) {
   const router = useRouter();
   return function handle<T>(result: ActionResult<T>): Handled<T> {
     const outcome = outcomeOf(result, window.location);
@@ -54,9 +55,10 @@ function useHandle(dealHref: string) {
     if (outcome.kind === "error") {
       const agreed = outcome.fieldErrors.agreed;
       const code = result.ok ? {} : { code: result.code };
-      // Сменилась редакция текста согласия: экран перечитывается на месте (новая редакция, отметка снята), ошибка — у отметки.
-      if (!result.ok && result.code === "CONFLICT" && agreed) {
-        router.refresh();
+      if (agreed) {
+        // Экран перечитывается на месте: сменилась редакция текста (придёт новая, отметка снята) или отметки на экране нет —
+        // страница не смогла прочитать согласие либо оно перестало действовать (придёт отметка).
+        if (code.code === "CONFLICT" || !gated) router.refresh();
         return { kind: "error", error: agreed, field: "agreed", ...code };
       }
       // Документ или сделку изменили (заменили редакцию, сменился шаг, вторая вкладка): подписывать здесь больше нечего —
@@ -66,7 +68,6 @@ function useHandle(dealHref: string) {
         router.push(dealHref);
         return { kind: "leaving" };
       }
-      if (agreed) return { kind: "error", error: agreed, field: "agreed", ...code };
       return { kind: "error", error: Object.values(outcome.fieldErrors)[0] ?? outcome.error, ...code };
     }
     return { kind: "ok", data: outcome.data };
@@ -128,7 +129,8 @@ function ConsentGate({ document: doc, agreed, onChange, error }: { document: Con
 
 /**
  * Отметка согласия для банка, пока замок есть: что отметил человек и ошибка у отметки. Отметка привязана к редакции текста:
- * экран перечитался с новой редакцией — отметка снята, её нужно поставить заново.
+ * экран перечитался с новой редакцией — отметка снята, её нужно поставить заново. Отказ пришёл, а отметки на экране нет —
+ * его текст (`unplaced`) стоит у кнопки, пока перечитанный экран не покажет отметку; дальше он у неё.
  */
 function useConsentGate(consent: SignAreaProps["consent"]) {
   const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
@@ -150,13 +152,14 @@ function useConsentGate(consent: SignAreaProps["consent"]) {
         }}
       />
     ),
+    unplaced: consent === null ? error : null,
     setError,
   };
 }
 
 function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, consent }: SignAreaProps) {
   const router = useRouter();
-  const handle = useHandle(dealHref);
+  const handle = useHandle(dealHref, consent !== null);
   const finish = useFinish(kind, dealHref);
   const reasonId = useId();
   const [value, setValue] = useState<SignatureValue | null>(null);
@@ -171,6 +174,7 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, co
     if (busy.current || !ready || value === null) return;
     setPending(true);
     setError(null);
+    lock.setError(null);
     const base = { dealId, documentId, ...lock.fields };
     const input = typeof value === "string" ? { ...base, imageDataUrl: value } : { ...base, typedName: value.typedName };
     // Обрыв сети — отказ с текстом у кнопки: подпись (value) остаётся в холсте, кнопка снова доступна для повтора.
@@ -206,7 +210,7 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, co
             </p>
           )}
         </Stack>
-        <SignError error={error} />
+        <SignError error={error ?? lock.unplaced} />
       </Section>
       <ActionDock>
         <Button onClick={submit} pending={pending} disabled={!ready} aria-describedby={ready ? undefined : reasonId}>
@@ -261,7 +265,7 @@ function useAppReturn(sessionId: string | null) {
 }
 
 function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods: methods, consent }: SignAreaProps) {
-  const handle = useHandle(dealHref);
+  const handle = useHandle(dealHref, consent !== null);
   const lock = useConsentGate(consent);
   const reasonId = useId();
   const finish = useFinish(kind, dealHref);
@@ -297,6 +301,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   async function start(method: SignMethodChoice) {
     if (busy.current) return;
     dispatch({ type: "start" });
+    lock.setError(null);
     // Обрыв сети — назад к выбору способа с текстом сбоя; «Подписать» снова доступна.
     const out = await attempt(busy, () => startSigningAction({ dealId, documentId, method, ...lock.fields }), handle);
     if (out === null) return;
@@ -366,7 +371,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
             {tc.locked}
           </p>
         )}
-        <SignError error={state.step === "choose" || state.step === "awaiting" || state.step === "ended" ? state.error : null} />
+        <SignError error={state.step === "choose" || state.step === "awaiting" || state.step === "ended" ? state.error || lock.unplaced : null} />
       </Section>
       <ActionDock>
         {/* Порядок кнопок постоянный: после возврата из приложения меняется только то, какая из двух главная. */}

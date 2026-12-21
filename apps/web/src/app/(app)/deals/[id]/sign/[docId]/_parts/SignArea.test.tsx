@@ -7,11 +7,12 @@ import { mount, type Mounted } from "@/kit/test-utils";
 const h = vi.hoisted(() => ({
   start: vi.fn(),
   complete: vi.fn(),
+  hand: vi.fn(),
   push: vi.fn(),
   refresh: vi.fn(),
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
 }));
-vi.mock("../actions", () => ({ startSigningAction: h.start, completeSigningAction: h.complete, signByHandAction: vi.fn() }));
+vi.mock("../actions", () => ({ startSigningAction: h.start, completeSigningAction: h.complete, signByHandAction: h.hand }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: h.push, refresh: h.refresh }) }));
 vi.mock("@/platform/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 vi.mock("@/kit", async (original) => ({ ...(await original<typeof import("@/kit")>()), toast: h.toast }));
@@ -37,17 +38,20 @@ let visibility: DocumentVisibilityState = "visible";
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   visibility = "visible";
+  // Холст подписи следит за своим размером; в jsdom наблюдателя нет.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
 });
 afterEach(() => {
   mounted?.unmount();
   mounted = null;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
-function area(device: "mobile" | "desktop", over: Partial<SignAreaProps> = {}) {
-  mounted = mount(
+function screen(device: "mobile" | "desktop", over: Partial<SignAreaProps> = {}) {
+  return (
     <SignArea
       dealId="d1"
       documentId="doc1"
@@ -60,9 +64,14 @@ function area(device: "mobile" | "desktop", over: Partial<SignAreaProps> = {}) {
       fullName="Сапарова Айгерим"
       consent={null}
       {...over}
-    />,
+    />
   );
 }
+function area(device: "mobile" | "desktop", over: Partial<SignAreaProps> = {}) {
+  mounted = mount(screen(device, over));
+}
+/** Экран перечитан (`router.refresh`): те же компоненты, новые данные страницы. */
+const reread = (over: Partial<SignAreaProps>) => act(() => (mounted as Mounted).root.render(screen("mobile", over)));
 
 const root = () => (mounted as Mounted).container;
 const text = () => root().textContent ?? "";
@@ -305,6 +314,85 @@ describe("отказ у отметки согласия на «Я подписа
     expect(alert()).toBe(missing);
     expect(qr()).toBeNull();
     expect(primary()).toBe(button(t.ecp.restart));
+  });
+});
+
+describe("нужно согласие для банка, а отметки на экране нет (страница не прочитала согласие)", () => {
+  const tc = ru.app.masterSteps.sign.consent;
+  const CONSENT = { document: ru.consent.documents.BANK_TRANSFER };
+  const MISSING = refusal("VALIDATION", tc.missing, { agreed: [tc.missing] });
+  const HAND = { kind: "hand", step: 1, total: 2, ecpAfterHand: true } as const;
+  const box = () => root().querySelector<HTMLInputElement>('input[name="agreed"]');
+  const times = (needle: string) => text().split(needle).length - 1;
+
+  it("ЭЦП: текст виден, экран перечитан один раз; отметка пришла — её ставят и начинают без перезагрузки", async () => {
+    h.start.mockResolvedValueOnce(MISSING);
+    area("mobile", { side: "EXECUTOR" });
+    await press(button(t.ecp.start.CONTRACT));
+    expect(alert()).toBe(tc.missing);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+
+    reread({ side: "EXECUTOR", consent: CONSENT });
+    // Текст переехал к отметке: второй раз у кнопки он не стоит.
+    expect(times(tc.missing)).toBe(1);
+    expect(box()?.getAttribute("aria-invalid")).toBe("true");
+    await press(box());
+    expect(text()).not.toContain(tc.missing);
+    h.start.mockResolvedValueOnce(session());
+    await press(button(t.ecp.start.CONTRACT));
+    expect(h.start).toHaveBeenLastCalledWith({ dealId: "d1", documentId: "doc1", method: "EGOV_QR", agreed: "on", version: CONSENT.document.version });
+    expect(primary()).toBe(appLink());
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("согласие снова не прочиталось — повтор опять показывает текст и перечитывает экран", async () => {
+    h.start.mockResolvedValue(MISSING);
+    area("mobile", { side: "EXECUTOR" });
+    await press(button(t.ecp.start.CONTRACT));
+    await press(button(t.ecp.start.CONTRACT));
+    expect(alert()).toBe(tc.missing);
+    expect(h.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("согласие перестало действовать во время подписи: «Начать заново» ведёт к отметке, а не в тупик", async () => {
+    h.start.mockResolvedValueOnce(session());
+    area("mobile", { side: "EXECUTOR" });
+    await press(button(t.ecp.start.CONTRACT));
+    h.complete.mockResolvedValue(MISSING);
+    await press(button(t.ecp.check));
+    expect(alert()).toBe(tc.missing);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    reread({ side: "EXECUTOR", consent: CONSENT });
+    await press(box());
+    h.start.mockResolvedValueOnce(session({ sessionId: "s2" }));
+    await press(button(t.ecp.restart));
+    expect(h.start).toHaveBeenLastCalledWith(expect.objectContaining({ agreed: "on" }));
+    expect(primary()).toBe(appLink());
+  });
+
+  it("подпись от руки: текст виден, экран перечитан один раз; после отметки подпись уходит", async () => {
+    h.hand.mockResolvedValueOnce(MISSING);
+    area("mobile", { side: "EXECUTOR", step: HAND });
+    await press(button(ru.app.kit.signature.typeName));
+    await press(button(t.hand.submit.CONTRACT));
+    expect(alert()).toBe(tc.missing);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    reread({ side: "EXECUTOR", step: HAND, consent: CONSENT });
+    expect(times(tc.missing)).toBe(1);
+    await press(box());
+    h.hand.mockResolvedValueOnce({ ok: true, data: { fullySigned: false } });
+    await press(button(t.hand.submit.CONTRACT));
+    expect(h.hand).toHaveBeenLastCalledWith({ dealId: "d1", documentId: "doc1", typedName: "Сапарова Айгерим", agreed: "on", version: CONSENT.document.version });
+  });
+
+  it("отметка на экране есть — отказ стоит у неё, экран не перечитывается", async () => {
+    h.start.mockResolvedValueOnce(MISSING);
+    area("mobile", { side: "EXECUTOR", consent: CONSENT });
+    await press(box());
+    await press(button(t.ecp.start.CONTRACT));
+    expect(times(tc.missing)).toBe(1);
+    expect(box()?.getAttribute("aria-invalid")).toBe("true");
+    expect(h.refresh).not.toHaveBeenCalled();
   });
 });
 
