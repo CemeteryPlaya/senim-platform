@@ -196,16 +196,17 @@ describe("подпись через SIGEX: каждый отказ — свой 
   });
 
   it.each([
-    ["SIGEX недоступен", "unavailable", "sigexUnavailable"],
-    ["SIGEX не ответил вовремя", "timeout", "sigexUnavailable"],
-    ["SIGEX отклонил", "rejected", "sigexRejected"],
-  ] as const)("%s: в ответе нет requestID и текста SIGEX", async (_name, kind, key) => {
+    ["SIGEX недоступен", "unavailable", "sigexUnavailable", "UNAVAILABLE"],
+    ["SIGEX не ответил вовремя", "timeout", "sigexUnavailable", "UNAVAILABLE"],
+    // В «Я подписал» отказ заканчивает сессию: на VALIDATION экран предлагает начать заново.
+    ["SIGEX отклонил", "rejected", "sigexRejected", "VALIDATION"],
+  ] as const)("%s: в ответе нет requestID и текста SIGEX", async (_name, kind, key, completeCode) => {
     const c = await started();
     const failure = () => Promise.reject(new SigexError(kind, "Bad signer 850505400321", "req-42"));
     sigex.client.startEgovQr.mockImplementationOnce(failure);
     sigex.client.operation.mockImplementationOnce(failure);
-    for (const refused of [await c.start(), await c.complete()]) {
-      expect(refused).toEqual({ ok: false, code: "UNAVAILABLE", error: t[key] });
+    for (const [refused, code] of [[await c.start(), "UNAVAILABLE"], [await c.complete(), completeCode]]) {
+      expect(refused).toEqual({ ok: false, code, error: t[key] });
       expect(JSON.stringify(refused)).not.toMatch(/req-42|requestID|Bad signer|850505400321/);
     }
   });

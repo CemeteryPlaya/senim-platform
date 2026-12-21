@@ -250,14 +250,17 @@ function signingContext(user: CurrentUser, doc: LoadedDocument, own: { signal: A
   };
 }
 
-/** Сбой SIGEX → текст человеку. Причина и requestID — только в журнал: в тексте SIGEX бывает ИИН. */
-async function withSigexErrors<T>(documentId: string, call: () => Promise<T>): Promise<T> {
+/**
+ * Сбой SIGEX → текст человеку. Причина и requestID — только в журнал: в тексте SIGEX бывает ИИН. `refuse` — вид отказа
+ * SIGEX: на UNAVAILABLE экран сохраняет сессию, на VALIDATION предлагает начать заново.
+ */
+async function withSigexErrors<T>(documentId: string, refuse: (message: string) => never, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (e) {
     if (!(e instanceof SigexError)) throw e;
     logger.warn("sigex: вызов не удался", { documentId, kind: e.kind, requestID: e.requestId, reason: e.sigexMessage && errorMessage(e.sigexMessage).slice(0, 200) });
-    return fail.unavailable(e.kind === "rejected" ? t.errors.sigexRejected : t.errors.sigexUnavailable);
+    return e.kind === "rejected" ? refuse(t.errors.sigexRejected) : fail.unavailable(t.errors.sigexUnavailable);
   }
 }
 
@@ -269,7 +272,7 @@ export async function startSigning(user: CurrentUser, documentId: string, method
   const provider = signatureProvider();
   const ctx = signingContext(user, doc, { signal, expectedIin: iin });
   const input = { documentId, description: t.signingDescription(t.kinds[doc.kind], doc.number), sha256: doc.sha256, method, signer: { userId: user.id, fullName, iin } };
-  const session = await withSigexErrors(documentId, () => provider.startSigning(input, ctx));
+  const session = await withSigexErrors(documentId, fail.unavailable, () => provider.startSigning(input, ctx));
   await recordAudit(db, { actor: actorOf(user), action: "document.signing.started", entity: { type: "document", id: documentId }, scope: scopeOf(doc.dealId), meta: { method, provider: provider.name } });
   const qrImage = session.qrImage ?? (session.qrPayload ? await QRCode.toDataURL(session.qrPayload, { margin: 1, width: 288 }) : undefined);
   return { ...session, qrImage, provider: provider.name };
@@ -297,7 +300,7 @@ export async function completeSigning(user: CurrentUser, input: { documentId: st
   const expectedIin = provider.name === "sigex" && isReadySignature(input.sessionId) ? (await expectedSigner(doc.dealId, user.id, party)).iin : undefined;
   const ctx = signingContext(user, doc, { signal, expectedIin });
 
-  const result = await withSigexErrors(doc.id, () => provider.getResult(input.sessionId, ctx));
+  const result = await withSigexErrors(doc.id, fail.validation, () => provider.getResult(input.sessionId, ctx));
   if (result.status === "pending") return fail.conflict(t.errors.pending);
   if (result.status === "failed") return fail.validation(FAILED[result.reason]);
 

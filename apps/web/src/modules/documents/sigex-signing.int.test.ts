@@ -395,16 +395,17 @@ describe("отказы SIGEX", () => {
   });
 
   it.each([
-    ["timeout", t.sigexUnavailable],
-    ["unavailable", t.sigexUnavailable],
-    ["rejected", t.sigexRejected],
-  ] as const)("SigexError %s: человеку — свой текст, requestID и причина — только в журнал, с маской ИИН", async (kind, message) => {
+    ["timeout", t.sigexUnavailable, "UNAVAILABLE"],
+    ["unavailable", t.sigexUnavailable, "UNAVAILABLE"],
+    // Отказ в «Я подписал»: повтор в той же сессии не поможет — экран предлагает начать заново.
+    ["rejected", t.sigexRejected, "VALIDATION"],
+  ] as const)("SigexError %s: человеку — свой текст, requestID и причина — только в журнал, с маской ИИН", async (kind, message, completeCode) => {
     const { sessionId } = await start();
     const failure = () => Promise.reject(new SigexError(kind, `Bad signer ${clientIin}`, "req-42"));
     sigex.client.startEgovQr.mockImplementationOnce(failure);
     await expect(start()).rejects.toEqual(refusal("UNAVAILABLE", message));
     sigex.client.operation.mockImplementationOnce(failure);
-    await expect(complete(sessionId)).rejects.toEqual(refusal("UNAVAILABLE", message));
+    await expect(complete(sessionId)).rejects.toEqual(refusal(completeCode, message));
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenLastCalledWith(expect.any(String), { documentId: id, kind, requestID: "req-42", reason: "Bad signer [скрыто]" });
   });
