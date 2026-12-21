@@ -27,6 +27,7 @@ const e = ru.documents.errors;
 /** Контекст, который собирает signing.ts; мок его не использует. */
 const context = (over: Partial<SigningContext> = {}): SigningContext => ({
   ensureRegistered: async () => ({ sigexDocumentId: "sxDoc", rejectedSignIds: [] }),
+  replaceRegistration: () => Promise.reject(new Error("замена регистрации здесь не нужна")),
   sigexDocumentId: "sxDoc",
   rejectedSignIds: [],
   usedSignatures: [],

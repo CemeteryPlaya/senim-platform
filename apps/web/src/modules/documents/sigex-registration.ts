@@ -15,7 +15,8 @@ import { SigexError, type SigexClient } from "./providers/sigex-client";
  *  - перед register пишется попытка: таймаут или падение процесса не теряют возможный расход из учёта;
  *  - id пишется сразу после register: сбой загрузки продолжается дозагрузкой в ту же регистрацию;
  *  - захват принадлежит тому, кто его записал: пишет и освобождает строку только владелец этого значения sigexClaimAt.
- * Документ можно подписывать, только когда задан sigexRegisteredAt (PDF загружен, sha256 сверен).
+ * Документ можно подписывать, только когда задан sigexRegisteredAt (PDF загружен, sha256 сверен). Его значение — время
+ * регистрации, а не загрузки: срок хранения у SIGEX идёт от неё, и поздняя дозагрузка его не продлевает.
  */
 
 const t = ru.documents;
@@ -50,22 +51,56 @@ export async function ensureRegistered(documentId: string, deps: Deps): Promise<
   const { sigexDocumentId, sigexRegisteredAt } = doc;
   const ready = readyOrBusy(doc);
   if (ready) return ready;
-  if (sigexDocumentId && sigexRegisteredAt) await dropExpired(doc, sigexDocumentId, deps.actor);
-  // Начатая регистрация (id есть, данные не загружены) уже потрачена: дозагрузке предел не мешает.
-  if (!sigexDocumentId || sigexRegisteredAt) {
+  // Начатая регистрация (id есть, данные не загружены) уже потрачена: пока её срок не вышел, дозагрузке предел не мешает.
+  const begun = sigexDocumentId !== null && !sigexRegisteredAt && isStored(await registrationTime(doc.id, sigexDocumentId));
+  if (!begun) {
+    if (sigexDocumentId) await dropExpired(doc, sigexDocumentId, deps.actor);
     const parallel = await checkLimitBeforeClaim(doc);
     if (parallel) return parallel;
   }
 
-  const claimAt = new Date();
-  const signal = AbortSignal.any([deps.signal, AbortSignal.timeout(SIGEX_BUDGET_MS)]);
-  const started = await takeClaim(doc.id, claimAt);
+  const claim = newClaim(doc, pdf, deps);
+  const started = await takeClaim(doc.id, claim.claimAt);
   try {
-    return await registerAndUpload({ doc, claimAt, pdf, client: deps.client, signal, actor: deps.actor }, started);
+    return await registerAndUpload(claim, started);
   } finally {
-    await releaseClaim(doc.id, claimAt);
+    await releaseClaim(doc.id, claim.claimAt);
   }
 }
+
+/**
+ * SIGEX точно отказал в чтении готовой регистрации: документа у него уже нет. Заменить её одной новой. Предел сделки исчерпан —
+ * регистрация не стирается. Её уже заменил параллельный запрос — вернуть его регистрацию или «готовится», второй не делать.
+ */
+export async function replaceRegistration(documentId: string, refused: { sigexDocumentId: string; cause: unknown }, deps: Deps): Promise<SigexRegistration> {
+  const pdf = await deps.pdf();
+  const doc = await loadDocument(documentId);
+  const replaced = async () => {
+    const fresh = await loadDocument(documentId);
+    return fresh.sigexDocumentId === refused.sigexDocumentId ? null : (readyOrBusy(fresh) ?? preparing());
+  };
+  const usage = await dealUsage(doc.dealId);
+  if (usage.reached) return (await replaced()) ?? refuseByLimit(doc.dealId, usage);
+
+  const claim = newClaim(doc, pdf, deps);
+  try {
+    // Сброс сразу берёт захват: между ними никто не начнёт свою регистрацию.
+    if (!(await resetRefused(claim, refused.sigexDocumentId, null, refused.cause))) return (await replaced()) ?? preparing();
+    return await registerNew(claim);
+  } finally {
+    await releaseClaim(doc.id, claim.claimAt);
+  }
+}
+
+/** Захват и общий срок вызовов SIGEX под ним отсчитываются от одного момента. */
+const newClaim = (doc: Doc, pdf: Uint8Array, { client, signal, actor }: Deps): Claimed => ({
+  doc,
+  claimAt: new Date(),
+  pdf,
+  client,
+  signal: AbortSignal.any([signal, AbortSignal.timeout(SIGEX_BUDGET_MS)]),
+  actor,
+});
 
 const loadDocument = async (id: string) => (await db.document.findUnique({ where: { id } })) ?? fail.notFound(t.errors.notFound);
 
@@ -91,6 +126,15 @@ async function checkLimitBeforeClaim(doc: Doc): Promise<SigexRegistration | null
 
 /** Хранилище SIGEX удалит документ через SIGEX_TEMP_STORAGE_DAYS; последние сутки не начинаем подпись в нём. */
 const isStored = (registeredAt: Date) => registeredAt.getTime() + (env().SIGEX_TEMP_STORAGE_DAYS - 1) * DAY_MS > Date.now();
+
+const registeredEvent = (documentId: string, sigexDocumentId: string) =>
+  ({ action: "document.sigex.registered", entityType: "document", entityId: documentId, after: { equals: { sigexDocumentId } } }) satisfies Prisma.AuditEventWhereInput;
+
+/** Когда документ зарегистрирован у SIGEX. Событие пишется в одной транзакции с id (writeRegistration), без него id не бывает. */
+async function registrationTime(documentId: string, sigexDocumentId: string): Promise<Date> {
+  const event = await db.auditEvent.findFirst({ where: registeredEvent(documentId, sigexDocumentId), select: { createdAt: true } });
+  return event?.createdAt ?? new Date();
+}
 
 /** Хранение истекает: сбросить именно эту регистрацию. 0 строк — её уже сбросил параллельный запрос. */
 async function dropExpired(doc: Doc, sigexDocumentId: string, actor: Actor): Promise<void> {
@@ -141,14 +185,19 @@ async function registerAndUpload(c: Claimed, started: { sigexDocumentId: string 
       if (!isReuploadRejected(e)) throw e;
       // До сброса: предел исчерпан — новой регистрации не будет, и стирать начатую незачем.
       await assertDealLimit(c.doc.dealId);
-      await dropRejected(c, sigexDocumentId, e);
+      if (!(await resetRefused(c, sigexDocumentId, c.claimAt, e))) preparing();
     }
   } else {
     await assertDealLimit(c.doc.dealId);
   }
-  const fresh = await register(c);
-  await upload(c, fresh);
-  return { sigexDocumentId: fresh, rejectedSignIds: [] };
+  return registerNew(c);
+}
+
+/** Новая регистрация с загруженным PDF; предел проверил вызывающий. */
+async function registerNew(c: Claimed): Promise<SigexRegistration> {
+  const sigexDocumentId = await register(c);
+  await upload(c, sigexDocumentId);
+  return { sigexDocumentId, rejectedSignIds: [] };
 }
 
 /**
@@ -160,11 +209,16 @@ function isReuploadRejected(e: unknown): e is SigexError {
   return e instanceof SigexError && e.kind === "rejected";
 }
 
-async function dropRejected({ doc, claimAt, actor }: Claimed, sigexDocumentId: string, e: SigexError): Promise<void> {
-  await transaction(async (tx) => {
-    const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId }, data: CLEARED });
-    if (count !== 1) preparing();
-    await recordAudit(tx, { actor, action: "document.sigex.reset", ...entityOf(doc), before: { sigexDocumentId }, meta: { reason: reasonOf(e) } });
+/**
+ * Стереть регистрацию, в которой SIGEX отказал, и держать захват. `held` — каким захват должен быть до сброса: свой или
+ * null (готовая регистрация). false — её уже сменил или захватил другой запрос.
+ */
+function resetRefused({ doc, claimAt, actor }: Claimed, sigexDocumentId: string, held: Date | null, cause: unknown): Promise<boolean> {
+  return transaction(async (tx) => {
+    const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexDocumentId, sigexClaimAt: held }, data: { ...CLEARED, sigexClaimAt: claimAt } });
+    if (count !== 1) return false;
+    await recordAudit(tx, { actor, action: "document.sigex.reset", ...entityOf(doc), before: { sigexDocumentId }, meta: { reason: reasonOf(cause) } });
+    return true;
   });
 }
 
@@ -228,9 +282,7 @@ function writeRegistration({ doc, claimAt, actor }: Claimed, sigexDocumentId: st
   const event = { action: "document.sigex.registered", ...entityOf(doc), after: { sigexDocumentId } };
   return transaction(async (tx) => {
     const [row] = await tx.$queryRaw<{ sigexDocumentId: string | null }[]>`SELECT "sigexDocumentId" FROM "Document" WHERE id = ${doc.id} FOR UPDATE`;
-    const recorded = await tx.auditEvent.count({
-      where: { action: event.action, entityType: event.entity.type, entityId: event.entity.id, after: { equals: event.after } },
-    });
+    const recorded = await tx.auditEvent.count({ where: registeredEvent(doc.id, sigexDocumentId) });
     if (recorded > 0) return row?.sigexDocumentId === sigexDocumentId;
     const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId: null }, data: { sigexDocumentId } });
     const lost = count !== 1;
@@ -249,7 +301,7 @@ async function upload({ doc, claimAt, pdf, client, signal, actor }: Claimed, sig
   }
   const { count } = await db.document.updateMany({
     where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId },
-    data: { sigexRegisteredAt: new Date(), sigexClaimAt: null },
+    data: { sigexRegisteredAt: await registrationTime(doc.id, sigexDocumentId), sigexClaimAt: null },
   });
   if (count !== 1) preparing();
 }

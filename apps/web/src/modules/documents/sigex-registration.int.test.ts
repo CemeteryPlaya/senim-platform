@@ -71,6 +71,11 @@ async function pastRegistrations(count: number, entityId: string, createdAt?: Da
   await pastEvents(REGISTERED, count, entityId, createdAt);
 }
 const ago = (ms: number) => new Date(Date.now() - ms);
+/** Регистрация начата (id есть, PDF не загружен): когда она сделана, знает только журнал. */
+async function begunAt(sigexDocumentId: string, createdAt: Date) {
+  await setRow({ sigexDocumentId });
+  await db.auditEvent.create({ data: { actorRole: "SYSTEM", action: REGISTERED, entityType: "document", entityId: doc.id, after: { sigexDocumentId }, createdAt } });
+}
 
 /** Обещание, которое тест завершает сам: держит вызов SIGEX «в полёте». */
 function deferred<T>() {
@@ -257,6 +262,25 @@ describe("ensureRegistered: загрузка PDF", () => {
     expect(register).toHaveBeenCalledTimes(1);
     expect(uploadData).toHaveBeenCalledTimes(2);
     expect((await row()).sigexRegisteredAt).toBeInstanceOf(Date);
+  });
+
+  it("дозагрузка на шестой день срок хранения не продлевает: он идёт от регистрации", async () => {
+    const registeredAt = ago(6 * DAY);
+    await begunAt("old", registeredAt);
+    const { client, register } = fakeSigex();
+    expect((await start(client)).sigexDocumentId).toBe("old");
+    expect(register).not.toHaveBeenCalled();
+    expect(await row()).toMatchObject({ sigexDocumentId: "old", sigexRegisteredAt: registeredAt, sigexClaimAt: null });
+  });
+
+  it("срок начатой регистрации вышел — PDF в неё не загружается, регистрация новая", async () => {
+    await begunAt("old", ago(13.5 * DAY));
+    const { client, register, uploadData } = fakeSigex();
+    expect((await start(client)).sigexDocumentId).toBe("sx1");
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(uploadData.mock.calls.map(([input]) => input.sigexDocumentId)).toEqual(["sx1"]);
+    expect(await auditOf("document.sigex.expired")).toEqual([expect.objectContaining({ before: { sigexDocumentId: "old" } })]);
+    expect((await row()).sigexRegisteredAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
   it("первая загрузка отвергнута — регистрация остаётся, новая в этом вызове не делается", async () => {

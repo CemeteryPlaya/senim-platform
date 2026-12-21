@@ -40,6 +40,11 @@ export const isSameSignature = (a: SignatureKey, b: SignatureKey): boolean => a.
 export type SigningContext = {
   /** Документ у SIGEX зарегистрирован, PDF загружен. Может потратить регистрацию из месячной квоты. */
   ensureRegistered(): Promise<{ sigexDocumentId: string; rejectedSignIds: readonly number[] }>;
+  /**
+   * SIGEX точно отказал в чтении этой регистрации (документа у него нет): одна новая вместо неё, в пределах лимита сделки.
+   * `cause` — отказ SIGEX, для аудита.
+   */
+  replaceRegistration(refused: { sigexDocumentId: string; cause: unknown }): Promise<{ sigexDocumentId: string; rejectedSignIds: readonly number[] }>;
   /** Текущая регистрация документа: null — нет или не доведена до конца. */
   sigexDocumentId: string | null;
   /** Подписи этой регистрации, которые ARNA уже отвергла. */

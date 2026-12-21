@@ -2,7 +2,7 @@ import { ru } from "@/i18n/ru";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { isSameSignature, type SignatureProvider, type SignedCert, type SigningContext, type VerifiedSignature } from "../signature";
-import type { SigexClient, SigexSignatureItem } from "./sigex-client";
+import { SigexError, type SigexClient, type SigexSignatureItem } from "./sigex-client";
 import { iinOf, subjectName } from "./sigex-dn";
 import { formatSigexSession, parseSigexSession } from "./sigex-session";
 
@@ -28,14 +28,33 @@ function isUsed(item: SigexSignatureItem, { usedSignatures }: SigningContext): b
 }
 
 export function createSigexProvider(client: SigexClient): SignatureProvider {
+  /**
+   * Регистрация документа и подписи в ней. Точный отказ SIGEX в чтении регистрации, готовой до этого вызова, значит, что
+   * документа у него больше нет: она заменяется новой, один раз. Сделанную в этом же вызове отказ не сбрасывает.
+   */
+  async function registrationWithSignatures(ctx: SigningContext) {
+    const read = async (registration: Awaited<ReturnType<SigningContext["ensureRegistered"]>>) => ({
+      ...registration,
+      signatures: await client.signatures({ sigexDocumentId: registration.sigexDocumentId }, ctx.signal),
+    });
+    const registration = await ctx.ensureRegistered();
+    const { sigexDocumentId } = registration;
+    try {
+      return await read(registration);
+    } catch (cause) {
+      const isGone = cause instanceof SigexError && cause.kind === "rejected" && sigexDocumentId === ctx.sigexDocumentId;
+      if (!isGone) throw cause;
+      return read(await ctx.replaceRegistration({ sigexDocumentId, cause }));
+    }
+  }
+
   return {
     name: "sigex",
 
     async startSigning({ description, method }, ctx) {
       if (method !== "EGOV_QR") fail.validation(e.ncalayerUnavailable);
-      const { sigexDocumentId, rejectedSignIds } = await ctx.ensureRegistered();
       // Человек уже подписал, а «Я подписал» не нажал (телефон выгрузил вкладку): второй раз подписывать не нужно.
-      const signatures = await client.signatures({ sigexDocumentId }, ctx.signal);
+      const { sigexDocumentId, rejectedSignIds, signatures } = await registrationWithSignatures(ctx);
       const ready = signatures.find((s) => isSignedBy(s, ctx.expectedIin) && isKnownSignId(s.signId) && !rejectedSignIds.includes(s.signId) && !isUsed(s, ctx));
       if (ready) {
         return { sessionId: formatSigexSession({ doc: sigexDocumentId, sign: ready.signId }), method, expiresAt: new Date(Date.now() + READY_TTL_MS), ready: true };

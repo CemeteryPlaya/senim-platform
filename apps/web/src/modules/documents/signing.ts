@@ -18,7 +18,7 @@ import { originalPdfBytes } from "./original-pdf";
 import { sigexClient, signatureProvider } from "./providers";
 import { SigexError } from "./providers/sigex-client";
 import { parseSigexSession } from "./providers/sigex-session";
-import { ensureRegistered, rejectSigexSignature } from "./sigex-registration";
+import { ensureRegistered, rejectSigexSignature, replaceRegistration } from "./sigex-registration";
 import { isSameSignature, type SigningContext, type SigningResult } from "./signature";
 import type { StartedSigning } from "./views";
 
@@ -236,17 +236,19 @@ async function ecpSignerOf(user: CurrentUser, documentId: string): Promise<{ doc
 }
 
 function signingContext(user: CurrentUser, doc: LoadedDocument, own: { signal: AbortSignal; expectedIin?: string }): SigningContext {
+  // Регистрация тратит квоту: пока identity раскрывала ИИН или отвечал SIGEX, документ могли заменить, а сделку — отменить.
+  const registrationDeps = async () => {
+    await ecpSignerOf(user, doc.id);
+    return { client: sigexClient(), pdf: () => originalPdfBytes(doc.id), signal: own.signal, actor: actorOf(user) };
+  };
   return {
     ...own,
     // id без sigexRegisteredAt — PDF не загружен или его sha256 не сверен: подписи в такой регистрации не принимаются.
     sigexDocumentId: doc.sigexRegisteredAt ? doc.sigexDocumentId : null,
     rejectedSignIds: doc.sigexRejectedSignIds,
     usedSignatures: doc.signatures,
-    ensureRegistered: async () => {
-      // Регистрация тратит квоту: пока identity раскрывала ИИН, документ могли заменить, а сделку — отменить.
-      await ecpSignerOf(user, doc.id);
-      return ensureRegistered(doc.id, { client: sigexClient(), pdf: () => originalPdfBytes(doc.id), signal: own.signal, actor: actorOf(user) });
-    },
+    ensureRegistered: async () => ensureRegistered(doc.id, await registrationDeps()),
+    replaceRegistration: async (refused) => replaceRegistration(doc.id, refused, await registrationDeps()),
   };
 }
 
