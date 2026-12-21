@@ -88,12 +88,15 @@ function clearTopBar(el: HTMLElement) {
 
 /**
  * Текст отказа — в поле зрения, а видимый не двигает экран: QR над ним остаётся на месте. `above-dock` считает док в одну
- * кнопку, а со ссылкой в приложение их две — высоту дока телефона даёт замер.
+ * кнопку, а со ссылкой в приложение их две — высоту дока телефона даёт замер. На компьютере док в потоке под текстом:
+ * сначала он — текст просит нажать кнопку ещё раз, а не искать её; не хватает места на оба — виден текст.
  */
-function showError(box: HTMLElement) {
+function showError(box: HTMLElement, device: Device) {
   clearTopBar(box);
-  const dock = document.querySelector(DOCK)?.getBoundingClientRect().height;
-  if (dock) box.style.setProperty("--underlay-dock", `calc(${dock}px + var(--spacing-stack-tight))`);
+  const dock = document.querySelector(DOCK);
+  const height = dock?.getBoundingClientRect().height;
+  if (height) box.style.setProperty("--underlay-dock", `calc(${height}px + var(--spacing-stack-tight))`);
+  if (device === "desktop") dock?.scrollIntoView({ block: "nearest" });
   box.scrollIntoView({ block: "nearest" });
 }
 
@@ -101,11 +104,11 @@ function showError(box: HTMLElement) {
  * Ошибка у кнопки подписи — в поле зрения: на телефоне кнопка висит в доке у нижнего края и закрывает конец экрана, где
  * стоит текст ошибки, — экран сдвигается, только если текст не виден, и не дальше нужного (мгновенно, без анимации).
  */
-function SignError({ error }: { error: string | null | undefined }) {
+function SignError({ error, device }: { error: string | null | undefined; device: Device }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (error && box.current) showError(box.current);
-  }, [error]);
+    if (error && box.current) showError(box.current, device);
+  }, [error, device]);
   return (
     <div ref={box} className="below-top-bar empty:hidden mobile:above-dock">
       <FormError error={error ?? null} />
@@ -191,7 +194,7 @@ function useConsentGate(consent: SignAreaProps["consent"]) {
   };
 }
 
-function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, consent }: SignAreaProps) {
+function HandStep({ dealId, documentId, kind, side, step, dealHref, device, fullName, consent }: SignAreaProps) {
   const router = useRouter();
   const handle = useHandle(dealHref, consent !== null);
   const finish = useFinish(kind, dealHref);
@@ -244,7 +247,7 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, co
             </p>
           )}
         </Stack>
-        <SignError error={error ?? lock.unplaced} />
+        <SignError error={error ?? lock.unplaced} device={device} />
       </Section>
       <ActionDock>
         <Button onClick={submit} pending={pending} disabled={!ready} aria-describedby={ready ? undefined : reasonId}>
@@ -424,7 +427,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
             {tc.locked}
           </p>
         )}
-        <SignError error={state.step === "choose" || state.step === "awaiting" || state.step === "ended" ? state.error || lock.unplaced : null} />
+        <SignError error={state.step === "choose" || state.step === "awaiting" || state.step === "ended" ? state.error || lock.unplaced : null} device={device} />
       </Section>
       <ActionDock>
         {/* Порядок кнопок постоянный: после возврата из приложения меняется только то, какая из двух главная. */}

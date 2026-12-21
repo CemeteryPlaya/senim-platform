@@ -285,7 +285,10 @@ describe("текст отказа виден, QR под шапку не уход
     h.complete.mockResolvedValueOnce(PENDING);
     await press(button(t.ecp.check));
     expect(alert()).toBe(t.errors.pending);
-    expect(scrolled.at(-1)).toEqual({ text: t.errors.pending, options: NEAREST });
+    // Компьютер: «Я подписал» в потоке под текстом отказа — сначала он, иначе текст просит «нажмите ещё раз», а кнопки не видно.
+    // Телефон: док прилип к низу и виден всегда.
+    const before = device === "desktop" ? [{ text: t.ecp.check, options: NEAREST }] : [];
+    expect(scrolled.slice(-1 - before.length)).toEqual([...before, { text: t.errors.pending, options: NEAREST }]);
     const box = root().querySelector('[role="alert"]')?.closest<HTMLElement>(".below-top-bar");
     expect(box?.className.split(" ")).toContain("mobile:above-dock");
     expect(box?.style.getPropertyValue("--top-bar-extra")).toBe("44px");
