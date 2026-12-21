@@ -18,8 +18,9 @@
 #   senim down               остановить стенд (данные остаются)
 #
 # Режим каталога — stand или prod: файл mode и строка SENIM_MODE в stand.vars (спека 2026-12-17-prod-launch-design.md, 4.3).
-# Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда один раз
-# помечает как stand; расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки.
+# Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда
+# помечает как stand (и дописывает недостающее, если у стенда пропало что-то одно); расхождение mode и SENIM_MODE — отказ
+# всех команд, кроме install, init и справки.
 #
 # Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
 # SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
@@ -102,35 +103,52 @@ image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
 
-# Каталог старше режимов (stand.vars есть, нет ни mode, ни SENIM_MODE) — всегда стенд: один раз записать режим stand.
-# mode.new пишется раньше stand.vars, а mv места не требует: нехватка места не оставит каталог помеченным наполовину.
+# Пометка стенда: файл mode и строка SENIM_MODE=stand. Нет обоих (каталог старше режимов) или одного, а второе — stand
+# (вернули копию stand.vars, сделанную до режимов; пометка прервалась) — дописать недостающее. Остальное не трогается:
+# решает mode_of_dir. Сначала mode (новый файл рядом и mv), затем строка: обрыв между ними допишет следующая команда.
 adopt_old_dir() {
-  if [ -e "$SENIM_DIR/mode" ] || grep -q '^SENIM_MODE=' "$VARS"; then
+  dir_mode=stand
+  if [ -e "$SENIM_DIR/mode" ]; then dir_mode=$(cat "$SENIM_DIR/mode"); fi
+  vars_mode=stand
+  if grep -q '^SENIM_MODE=' "$VARS"; then vars_mode=$(file_var SENIM_MODE); fi
+  if [ "$dir_mode" != stand ] || [ "$vars_mode" != stand ]; then
     return 0
   fi
-  rm -f "$SENIM_DIR/mode.new"
-  echo stand >"$SENIM_DIR/mode.new" || die "не записан $SENIM_DIR/mode.new"
-  chmod 0444 "$SENIM_DIR/mode.new"
-  # Последняя строка stand.vars могла остаться без перевода строки (правка в редакторе).
-  if [ -n "$(tail -c 1 "$VARS")" ]; then
-    echo >>"$VARS" || die "не дописан $VARS"
+  marked=""
+  if [ ! -e "$SENIM_DIR/mode" ]; then
+    rm -f "$SENIM_DIR/mode.new"
+    echo stand >"$SENIM_DIR/mode.new" || die "не записан $SENIM_DIR/mode.new"
+    chmod 0444 "$SENIM_DIR/mode.new"
+    mv -f "$SENIM_DIR/mode.new" "$SENIM_DIR/mode" || die "не записан $SENIM_DIR/mode"
+    marked=" файл $SENIM_DIR/mode"
   fi
-  echo "SENIM_MODE=stand" >>"$VARS" || die "не дописан $VARS"
-  mv -f "$SENIM_DIR/mode.new" "$SENIM_DIR/mode"
-  say "записан режим stand: файл $SENIM_DIR/mode и SENIM_MODE=stand в $VARS"
+  if ! grep -q '^SENIM_MODE=' "$VARS"; then
+    # Последняя строка stand.vars могла остаться без перевода строки (правка в редакторе).
+    if [ -n "$(tail -c 1 "$VARS")" ]; then
+      echo >>"$VARS" || die "не дописан $VARS"
+    fi
+    echo "SENIM_MODE=stand" >>"$VARS" || die "не дописан $VARS"
+    marked="$marked${marked:+,} строка SENIM_MODE=stand в $VARS"
+  fi
+  [ -z "$marked" ] || say "записан режим stand:$marked"
 }
 
-# mode_of_dir — режим каталога (stand или prod). SENIM_MODE — только из файла: переменная окружения режим не меняет.
+# mode_of_dir — режим каталога (stand или prod); иначе отказ с действием: что проверить или дописать. SENIM_MODE — только
+# из файла: переменная окружения режим не меняет.
 mode_of_dir() {
-  dir_mode=""
-  [ ! -f "$SENIM_DIR/mode" ] || dir_mode=$(cat "$SENIM_DIR/mode")
-  vars_mode=$(file_var SENIM_MODE)
-  [ "$dir_mode" = "$vars_mode" ] ||
-    die "режим stand.vars не совпадает с режимом каталога: SENIM_MODE в $VARS — «${vars_mode:-нет}», файл $SENIM_DIR/mode — «${dir_mode:-нет}». Режим каталога не меняется: верните в обоих местах тот, с которым каталог создан"
+  [ -e "$SENIM_DIR/mode" ] ||
+    die "в $VARS — SENIM_MODE=$(file_var SENIM_MODE), а файла $SENIM_DIR/mode нет. Проверьте строку SENIM_MODE в $VARS: у стенда — SENIM_MODE=stand; если каталог боевой, создайте файл mode со строкой prod"
+  dir_mode=$(cat "$SENIM_DIR/mode")
   case "$dir_mode" in
-    stand | prod) echo "$dir_mode" ;;
-    *) die "неизвестный режим каталога «$dir_mode» ($SENIM_DIR/mode и SENIM_MODE в $VARS): нужен stand или prod" ;;
+    stand | prod) ;;
+    *) die "неизвестный режим каталога «$dir_mode»: в файле $SENIM_DIR/mode нужна одна строка — stand или prod, та же, что SENIM_MODE в $VARS" ;;
   esac
+  grep -q '^SENIM_MODE=' "$VARS" ||
+    die "режим каталога — $dir_mode (файл $SENIM_DIR/mode), а в $VARS нет SENIM_MODE. Проверьте, что stand.vars — от этого каталога, и допишите строку SENIM_MODE=$dir_mode"
+  vars_mode=$(file_var SENIM_MODE)
+  [ "$vars_mode" = "$dir_mode" ] ||
+    die "режим stand.vars не совпадает с режимом каталога: SENIM_MODE=$vars_mode, а в файле $SENIM_DIR/mode — $dir_mode. Проверьте, что stand.vars — от этого каталога, и исправьте в $VARS строку на SENIM_MODE=$dir_mode"
+  echo "$dir_mode"
 }
 
 # need_vars — первая строка каждой команды, которая работает со стендом: режим каталога (MODE), файлы compose и переменные.

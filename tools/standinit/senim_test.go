@@ -20,6 +20,9 @@ var fakeCommands = map[string]string{
 	"uname": `echo Linux`,
 	"chown": `exit 0`,
 	"curl":  `exit 1`,
+	// mv — настоящий (PATH без каталога подделок); с FAKE_ABORT после него senim прерывается.
+	"mv": `PATH=${PATH#*:}
+mv "$@" && [ -z "${FAKE_ABORT:-}" ]`,
 	"docker": `echo "$*" >>"$FAKE_LOG"
 case " $* " in
   *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] ;;
@@ -182,12 +185,17 @@ func TestSenimMode(t *testing.T) {
 				d.mustRefuse("режим stand.vars не совпадает с режимом каталога", args...)
 			}
 		})
+		// want — действие, которое называет отказ.
 		for name, c := range map[string]struct{ vars, mode, want string }{
-			"stand.vars — stand, каталог — prod": {standLine, "prod\n", "режим stand.vars не совпадает с режимом каталога"},
-			"нет файла mode":                     {standLine, "", "режим stand.vars не совпадает с режимом каталога"},
-			"нет SENIM_MODE":                     {"", "prod\n", "режим stand.vars не совпадает с режимом каталога"},
-			"неизвестный режим":                  {"SENIM_MODE=test\n", "test\n", "неизвестный режим каталога «test»"},
-			"пустой SENIM_MODE":                  {"SENIM_MODE=\n", "", "неизвестный режим каталога"},
+			"mode prod, SENIM_MODE stand":          {standLine, "prod\n", "stand.vars строку на SENIM_MODE=prod"},
+			"mode stand, SENIM_MODE prod":          {prodLine, "stand\n", "stand.vars строку на SENIM_MODE=stand"},
+			"mode stand, SENIM_MODE test":          {"SENIM_MODE=test\n", "stand\n", "stand.vars строку на SENIM_MODE=stand"},
+			"mode prod, нет SENIM_MODE":            {"", "prod\n", "допишите строку SENIM_MODE=prod"},
+			"нет mode, SENIM_MODE prod":            {prodLine, "", "создайте файл mode со строкой prod"},
+			"нет mode, SENIM_MODE пуст":            {"SENIM_MODE=\n", "", "у стенда — SENIM_MODE=stand"},
+			"mode test, SENIM_MODE test":           {"SENIM_MODE=test\n", "test\n", "неизвестный режим каталога «test»"},
+			"mode test, нет SENIM_MODE":            {"", "test\n", "неизвестный режим каталога «test»"},
+			"mode — пустой файл, нет в stand.vars": {"", "\n", "неизвестный режим каталога «»"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -248,6 +256,50 @@ func TestSenimMode(t *testing.T) {
 					t.Error("stand.vars изменился при повторном запуске")
 				}
 			})
+		}
+	})
+
+	// Половинчатая пометка: возвращена копия stand.vars, сделанная до режимов, или пропал файл mode. Это стенд.
+	t.Run("half marked stand is completed", func(t *testing.T) {
+		for name, c := range map[string]struct{ vars, mode, added string }{
+			"mode stand, нет SENIM_MODE": {"", "stand\n", standLine},
+			"нет mode, SENIM_MODE stand": {standLine, "", ""},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				files := map[string]string{}
+				if c.mode != "" {
+					files["mode"] = c.mode
+				}
+				d := newStandDir(t, c.vars, files)
+				before := d.read("stand.vars")
+				out, docker := d.mustRun("logs")
+				if strings.Count(out, "\n") != 1 || !strings.Contains(out, "записан режим stand") {
+					t.Errorf("ожидалась одна строка о записи режима:\n%s", out)
+				}
+				if d.read("mode") != "stand\n" || d.read("stand.vars") != before+c.added {
+					t.Errorf("mode = %q, stand.vars:\n%s", d.read("mode"), d.read("stand.vars"))
+				}
+				assertStandPair(t, docker)
+			})
+		}
+	})
+
+	t.Run("interrupted marking is completed by next command", func(t *testing.T) {
+		t.Parallel()
+		d := newStandDir(t, "", nil)
+		before := d.read("stand.vars")
+		d.envs = []string{"FAKE_ABORT=1"}
+		if out, docker, code := d.run("logs"); code == 0 || len(docker) > 0 {
+			t.Fatalf("прерванный запуск: код %d, docker %q\n%s", code, docker, out)
+		}
+		if d.read("mode") != "stand\n" || d.read("stand.vars") != before {
+			t.Fatal("обрыв — между записью mode и строкой SENIM_MODE")
+		}
+		d.envs = nil
+		d.mustRun("logs")
+		if got := d.read("stand.vars"); got != before+standLine {
+			t.Errorf("stand.vars:\n%s", got)
 		}
 	})
 
@@ -345,6 +397,55 @@ func TestSenimBackupMode(t *testing.T) {
 		d := newStandDir(t, prodLine, map[string]string{"mode": "prod\n", "compose.prod.yaml": "services: {}\n", oldSet: "tag=main\n"})
 		d.mustRefuse("набор 2026-12-20-0300 — режима stand, каталог — prod", "restore", "2026-12-20-0300")
 	})
+}
+
+// install кладёт compose.yaml последним, senim — перед ним, остальное (и compose.stand.yaml) — раньше: прерванный install не
+// оставляет прежний senim с новым compose.yaml, а новый senim — без compose.stand.yaml.
+func TestInstallOrder(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("нет sh: гоняет CI")
+	}
+	tmp := filepath.ToSlash(t.TempDir())
+	d := &standDir{t: t, dir: tmp + "/out"}
+	bundle := []string{"backup-entrypoint.sh", "compose.stand.yaml", "compose.yaml", "envoy/edge.yaml", "postgres-entrypoint.sh", "senim"}
+	for _, name := range bundle {
+		d.write(tmp+"/bundle/"+name, readText(t, "deploy/vps/"+name), 0o600)
+		d.write(d.path(name), "прежняя версия\n", 0o600)
+	}
+	d.write(tmp+"/bundle/stand.vars", "чужой", 0o600)
+	d.write(d.path("stand.vars"), "свой", 0o600)
+	script := readText(t, "deploy/vps/tools-entrypoint.sh")
+	for from, to := range map[string]string{"\nOUT=/out\n": "\nOUT=" + d.dir + "\n", "\nBUNDLE=/bundle\n": "\nBUNDLE=" + tmp + "/bundle\n"} {
+		if strings.Count(script, from) != 1 {
+			t.Fatalf("tools-entrypoint.sh: нет строки %q", from)
+		}
+		script = strings.Replace(script, from, to, 1)
+	}
+	d.write(tmp+"/entrypoint.sh", script, 0o600)
+	install := func() []string {
+		out, err := exec.Command("sh", tmp+"/entrypoint.sh", "install").CombinedOutput() //nolint:gosec // G204: свой скрипт
+		if err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+		return regexp.MustCompile(`(?m)^tools: install — (\S+)$`).FindAllString(string(out), -1)
+	}
+
+	got := install()
+	if n := len(got); n != len(bundle) || got[n-2] != "tools: install — senim" || got[n-1] != "tools: install — compose.yaml" {
+		t.Errorf("порядок: %q — последними нужны senim и compose.yaml, всего файлов %d", got, len(bundle))
+	}
+	for _, name := range bundle {
+		if d.read(name) != readText(t, "deploy/vps/"+name) {
+			t.Errorf("%s не обновлён", name)
+		}
+	}
+	if d.read("stand.vars") != "свой" {
+		t.Error("install заменил stand.vars")
+	}
+	if again := install(); len(again) != 0 {
+		t.Errorf("повторный install заменил неизменившиеся файлы: %q", again)
+	}
 }
 
 // assertStandPair — каждый docker compose запущен с парой compose.yaml и compose.stand.yaml, в этом порядке.

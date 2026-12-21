@@ -26,7 +26,7 @@ type composeService struct {
 }
 
 // updateGolden переписывает testdata/stand-render.golden. Эталон снят с compose.yaml до раскладки комплекта на общий файл
-// и файл режима (21.12.2026): он держит живой стенд. Обновлять — только вместе с намеренным изменением стенда.
+// и файл режима (коммит 853d8f66~1): он держит живой стенд. Обновлять — только вместе с намеренным изменением стенда.
 var updateGolden = flag.Bool("update", false, "переписать testdata/stand-render.golden")
 
 // yamlMap — разобранный YAML без схемы; якоря и «<<» разворачивает yaml.v3.
@@ -157,23 +157,10 @@ func TestCommonComposeHasNoStand(t *testing.T) {
 	}
 }
 
-// Обновление живого стенда (senim install и up) не меняет у его контейнеров окружение, тома, лимиты памяти, зависимости и
-// профили: рендер комплекта в режиме stand совпадает с эталоном. Значения — как в файлах, ${…} не подставлены.
+// Обновление живого стенда (senim install и up) не меняет его сервисы: комплект в режиме stand совпадает с эталоном целиком,
+// по всем ключам каждого сервиса. Значения — как в файлах, ${…} не подставлены.
 func TestStandRenderMatchesGolden(t *testing.T) {
-	render := map[string]yamlMap{}
-	for name, raw := range readBundle(t, "stand") {
-		svc, ok := raw.(yamlMap)
-		if !ok {
-			t.Fatalf("%s: сервис — не карта", name)
-		}
-		render[name] = yamlMap{}
-		for _, key := range []string{"environment", "volumes", "mem_limit", "depends_on", "profiles"} {
-			if v, ok := svc[key]; ok {
-				render[name][key] = v
-			}
-		}
-	}
-	got, err := yaml.Marshal(render)
+	got, err := yaml.Marshal(readBundle(t, "stand"))
 	if err != nil {
 		t.Fatal(err)
 	}

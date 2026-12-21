@@ -2,9 +2,10 @@
 # Команды образа tools стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2 и 5.5).
 # Каталог стенда монтируется в /out; install и init выполняются от root.
 #
-#   install        — комплект /bundle (compose.yaml, senim, envoy/, скрипты) в /out; не трогает stand.vars, certs/,
+#   install        — комплект /bundle (файлы compose, senim, envoy/, скрипты) в /out; не трогает stand.vars, certs/,
 #                    tls/, backups/, postgres/, nats/. Повторный install заменяет только изменившиеся файлы комплекта
-#                    (новый файл рядом и mv); файлы, которых больше нет в комплекте, не удаляет.
+#                    (новый файл рядом и mv); файлы, которых больше нет в комплекте, не удаляет. Порядок: сначала прочие
+#                    файлы, затем senim, последним compose.yaml.
 #   init <домен>   — один раз: stand.vars, certs/ (CA senim-stand-ca, 5 лет, и Postgres), postgres/init/00-roles.sql и
 #                    01-web.sql, nats/nats.conf. Уже инициализированный каталог — отказ, ничего не перезаписывается.
 #                    Сбой посередине — удалить каталог стенда целиком и повторить.
@@ -48,28 +49,36 @@ protected() {
   return 1
 }
 
+# Файлы — поштучно. Неизменившиеся не трогаются: они смонтированы в контейнеры поштучно (bind-mount файла), а замена
+# файла отрывает такой mount у работающего контейнера. Изменившийся — новый файл рядом и mv (атомарно, новый inode):
+# работающий senim дочитывает свой старый текст, а контейнеры с этим файлом senim up пересоздаёт (senim.bundle).
+install_file() {
+  if cmp -s "$BUNDLE/$1" "$OUT/$1"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$OUT/$1")"
+  cp "$BUNDLE/$1" "$OUT/$1.new"
+  mv -f "$OUT/$1.new" "$OUT/$1"
+  echo "tools: install — $1"
+}
+
 cmd_install() {
   [ $# -eq 0 ] || usage
   [ -d "$OUT" ] || die "нет каталога $OUT: смонтируйте каталог стенда (-v <каталог>:/out)"
   chmod 0700 "$OUT"
   for src in "$BUNDLE"/*; do
     name=${src##*/}
-    if protected "$name"; then
+    if protected "$name" || [ "$name" = senim ] || [ "$name" = compose.yaml ]; then
       continue
     fi
-    # Файлы — поштучно. Неизменившиеся не трогаются: они смонтированы в контейнеры поштучно (bind-mount файла), а
-    # замена файла отрывает такой mount у работающего контейнера. Изменившийся — новый файл рядом и mv (атомарно, новый
-    # inode): работающий senim дочитывает свой старый текст, а контейнеры с этим файлом senim up пересоздаёт (senim.bundle).
     (cd "$BUNDLE" && find "$name" -type f) | while IFS= read -r rel; do
-      if cmp -s "$BUNDLE/$rel" "$OUT/$rel"; then
-        continue
-      fi
-      mkdir -p "$(dirname "$OUT/$rel")"
-      cp "$BUNDLE/$rel" "$OUT/$rel.new"
-      mv -f "$OUT/$rel.new" "$OUT/$rel"
-      echo "tools: install — $rel"
+      install_file "$rel"
     done
   done
+  # Прерванный install оставляет рабочую пару: senim старше режимов — со своим compose.yaml (стенд в нём целиком), новый —
+  # с уже лежащим compose.<режим>.yaml. Наоборот нельзя: прежний senim с новым compose.yaml поднял бы стенд без его ключей.
+  install_file senim
+  install_file compose.yaml
 }
 
 cmd_init() {
