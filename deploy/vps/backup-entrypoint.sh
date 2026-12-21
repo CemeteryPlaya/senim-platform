@@ -194,13 +194,23 @@ BEGIN
   LOOP
     EXECUTE format('DROP SCHEMA %I CASCADE', obj.nspname);
   END LOOP;
+  -- Права по умолчанию (ALTER DEFAULT PRIVILEGES IN SCHEMA public) команды DROP не имеют: отзываются у каждого получателя.
+  FOR obj IN
+    SELECT DISTINCT
+      CASE a.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' ELSE 'TYPES' END AS kind,
+      CASE g.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(g.grantee)) END AS grantee
+    FROM pg_default_acl a, aclexplode(a.defaclacl) g
+    WHERE a.defaclnamespace = 'public'::regnamespace AND pg_get_userbyid(a.defaclrole) = current_user
+  LOOP
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON %s FROM %s', obj.kind, obj.grantee);
+  END LOOP;
   -- По одному: CASCADE уносит и другие объекты списка. e — часть расширения, i — часть другого объекта (последовательность
   -- столбца IDENTITY), удаляется вместе с ним; секционированная таблица так зависит от самой себя.
   LOOP
     SELECT i.type, i.identity INTO obj
     FROM pg_depend d, pg_identify_object(d.classid, d.objid, d.objsubid) i
     WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = 'public'::regnamespace
-      AND d.classid <> 'pg_extension'::regclass
+      AND d.classid NOT IN ('pg_extension'::regclass, 'pg_default_acl'::regclass)
       AND NOT EXISTS (
         SELECT FROM pg_depend e
         WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype IN ('e', 'i')
@@ -234,17 +244,27 @@ cmd_restore() {
   # SQL обоих дампов — сначала целиком в файлы (каталог 0700 во временном контейнере), а не конвейером в psql: в sh нет pipefail, и
   # оборванное чтение дампа выглядело бы концом SQL. Повреждённый набор — отказ, пока обе базы нетронуты.
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  new=""
+  trap 'rm -rf "$work" ${new:+"$new"}' EXIT
+  trap 'exit 130' INT TERM
   clean_sql >"$work/clean.sql"
   for db in web identity; do
     pg_restore -f "$work/$db.sql" "$dir/$db.dump" || die "набор $1: $db.dump не читается, данные не тронуты"
   done
+  # Файлы — тоже до замены баз: распаковка в том же томе ловит и повреждённый архив, и нехватку места, а потом остаётся
+  # переименование. Имя своё у каждого запуска: остаток убитого restore удалит следующий вместе с прежними файлами.
+  tar -tzf "$dir/storage.tar.gz" >/dev/null || die "набор $1: storage.tar.gz не читается, данные не тронуты"
+  new=$(mktemp -d "$STORAGE/.restore-XXXXXX")
+  tar -xzf "$dir/storage.tar.gz" -C "$new" || die "набор $1: storage.tar.gz не распакован (нет места?), данные не тронуты"
   restore_db web web
   echo "backup: база web восстановлена из $1"
   restore_db identity_owner identity
   echo "backup: база identity восстановлена из $1"
-  find "$STORAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-  tar -xzf "$dir/storage.tar.gz" -C "$STORAGE"
+  find "$STORAGE" -mindepth 1 -maxdepth 1 ! -path "$new" -exec rm -rf {} +
+  find "$new" -mindepth 1 -maxdepth 1 -exec mv -t "$STORAGE" {} +
+  # Владелец и права корня тома — из набора: новый том принадлежит root, а web пишет от node.
+  chown "$(stat -c %u:%g "$new")" "$STORAGE"
+  chmod "$(stat -c %a "$new")" "$STORAGE"
   echo "backup: файлы восстановлены из $1"
 }
 
