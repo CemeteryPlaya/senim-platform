@@ -116,13 +116,24 @@ function StepTitle({ step }: { step: StepView }) {
   return <p className="text-body text-ink">{step.kind === "hand" ? t.steps.handFirst : t.steps.ecpSecond}</p>;
 }
 
-/** Согласие для банка над подписью (замок мастера): текст с прокруткой и отметка; отказ сервера — у отметки. */
+/**
+ * Согласие для банка над подписью (замок мастера): текст с прокруткой и отметка; отказ сервера — у отметки. Отметка стоит
+ * выше кнопки, которую нажали: при отказе экран прокручивается к ней, и фокус — на ней.
+ */
 function ConsentGate({ document: doc, agreed, onChange, error }: { document: ConsentDocument; agreed: boolean; onChange: (agreed: boolean) => void; error: string | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error) return;
+    box.current?.querySelector("input")?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: "center" });
+  }, [error]);
   return (
     <Section title={tc.section}>
       <p className="text-body text-muted">{tc.lead}</p>
       <BankConsentText document={doc} />
-      <Checkbox name="agreed" value="on" label={tc.agree} checked={agreed} onChange={(e) => onChange(e.currentTarget.checked)} {...(error ? { error } : {})} />
+      <div ref={box}>
+        <Checkbox name="agreed" value="on" label={tc.agree} checked={agreed} onChange={(e) => onChange(e.currentTarget.checked)} {...(error ? { error } : {})} />
+      </div>
     </Section>
   );
 }
@@ -282,8 +293,11 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   const app = useAppReturn(sessionId);
 
   // Началась новая сессия — фокус на подсказку, что делать дальше. Повтор проверки в той же сессии фокус не трогает.
+  // Док телефона закрывает низ окна, а `focus()` считает закрытое видимым — в поле зрения подсказку ставит прокрутка.
   useEffect(() => {
-    if (sessionId) hint.current?.focus();
+    if (!sessionId) return;
+    hint.current?.focus({ preventScroll: true });
+    hint.current?.scrollIntoView({ block: "center" });
   }, [sessionId]);
   // Попытка закончилась, и элемент с фокусом (подсказка, ссылка) исчез — фокус на «Начать заново», а не в начало страницы.
   const ended = state.step === "ended";
@@ -324,7 +338,10 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
     const out = await attempt(busy, () => completeSigningAction({ dealId, documentId, sessionId }), handle);
     if (out === null || out.kind === "leaving") return;
     if (out.kind === "error") {
-      dispatch({ type: attemptOver(out) ? "ended" : "failed", error: out.error });
+      // Отказ по согласию — у отметки: поставил её — текст исчез.
+      const agreed = out.field === "agreed";
+      if (agreed) lock.setError(out.error);
+      dispatch({ type: attemptOver(out) ? "ended" : "failed", error: agreed ? "" : out.error });
       return;
     }
     dispatch({ type: "completed", fullySigned: out.data.fullySigned });
@@ -449,7 +466,7 @@ function Awaiting({ session, phone, appLink, hint }: { session: SigningSessionVi
       <p ref={hint} tabIndex={-1} className="text-body text-ink outline-none">
         {hintOf(session, phone, appLink)}
       </p>
-      {!session.ready && <p className="text-sub text-muted">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>}
+      {!session.ready && <p className="text-body text-ink">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>}
       {appLink && (
         <>
           <p className="text-body text-muted">{t.ecp.appFallback}</p>

@@ -35,9 +35,16 @@ const PENDING = refusal("UNAVAILABLE", t.errors.pending);
 
 let mounted: Mounted | null = null;
 let visibility: DocumentVisibilityState = "visible";
+/** Что и как прокрутили в поле зрения: док на телефоне закрывает низ окна, а `focus()` этого не видит. */
+const scrolled: { text: string; options: unknown }[] = [];
+const CENTER = { block: "center" };
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   visibility = "visible";
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options) {
+    scrolled.push({ text: this.textContent ?? "", options });
+  };
+  scrolled.length = 0;
   // Холст подписи следит за своим размером; в jsdom наблюдателя нет.
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
@@ -155,6 +162,51 @@ describe("ЭЦП на телефоне: приложение eGov Mobile", () =>
   });
 });
 
+describe("подсказка не остаётся под доком телефона", () => {
+  it.each([
+    ["новая подпись", {}, t.ecp.appHint],
+    ["готовая подпись", { ready: true, qrImage: undefined, mobileLink: undefined }, t.ecp.readyHint],
+  ])("%s: подсказка прокручена в середину окна, фокус на ней", async (_name, over, hint) => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await begin("mobile", over);
+    expect(scrolled).toEqual([{ text: hint, options: CENTER }]);
+    expect(document.activeElement?.textContent).toBe(hint);
+    // Прокрутку делает один вызов: focus() сам её не трогает.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("«Начать заново» после отказа — новая подсказка снова в середине; повтор проверки экран не двигает к ней", async () => {
+    await begin("mobile");
+    h.complete.mockResolvedValueOnce(PENDING);
+    await press(button(t.ecp.check));
+    expect(scrolled.filter((s) => s.text === t.ecp.appHint)).toHaveLength(1);
+    h.complete.mockResolvedValueOnce(refusal("VALIDATION", t.errors.canceled));
+    await press(button(t.ecp.check));
+    expect(scrolled.at(-1)).toEqual({ text: t.errors.canceled, options: CENTER });
+    h.start.mockResolvedValue(session({ sessionId: "s2" }));
+    await press(button(t.ecp.restart));
+    expect(scrolled.at(-1)).toEqual({ text: t.ecp.appHint, options: CENTER });
+  });
+
+  it("запасной путь стоит до дока, док — последний: в конце страницы он ничего не закрывает", async () => {
+    await begin("mobile");
+    const dock = root().querySelector("[data-action-dock]") as HTMLElement;
+    expect(root().lastElementChild).toBe(dock);
+    for (const words of [t.ecp.appFallback, t.ecp.copyLink]) {
+      expect(text()).toContain(words);
+      expect(dock.textContent).not.toContain(words);
+    }
+    expect(dock.contains(qr())).toBe(false);
+  });
+
+  it("срок подписи — основным размером и цветом текста: от него зависит подпись", async () => {
+    await begin("mobile");
+    const line = [...root().querySelectorAll("p")].find((p) => p.textContent?.startsWith(t.ecp.expiresAt("")));
+    expect(line?.className.split(" ")).toEqual(expect.arrayContaining(["text-body", "text-ink"]));
+  });
+});
+
 describe("ЭЦП на компьютере", () => {
   it("SIGEX: выбора способа нет, строка говорит о QR; после начала — QR, без ссылки в приложение", async () => {
     area("desktop");
@@ -243,6 +295,21 @@ describe("начало подписи", () => {
     expect(alert()).toBe(t.errors.sigexPreparing);
     expect(primary()).toBe(button(t.ecp.start.CONTRACT));
     expect(primary().getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("SIGEX отклонил запрос: один текст годится и к «Подписать», и к «Начать заново»", async () => {
+    // Начинать заново при отказе начала нечего: кнопка называется «Подписать оферту».
+    expect(t.errors.sigexRejected).not.toMatch(/заново/i);
+    h.start.mockResolvedValueOnce(refusal("UNAVAILABLE", t.errors.sigexRejected));
+    area("mobile");
+    await press(button(t.ecp.start.CONTRACT));
+    expect(alert()).toBe(t.errors.sigexRejected);
+    expect(primary()).toBe(button(t.ecp.start.CONTRACT));
+    h.start.mockResolvedValueOnce(session());
+    await press(button(t.ecp.start.CONTRACT));
+    h.complete.mockResolvedValue(refusal("VALIDATION", t.errors.sigexRejected));
+    await press(button(t.ecp.check));
+    expect(primary()).toBe(button(t.ecp.restart));
   });
 });
 
@@ -363,7 +430,11 @@ describe("нужно согласие для банка, а отметки на 
     expect(alert()).toBe(tc.missing);
     expect(h.refresh).toHaveBeenCalledTimes(1);
     reread({ side: "EXECUTOR", consent: CONSENT });
+    expect(times(tc.missing)).toBe(1);
+    expect(box()?.getAttribute("aria-invalid")).toBe("true");
     await press(box());
+    // Отметка стоит — просьбы её поставить на экране больше нет.
+    expect(text()).not.toContain(tc.missing);
     h.start.mockResolvedValueOnce(session({ sessionId: "s2" }));
     await press(button(t.ecp.restart));
     expect(h.start).toHaveBeenLastCalledWith(expect.objectContaining({ agreed: "on" }));
@@ -383,6 +454,20 @@ describe("нужно согласие для банка, а отметки на 
     h.hand.mockResolvedValueOnce({ ok: true, data: { fullySigned: false } });
     await press(button(t.hand.submit.CONTRACT));
     expect(h.hand).toHaveBeenLastCalledWith({ dealId: "d1", documentId: "doc1", typedName: "Сапарова Айгерим", agreed: "on", version: CONSENT.document.version });
+  });
+
+  it("отказ на «Я подписал», отметка на экране есть — экран прокручен к ней, фокус на ней: текст выше кнопки не теряется", async () => {
+    h.start.mockResolvedValueOnce(session());
+    area("mobile", { side: "EXECUTOR", consent: CONSENT });
+    await press(box());
+    await press(button(t.ecp.start.CONTRACT));
+    h.complete.mockResolvedValue(MISSING);
+    await press(button(t.ecp.check));
+    expect(times(tc.missing)).toBe(1);
+    expect(document.activeElement).toBe(box());
+    expect(scrolled.at(-1)?.text).toContain(tc.missing);
+    expect(scrolled.at(-1)?.options).toEqual(CENTER);
+    expect(primary()).toBe(button(t.ecp.restart));
   });
 
   it("отметка на экране есть — отказ стоит у неё, экран не перечитывается", async () => {
