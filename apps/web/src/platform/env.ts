@@ -92,7 +92,17 @@ const base = z
     SMS_SENDER: z.string().default(brand.name),
 
     SIGNATURE_PROVIDER: z.enum(["mock", "sigex"]).default("mock"),
-    SIGEX_BASE_URL: z.url().default("https://sigex.kz"),
+    SIGEX_BASE_URL: z
+      .url()
+      .default("https://sigex.kz:10443")
+      .refine((v) => v.startsWith("https://"), "должен начинаться с https://"),
+    /** Клиентский сертификат и ключ mTLS SIGEX — только пути; наличие и содержимое файлов проверяет checkSignatureConfig при старте. */
+    SIGEX_TLS_CERT_FILE: optional,
+    SIGEX_TLS_KEY_FILE: optional,
+    /** Срок временного хранения документа в SIGEX после регистрации, сутки. */
+    SIGEX_TEMP_STORAGE_DAYS: z.coerce.number().int().min(2).max(60).default(14),
+    /** Сколько раз можно регистрировать документы одной сделки в SIGEX (оферта, акт и перерегистрации). */
+    SIGEX_MAX_REGISTRATIONS_PER_DEAL: z.coerce.number().int().min(2).max(20).default(4),
 
     STORAGE_PROVIDER: z.enum(["local", "s3", "vercel-blob"]).default("local"),
     STORAGE_LOCAL_DIR: z.string().default("./storage"),
@@ -230,6 +240,9 @@ function providerChecks({ env, require }: Checks) {
   if (env.SMS_PROVIDER === "http") {
     require("SMS_HTTP_URL", "SMS_PROVIDER=http");
     require("SMS_HTTP_TOKEN", "SMS_PROVIDER=http");
+  }
+  if (env.SIGNATURE_PROVIDER === "sigex") {
+    for (const key of ["SIGEX_TLS_CERT_FILE", "SIGEX_TLS_KEY_FILE"] as const) require(key, "SIGNATURE_PROVIDER=sigex");
   }
   if (env.STORAGE_PROVIDER === "s3") {
     for (const key of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) require(key, "STORAGE_PROVIDER=s3");
