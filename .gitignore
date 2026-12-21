@@ -6,6 +6,7 @@ node_modules/
 deploy/compose/certs/
 # Секреты стенда на VPS (tools/standinit); в git — только образцы stand.vars*.example.
 deploy/vps/stand.vars
+deploy/vps/secrets/
 .superpowers/
 .claude/
 .codebase-memory/

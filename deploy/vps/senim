@@ -17,14 +17,15 @@
 #   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов, с которыми работает стенд, в
 #                            manifest; эти образы получают тег своей ревизии (sha-xxxxxxx) — откат без реестра
 #   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора; набор
-#                            другого режима — отказ (набор без строки mode= — стенда)
+#                            другого режима — отказ (набор без строки mode= — стенда); в prod сначала те же проверки, что в up
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
 #
 # Режим каталога — stand или prod: файл mode и строка SENIM_MODE в stand.vars (спека 2026-12-17-prod-launch-design.md, 4.3).
 # Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда
 # помечает как stand (и дописывает недостающее, если у стенда пропало что-то одно); prod пишет только init --prod в новом
-# каталоге. Расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки.
+# каталоге. Расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки. Так же отказ, если init не
+# дошёл до конца (нет nats/nats.conf — его init пишет последним).
 #
 # Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
 # SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
@@ -41,6 +42,9 @@ ENVOY_GID=101
 WEB_GID=1000
 TLS_FILES="origin.pem origin-key.pem origin-pull-ca.pem"
 SIGEX_FILES="client-cert.crt client-key.pem"
+# Последний файл init (tools-entrypoint.sh, cmd_init) и тома с данными.
+LAST_INIT_FILE=nats/nats.conf
+DATA_VOLUMES="pg-data nats-data storage"
 # Git Bash не переписывает пути в аргументах docker (-v <каталог>:/out).
 export MSYS_NO_PATHCONV=1
 
@@ -111,10 +115,32 @@ image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
 
+# init_unfinished — init прервался, и терять в каталоге нечего: нет ни последнего файла init, ни наборов копий, ни томов
+# данных. Только тогда отказ советует удалить каталог; Docker не ответил — не советует. Docker спрашиваем, лишь когда файла
+# нет, и только о списке томов.
+init_unfinished() {
+  [ ! -f "$SENIM_DIR/$LAST_INIT_FILE" ] || return 1
+  [ -z "$(last_set)" ] || return 1
+  volumes=$(docker volume ls -q 2>/dev/null) || return 1
+  for volume in $DATA_VOLUMES; do
+    ! printf '%s\n' "$volumes" | grep -qxF "${PROJECT}_$volume" || return 1
+  done
+}
+
+# die_unfinished — отказ с советом начать init заново; вызывать только после init_unfinished.
+die_unfinished() {
+  die "init прерван: в $SENIM_DIR нет $LAST_INIT_FILE (его init пишет последним), томов данных и наборов копий тоже нет. Сохраните свои файлы из tls/ и secrets/, если уже положили их, удалите каталог $SENIM_DIR и начните заново: установка комплекта и init (docs/deploy/vps.md)"
+}
+
 # Пометка стенда: файл mode и строка SENIM_MODE=stand. Нет обоих (каталог старше режимов) или одного, а второе — stand
 # (вернули копию stand.vars, сделанную до режимов; пометка прервалась) — дописать недостающее. Остальное не трогается:
-# решает mode_of_dir. Сначала mode (новый файл рядом и mv), затем строка: обрыв между ними допишет следующая команда.
+# решает mode_of_dir. Нет обоих, но есть secrets/sigex (его создаёт только init --prod) — не стенд, а боевой каталог без
+# метки: отказ, ничего не пишется. Сначала mode (новый файл рядом и mv), затем строка: обрыв между ними допишет следующая команда.
 adopt_old_dir() {
+  if [ ! -e "$SENIM_DIR/mode" ] && ! grep -q '^SENIM_MODE=' "$VARS" &&
+    { [ -e "$SENIM_DIR/secrets/sigex" ] || [ -L "$SENIM_DIR/secrets/sigex" ]; }; then
+    die "режим каталога неизвестен: нет файла $SENIM_DIR/mode и строки SENIM_MODE в $VARS, но есть $SENIM_DIR/secrets/sigex — его создаёт только init --prod. Если каталог боевой, создайте файл mode со строкой prod и допишите в $VARS строку SENIM_MODE=prod; если это стенд — уберите secrets/sigex из каталога и повторите команду"
+  fi
   dir_mode=stand
   if [ -e "$SENIM_DIR/mode" ]; then dir_mode=$(cat "$SENIM_DIR/mode"); fi
   vars_mode=stand
@@ -144,8 +170,10 @@ adopt_old_dir() {
 # mode_of_dir — режим каталога (stand или prod); иначе отказ с действием: что проверить или дописать. SENIM_MODE — только
 # из файла: переменная окружения режим не меняет.
 mode_of_dir() {
-  [ -e "$SENIM_DIR/mode" ] ||
+  if [ ! -e "$SENIM_DIR/mode" ]; then
+    if init_unfinished; then die_unfinished; fi
     die "в $VARS — SENIM_MODE=$(file_var SENIM_MODE), а файла $SENIM_DIR/mode нет. Проверьте строку SENIM_MODE в $VARS: у стенда — SENIM_MODE=stand; если каталог боевой, создайте файл mode со строкой prod"
+  fi
   dir_mode=$(cat "$SENIM_DIR/mode")
   case "$dir_mode" in
     stand | prod) ;;
@@ -164,6 +192,11 @@ need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
   adopt_old_dir
   MODE=$(mode_of_dir) || exit 1
+  # Без этого файла compose поднял бы стенд с пустым каталогом на его месте (docker создаёт источник bind-mount сам).
+  if [ ! -f "$SENIM_DIR/$LAST_INIT_FILE" ]; then
+    if init_unfinished; then die_unfinished; fi
+    die "нет файла $SENIM_DIR/$LAST_INIT_FILE, без него сервисы не запустятся: верните его из своей копии каталога $SENIM_DIR. Каталог не удаляйте: в нём пароли к данным"
+  fi
   for f in compose.yaml "compose.$MODE.yaml"; do
     [ -f "$SENIM_DIR/$f" ] || die "нет $SENIM_DIR/$f (режим каталога — $MODE): сначала senim install"
   done
@@ -228,9 +261,11 @@ cmd_init() {
   if [ "$init_mode" = prod ]; then
     # Боевой режим — только в новом каталоге и на новых томах: в событиях NATS и файлах web прежнего стенда — его люди.
     for f in stand.vars mode; do
-      [ ! -e "$SENIM_DIR/$f" ] || die "$SENIM_DIR/$f уже есть: init --prod — только в новом каталоге (стенд в боевой режим не переводится)"
+      [ -e "$SENIM_DIR/$f" ] || continue
+      if init_unfinished; then die_unfinished; fi
+      die "$SENIM_DIR/$f уже есть: init --prod — только в новом каталоге (стенд в боевой режим не переводится)"
     done
-    for volume in pg-data nats-data storage; do
+    for volume in $DATA_VOLUMES; do
       if docker volume inspect "${PROJECT}_$volume" >/dev/null 2>&1; then
         die "том ${PROJECT}_$volume от прежнего стенда: боевой режим начинается с пустых томов pg-data, nats-data и storage. Если данные не нужны — senim down и docker volume rm, затем снова init --prod"
       fi
@@ -267,6 +302,33 @@ give_group() {
     chown "root:$gid" "$dir/$f"
     chmod 0640 "$dir/$f"
   done
+}
+
+# sigex_link — первая символическая ссылка на пути к файлам SIGEX (secrets, secrets/sigex, сами файлы); нет — пусто. chown
+# и chmod от root по ссылке сменили бы права чужого файла, а в контейнер попала бы ссылка, которую там не открыть.
+sigex_link() {
+  # shellcheck disable=SC2086 # имена файлов — словами
+  for f in "" /sigex $(printf '/sigex/%s ' $SIGEX_FILES); do
+    if [ -L "$SENIM_DIR/secrets$f" ]; then
+      echo "$SENIM_DIR/secrets$f"
+      return 0
+    fi
+  done
+}
+
+# give_files — права файлов, которые читают контейнеры: tls/, а в prod и secrets/sigex. Последним перед up: пока шёл pull
+# или restore, файл могли подменить ссылкой.
+give_files() {
+  check_tls
+  [ "$MODE" = prod ] || return 0
+  link=$(sigex_link)
+  [ -z "$link" ] || die "$(is_link "$link")"
+  # shellcheck disable=SC2086 # имена файлов — словами
+  give_group "$WEB_GID" "$SENIM_DIR/secrets/sigex" $SIGEX_FILES
+}
+
+is_link() {
+  echo "$1 — символическая ссылка: файлы SIGEX и их каталог должны лежать в $SENIM_DIR/secrets/sigex сами — замените ссылку файлом или каталогом"
 }
 
 no_tls() {
@@ -312,6 +374,8 @@ IDENTITY_EMAIL_PROVIDER|провайдер кода почты в identity
 FEATURE_REVIEWS|отзывы: true или false
 FEATURE_DEAL_PORTFOLIO|портфолио сделок: true или false
 EOF
+  link=$(sigex_link)
+  [ -z "$link" ] || problem "$(is_link "$link")"
   for f in $SIGEX_FILES; do
     if [ ! -f "$SENIM_DIR/secrets/sigex/$f" ] || [ ! -s "$SENIM_DIR/secrets/sigex/$f" ]; then
       problem "нет или пуст $SENIM_DIR/secrets/sigex/$f: client-cert.crt и client-key.pem — клиентский сертификат и ключ SIGEX (инструкция)"
@@ -440,9 +504,7 @@ cmd_up() {
   if [ "$SENIM_PULL" = 1 ]; then
     if [ "$MODE" = prod ]; then compose pull; else compose --profile seed pull; fi
   fi
-  check_tls
-  # shellcheck disable=SC2086 # имена файлов — словами
-  if [ "$MODE" = prod ]; then give_group "$WEB_GID" "$SENIM_DIR/secrets/sigex" $SIGEX_FILES; fi
+  give_files
   compose up -d --wait --remove-orphans
   if [ "$MODE" = stand ]; then
     # Сид — только в пустую базу web: повторный up данные не трогает. Сбой сида посередине (например, нехватка памяти)
@@ -554,6 +616,8 @@ cmd_restore() {
   set_mode=${set_mode:-stand}
   [ "$set_mode" = "$MODE" ] ||
     die "набор $set_name — режима $set_mode, каталог — $MODE: восстанавливать можно только набор своего режима"
+  # После замены баз web должен подняться: всё, что проверяет up, — до неё и до первого вызова docker.
+  if [ "$MODE" = prod ]; then check_prod; fi
   # База нужна и для страховочного набора, и для restore (в том числе после senim down).
   compose up -d --wait postgres
   # Страховочный набор текущего состояния: восстановление не того набора обратимо. Восстанавливаемый набор счёт
@@ -568,6 +632,7 @@ cmd_restore() {
   compose stop edge cron web mesh identity
   compose run --rm --no-deps -T backup restore "$set_name" ||
     die "восстановление из набора $set_name не прошло (вывод выше); стенд остановлен — $back, или поднять как есть: senim up"
+  if [ "$MODE" = prod ]; then give_files; fi
   compose up -d --wait --remove-orphans
   say "восстановлено из набора $set_name; $back"
 }

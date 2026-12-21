@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +19,8 @@ import (
 
 // fakeCommands — команды, которые senim зовёт из PATH. docker пишет аргументы строкой в $FAKE_LOG; «backup now» кладёт
 // набор с манифестом, как backup-entrypoint.sh. Есть только том $FAKE_VOLUME (например, pg-data). identity не запущен и
-// не выдаёт роль при $FAKE_IDENTITY=down и fail. chown и chmod пишут аргументы в $FAKE_PERMS.
+// не выдаёт роль при $FAKE_IDENTITY=down и fail; Docker не отвечает на volume ls при $FAKE_DOCKER=down; $FAKE_ON_PULL —
+// команда, которая выполняется во время pull. chown, chmod и docker пишут аргументы в $FAKE_PERMS — в порядке вызовов.
 var fakeCommands = map[string]string{
 	"id":    `echo 0`,
 	"uname": `echo Linux`,
@@ -31,7 +33,11 @@ chmod "$@"`,
 	"mv": `PATH=${PATH#*:}
 mv "$@" && [ -z "${FAKE_ABORT:-}" ]`,
 	"docker": `echo "$*" >>"$FAKE_LOG"
+echo "docker $*" >>"$FAKE_PERMS"
 case " $* " in
+  *" volume ls "*) [ "${FAKE_DOCKER:-}" != down ] && echo "other_pg-data${FAKE_VOLUME:+
+senim_$FAKE_VOLUME}" ;;
+  *" pull "*) eval "${FAKE_ON_PULL:-:}" ;;
   *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] && [ "$3" = "senim_$FAKE_VOLUME" ] ;;
   *" ps -q identity "*) [ "${FAKE_IDENTITY:-}" = down ] || echo cid ;;
   *" grant-admin "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
@@ -85,8 +91,8 @@ func newProdDir(t *testing.T, files map[string]string) *standDir {
 	return newDir(t, "prod", vars, all)
 }
 
-// newDir — каталог с compose.yaml и compose.<mode>.yaml, stand.vars (обязательные переменные пары заполнены) и tls/. files —
-// ещё файлы каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
+// newDir — каталог с compose.yaml и compose.<mode>.yaml, stand.vars (обязательные переменные пары заполнены), tls/ и
+// nats/nats.conf (последний файл init). files — ещё файлы каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
 func newDir(t *testing.T, mode, extraVars string, files map[string]string) *standDir {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -117,11 +123,15 @@ func newDir(t *testing.T, mode, extraVars string, files map[string]string) *stan
 	for _, name := range []string{"origin.pem", "origin-key.pem", "origin-pull-ca.pem"} {
 		d.write(d.path("tls/"+name), "x", 0o600)
 	}
+	d.write(d.path(lastInitFile), "x", 0o600)
 	for name, text := range files {
 		d.write(d.path(name), text, 0o600)
 	}
 	return d
 }
+
+// lastInitFile — файл, который init пишет последним: по нему senim узнаёт, что init завершён.
+const lastInitFile = "nats/nats.conf"
 
 func (d *standDir) path(rel string) string { return filepath.Join(d.dir, filepath.FromSlash(rel)) }
 
@@ -665,6 +675,71 @@ func TestSenimProd(t *testing.T) {
 		}
 	})
 
+	// restore проверяет то же, что up, до замены баз, а права файлов ставит перед последним up: иначе web после него не
+	// поднимется, а данные уже другие.
+	t.Run("prod restore checks files first", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n", sigexKey: ""})
+		restore := []string{"restore", "2026-12-20-0300"}
+		d.mustRefuse(sigexKey, restore...)
+		d.write(d.path(sigexKey), "подделка", 0o600)
+		vars := d.read("stand.vars")
+		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMS_HTTP_URL\n", "=\n", 1), 0o600)
+		d.mustRefuse("пусто: SMS_HTTP_URL", restore...)
+
+		d.write(d.path("stand.vars"), vars, 0o600)
+		d.mustRun(restore...)
+		calls := strings.Split(strings.ReplaceAll(readFile(t, d.perms), filepath.ToSlash(d.dir)+"/", ""), "\n")
+		index := func(suffix string) int {
+			return slices.IndexFunc(calls, func(s string) bool { return strings.HasSuffix(s, suffix) })
+		}
+		data, up := index(" backup restore 2026-12-20-0300"), index(" up -d --wait --remove-orphans")
+		for _, want := range []string{"chown root:1000 " + sigexKey, "chmod 0640 " + sigexKey, "chmod 0640 tls/origin-key.pem"} {
+			if i := index(want); data < 0 || i < data || i > up {
+				t.Errorf("%q — вызов %d, нужен между restore (%d) и up (%d):\n%s", want, i, data, up, strings.Join(calls, "\n"))
+			}
+		}
+	})
+
+	t.Run("sigex symlink refuses before chown", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{sigexCert, sigexKey, "secrets/sigex", "secrets"} {
+			d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n"})
+			target := filepath.Join(t.TempDir(), "target")
+			if err := os.Rename(d.path(name), target); err != nil {
+				t.Fatal(err)
+			}
+			symlink(t, target, d.path(name))
+			for _, args := range [][]string{{"up"}, {"restore", "2026-12-20-0300"}} {
+				d.mustRefuse(name+" — символическая ссылка", args...)
+				if perms := readFile(t, d.perms); strings.Contains(perms, "secrets") {
+					t.Errorf("%s: права изменены до отказа:\n%s", name, perms)
+				}
+			}
+		}
+
+		// Ссылка появилась после проверки, пока шёл pull.
+		d := newProdDir(t, nil)
+		symlink(t, d.path(sigexCert), d.path(sigexKey+".link"))
+		key := filepath.ToSlash(d.path(sigexKey))
+		d.envs = []string{"FAKE_ON_PULL=mv -f '" + key + ".link' '" + key + "'"}
+		out, _, code := d.run("up")
+		if perms := readFile(t, d.perms); code != 1 || !strings.Contains(out, "символическая ссылка") || strings.Contains(perms, "secrets") {
+			t.Errorf("код %d\n%s\n%s", code, out, perms)
+		}
+	})
+
+	// Ссылки в tls/ (сертификат лежит в другом месте) у живого стенда работают — их проверка не касается.
+	t.Run("tls symlink still works", func(t *testing.T) {
+		t.Parallel()
+		d := newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+		d.remove("tls/origin.pem")
+		target := filepath.Join(t.TempDir(), "origin")
+		d.write(target, "x", 0o600)
+		symlink(t, target, d.path("tls/origin.pem"))
+		d.mustRun("up")
+	})
+
 	t.Run("admin reads phone from stdin", func(t *testing.T) {
 		for name, input := range map[string]string{"строка": phone + "\n", "без перевода строки": phone, "CRLF": phone + "\r\n"} {
 			t.Run(name, func(t *testing.T) {
@@ -753,6 +828,133 @@ func TestSenimProd(t *testing.T) {
 	})
 }
 
+// symlink создаёт ссылку; без права на ссылки (Windows без режима разработчика) тест пропускается.
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("нет права на символические ссылки: ", err)
+		}
+		t.Fatal(err)
+	}
+}
+
+// Прерванный init: нет его последнего файла. senim не запускает на таком каталоге ничего, а удалить каталог советует, только
+// если терять нечего — нет ни томов данных, ни наборов копий; иначе (и когда Docker не ответил) — прежний текст.
+func TestSenimUnfinishedInit(t *testing.T) {
+	const advice = "удалите каталог"
+	// onlyVolumeList — единственный допустимый вызов docker при отказе: список томов, он ничего не меняет.
+	onlyVolumeList := func(t *testing.T, docker []string) {
+		t.Helper()
+		for _, call := range docker {
+			if call != "volume ls -q" {
+				t.Errorf("отказ после вызова docker %s", call)
+			}
+		}
+	}
+	refuse := func(t *testing.T, d *standDir, args ...string) string {
+		t.Helper()
+		out, docker, code := d.run(args...)
+		if code != 1 {
+			t.Errorf("senim %v: код %d, ожидался отказ\n%s", args, code, out)
+		}
+		onlyVolumeList(t, docker)
+		return out
+	}
+
+	for name, c := range map[string]struct {
+		mode string
+		drop []string
+		args []string
+		old  string // текст, когда терять есть что
+	}{
+		"prod, нет mode, up":     {"prod", []string{"mode"}, []string{"up"}, "создайте файл mode со строкой prod"},
+		"prod, нет mode, init":   {"prod", []string{"mode"}, []string{"init", "--prod", "arna.example.kz"}, "только в новом каталоге"},
+		"prod, есть mode, init":  {"prod", nil, []string{"init", "--prod", "arna.example.kz"}, "только в новом каталоге"},
+		"prod, есть mode, up":    {"prod", nil, []string{"up"}, "верните"},
+		"stand, есть mode, logs": {"stand", nil, []string{"logs"}, "верните"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			newBroken := func() *standDir {
+				d := newProdDir(t, nil)
+				if c.mode == "stand" {
+					d = newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+				}
+				d.remove(append([]string{lastInitFile}, c.drop...)...)
+				return d
+			}
+			d := newBroken()
+			if out := refuse(t, d, c.args...); !strings.Contains(out, advice) || !strings.Contains(out, "init прерван") {
+				t.Errorf("нет совета удалить недоделанный каталог:\n%s", out)
+			}
+			keep := func(state string, d *standDir) {
+				if out := refuse(t, d, c.args...); strings.Contains(out, advice) || !strings.Contains(out, c.old) {
+					t.Errorf("%s: нужен текст «%s» без совета удалить:\n%s", state, c.old, out)
+				}
+			}
+			for _, env := range []string{"FAKE_VOLUME=pg-data", "FAKE_VOLUME=nats-data", "FAKE_VOLUME=storage", "FAKE_DOCKER=down"} {
+				d.envs = []string{env}
+				keep(env, d)
+			}
+			withSet := newBroken()
+			withSet.write(withSet.path(oldSet), "tag=main\n", 0o600)
+			keep("есть набор копий", withSet)
+			if c.args[0] == "init" || len(c.drop) > 0 {
+				// Каталог завершён — совета нет и без томов (senim down и docker volume rm уже были).
+				d.envs = nil
+				d.write(d.path(lastInitFile), "x", 0o600)
+				keep("init завершён", d)
+			}
+		})
+	}
+
+	t.Run("every command refuses", func(t *testing.T) {
+		t.Parallel()
+		d := newStandDir(t, standLine, map[string]string{"mode": "stand\n", oldSet: "tag=main\n"})
+		d.remove(lastInitFile)
+		for _, args := range append([][]string{{"admin"}}, everyCommand...) {
+			if out := refuse(t, d, args...); !strings.Contains(out, lastInitFile) {
+				t.Errorf("senim %v: отказ не называет %s:\n%s", args, lastInitFile, out)
+			}
+		}
+		// Пустой каталог на месте файла — след docker, который поднял сервисы на недоделанном каталоге.
+		if err := os.MkdirAll(d.path(lastInitFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if out := refuse(t, d, "up"); !strings.Contains(out, lastInitFile) {
+			t.Errorf("каталог на месте файла:\n%s", out)
+		}
+	})
+}
+
+// Каталог без обеих половин метки, но с secrets/sigex, — не стенд старше режимов: secrets/sigex создаёт только init --prod.
+func TestSenimUnmarkedDirWithSigex(t *testing.T) {
+	t.Parallel()
+	d := newStandDir(t, "", map[string]string{sigexKey: "подделка"})
+	before := d.read("stand.vars")
+	for _, args := range everyCommand {
+		d.mustRefuse("SENIM_MODE=prod", args...)
+	}
+	d.mustRefuse("если это стенд — уберите", "up")
+	if d.exists("mode") || d.read("stand.vars") != before {
+		t.Error("каталог помечен")
+	}
+	// Метка стенда есть — каталог не под сомнением, даже если в нём лежат файлы SIGEX.
+	marked := newStandDir(t, standLine, map[string]string{"mode": "stand\n", sigexKey: "подделка"})
+	marked.mustRun("logs")
+}
+
+// Данные и секреты каталога (protected в tools-entrypoint.sh), если они лежат в deploy/vps, не попадают ни в контекст сборки
+// образов, ни в git. Контекст у всех образов один — корень репозитория, .dockerignore тоже один.
+func TestSecretsStayOutOfImagesAndGit(t *testing.T) {
+	for file, line := range map[string]string{".dockerignore": "deploy/vps/secrets", ".gitignore": "deploy/vps/secrets/"} {
+		if !slices.Contains(strings.Split(readText(t, file), "\n"), line) {
+			t.Errorf("%s: нет строки %s", file, line)
+		}
+	}
+}
+
 // init в образе tools: обе половины метки (файл mode и SENIM_MODE), при --prod — каталог secrets/sigex. standinit собран из
 // этого репозитория, остальные программы образа — поддельные.
 func TestInitWritesMode(t *testing.T) {
@@ -769,7 +971,7 @@ func TestInitWritesMode(t *testing.T) {
 		d = &standDir{t: t, dir: tmp + "/out"}
 		d.write(d.path("compose.yaml"), "", 0o600)
 		for _, name := range []string{"devcerts", "dbinit", "natsconf"} {
-			d.write(tmp+"/bin/"+name, "#!/bin/sh\nexit 0\n", 0o700)
+			d.write(tmp+"/bin/"+name, "#!/bin/sh\necho \"$0 $*\" >>'"+tmp+"/order'\n", 0o700)
 		}
 		d.write(tmp+"/bin/standinit", "#!/bin/sh\n[ \"$1\" = vars ] || exit 0\nexport STANDINIT_MAIN=1\nexec '"+filepath.ToSlash(exe)+"' \"$@\"\n", 0o700)
 		d.write(tmp+"/entrypoint.sh", replaceLines(t, "deploy/vps/tools-entrypoint.sh", map[string]string{"OUT=/out": "OUT=" + d.dir}), 0o600)
@@ -793,6 +995,11 @@ func TestInitWritesMode(t *testing.T) {
 			}
 			if strings.Count(d.read("stand.vars"), "\nSENIM_MODE="+mode+"\n") != 1 {
 				t.Errorf("в stand.vars нет одной строки SENIM_MODE=%s", mode)
+			}
+			// Последний шаг init — nats/nats.conf: по нему senim узнаёт завершённый init.
+			order := strings.Split(strings.TrimSpace(d.read("../order")), "\n")
+			if last := order[len(order)-1]; !strings.HasSuffix(last, "-out "+d.dir+"/"+lastInitFile) {
+				t.Errorf("последний шаг init — %s", last)
 			}
 			if got := d.exists("secrets/sigex"); got != (mode == "prod") {
 				t.Errorf("secrets/sigex есть: %v", got)
