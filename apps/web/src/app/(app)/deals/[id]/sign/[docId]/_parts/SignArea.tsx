@@ -8,7 +8,7 @@ import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { kit } from "@/i18n/ru/app/kit";
 import { masterSteps } from "@/i18n/ru/app/master-steps";
 import type { ConsentDocument } from "@/i18n/ru/consent";
-import { ActionDock, Button, ButtonLink, Checkbox, CopyButton, RadioCard, RadioGroup, Section, SignaturePad, Stack, toast, type SignatureValue } from "@/kit";
+import { ActionDock, Button, ButtonLink, Checkbox, cn, CopyButton, RadioCard, RadioGroup, Section, SignaturePad, Stack, toast, type SignatureValue } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../../_shell/FormError";
@@ -275,6 +275,19 @@ function useAppReturn(sessionId: string | null) {
   };
 }
 
+/**
+ * QR над подсказкой: `nearest` не двигает экран, если всё и так видно; QR — последним: не хватает места на оба — виден код.
+ * `scroll-padding` корня знает шапку компьютера в одну строку; на сколько настоящая выше (вторая строка, крупный шрифт) — QR
+ * получает замером (`below-top-bar`).
+ */
+function showQrAndHint(qr: HTMLElement, hint: HTMLElement | null) {
+  const bar = document.querySelector("[data-top-bar]")?.getBoundingClientRect().height ?? 0;
+  const known = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  qr.style.setProperty("--top-bar-extra", `${Math.max(0, bar - known)}px`);
+  hint?.scrollIntoView({ block: "nearest" });
+  qr.scrollIntoView({ block: "nearest" });
+}
+
 function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods: methods, consent }: SignAreaProps) {
   const handle = useHandle(dealHref, consent !== null);
   const lock = useConsentGate(consent);
@@ -283,6 +296,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   const [state, dispatch] = useReducer(signingReducer, initialSigningState);
   useExpiry(state, dispatch);
   const hint = useRef<HTMLParagraphElement>(null);
+  const topQr = useRef<HTMLImageElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const choice = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -293,11 +307,12 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   const app = useAppReturn(sessionId);
 
   // Началась новая сессия — фокус на подсказку, что делать дальше. Повтор проверки в той же сессии фокус не трогает.
-  // Док телефона закрывает низ окна, а `focus()` считает закрытое видимым — в поле зрения подсказку ставит прокрутка.
+  // Док телефона и шапка компьютера закрывают края окна, а `focus()` считает закрытое видимым — в поле зрения ставит прокрутка.
   useEffect(() => {
     if (!sessionId) return;
     hint.current?.focus({ preventScroll: true });
-    hint.current?.scrollIntoView({ block: "center" });
+    if (topQr.current) showQrAndHint(topQr.current, hint.current);
+    else hint.current?.scrollIntoView({ block: "center" });
   }, [sessionId]);
   // Попытка закончилась, и элемент с фокусом (подсказка, ссылка) исчез — фокус на «Начать заново», а не в начало страницы.
   const ended = state.step === "ended";
@@ -381,7 +396,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
               <div role="status">{state.step === "starting" && <SlowStart />}</div>
             </div>
           )}
-          {session && <Awaiting session={session} phone={device === "mobile"} appLink={appLink} hint={hint} />}
+          {session && <Awaiting session={session} phone={device === "mobile"} appLink={appLink} hint={hint} topQr={topQr} />}
         </Stack>
         {locked && (
           <p id={reasonId} className="text-body text-ink">
@@ -450,20 +465,39 @@ function hintOf(session: SigningSessionView, phone: boolean, appLink: string | n
 /**
  * Подпись начата: что сделать и до какого времени. Компьютер — QR. Телефон со ссылкой в приложение — сначала подсказка
  * (главная кнопка — в доке), ниже запасной путь: ссылка в буфер и QR поменьше для другого устройства. Подпись уже
- * поставлена (`ready`) — ни QR, ни срока: осталось проверить.
+ * поставлена (`ready`) — ни QR, ни срока: осталось проверить. `topQr` — QR, когда он стоит над подсказкой.
  */
-function Awaiting({ session, phone, appLink, hint }: { session: SigningSessionView; phone: boolean; appLink: string | null; hint: RefObject<HTMLParagraphElement | null> }) {
+function Awaiting({
+  session,
+  phone,
+  appLink,
+  hint,
+  topQr,
+}: {
+  session: SigningSessionView;
+  phone: boolean;
+  appLink: string | null;
+  hint: RefObject<HTMLParagraphElement | null>;
+  topQr: RefObject<HTMLImageElement | null>;
+}) {
   const qr = session.method === "EGOV_QR" && !session.ready && session.qrImage;
   const image = qr && (
     // QR — картинка data:image/png от сервера; оптимизатор изображений для data URL не нужен. Светлая подложка QR —
     // часть картинки (сканер читает тёмное на светлом в обеих темах).
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={qr} alt={t.ecp.qrAlt} width={288} height={288} className={appLink ? "size-qr self-start rounded-field" : "size-72 self-start rounded-field"} />
+    <img
+      ref={appLink ? undefined : topQr}
+      src={qr}
+      alt={t.ecp.qrAlt}
+      width={288}
+      height={288}
+      className={appLink ? "size-qr self-start rounded-field" : "below-top-bar size-72 self-start rounded-field"}
+    />
   );
   return (
     <Stack gap="tight">
       {!appLink && image}
-      <p ref={hint} tabIndex={-1} className="text-body text-ink outline-none">
+      <p ref={hint} tabIndex={-1} className={cn("text-body text-ink outline-none", image && !appLink && "mobile:above-dock")}>
         {hintOf(session, phone, appLink)}
       </p>
       {!session.ready && <p className="text-body text-ink">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>}

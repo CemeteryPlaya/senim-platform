@@ -38,11 +38,12 @@ let visibility: DocumentVisibilityState = "visible";
 /** Что и как прокрутили в поле зрения: док на телефоне закрывает низ окна, а `focus()` этого не видит. */
 const scrolled: { text: string; options: unknown }[] = [];
 const CENTER = { block: "center" };
+const NEAREST = { block: "nearest" };
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   visibility = "visible";
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options) {
-    scrolled.push({ text: this.textContent ?? "", options });
+    scrolled.push({ text: this.textContent || (this.getAttribute("alt") ?? ""), options });
   };
   scrolled.length = 0;
   // Холст подписи следит за своим размером; в jsdom наблюдателя нет.
@@ -204,6 +205,56 @@ describe("подсказка не остаётся под доком телеф�
     await begin("mobile");
     const line = [...root().querySelectorAll("p")].find((p) => p.textContent?.startsWith(t.ecp.expiresAt("")));
     expect(line?.className.split(" ")).toEqual(expect.arrayContaining(["text-body", "text-ink"]));
+  });
+});
+
+describe("QR над подсказкой: код виден целиком, под шапку не уходит", () => {
+  afterEach(() => {
+    document.querySelector("[data-top-bar]")?.remove();
+    document.documentElement.removeAttribute("style");
+  });
+
+  it.each([
+    ["компьютер", "desktop", {}, t.ecp.qrHint],
+    ["телефон без ссылки", "mobile", { mobileLink: undefined }, t.ecp.otherDeviceHint],
+  ] as const)("%s: сначала подсказка, последним QR — оба только если не видны; фокус на подсказке", async (_name, device, over, hint) => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await begin(device, over);
+    // `nearest` видимое не двигает; QR последним: не хватает места — виден он.
+    expect(scrolled).toEqual([
+      { text: hint, options: NEAREST },
+      { text: t.ecp.qrAlt, options: NEAREST },
+    ]);
+    expect(document.activeElement?.textContent).toBe(hint);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+    // Запас прокрутки: QR — под шапкой, подсказка — над доком телефона.
+    expect(qr()?.className.split(" ")).toContain("below-top-bar");
+    expect((document.activeElement as HTMLElement).className.split(" ")).toContain("mobile:above-dock");
+  });
+
+  it("QR под подсказкой или его нет — запас не ставится: он сместил бы центр", async () => {
+    await begin("mobile");
+    expect(qr()?.className).not.toContain("below-top-bar");
+    expect((document.activeElement as HTMLElement).className).not.toContain("above-dock");
+  });
+
+  it("готовая подпись на компьютере: QR нет, подсказка в середине", async () => {
+    await begin("desktop", { ready: true, qrImage: undefined, mobileLink: undefined });
+    expect(scrolled).toEqual([{ text: t.ecp.readyHint, options: CENTER }]);
+  });
+
+  it.each([
+    ["две строки", 96, "44px"],
+    ["одна строка", 52, "0px"],
+  ])("шапка в %s: QR получает то, чего не учёл scroll-padding корня", async (_name, height, extra) => {
+    const bar = document.createElement("header");
+    bar.setAttribute("data-top-bar", "");
+    bar.getBoundingClientRect = () => ({ height }) as DOMRect;
+    document.body.append(bar);
+    document.documentElement.style.setProperty("scroll-padding-top", "52px");
+    await begin("desktop");
+    expect(qr()?.style.getPropertyValue("--top-bar-extra")).toBe(extra);
   });
 });
 
