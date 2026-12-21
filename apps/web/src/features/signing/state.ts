@@ -3,7 +3,10 @@ import type { SigningDocumentView, StartedSigning } from "@/modules/documents/cl
 
 /** Способы, которые выбирает пользователь (MOCK — только внутри мок-провайдера). */
 export type SignMethodChoice = "EGOV_QR" | "NCALAYER";
-export type SigningSessionView = Pick<StartedSigning, "sessionId" | "method" | "qrImage" | "mobileLink" | "ready" | "expiresAt" | "provider">;
+export type SigningSessionView = Pick<StartedSigning, "sessionId" | "method" | "qrImage" | "mobileLink" | "ready" | "expiresAt" | "provider"> & {
+  /** Когда сессия истечёт по часам этого устройства (мс): остаток срока от сервера, отложенный от получения ответа. */
+  deadline: number;
+};
 
 /**
  * Шаги подписи на экране: выбрать способ → сервер начал сессию (QR или NCALayer) →
@@ -92,12 +95,12 @@ function reset(state: SigningState): SigningState {
 
 /**
  * Куда перевести фокус после смены шага внутри ЭЦП: кнопка, на которой он стоял, исчезает. Возврат к выбору
- * из ожидания — на выбранный способ. Итог подписи («done») — не сюда: следом router.refresh() заменяет шаг ЭЦП
+ * из ожидания или законченной попытки — на выбранный способ. Итог подписи («done») — не сюда: следом router.refresh() заменяет шаг ЭЦП
  * плашкой «Вы поставили все свои подписи», поэтому фокус и объявление ставит панель документа (signedAnnouncement).
  */
 export function focusTargetAfter(was: SigningState["step"], now: SigningState["step"]): "method" | null {
   if (was === now) return null;
-  return now === "choose" && (was === "awaiting" || was === "completing") ? "method" : null;
+  return now === "choose" && (was === "awaiting" || was === "completing" || was === "ended") ? "method" : null;
 }
 
 /**

@@ -8,6 +8,8 @@ import { completeSigning, HAND_IMAGE_MAX_BYTES, isSigningSessionId, readDealDocu
 import { CONSENT_VERSION_CHANGED, requireUser, type CurrentUser } from "@/modules/identity";
 import { action } from "@/platform/action";
 import { AppError, isAppError } from "@/platform/errors";
+import { logger } from "@/platform/logger";
+import { appLinkProblem } from "./_parts/sign-view";
 
 // Подпись оферты и акта приёмки стороной сделки (v2): покупатель и мастер. Свои обёртки над теми же функциями модуля
 // documents, что и в v1: схема zod, затем `requireUser("CLIENT", "EXECUTOR")` первой строкой; что это документ сделки этого
@@ -143,14 +145,28 @@ export const signByHandAction = action("deals.sign.hand", handSchema, async (inp
   }
 });
 
-/** Начать подпись ЭЦП: сессия у провайдера подписи (для eGov Mobile — QR картинкой и ссылка в приложение). */
+/**
+ * Начать подпись ЭЦП: сессия у провайдера подписи (для eGov Mobile — QR картинкой и ссылка в приложение). Остаток срока
+ * (`expiresInMs`) считает сервер: часы телефона могут спешить или отставать.
+ */
 export const startSigningAction = action("deals.sign.start", startSchema, async (input) => {
   const user = await requireUser("CLIENT", "EXECUTOR");
   try {
     await bankLock(user, input, true);
     const s = await startSigning(user, input.documentId, input.method);
+    const problem = s.provider === "sigex" && !s.ready ? appLinkProblem(s.mobileLink) : null;
+    if (problem) logger.warn("app.sign: mobile link refused", { documentId: input.documentId, scheme: problem });
     // Клиенту — только то, что нужно экрану (CMS и данные провайдера остаются у сервера).
-    return { sessionId: s.sessionId, method: s.method, qrImage: s.qrImage, mobileLink: s.mobileLink, ready: s.ready, expiresAt: s.expiresAt, provider: s.provider };
+    return {
+      sessionId: s.sessionId,
+      method: s.method,
+      qrImage: s.qrImage,
+      mobileLink: s.mobileLink,
+      ready: s.ready,
+      expiresAt: s.expiresAt,
+      expiresInMs: s.expiresAt.getTime() - Date.now(),
+      provider: s.provider,
+    };
   } catch (e) {
     throw retext(e);
   }

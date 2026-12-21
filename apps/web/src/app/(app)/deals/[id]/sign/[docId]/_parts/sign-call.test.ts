@@ -62,7 +62,7 @@ describe("attempt: вызов действия подписи при обрыв�
     const error = out?.kind === "error" ? out.error : "";
     const starting = signingReducer(initialSigningState, { type: "start" });
     expect(signingReducer(starting, { type: "failed", error })).toEqual({ step: "choose", method: "EGOV_QR", error });
-    const session = { sessionId: "s1", method: "EGOV_QR" as const, expiresAt: new Date("2026-11-16T10:00:00Z"), provider: "mock" as const };
+    const session = { sessionId: "s1", method: "EGOV_QR" as const, expiresAt: new Date("2026-11-16T10:00:00Z"), provider: "mock" as const, deadline: 0 };
     const completing = signingReducer(signingReducer(starting, { type: "started", session }), { type: "complete" });
     expect(signingReducer(completing, { type: "failed", error })).toEqual({ step: "awaiting", method: "EGOV_QR", session, error });
   });

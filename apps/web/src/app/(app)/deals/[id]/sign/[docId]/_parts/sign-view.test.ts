@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatDays, formatMonths } from "@/features/format/format";
 import { signStep } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
-import { appLinkOf, farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows } from "./sign-view";
+import { appLinkOf, appLinkProblem, farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows } from "./sign-view";
 
 const t = ru.app.deal.sign;
 const tm = ru.app.masterSteps.sign;
@@ -171,5 +171,13 @@ describe("ссылка в eGov Mobile из ответа SIGEX", () => {
     for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "http://m.egov.kz/x", "intent://x", "//m.egov.kz/x", "/deals/1", "", undefined]) {
       expect(appLinkOf(bad)).toBeNull();
     }
+  });
+
+  it("для журнала сервера — только схема, без самой ссылки; с https говорить не о чем", () => {
+    expect(appLinkProblem("https://m.egov.kz/mobileSign/?link=x")).toBeNull();
+    expect(appLinkProblem("egov://sign?token=850505400321")).toBe("egov:");
+    expect(appLinkProblem("850505400321")).toBe("not-a-url");
+    expect(appLinkProblem("")).toBe("missing");
+    expect(appLinkProblem(undefined)).toBe("missing");
   });
 });

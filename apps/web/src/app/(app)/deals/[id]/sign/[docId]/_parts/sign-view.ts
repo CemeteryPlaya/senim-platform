@@ -128,7 +128,13 @@ export const methodsFor = (device: Device, provider: StartedSigning["provider"])
  * Другая схема (`javascript:` и подобное) или не адрес — `null`: ссылки на экране нет, остаётся QR.
  */
 export function appLinkOf(link: string | undefined): string | null {
-  if (!link || !URL.canParse(link)) return null;
-  const url = new URL(link);
-  return url.protocol === "https:" ? url.href : null;
+  return link && appLinkProblem(link) === null ? new URL(link).href : null;
+}
+
+/** Почему ссылку не показали — для журнала сервера: только схема, сама ссылка туда не попадает. `null` — ссылка годится. */
+export function appLinkProblem(link: string | undefined): string | null {
+  if (!link) return "missing";
+  if (!URL.canParse(link)) return "not-a-url";
+  const { protocol } = new URL(link);
+  return protocol === "https:" ? null : protocol.slice(0, 32);
 }

@@ -26,10 +26,10 @@ const TTL = 5 * 60_000;
 
 const session = (over: Record<string, unknown> = {}) => ({
   ok: true,
-  data: { sessionId: "s1", method: "EGOV_QR", qrImage: QR, mobileLink: LINK, expiresAt: new Date(Date.now() + TTL), provider: "sigex", ...over },
+  data: { sessionId: "s1", method: "EGOV_QR", qrImage: QR, mobileLink: LINK, expiresAt: new Date(NOW.getTime() + TTL), expiresInMs: TTL, provider: "sigex", ...over },
 });
 const mock = { mobileLink: undefined, provider: "mock" };
-const refusal = (code: string, error: string) => ({ ok: false, code, error });
+const refusal = (code: string, error: string, fieldErrors?: Record<string, string[]>) => ({ ok: false, code, error, fieldErrors });
 const PENDING = refusal("UNAVAILABLE", t.errors.pending);
 
 let mounted: Mounted | null = null;
@@ -127,12 +127,14 @@ describe("ЭЦП на телефоне: приложение eGov Mobile", () =>
     expect(h.complete).not.toHaveBeenCalled();
   });
 
-  it.each(["javascript:alert(1)", "intent://sign#Intent;end", "http://m.egov.kz/x", ""])("ссылка не https (%s) — не рисуется, остаётся QR", async (mobileLink) => {
+  it.each(["javascript:alert(1)", "intent://sign#Intent;end", "http://m.egov.kz/x", ""])("ссылка не https (%s) — не рисуется, остаётся QR для другого устройства", async (mobileLink) => {
     await begin("mobile", { mobileLink });
     expect(root().querySelector("a")).toBeNull();
     expect(root().querySelector(`button[aria-label="${t.ecp.copyLink}"]`)).toBeNull();
     expect(qr()).not.toBeNull();
-    expect(text()).toContain(t.ecp.qrHint);
+    // Этим же телефоном свой экран не отсканировать.
+    expect(text()).toContain(t.ecp.otherDeviceHint);
+    expect(text()).not.toContain(t.ecp.qrHint);
     expect(primary()).toBe(button(t.ecp.check));
   });
 
@@ -166,6 +168,20 @@ describe("ЭЦП на компьютере", () => {
     await press(button(t.ecp.other));
     expect(root().querySelectorAll('input[type="radio"]')).toHaveLength(2);
   });
+
+  it.each(["из ожидания", "после отказа"])("«Выбрать другой способ» %s — фокус на выбранном способе", async (from) => {
+    h.start.mockResolvedValue(session({ ...mock, method: "NCALAYER", qrImage: undefined }));
+    area("desktop", { ecpMethods: ["EGOV_QR", "NCALAYER"] });
+    await press(root().querySelector<HTMLElement>('input[value="NCALAYER"]'));
+    await press(button(t.ecp.start.CONTRACT));
+    if (from === "после отказа") {
+      h.complete.mockResolvedValue(refusal("VALIDATION", t.errors.rejected));
+      await press(button(t.ecp.check));
+    }
+    button(t.ecp.other)?.focus();
+    await press(button(t.ecp.other));
+    expect(document.activeElement).toBe(root().querySelector('input[value="NCALAYER"]'));
+  });
 });
 
 describe("подпись уже поставлена в eGov Mobile (ready)", () => {
@@ -197,10 +213,15 @@ describe("начало подписи", () => {
     await press(start);
     expect(h.start).toHaveBeenCalledTimes(1);
     expect(start.getAttribute("aria-busy")).toBe("true");
+    // Область объявления есть до текста и не скрыта: иначе программа чтения его не объявит.
+    const status = root().querySelector('[role="status"]') as HTMLElement;
+    expect(status.textContent).toBe("");
+    expect(status.className).not.toMatch(/hidden/);
     // Быстрый ответ (мок) строку не показывает.
     expect(text()).not.toContain(t.ecp.preparing);
     await wait(2_000);
-    expect(root().querySelector('[role="status"]')?.textContent).toBe(t.ecp.preparing);
+    expect(root().querySelector('[role="status"]')).toBe(status);
+    expect(status.textContent).toBe(t.ecp.preparing);
     await act(async () => answer(session()));
     expect(text()).not.toContain(t.ecp.preparing);
     expect(primary()).toBe(appLink());
@@ -275,6 +296,18 @@ describe("проверка подписи", () => {
   });
 });
 
+describe("отказ у отметки согласия на «Я подписал»", () => {
+  it("тоже закрывает попытку: старого QR нет, главное — «Начать заново»", async () => {
+    await begin("mobile");
+    const missing = ru.app.masterSteps.sign.consent.missing;
+    h.complete.mockResolvedValue(refusal("VALIDATION", missing, { agreed: [missing] }));
+    await press(button(t.ecp.check));
+    expect(alert()).toBe(missing);
+    expect(qr()).toBeNull();
+    expect(primary()).toBe(button(t.ecp.restart));
+  });
+});
+
 describe("готовая подпись (ready): то же правило", () => {
   const READY = { ready: true, qrImage: undefined, mobileLink: undefined };
 
@@ -313,6 +346,26 @@ describe("срок кода вышел, пока экран открыт", () =>
     expect(qr()).toBeNull();
     expect(primary()).toBe(button(t.ecp.restart));
     expect(document.activeElement).toBe(button(t.ecp.restart));
+  });
+
+  it.each([
+    ["спешат", 60 * 60_000],
+    ["отстают", -60 * 60_000],
+  ])("часы телефона %s на час — срок тот же: QR на месте, пока он не вышел на самом деле", async (_name, skew) => {
+    vi.setSystemTime(NOW.getTime() + skew);
+    await begin("desktop");
+    await wait(TTL - 1_000);
+    show("hidden");
+    show("visible");
+    expect(qr()).not.toBeNull();
+    expect(primary()).toBe(button(t.ecp.check));
+    await wait(1_000);
+    expect(alert()).toBe(t.errors.expired);
+    // Новая попытка — новый полный срок, а не то же «Время вышло».
+    await press(button(t.ecp.restart));
+    await wait(TTL - 1_000);
+    expect(qr()).not.toBeNull();
+    expect(primary()).toBe(button(t.ecp.check));
   });
 
   it("телефон придержал таймеры, пока человек был в приложении: срок сверяется при возврате", async () => {

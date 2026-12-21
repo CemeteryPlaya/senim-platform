@@ -11,6 +11,7 @@ import { createContract, withdrawContract } from "@/modules/documents";
 import { storage } from "@/modules/files";
 import { sha256Hex } from "@/platform/crypto";
 import { transaction } from "@/platform/db";
+import { logger } from "@/platform/logger";
 import { ConsentKind } from "@/gen/senim/identity/v1/identity_pb";
 import { identityFake } from "../../../../../../../test/stubs/identity";
 import { fakeSigex, sigexItem, SIGEX_MOBILE_LINK } from "../../../../../../../test/stubs/sigex";
@@ -105,7 +106,10 @@ describe("подпись ЭЦП (startSigningAction → completeSigningAction, �
     if (!started.ok) throw new Error(started.error);
     expect(started.data.qrImage).toMatch(/^data:image\/png;base64,/);
     expect(started.data.expiresAt.getTime()).toBeGreaterThan(Date.now());
-    expect(Object.keys(started.data).sort()).toEqual(["expiresAt", "method", "mobileLink", "provider", "qrImage", "ready", "sessionId"]);
+    // Остаток срока считает сервер: часы телефона могут врать.
+    expect(started.data.expiresInMs).toBeGreaterThan(4 * 60_000);
+    expect(started.data.expiresInMs).toBeLessThanOrEqual(5 * 60_000);
+    expect(Object.keys(started.data).sort()).toEqual(["expiresAt", "expiresInMs", "method", "mobileLink", "provider", "qrImage", "ready", "sessionId"]);
     const results = await Promise.all([
       completeSigningAction({ dealId, documentId, sessionId: started.data.sessionId }),
       completeSigningAction({ dealId, documentId, sessionId: started.data.sessionId }),
@@ -166,6 +170,20 @@ describe("подпись через SIGEX: каждый отказ — свой 
     expect(again).toMatchObject({ ok: true, data: { ready: true } });
     expect(await c.complete(again.ok ? again.data.sessionId : "")).toEqual({ ok: true, data: { fullySigned: false } });
     expect(await ecpOf(c.documentId, "CLIENT")).toHaveLength(1);
+  });
+
+  it("ссылка не https — предупреждение в журнале: схема без самой ссылки; с https и у готовой подписи его нет", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const linkWarnings = () => warn.mock.calls.filter(([message]) => message === "app.sign: mobile link refused");
+    const c = await started();
+    expect(linkWarnings()).toEqual([]);
+    sigex.client.startEgovQr.mockResolvedValueOnce({ operationId: "op9", expiresAt: new Date(Date.now() + 60_000), qrPng: "iVBORw0KGgo=", mobileLink: "egov://sign?token=private" });
+    await c.start();
+    expect(linkWarnings()).toEqual([["app.sign: mobile link refused", { documentId: c.documentId, scheme: "egov:" }]]);
+    sigex.sign(sigexItem(7, iinOfClient(c)));
+    expect(await c.start()).toMatchObject({ ok: true, data: { ready: true } });
+    expect(linkWarnings()).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it.each([

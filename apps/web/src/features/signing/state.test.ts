@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { initialSigningState, focusTargetAfter, signedAnnouncement, signStep, signingReducer, type SigningSessionView } from "./state";
 
-const session: SigningSessionView = { sessionId: "s1", method: "EGOV_QR", qrImage: "data:image/png;base64,AA", expiresAt: new Date(0), provider: "mock" };
+const session: SigningSessionView = { sessionId: "s1", method: "EGOV_QR", qrImage: "data:image/png;base64,AA", expiresAt: new Date(0), provider: "mock", deadline: 0 };
 
 describe("signingReducer", () => {
   it("выбор способа → старт → ожидание с QR → проверка → готово", () => {
@@ -116,6 +116,7 @@ describe("focusTargetAfter — куда перевести фокус после
   it("вернулись к выбору из ожидания или проверки — на выбранный способ", () => {
     expect(focusTargetAfter("awaiting", "choose")).toBe("method");
     expect(focusTargetAfter("completing", "choose")).toBe("method");
+    expect(focusTargetAfter("ended", "choose")).toBe("method");
   });
 
   it("шаг не сменился или сменился без исчезнувшей кнопки — фокус не трогаем", () => {

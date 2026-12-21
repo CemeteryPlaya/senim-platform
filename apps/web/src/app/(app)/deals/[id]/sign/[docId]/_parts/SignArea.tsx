@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useReducer, useRef, useState, type Dispatch, type RefObject } from "react";
 import { formatTime } from "@/features/format/format";
-import { initialSigningState, signingReducer, type SigningAction, type SigningSessionView, type SigningState, type SignMethodChoice } from "@/features/signing/state";
+import { focusTargetAfter, initialSigningState, signingReducer, type SigningAction, type SigningSessionView, type SigningState, type SignMethodChoice } from "@/features/signing/state";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { kit } from "@/i18n/ru/app/kit";
 import { masterSteps } from "@/i18n/ru/app/master-steps";
@@ -53,10 +53,11 @@ function useHandle(dealHref: string) {
     }
     if (outcome.kind === "error") {
       const agreed = outcome.fieldErrors.agreed;
+      const code = result.ok ? {} : { code: result.code };
       // Сменилась редакция текста согласия: экран перечитывается на месте (новая редакция, отметка снята), ошибка — у отметки.
       if (!result.ok && result.code === "CONFLICT" && agreed) {
         router.refresh();
-        return { kind: "error", error: agreed, field: "agreed" };
+        return { kind: "error", error: agreed, field: "agreed", ...code };
       }
       // Документ или сделку изменили (заменили редакцию, сменился шаг, вторая вкладка): подписывать здесь больше нечего —
       // тост с причиной и карточка сделки (её главное действие ведёт на действующую редакцию).
@@ -65,8 +66,8 @@ function useHandle(dealHref: string) {
         router.push(dealHref);
         return { kind: "leaving" };
       }
-      if (agreed) return { kind: "error", error: agreed, field: "agreed" };
-      return { kind: "error", error: Object.values(outcome.fieldErrors)[0] ?? outcome.error, ...(result.ok ? {} : { code: result.code }) };
+      if (agreed) return { kind: "error", error: agreed, field: "agreed", ...code };
+      return { kind: "error", error: Object.values(outcome.fieldErrors)[0] ?? outcome.error, ...code };
     }
     return { kind: "ok", data: outcome.data };
   };
@@ -226,11 +227,12 @@ function onScreenVisible(run: () => void): () => void {
 }
 
 /**
- * Срок сессии вышел, пока человек ждал (по часам браузера): попытка закончена. Пока идёт проверка, срок судит сервер.
- * Телефон придерживает таймеры скрытой вкладки, поэтому срок сверяется и при возврате на экран.
+ * Срок сессии вышел, пока человек ждал: попытка закончена. Пока идёт проверка, срок судит сервер. `deadline` отложен от
+ * часов этого же устройства, поэтому неверные часы срок не меняют. Телефон придерживает таймеры скрытой вкладки, поэтому
+ * срок сверяется и при возврате на экран — по `Date.now()`: `performance.now()` в части браузеров стоит, пока телефон спит.
  */
 function useExpiry(state: SigningState, dispatch: Dispatch<SigningAction>) {
-  const at = state.step === "awaiting" ? new Date(state.session.expiresAt).getTime() : null;
+  const at = state.step === "awaiting" ? state.session.deadline : null;
   useEffect(() => {
     if (at === null) return;
     const end = () => dispatch({ type: "ended", error: t.errors.expired });
@@ -267,6 +269,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   useExpiry(state, dispatch);
   const hint = useRef<HTMLParagraphElement>(null);
   const again = useRef<HTMLButtonElement>(null);
+  const choice = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
 
   const session = state.step === "awaiting" || state.step === "completing" ? state.session : null;
@@ -284,6 +287,13 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
     if (ended && document.activeElement === document.body) again.current?.focus({ preventScroll: true });
   }, [ended]);
 
+  // «Выбрать другой способ»: нажатая кнопка исчезла — фокус на выбранном способе.
+  const was = useRef(state.step);
+  useEffect(() => {
+    if (focusTargetAfter(was.current, state.step) === "method") choice.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    was.current = state.step;
+  }, [state.step]);
+
   async function start(method: SignMethodChoice) {
     if (busy.current) return;
     dispatch({ type: "start" });
@@ -297,7 +307,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
       dispatch({ type: "failed", error: "" });
       return;
     }
-    dispatch(out.kind === "ok" ? { type: "started", session: out.data } : { type: "failed", error: out.error });
+    dispatch(out.kind === "ok" ? { type: "started", session: { ...out.data, deadline: Date.now() + out.data.expiresInMs } } : { type: "failed", error: out.error });
   }
 
   async function complete() {
@@ -325,27 +335,31 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
       <Section title={t.ecp.section}>
         <Stack gap="tight">
           <StepTitle step={step} />
-          {choosing && methods.length === 1 ? (
-            <p className="text-body text-muted">{device === "mobile" ? t.ecp.phoneMethod : t.ecp.computerMethod}</p>
-          ) : choosing ? (
-            <RadioGroup legend={t.ecp.methodLegend}>
-              {methods.map((m) => (
-                <RadioCard
-                  key={m}
-                  name="sign-method"
-                  value={m}
-                  label={t.ecp.methods[m].label}
-                  description={t.ecp.methods[m].description}
-                  checked={state.method === m}
-                  disabled={state.step === "starting"}
-                  onChange={() => dispatch({ type: "method", method: m })}
-                />
-              ))}
-            </RadioGroup>
-          ) : session ? (
-            <Awaiting session={session} appLink={appLink} hint={hint} />
-          ) : null}
-          {state.step === "starting" && <SlowStart />}
+          {choosing && (
+            <div ref={choice}>
+              {methods.length === 1 ? (
+                <p className="text-body text-muted">{device === "mobile" ? t.ecp.phoneMethod : t.ecp.computerMethod}</p>
+              ) : (
+                <RadioGroup legend={t.ecp.methodLegend}>
+                  {methods.map((m) => (
+                    <RadioCard
+                      key={m}
+                      name="sign-method"
+                      value={m}
+                      label={t.ecp.methods[m].label}
+                      description={t.ecp.methods[m].description}
+                      checked={state.method === m}
+                      disabled={state.step === "starting"}
+                      onChange={() => dispatch({ type: "method", method: m })}
+                    />
+                  ))}
+                </RadioGroup>
+              )}
+              {/* Область объявления стоит до текста (пустая места не занимает): иначе программа чтения его пропустит. */}
+              <div role="status">{state.step === "starting" && <SlowStart />}</div>
+            </div>
+          )}
+          {session && <Awaiting session={session} phone={device === "mobile"} appLink={appLink} hint={hint} />}
         </Stack>
         {locked && (
           <p id={reasonId} className="text-body text-ink">
@@ -400,16 +414,14 @@ function SlowStart() {
     const timer = setTimeout(() => setSlow(true), SLOW_START_MS);
     return () => clearTimeout(timer);
   }, []);
-  return (
-    <p role="status" className="text-body text-ink empty:hidden">
-      {slow && t.ecp.preparing}
-    </p>
-  );
+  return slow ? <p className="pt-2 text-body text-ink">{t.ecp.preparing}</p> : null;
 }
 
-function hintOf(session: SigningSessionView, appLink: string | null): string {
+function hintOf(session: SigningSessionView, phone: boolean, appLink: string | null): string {
   if (session.ready) return t.ecp.readyHint;
   if (appLink) return t.ecp.appHint;
+  // SIGEX не дал годной ссылки: свой экран этим же телефоном не отсканировать. У мока ссылки нет никогда.
+  if (phone && session.provider === "sigex") return t.ecp.otherDeviceHint;
   return session.method === "EGOV_QR" ? t.ecp.qrHint : t.ecp.ncalayerHint;
 }
 
@@ -418,7 +430,7 @@ function hintOf(session: SigningSessionView, appLink: string | null): string {
  * (главная кнопка — в доке), ниже запасной путь: ссылка в буфер и QR поменьше для другого устройства. Подпись уже
  * поставлена (`ready`) — ни QR, ни срока: осталось проверить.
  */
-function Awaiting({ session, appLink, hint }: { session: SigningSessionView; appLink: string | null; hint: RefObject<HTMLParagraphElement | null> }) {
+function Awaiting({ session, phone, appLink, hint }: { session: SigningSessionView; phone: boolean; appLink: string | null; hint: RefObject<HTMLParagraphElement | null> }) {
   const qr = session.method === "EGOV_QR" && !session.ready && session.qrImage;
   const image = qr && (
     // QR — картинка data:image/png от сервера; оптимизатор изображений для data URL не нужен. Светлая подложка QR —
@@ -430,7 +442,7 @@ function Awaiting({ session, appLink, hint }: { session: SigningSessionView; app
     <Stack gap="tight">
       {!appLink && image}
       <p ref={hint} tabIndex={-1} className="text-body text-ink outline-none">
-        {hintOf(session, appLink)}
+        {hintOf(session, phone, appLink)}
       </p>
       {!session.ready && <p className="text-sub text-muted">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>}
       {appLink && (
