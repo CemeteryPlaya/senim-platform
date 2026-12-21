@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { logger } from "@/platform/logger";
-import { createSigexClient, SigexError, type SigexClient, type SigexTransport } from "./sigex-client";
+import { createSigexClient, isRegistrationUnusable, SigexError, type SigexClient, type SigexTransport } from "./sigex-client";
 
 type Req = Parameters<SigexTransport>[0];
 type Res = { status: number; body: string };
@@ -224,6 +224,24 @@ describe("sigex client", () => {
       const { transport } = fake([{ status, body: JSON.stringify({ message: "Access denied" }) }]);
       expect((await rejects(createSigexClient(transport).cms({ sigexDocumentId: "A", signId: 1 }, signal()))).kind).toBe("rejected");
     }
+  });
+
+  it("отказ несёт HTTP-статус; о регистрации говорит только отказ не про доступ и не про частоту запросов", async () => {
+    const refuse = async (status: number, body: unknown = { message: "Refused" }) => {
+      const { transport } = fake(Array.from({ length: 2 }, () => ({ status, body: JSON.stringify(body) })));
+      return rejects(createSigexClient(transport).signatures({ sigexDocumentId: "A" }, signal()));
+    };
+    for (const status of [200, 400, 404, 410]) {
+      const e = await refuse(status);
+      expect([e.status, isRegistrationUnusable(e)]).toEqual([status, true]);
+    }
+    for (const status of [401, 403, 408, 429, 500, 503]) {
+      const e = await refuse(status);
+      expect([e.status, isRegistrationUnusable(e)]).toEqual([status, false]);
+    }
+    expect(isRegistrationUnusable(await refuse(404, {}))).toBe(true);
+    expect(isRegistrationUnusable(new SigexError("timeout"))).toBe(false);
+    expect(isRegistrationUnusable(new Error("404"))).toBe(false);
   });
 
   it("5xx json without message is unavailable", async () => {

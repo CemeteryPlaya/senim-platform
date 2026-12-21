@@ -325,6 +325,16 @@ describe("ensureRegistered: загрузка PDF", () => {
     expect(await row()).toMatchObject({ sigexDocumentId: "old", sigexClaimAt: null });
   });
 
+  it.each([401, 403, 408, 429])("дозагрузка отвергнута со статусом %i — дело не в регистрации: она цела", async (status) => {
+    await setRow({ sigexDocumentId: "old" });
+    const { client, register, uploadData } = fakeSigex();
+    uploadData.mockRejectedValueOnce(new SigexError("rejected", "Access denied", "r1", status));
+    await expect(start(client)).rejects.toMatchObject({ kind: "rejected", status });
+    expect(register).not.toHaveBeenCalled();
+    expect(await row()).toMatchObject({ sigexDocumentId: "old", sigexRegisteredAt: null, sigexClaimAt: null });
+    expect(await auditOf("document.sigex.reset")).toEqual([]);
+  });
+
   it("parallel re-upload after failure uploads once", async () => {
     await setRow({ sigexDocumentId: "old" });
     const { client, register, uploadData } = fakeSigex();

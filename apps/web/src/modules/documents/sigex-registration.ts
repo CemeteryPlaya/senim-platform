@@ -7,7 +7,7 @@ import { env } from "@/platform/env";
 import { fail } from "@/platform/errors";
 import { errorMessage, logger } from "@/platform/logger";
 import { scopeOf } from "./issue";
-import { SigexError, type SigexClient } from "./providers/sigex-client";
+import { isRegistrationUnusable, SigexError, type SigexClient } from "./providers/sigex-client";
 
 /**
  * Регистрация документа у SIGEX (спека запуска в prod, §3.3). Каждый register тратит платную месячную квоту, поэтому:
@@ -182,7 +182,7 @@ async function registerAndUpload(c: Claimed, started: { sigexDocumentId: string 
       await upload(c, sigexDocumentId);
       return { sigexDocumentId, rejectedSignIds: started.sigexRejectedSignIds };
     } catch (e) {
-      if (!isReuploadRejected(e)) throw e;
+      if (!isRegistrationUnusable(e)) throw e;
       // До сброса: предел исчерпан — новой регистрации не будет, и стирать начатую незачем.
       await assertDealLimit(c.doc.dealId);
       if (!(await resetRefused(c, sigexDocumentId, c.claimAt, e))) preparing();
@@ -198,15 +198,6 @@ async function registerNew(c: Claimed): Promise<SigexRegistration> {
   const sigexDocumentId = await register(c);
   await upload(c, sigexDocumentId);
   return { sigexDocumentId, rejectedSignIds: [] };
-}
-
-/**
- * SIGEX отказался принять данные в уже начатую регистрацию: она бесполезна, нужна новая.
- * TODO: сузить по итогу смоука Task 3 до текста `sigexMessage`, которым SIGEX отвечает на повторный /data, — «Access denied»
- * и исчерпанная квота регистрацию сбрасывать не должны.
- */
-function isReuploadRejected(e: unknown): e is SigexError {
-  return e instanceof SigexError && e.kind === "rejected";
 }
 
 /**

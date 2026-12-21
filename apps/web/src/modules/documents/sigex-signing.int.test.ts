@@ -349,16 +349,16 @@ describe("чужая или устаревшая сессия ничего не 
 });
 
 describe("документа у SIGEX больше нет: точный отказ на чтение подписей", () => {
-  const gone = () => Promise.reject(new SigexError("rejected", `Document of ${clientIin} not found`, "req-1"));
+  const gone = () => Promise.reject(new SigexError("rejected", `Document of ${clientIin} not found`, "req-1", 404));
   const resets = () => auditOf("document.sigex.reset");
   const pastRegistrations = (count: number) =>
     db.auditEvent.createMany({ data: Array.from({ length: count }, () => ["document.sigex.attempt", "document.sigex.registered"]).flat().map((action) => ({ actorRole: "SYSTEM" as const, action, entityType: "document", entityId: id })) });
   /** Регистрация готова с прошлого нажатия «Начать». */
   beforeEach(async () => void (await start()));
 
-  it("одна новая регистрация в том же вызове: человек сразу получает QR", async () => {
+  it.each([200, 404])("HTTP %i с message: одна новая регистрация в том же вызове, человек сразу получает QR", async (status) => {
     await db.document.update({ where: { id }, data: { sigexRejectedSignIds: [5] } });
-    sigex.client.signatures.mockImplementationOnce(gone);
+    sigex.client.signatures.mockRejectedValueOnce(new SigexError("rejected", `Document of ${clientIin} not found`, "req-1", status));
     expect((await start()).sessionId).toBe("sx1.sx2.op.op2");
     expect(sigex.client.register).toHaveBeenCalledTimes(2);
     expect(await db.document.findUniqueOrThrow({ where: { id } })).toMatchObject({ sigexDocumentId: "sx2", sigexRegisteredAt: expect.any(Date), sigexClaimAt: null, sigexRejectedSignIds: [] });
@@ -367,8 +367,9 @@ describe("документа у SIGEX больше нет: точный отка
   });
 
   it("не больше одной за вызов: отказ и на новую регистрацию — ошибка, регистрация остаётся", async () => {
-    sigex.client.signatures.mockImplementation(gone);
+    sigex.client.signatures.mockClear().mockImplementation(gone);
     await expect(start()).rejects.toEqual(refusal("UNAVAILABLE", t.sigexRejected));
+    expect(sigex.client.signatures.mock.calls.map(([input]) => input.sigexDocumentId)).toEqual(["sx1", "sx2"]);
     expect(sigex.client.register).toHaveBeenCalledTimes(2);
     expect(await resets()).toHaveLength(1);
     expect((await row()).sigexDocumentId).toBe("sx2");
@@ -384,11 +385,14 @@ describe("документа у SIGEX больше нет: точный отка
   });
 
   it.each([
-    ["таймаут чтения подписей", "signatures", "timeout"],
-    ["сбой чтения подписей", "signatures", "unavailable"],
-    ["отказ в QR", "startEgovQr", "rejected"],
-  ] as const)("%s регистрацию не сбрасывает", async (_name, call, kind) => {
-    sigex.client[call].mockRejectedValueOnce(new SigexError(kind));
+    ["таймаут чтения подписей", "signatures", "timeout", undefined],
+    ["сбой чтения подписей", "signatures", "unavailable", 503],
+    ["чтение подписей: 401", "signatures", "rejected", 401],
+    ["чтение подписей: 403", "signatures", "rejected", 403],
+    ["чтение подписей: 429", "signatures", "rejected", 429],
+    ["отказ в QR", "startEgovQr", "rejected", 404],
+  ] as const)("%s — регистрация не сбрасывается", async (_name, call, kind, status) => {
+    sigex.client[call].mockRejectedValueOnce(new SigexError(kind, "Access denied", "req-1", status));
     await expect(start()).rejects.toMatchObject({ code: "UNAVAILABLE" });
     expect(sigex.client.register).toHaveBeenCalledTimes(1);
     expect(await resets()).toEqual([]);

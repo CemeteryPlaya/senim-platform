@@ -2,7 +2,7 @@ import { ru } from "@/i18n/ru";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { isSameSignature, type SignatureProvider, type SignedCert, type SigningContext, type VerifiedSignature } from "../signature";
-import { SigexError, type SigexClient, type SigexSignatureItem } from "./sigex-client";
+import { isRegistrationUnusable, type SigexClient, type SigexSignatureItem } from "./sigex-client";
 import { iinOf, subjectName } from "./sigex-dn";
 import { formatSigexSession, parseSigexSession } from "./sigex-session";
 
@@ -42,8 +42,7 @@ export function createSigexProvider(client: SigexClient): SignatureProvider {
     try {
       return await read(registration);
     } catch (cause) {
-      const isGone = cause instanceof SigexError && cause.kind === "rejected" && sigexDocumentId === ctx.sigexDocumentId;
-      if (!isGone) throw cause;
+      if (!isRegistrationUnusable(cause) || sigexDocumentId !== ctx.sigexDocumentId) throw cause;
       return read(await ctx.replaceRegistration({ sigexDocumentId, cause }));
     }
   }

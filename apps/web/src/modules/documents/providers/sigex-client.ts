@@ -16,10 +16,24 @@ export class SigexError extends Error {
     readonly kind: "rejected" | "unavailable" | "timeout",
     readonly sigexMessage?: string,
     readonly requestId?: string,
+    /** HTTP-статус ответа SIGEX; нет — ответа не было. */
+    readonly status?: number,
   ) {
     super(`sigex ${kind}`);
     this.name = "SigexError";
   }
+}
+
+/** Отказ в доступе, таймаут запроса, превышение частоты: о документе они ничего не говорят. */
+const NOT_ABOUT_DOCUMENT: readonly (number | undefined)[] = [401, 403, 408, 429];
+
+/**
+ * Регистрация у SIGEX непригодна (документа нет, данные не принимаются): её можно заменить новой.
+ * TODO: сузить по итогу смоука до текста `sigexMessage` (scripts/sigex-smoke.ts печатает ответ на несуществующий документ и на
+ * повторный /data): отказ в доступе или исчерпанная квота могут прийти и с другим статусом.
+ */
+export function isRegistrationUnusable(e: unknown): e is SigexError {
+  return e instanceof SigexError && e.kind === "rejected" && !NOT_ABOUT_DOCUMENT.includes(e.status);
 }
 
 export type SigexSignatureItem = {
@@ -88,18 +102,18 @@ export function createSigexClient(transport: SigexTransport): SigexClient {
     try {
       parsed = JSON.parse(res.body);
     } catch {
-      throw new SigexError("unavailable");
+      throw new SigexError("unavailable", undefined, undefined, res.status);
     }
-    if (!isObj(parsed)) throw new SigexError("unavailable");
+    if (!isObj(parsed)) throw new SigexError("unavailable", undefined, undefined, res.status);
     if ("message" in parsed && parsed.message !== undefined && parsed.message !== null) {
       const requestId = parsed.requestID === undefined ? undefined : String(parsed.requestID);
       const text = typeof parsed.message === "string" ? parsed.message : undefined;
       logger.warn("sigex: ответ с ошибкой", { op, requestID: requestId, message: errorMessage(parsed.message).slice(0, 200) });
       // 5xx — сбой у SIGEX: запрос мог выполниться, это не точный отказ.
-      throw new SigexError(res.status >= 500 ? "unavailable" : "rejected", text, requestId);
+      throw new SigexError(res.status >= 500 ? "unavailable" : "rejected", text, requestId, res.status);
     }
-    if (res.status >= 400 && res.status < 500) throw new SigexError("rejected");
-    if (res.status < 200 || res.status >= 300) throw new SigexError("unavailable");
+    if (res.status >= 400 && res.status < 500) throw new SigexError("rejected", undefined, undefined, res.status);
+    if (res.status < 200 || res.status >= 300) throw new SigexError("unavailable", undefined, undefined, res.status);
     return parsed;
   }
 

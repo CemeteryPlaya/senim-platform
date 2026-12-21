@@ -3,7 +3,7 @@
 //   SIGEX_TLS_CERT_FILE, SIGEX_TLS_KEY_FILE — пути к mTLS-сертификату и ключу;
 //   SIGEX_TEMP_STORAGE_DAYS — срок хранения после регистрации, по умолчанию 14;
 //   SIGEX_BASE_URL — по умолчанию https://sigex.kz:10443.
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
@@ -127,6 +127,45 @@ export function itemReport(item: SigexSignatureItem): string[] {
   ];
 }
 
+const DIGITS = "0123456789";
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const pick = (from: string) => from[randomInt(from.length)];
+/** Случайный id того же вида, что настоящий: отказ — «такого документа нет», а не «неверный формат». */
+const missingIdLike = (id: string) =>
+  id.replace(/[A-Za-z0-9]/g, (c) =>
+    DIGITS.includes(c)
+      ? pick(DIGITS)
+      : c === c.toLowerCase()
+        ? pick(LOWER)
+        : pick(LOWER).toUpperCase(),
+  );
+
+/**
+ * Как SIGEX отвечает на чтение документа, которого у него нет: по статусу и message сужается isRegistrationUnusable
+ * (sigex-client.ts). GET, квоту не тратит; сбой — строка отчёта, смоук он не прерывает.
+ */
+export async function missingDocumentReport(
+  transport: SigexTransport,
+  sigexDocumentId: string,
+): Promise<string[]> {
+  const path = `/api/${encodeURIComponent(missingIdLike(sigexDocumentId))}`;
+  let status: number | undefined;
+  try {
+    const res = await transport({ method: "GET", path, signal: signal() });
+    status = res.status;
+    const parsed: unknown = JSON.parse(res.body);
+    const message =
+      typeof parsed === "object" && parsed !== null && "message" in parsed
+        ? safeText(parsed.message)
+        : "нет";
+    return [`   HTTP ${status}, message: ${message}`];
+  } catch (e) {
+    const reason =
+      status === undefined ? safeText(e) : `HTTP ${status}, ответ не JSON`;
+    return [`   не удалось: ${reason}`];
+  }
+}
+
 function readConfig() {
   const cert = process.env.SIGEX_TLS_CERT_FILE?.trim();
   const key = process.env.SIGEX_TLS_KEY_FILE?.trim();
@@ -222,6 +261,9 @@ async function main(): Promise<number> {
     `   sigexDocumentId: ${sigexDocumentId} (грамматика ^[A-Za-z0-9]{1,64}$: ${fits(DOCUMENT_ID_RE, sigexDocumentId)})`,
   );
   out(`   срок ${cfg.days} дн. принят`);
+  out("   чтение несуществующего документа (GET, квоту не тратит):");
+  for (const line of await missingDocumentReport(transport, sigexDocumentId))
+    out(line);
 
   out("2. uploadData");
   const first = await sigex
