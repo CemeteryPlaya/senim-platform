@@ -67,3 +67,11 @@ func TestHeaderNamesVarsFile(t *testing.T) {
 		t.Fatalf("шапка 00-roles.sql:\n%s", header)
 	}
 }
+
+// Строка без «=» может быть куском секрета (перенос при правке stand.vars): в ошибке — её номер, не содержимое.
+func TestParseVarsErrorHidesLine(t *testing.T) {
+	_, err := parseVars(strings.NewReader("A=1\n\n# комментарий\n  c2VjcmV0LXBpZWNl  \nB=2\n"))
+	if err == nil || !strings.Contains(err.Error(), "строка 4") || strings.Contains(err.Error(), "c2Vj") {
+		t.Errorf("ошибка: %v", err)
+	}
+}

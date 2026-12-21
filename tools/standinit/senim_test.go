@@ -66,6 +66,8 @@ type standDir struct {
 	perms string
 	envs  []string
 	stdin string
+	// script — изменённая копия senim; пусто — deploy/vps/senim.
+	script string
 }
 
 // newStandDir — каталог с комплектом стенда без метки режима: SENIM_MODE и mode тест дописывает сам.
@@ -183,7 +185,11 @@ func (d *standDir) run(args ...string) (out string, docker []string, code int) {
 	d.t.Helper()
 	d.write(d.log, "", 0o600)
 	d.write(d.perms, "", 0o600)
-	cmd := exec.Command("sh", append([]string{filepath.ToSlash(filepath.Join(root, "deploy/vps/senim"))}, args...)...) //nolint:gosec // G204: свой скрипт
+	script := d.script
+	if script == "" {
+		script = filepath.ToSlash(filepath.Join(root, "deploy/vps/senim"))
+	}
+	cmd := exec.Command("sh", append([]string{script}, args...)...) //nolint:gosec // G204: свой скрипт
 	for _, kv := range os.Environ() {
 		// Переменные senim из окружения разработчика важнее stand.vars — в тест не попадают.
 		if name, _, _ := strings.Cut(kv, "="); !strings.HasPrefix(name, "SENIM_") && !strings.HasPrefix(name, "COMPOSE_") && !strings.EqualFold(name, "PATH") {
@@ -973,6 +979,52 @@ func TestSenimUnfinishedInit(t *testing.T) {
 		}
 		check("каталог")
 	})
+}
+
+// sudo сбрасывает окружение: senim из подсказки взял бы /opt/senim и проект senim — и остановил бы другой стенд. Каталог и
+// проект не по умолчанию — в самой команде.
+func TestSenimSudoHintKeepsDirAndProject(t *testing.T) {
+	t.Parallel()
+	d := newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+	d.remove(lastInitFile)
+	if err := os.Mkdir(d.path(lastInitFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.ToSlash(d.dir)
+	byDefault := filepath.ToSlash(filepath.Join(d.bin, "senim-default-dir"))
+	d.write(byDefault, replaceLines(t, "deploy/vps/senim", map[string]string{"DEFAULT_DIR=/opt/senim": "DEFAULT_DIR=" + dir}), 0o600)
+	for _, c := range []struct{ script, project, want string }{
+		{"", "", "sudo env SENIM_DIR=" + dir + " " + dir + "/senim down && "},
+		{"", "senim-2", "sudo env SENIM_DIR=" + dir + " COMPOSE_PROJECT_NAME=senim-2 " + dir + "/senim down && "},
+		{byDefault, "senim-2", "sudo env COMPOSE_PROJECT_NAME=senim-2 " + dir + "/senim down && "},
+		{byDefault, "", "sudo " + dir + "/senim down && "},
+	} {
+		d.script, d.envs = c.script, nil
+		if c.project != "" {
+			d.envs = []string{"COMPOSE_PROJECT_NAME=" + c.project}
+		}
+		d.mustRefuse(": "+c.want, "up")
+	}
+}
+
+// Без 00-roles.sql Postgres поднялся бы на пустом томе без ролей баз: reseed отказывает до docker и до вопроса о домене.
+func TestSenimReseedNeedsRoles(t *testing.T) {
+	t.Parallel()
+	for name, spoil := range map[string]func(d *standDir){
+		"нет файла": func(d *standDir) { d.remove(rolesFile) },
+		"пустой":    func(d *standDir) { d.write(d.path(rolesFile), "", 0o600) },
+	} {
+		d := newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+		d.envs = []string{"SENIM_CONFIRM=stand.example.kz"}
+		spoil(d)
+		d.mustRefuse("нет или пуст "+rolesFile, "reseed")
+		// init не дошёл и до nats.conf, данных нет — совет тот же, что у up.
+		d.remove(lastInitFile)
+		out, docker, code := d.run("reseed")
+		if code != 1 || !strings.Contains(out, "init прерван") || !slices.Equal(docker, []string{"volume ls -q"}) {
+			t.Errorf("%s: код %d, docker %q\n%s", name, code, docker, out)
+		}
+	}
 }
 
 // После начала замены данных любой обрыв restore печатает команду возврата к страховочному набору.

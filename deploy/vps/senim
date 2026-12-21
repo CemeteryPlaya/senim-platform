@@ -38,6 +38,8 @@ set -eu
 IMAGES="identity web web-migrate web-stand tools"
 DEFAULT_PREFIX=ghcr.io/cemeteryplaya/senim-platform
 DEFAULT_TAG=main
+DEFAULT_DIR=/opt/senim
+DEFAULT_PROJECT=senim
 # Edge Envoy работает от uid/gid 101: ключ Origin CA читается группой.
 ENVOY_GID=101
 # web работает от node (uid и gid 1000): ключ SIGEX читается группой.
@@ -70,7 +72,7 @@ case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;;
 esac
 
-SENIM_DIR=${SENIM_DIR:-/opt/senim}
+SENIM_DIR=${SENIM_DIR:-$DEFAULT_DIR}
 if [ "$WINDOWS" = 1 ]; then
   # Docker Desktop понимает C:/…, а не /c/…
   SENIM_DIR=$(cygpath -m "$SENIM_DIR")
@@ -79,7 +81,7 @@ elif [ "$(id -u)" != 0 ]; then
 fi
 SENIM_PULL=${SENIM_PULL:-1}
 SENIM_HTTPS_BIND=${SENIM_HTTPS_BIND:-0.0.0.0:443}
-PROJECT=${COMPOSE_PROJECT_NAME:-senim}
+PROJECT=${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}
 VARS="$SENIM_DIR/stand.vars"
 export SENIM_DIR SENIM_HTTPS_BIND
 
@@ -143,6 +145,15 @@ die_unfinished() {
   die "init прерван: в $SENIM_DIR нет или пуст $LAST_INIT_FILE (init пишет его последним), наборов копий и томов проекта $PROJECT нет. Если каталог рабочий (перенесён с другого сервера или у проекта другое имя), init не повторяйте: верните файл из своей копии каталога. Если нет — переименуйте каталог целиком: sudo mv $SENIM_DIR $old, затем повторите установку комплекта и init (docs/deploy/vps.md). Файл $old/stand.vars сохраните: в нём ключи, без которых ИИН, БИН и IBAN из копий не расшифровать"
 }
 
+# sudo_senim — начало команды senim для подсказки. sudo сбрасывает окружение, поэтому каталог и проект не по умолчанию — в
+# самой команде: иначе senim взял бы /opt/senim и другой стенд.
+sudo_senim() {
+  keep=""
+  [ "$SENIM_DIR" = "$DEFAULT_DIR" ] || keep=" SENIM_DIR=$SENIM_DIR"
+  [ "$PROJECT" = "$DEFAULT_PROJECT" ] || keep="$keep COMPOSE_PROJECT_NAME=$PROJECT"
+  echo "sudo ${keep:+env$keep }$SENIM_DIR/senim"
+}
+
 # need_nats — для команд, которые поднимают nats: без nats.conf docker создал бы на его месте пустой каталог. Остальным
 # командам файл не нужен. Есть 00-roles.sql (предпоследний файл init) — не хватает только nats.conf, и его соберёт natsconf
 # из stand.vars; нет — одной командой каталог не починить.
@@ -150,11 +161,18 @@ need_nats() {
   ! init_file "$LAST_INIT_FILE" || return 0
   if init_file "$ROLES_FILE"; then
     clear=""
-    [ ! -d "$SENIM_DIR/$LAST_INIT_FILE" ] || clear="sudo $SENIM_DIR/senim down && sudo rmdir $SENIM_DIR/$LAST_INIT_FILE && "
+    [ ! -d "$SENIM_DIR/$LAST_INIT_FILE" ] || clear="$(sudo_senim) down && sudo rmdir $SENIM_DIR/$LAST_INIT_FILE && "
     die "нет или пуст $SENIM_DIR/$LAST_INIT_FILE — без него не запустится nats. Соберите его из stand.vars и повторите команду: ${clear}sudo mkdir -p $SENIM_DIR/${LAST_INIT_FILE%/*} && sudo docker run --rm -v $SENIM_DIR:/out --entrypoint natsconf $(image tools) -vars /out/stand.vars -out /out/$LAST_INIT_FILE"
   fi
   if init_unfinished; then die_unfinished; fi
   die "в $SENIM_DIR нет или пусты $LAST_INIT_FILE и $ROLES_FILE, а данные проекта $PROJECT, возможно, есть (тома или наборы копий): верните их из своей копии каталога. Сам каталог сохраните: в stand.vars — пароли и ключи к данным"
+}
+
+# need_roles — для reseed: он поднимает Postgres, а без 00-roles.sql новая база осталась бы без ролей.
+need_roles() {
+  ! init_file "$ROLES_FILE" || return 0
+  if init_unfinished; then die_unfinished; fi
+  die "в $SENIM_DIR нет или пуст $ROLES_FILE — без него в новой базе не будет ролей: верните файл из своей копии каталога. Сам каталог сохраните: в stand.vars — пароли и ключи к данным"
 }
 
 # Пометка стенда: файл mode и строка SENIM_MODE=stand. Нет обоих (каталог старше режимов) или одного, а второе — stand
@@ -608,6 +626,7 @@ cmd_reseed() {
   [ $# -eq 0 ] || usage
   need_vars
   need_stand reseed
+  need_roles
   domain=$(var SENIM_DOMAIN)
   confirm=${SENIM_CONFIRM:-}
   if [ -z "$confirm" ] && [ -t 0 ]; then
