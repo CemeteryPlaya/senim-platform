@@ -142,6 +142,10 @@ const ACCESS_MAP: Readonly<Record<string, Groups>> = {
   GuideMark: {
     readonly: ["userId", "user", "key", "createdAt"],
   },
+  // Метка режима базы (спека 2026-12-17, §4.3): правка из админки открыла бы боевую базу стенду.
+  DeploymentMode: {
+    readonly: ["id", "mode", "createdAt"],
+  },
   PlatformSetting: {
     readonly: ["key", "value", "updatedAt"],
   },
@@ -234,7 +238,7 @@ describe("только чтение", () => {
   });
 
   it("модели только для чтения целиком", () => {
-    const models = ["MoneyTransaction", "AuditEvent", "PaymentWebhookEvent", "Document", "Signature", "HandSignature", "User", "Session", "OtpCode", "Job", "RateLimitBucket", "AiUsage", "PushSubscription"];
+    const models = ["MoneyTransaction", "AuditEvent", "PaymentWebhookEvent", "Document", "Signature", "HandSignature", "User", "Session", "OtpCode", "Job", "RateLimitBucket", "AiUsage", "PushSubscription", "DeploymentMode"];
     for (const m of models) {
       for (const f of fieldsOf(m)) expect(fieldAccess(m, f.name), `${m}.${f.name}`).not.toBe("editable");
       expect(modelReadonly(m), m).toBe(true);

@@ -1133,6 +1133,14 @@ model GuideMark {
   @@id([userId, key])
 }
 
+/// Режим базы — `stand` или `prod` (спека 2026-12-17-prod-launch, §4.3): одна строка с id 1. Пишет её первый старт web или
+/// сид (platform/deployment-mode.ts); пересев не трогает. Стенд не стартует на боевой базе, prod — на базе стенда.
+model DeploymentMode {
+  id        Int      @id @default(1)
+  mode      String
+  createdAt DateTime @default(now())
+}
+
 model RateLimitBucket {
   key         String   @id
   windowStart DateTime

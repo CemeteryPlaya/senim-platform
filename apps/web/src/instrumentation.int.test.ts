@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PrismaClient } from "@/generated/prisma/client";
 import type { DocumentsPort } from "@/modules/deal-core";
 import { documentsPort } from "@/modules/documents";
+import { db } from "@/platform/db";
 import { resetEnvCache } from "@/platform/env";
 import { register } from "./instrumentation";
 
@@ -13,6 +15,21 @@ afterEach(() => {
   else process.env.NEXT_RUNTIME = runtime;
 });
 
+/** Отказ старта: процесс завершается с кодом 1, причина — в журнале. Возвращает журнал. */
+async function refusedStart(): Promise<string> {
+  const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+    throw new Error(`process.exit(${code})`);
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    await expect(register()).rejects.toThrow("process.exit(1)");
+    return log.mock.calls.flat().join("\n");
+  } finally {
+    exit.mockRestore();
+    log.mockRestore();
+  }
+}
+
 describe("instrumentation.register", () => {
   it("на сервере Node регистрирует порт документов для deal-core", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
@@ -20,17 +37,48 @@ describe("instrumentation.register", () => {
     expect(registry.senimDocumentsPort).toBe(documentsPort);
   });
 
-  it("неверные переменные окружения роняют старт сервера, а не первый запрос; порты не регистрируются", async () => {
+  it("неверные переменные окружения завершают процесс на старте, а не первый запрос; порты не регистрируются", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     const saved = process.env.STAND_ACCESS_PASSWORD;
     process.env.STAND_ACCESS_PASSWORD = "короткий";
     resetEnvCache();
     try {
-      await expect(register()).rejects.toThrow(/STAND_ACCESS_PASSWORD/);
+      expect(await refusedStart()).toContain("STAND_ACCESS_PASSWORD");
       expect(registry.senimDocumentsPort).toBeUndefined();
     } finally {
       if (saved === undefined) delete process.env.STAND_ACCESS_PASSWORD;
       else process.env.STAND_ACCESS_PASSWORD = saved;
+      resetEnvCache();
+    }
+  });
+
+  it("первый старт записывает режим базы (APP_ENV не prod — stand)", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    await register();
+    expect(await db.deploymentMode.findMany({ select: { id: true, mode: true } })).toEqual([{ id: 1, mode: "stand" }]);
+  });
+
+  it("база боевого режима завершает процесс стенда с причиной; порты не регистрируются", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    await db.deploymentMode.create({ data: { mode: "prod" } });
+    expect(await refusedStart()).toContain("база боевого режима: запуск в режиме стенда запрещён");
+    expect(registry.senimDocumentsPort).toBeUndefined();
+  });
+
+  it("база недоступна: режим не проверить — процесс завершается, а не пропускает проверку", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    const global = globalThis as unknown as { prisma?: PrismaClient };
+    const saved = { client: global.prisma, url: process.env.DATABASE_URL };
+    delete global.prisma;
+    process.env.DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:1/senim_v2web_test";
+    resetEnvCache();
+    try {
+      expect(await refusedStart()).toMatch(/не удалось проверить режим базы.*P1001/);
+      expect(registry.senimDocumentsPort).toBeUndefined();
+    } finally {
+      await db.$disconnect();
+      global.prisma = saved.client;
+      process.env.DATABASE_URL = saved.url;
       resetEnvCache();
     }
   });

@@ -1,5 +1,7 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Role } from "@/gen/senim/identity/v1/identity_pb";
@@ -17,6 +19,7 @@ import { monthOf } from "@/modules/deal-core";
 import { totpNow } from "../../e2e-v2/totp";
 import { ADMIN, ADMIN_TOTP_SECRET, CLIENTS, DEALS, EXECUTORS, KYC, MEASURER, OPERATOR, OPERATOR_TOTP_SECRET, REVIEWS } from "./data";
 import { seedFile } from "./portfolio-files";
+import { retimeSeed } from "./retime";
 import { reseedStand, seedStand } from "./seed";
 
 let cleanup: () => Promise<void>;
@@ -388,5 +391,62 @@ describe("данные стенда", () => {
 
     identityFake.failNextUnavailable();
     await expect(reseedStand(db)).rejects.toThrow(/npm run v2:up/);
+  });
+});
+
+/** prisma/seed.ts отдельным процессом (как stand-seed.sh); mesh — сервер-счётчик: любое обращение к identity видно. */
+async function runSeedScript(...args: string[]): Promise<{ code: number; output: string; identityConnections: number; storageTouched: boolean }> {
+  let identityConnections = 0;
+  const mesh = createServer((socket) => {
+    identityConnections += 1;
+    socket.on("error", () => undefined);
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => mesh.listen(0, "127.0.0.1", resolve));
+  const storage = path.join(process.env.STORAGE_LOCAL_DIR!, `seed-script-${randomUUID()}`);
+  try {
+    const run = await new Promise<{ code: number; output: string }>((resolve) => {
+      execFile(
+        process.execPath,
+        ["--import", "tsx", "--import", "./scripts/server-only-hook.mjs", "prisma/seed.ts", ...args],
+        { env: { ...process.env, APP_ENV: "dev", V2_ENABLED: "true", MESH_URL: `http://127.0.0.1:${(mesh.address() as AddressInfo).port}`, STORAGE_LOCAL_DIR: storage } },
+        (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, output: stdout + stderr }),
+      );
+    });
+    return { ...run, identityConnections, storageTouched: existsSync(storage) };
+  } finally {
+    await new Promise((resolve) => mesh.close(resolve));
+  }
+}
+
+describe("метка режима базы (спека 2026-12-17, §4.3)", () => {
+  it.each([["пустая база", false, []], ["база с людьми, пересев", true, []], ["--if-empty", true, ["--if-empty"]]] as [string, boolean, string[]][])(
+    "seed refuses prod marked base: %s — ошибка до любых записей и вызовов identity",
+    { timeout: 60_000 },
+    async (_name, filled, args) => {
+      await db.deploymentMode.create({ data: { mode: "prod" } });
+      if (filled) await db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });
+      const run = await runSeedScript(...args);
+      expect(run).toMatchObject({ code: 1, identityConnections: 0, storageTouched: false });
+      expect(run.output).toContain("база боевого режима: запуск в режиме стенда запрещён");
+      expect(await db.user.count()).toBe(filled ? 1 : 0);
+      expect(await db.furnitureType.count()).toBe(0);
+      expect(await db.deploymentMode.findMany({ select: { id: true, mode: true } })).toEqual([{ id: 1, mode: "prod" }]);
+    },
+  );
+
+  it("reseed keeps mode row: пересев не удаляет и не меняет строку режима", { timeout: 240_000 }, async () => {
+    await db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });
+    const row = await db.deploymentMode.create({ data: { mode: "stand" } });
+    await reseedStand(db);
+    expect(await db.user.count({ where: { phone: "+77010000001" } })).toBe(0);
+    expect(await db.deploymentMode.findMany()).toEqual([row]);
+  });
+
+  it("перенос времени сделок сида не двигает время метки", async () => {
+    const row = await db.deploymentMode.create({ data: { mode: "stand" } });
+    const at = row.createdAt.getTime();
+    await retimeSeed(db, { windows: [{ from: at - 1_000, target: at - 10 * 86_400_000 }], end: at + 1_000, now: Date.now(), reviews: [] });
+    expect(await db.deploymentMode.findMany()).toEqual([row]);
   });
 });

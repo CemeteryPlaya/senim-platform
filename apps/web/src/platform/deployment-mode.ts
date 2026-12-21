@@ -1,0 +1,63 @@
+import type { PrismaClient } from "@/generated/prisma/client";
+import { db, Prisma } from "./db";
+import { errorMessage, logger } from "./logger";
+
+/**
+ * Режим закреплён в самой базе (спека docs/superpowers/specs/2026-12-17-prod-launch-design.md, §4.3): таблица `DeploymentMode`,
+ * одна строка — `stand` или `prod`. Её пишет первый старт web (instrumentation.ts) или сид стенда (prisma/seed.ts), дальше
+ * она только сверяется: стенд с кодами на экране не поднимется на боевой базе, prod — на базе стенда. Одной переменной
+ * окружения это не обойти.
+ */
+
+const STAND_BASE = "база стенда: в prod нужна пустая база";
+const PROD_BASE = "база боевого режима: запуск в режиме стенда запрещён";
+const UNMARKED_BASE = "база не пуста и без метки режима: в prod нужна пустая база";
+
+const ROW = { id: 1 };
+
+/** Пустая база: нет ни пользователей, ни справочника. По ней решают и prod без метки, и сид стенда. */
+export async function isDatabaseEmpty(client: Pick<PrismaClient, "user" | "furnitureType">): Promise<boolean> {
+  return (await client.user.count()) === 0 && (await client.furnitureType.count()) === 0;
+}
+
+/**
+ * Сверяет режим базы с APP_ENV; в базу без метки пишет её. Prod помечает только пустую базу: старый стенд без метки боевым
+ * не становится. Сбой запроса — ошибка с причиной: без ответа базы режим неизвестен, запускаться нельзя.
+ */
+export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod"): Promise<void> {
+  const mode = appEnv === "prod" ? "prod" : "stand";
+  let marked: string | null;
+  try {
+    marked = (await readMark()) ?? (await writeMark(mode));
+  } catch (error) {
+    if (!isTableMissing(error)) throw new Error(`не удалось проверить режим базы (${errorMessage(error)}): нужна доступная база web`, { cause: error });
+    const hint = "в базе нет таблицы DeploymentMode: примените миграции (npx prisma migrate deploy)";
+    if (appEnv !== "dev") throw new Error(hint, { cause: error });
+    // Разработка и e2e поднимают сервер и до миграций. Боевой такая база быть не может: prod без таблицы не стартует.
+    logger.warn("deployment_mode.table_missing", { hint });
+    return;
+  }
+  if (marked === null) throw new Error(UNMARKED_BASE);
+  if (marked !== mode) throw new Error(mode === "prod" ? STAND_BASE : PROD_BASE);
+}
+
+async function readMark(): Promise<string | null> {
+  return (await db.deploymentMode.findUnique({ where: ROW }))?.mode ?? null;
+}
+
+/**
+ * INSERT … ON CONFLICT DO NOTHING, затем чтение: из одновременных первых стартов пишет один, остальные сверяются с его
+ * строкой. null — метки нет и ставить её нельзя: prod на непустой базе.
+ */
+async function writeMark(mode: "stand" | "prod"): Promise<string | null> {
+  if (mode === "stand" || (await isDatabaseEmpty(db))) {
+    const { count } = await db.deploymentMode.createMany({ data: { ...ROW, mode }, skipDuplicates: true });
+    if (count > 0) logger.info("deployment_mode.recorded", { mode });
+  }
+  return readMark();
+}
+
+/** P2021 — таблицы нет в базе. */
+function isTableMissing(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2021";
+}

@@ -5,13 +5,19 @@
 // Засеянным людям свежий сид (seed, reseed) ставит «Не показывать подсказки» (src/seed/guides.ts, R10); пропуск непустой
 // базы (на VPS `senim up` идёт через него) отметок не ставит: живые люди стенда подсказки видят.
 import "dotenv/config";
-import { isDatabaseEmpty, reseedStand, seedStand } from "../src/seed/seed";
+import { reseedStand, seedStand } from "../src/seed/seed";
 import { markLocalStorageIfNew, pruneLocalStorage, pruneRefusalHint } from "../src/modules/files";
 import { seedPlan } from "../src/seed/plan";
 import { db } from "../src/platform/db";
+import { assertDeploymentMode, isDatabaseEmpty } from "../src/platform/deployment-mode";
+import { env } from "../src/platform/env";
 import { logger } from "../src/platform/logger";
 
 async function main() {
+  // Сид идёт мимо instrumentation.ts, поэтому сам сверяет режим базы — до записей и вызовов identity: на боевой базе ошибка
+  // при любых флагах. При APP_ENV=prod данные не пишутся и так (seedPlan), а метку там ставит только web.
+  const appEnv = env().APP_ENV;
+  if (appEnv !== "prod") await assertDeploymentMode(appEnv);
   const plan = seedPlan({ appEnv: process.env.APP_ENV, empty: await isDatabaseEmpty(db), ifEmpty: process.argv.includes("--if-empty") });
   switch (plan) {
     case "seed":

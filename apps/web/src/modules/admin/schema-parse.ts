@@ -24,7 +24,10 @@ export type AdminField = {
 export type AdminModel = {
   name: string;
   fields: readonly AdminField[];
-  /** Единственное поле с `@id`; составной ключ или его отсутствие — null (у такой модели нет карточки и правки). */
+  /**
+   * Единственное поле с `@id` типа String; составной ключ, его отсутствие или другой тип — null (у такой модели нет карточки
+   * и правки): ключ записи в адресе карточки и в запросах админки — строка.
+   */
   idField: string | null;
 };
 
@@ -101,7 +104,7 @@ export function parseSchema(source: string): AdminModel[] {
     .map((b) => {
       const fields = b.lines.filter((l) => !l.startsWith("@@")).map((l) => parseField(b.name, l, enums, models));
       const ids = fields.filter((f) => f.id);
-      return { name: b.name, fields, idField: ids.length === 1 ? ids[0].name : null };
+      return { name: b.name, fields, idField: ids.length === 1 && ids[0].type === "String" ? ids[0].name : null };
     });
 }
 

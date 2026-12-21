@@ -818,6 +818,15 @@ export const ADMIN_MODELS: readonly AdminModel[] = [
     ],
   },
   {
+    name: "DeploymentMode",
+    idField: null,
+    fields: [
+      {"name":"id","kind":"scalar","type":"Int","required":true,"list":false,"id":true,"updatedAt":false,"hasDefault":true,"relationFields":[]},
+      {"name":"mode","kind":"scalar","type":"String","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
+      {"name":"createdAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":true,"relationFields":[]},
+    ],
+  },
+  {
     name: "RateLimitBucket",
     idField: "key",
     fields: [

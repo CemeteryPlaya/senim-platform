@@ -18,6 +18,7 @@ import {
   type SeedPerson,
 } from "@/modules/identity";
 import { kztToTiyn } from "@/modules/payments";
+import { isDatabaseEmpty } from "@/platform/deployment-mode";
 import { env } from "@/platform/env";
 import { registerPorts } from "@/ports";
 import { DEFAULT_FURNITURE_TYPES, suggestSegment } from "@/verticals/furniture";
@@ -82,15 +83,10 @@ export type SeedSummary = { users: number; executors: number; requests: number; 
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 120_000 };
 
-/** Пустая база: нет ни пользователей, ни справочника. Сид не дополняет чужие данные. */
-export async function isDatabaseEmpty(client: Pick<PrismaClient, "user" | "furnitureType">): Promise<boolean> {
-  return (await client.user.count()) === 0 && (await client.furnitureType.count()) === 0;
-}
-
 const NOT_EMPTY = "База не пуста: для пересева используйте reseedStand";
 
 export async function seedStand(db: PrismaClient): Promise<SeedSummary> {
-  // До identity: непустая база не меняет и пользователей identity.
+  // Сид не дополняет чужие данные. До identity: непустая база не меняет и пользователей identity.
   if (!(await isDatabaseEmpty(db))) throw new Error(NOT_EMPTY);
   const plan = seedPlan(Date.now());
   const users = await seedIdentityUsers(plan.people);
@@ -134,10 +130,13 @@ async function finish(db: PrismaClient, ids: DealIds, plan: SeedPlan): Promise<S
   };
 }
 
-/** TRUNCATE не вызывает триггер append-only журнала аудита и журнала денег (они на UPDATE/DELETE). */
+/**
+ * TRUNCATE не вызывает триггер append-only журнала аудита и журнала денег (они на UPDATE/DELETE). Метка режима базы
+ * (platform/deployment-mode.ts) остаётся: без неё пересеянный стенд был бы базой неизвестного режима.
+ */
 async function truncateAll(tx: Tx) {
   const tables = await tx.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'DeploymentMode')`;
   if (tables.length === 0) return;
   const list = tables.map((t) => `"public"."${t.tablename.replaceAll('"', '""')}"`).join(", ");
   await tx.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);

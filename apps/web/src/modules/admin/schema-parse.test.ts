@@ -92,6 +92,8 @@ model B {
     expect(deal?.idField).toBe("id");
     const offer = models.find((m) => m.name === "Offer");
     expect(offer?.idField).toBeNull();
+    // Числовой ключ (DeploymentMode): карточка ищет запись по строке — такой запрос Prisma не примет.
+    expect(parseSchema("model Mark {\n  id Int @id @default(1)\n}")[0]?.idField).toBeNull();
     expect(offer?.fields.find((f) => f.name === "deal")?.relationFields).toEqual(["dealId", "userId"]);
   });
 
