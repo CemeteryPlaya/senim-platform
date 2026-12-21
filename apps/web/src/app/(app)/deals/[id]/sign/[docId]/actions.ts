@@ -4,7 +4,7 @@ import { z } from "zod";
 import { PNG_DATA_URL } from "@/features/signing/hand-state";
 import { ru } from "@/i18n/ru";
 import { bankConsentState, giveBankConsent } from "@/modules/deal-core";
-import { completeSigning, HAND_IMAGE_MAX_BYTES, readDealDocuments, signByHand, startSigning } from "@/modules/documents";
+import { completeSigning, HAND_IMAGE_MAX_BYTES, isSigningSessionId, readDealDocuments, signByHand, startSigning } from "@/modules/documents";
 import { CONSENT_VERSION_CHANGED, requireUser, type CurrentUser } from "@/modules/identity";
 import { action } from "@/platform/action";
 import { AppError, isAppError } from "@/platform/errors";
@@ -37,7 +37,7 @@ const handSchema = z.union([
 ]);
 
 const startSchema = z.object({ dealId, documentId, ...consent, method: z.enum(["EGOV_QR", "NCALAYER"]) });
-const completeSchema = z.object({ dealId, documentId, sessionId: z.string().min(1).max(4000) });
+const completeSchema = z.object({ dealId, documentId, sessionId: z.string().max(4000).refine(isSigningSessionId, t.sessionStale) });
 const consentSchema = z.object({ dealId, agreed: z.literal("on", { error: tc.missing }), version: z.string().max(32) });
 
 type ConsentInput = { dealId: string; documentId: string; agreed?: "on" | undefined; version?: string | undefined };
@@ -83,8 +83,15 @@ function retext(e: unknown): unknown {
   if (e.message === tc.missing || e.message === t.superseded) return e;
   // Редакция согласия сменилась: ошибка у отметки, экран перечитывается на месте и показывает новую редакцию.
   if (e.details?.reason === CONSENT_VERSION_CHANGED) return new AppError(e.code, tc.changed, { fieldErrors: { agreed: [tc.changed] } });
-  const byMessage: Readonly<Record<string, string>> = {
+  // Повторить можно на этом же экране, а на CONFLICT он уходит на карточку сделки — поэтому код другой.
+  const retryHere: Readonly<Record<string, string>> = {
     [m.pending]: t.pending,
+    [m.sigexPreparing]: t.sigexPreparing,
+    [m.sigexLimit]: t.sigexLimit,
+  };
+  const retry = retryHere[e.message];
+  if (retry) return new AppError("UNAVAILABLE", retry);
+  const byMessage: Readonly<Record<string, string>> = {
     [m.otherSigner]: t.otherSigner,
     [m.signerIinMissing]: t.iinMissing,
     [m.dealNotSignable]: t.changed,
@@ -94,6 +101,16 @@ function retext(e: unknown): unknown {
     [m.typedNameLength]: t.typedName,
     [m.notFound]: t.notFound,
     [m.ncalayerUnavailable]: t.ncalayer,
+    [m.signCanceled]: t.canceled,
+    [m.signExpired]: t.expired,
+    [m.sessionStale]: t.sessionStale,
+    [m.signCheckFailed]: t.checkFailed,
+    [m.certInvalid]: t.certInvalid,
+    [m.noTimestamp]: t.noTimestamp,
+    [m.organizationCert]: t.organizationCert,
+    [m.sigexUnavailable]: t.sigexUnavailable,
+    [m.sigexRejected]: t.sigexRejected,
+    [m.sigexTooLarge]: t.sigexTooLarge,
   };
   const known = byMessage[e.message];
   if (known) return new AppError(e.code, known);
@@ -125,14 +142,14 @@ export const signByHandAction = action("deals.sign.hand", handSchema, async (inp
   }
 });
 
-/** Начать подпись ЭЦП: сессия у провайдера подписи (для eGov Mobile — QR картинкой). */
+/** Начать подпись ЭЦП: сессия у провайдера подписи (для eGov Mobile — QR картинкой и ссылка в приложение). */
 export const startSigningAction = action("deals.sign.start", startSchema, async (input) => {
   const user = await requireUser("CLIENT", "EXECUTOR");
   try {
     await bankLock(user, input, true);
     const s = await startSigning(user, input.documentId, input.method);
-    // Клиенту — только то, что нужно экрану (CMS и данные провайдера для NCALayer остаются у сервера).
-    return { sessionId: s.sessionId, method: s.method, qrImage: s.qrImage, expiresAt: s.expiresAt, provider: s.provider };
+    // Клиенту — только то, что нужно экрану (CMS и данные провайдера остаются у сервера).
+    return { sessionId: s.sessionId, method: s.method, qrImage: s.qrImage, mobileLink: s.mobileLink, ready: s.ready, expiresAt: s.expiresAt, provider: s.provider };
   } catch (e) {
     throw retext(e);
   }

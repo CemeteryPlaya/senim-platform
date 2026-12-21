@@ -56,6 +56,7 @@ describe("sigexTls / checkSignatureConfig", () => {
       message = e instanceof Error ? e.message : String(e);
     }
     expect(message).toContain("SIGEX_TLS_KEY_FILE");
+    expect(message).toContain("ENOENT");
     expect(message).not.toContain(KEY_TEXT);
     expect(message).not.toContain(CERT_TEXT);
   });

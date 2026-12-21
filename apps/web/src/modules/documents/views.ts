@@ -50,11 +50,8 @@ export type SigningDocumentView = {
   parties: PartySignaturesView[];
 };
 
-export type StartedSigning = SigningSession & {
-  /** Для EGOV_QR: QR-код картинкой (data:image/png) — показывать в <img>. */
-  qrImage?: string;
-  provider: "mock" | "sigex";
-};
+/** Начатая подпись для экрана: QR картинкой, на телефоне — ссылка eGov Mobile (mobileLink); ready — уже подписано, осталось проверить. */
+export type StartedSigning = SigningSession & { provider: "mock" | "sigex" };
 
 /** Ссылка, чтобы переслать документ: срок ограничен, персональных данных в адресе нет. */
 export type SharedLink = { url: string; whatsappUrl: string; expiresAt: Date };

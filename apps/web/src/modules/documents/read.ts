@@ -2,16 +2,15 @@ import { ru } from "@/i18n/ru";
 import { recordAudit, SYSTEM } from "@/modules/audit";
 import { storageByName } from "@/modules/files";
 import { actorOf, type CurrentUser } from "@/modules/identity";
-import { sha256Hex } from "@/platform/crypto";
 import { db, transaction } from "@/platform/db";
 import { env } from "@/platform/env";
 import { fail } from "@/platform/errors";
-import { logger } from "@/platform/logger";
 import { canRead, partyOf, readableKinds } from "./access";
 import { signingFlags } from "@/modules/deal-core";
 import { receiptParties } from "./data";
 import { ensureMoneyStatement, issueReleaseReceipt, scopeOf, type CreatedDocument } from "./issue";
 import { LINK_TTL_SEC, openDocumentLink, sealDocumentLink, whatsappShareUrl } from "./links";
+import { originalBytes } from "./original-pdf";
 import { appendPages, renderPdf } from "./pdf/render";
 import { dealAcceptsSignature, readableDocument } from "./signing";
 import { signatureSheetSpec } from "./templates/signature-sheet";
@@ -35,17 +34,6 @@ async function loadFull(documentId: string) {
   return db.document.findUnique({ where: { id: documentId }, include: withSignatures });
 }
 type FullDocument = NonNullable<Awaited<ReturnType<typeof loadFull>>>;
-
-/** Байты версии из хранилища, сверенные с Document.sha256: подменённый файл не отдаём. */
-async function originalBytes(doc: FullDocument): Promise<Uint8Array> {
-  const bytes = await (await storageByName(doc.file.provider)).get(doc.file.storageKey);
-  if (!bytes) return fail.notFound(t.errors.notFound);
-  if (sha256Hex(bytes) !== doc.sha256) {
-    logger.error("documents: хэш файла не совпадает с документом", { documentId: doc.id });
-    return fail.unavailable(t.errors.damaged);
-  }
-  return bytes;
-}
 
 async function handImage(file: { provider: string; storageKey: string } | null): Promise<PdfImage | null> {
   if (!file) return null;

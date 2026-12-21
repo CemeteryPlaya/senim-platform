@@ -5,14 +5,15 @@ type SigexTls = { cert: Buffer; key: Buffer };
 
 let cached: SigexTls | undefined;
 
-/** Читает файл по пути из переменной; ошибка называет переменную и путь, но не содержимое. */
+/** Читает файл по пути из переменной; ошибка называет переменную, путь и код (ENOENT, EACCES), но не содержимое. */
 function readTlsFile(name: "SIGEX_TLS_CERT_FILE" | "SIGEX_TLS_KEY_FILE", path: string | undefined): Buffer {
   if (!path) throw new Error(`${name}: не задана`);
   let data: Buffer;
   try {
     data = readFileSync(path);
-  } catch {
-    throw new Error(`${name}: файл ${path} не найден или не читается`);
+  } catch (e) {
+    const code = e instanceof Error && "code" in e ? String(e.code) : "без кода";
+    throw new Error(`${name}: файл ${path} не найден или не читается (${code})`);
   }
   if (data.length === 0) throw new Error(`${name}: файл ${path} пуст`);
   return data;
