@@ -77,7 +77,10 @@ func newBackupBox(t *testing.T) backupBox {
 			Reader: strings.NewReader(script), ContainerFilePath: "/backup.sh", FileMode: 0o644,
 		}),
 		// Без init Postgres — PID 1 и принимает осиротевший gunzip (tar оборвал повреждённый архив) за свой упавший процесс.
-		testcontainers.WithHostConfigModifier(func(h *container.HostConfig) { h.Init = new(true) }),
+		testcontainers.WithHostConfigModifier(func(h *container.HostConfig) {
+			h.Init = new(true)
+			h.Tmpfs = map[string]string{"/storage": "size=8m"} // место в томе кончается и в тесте
+		}),
 		tcpg.BasicWaitStrategies(),
 	)
 	testcontainers.CleanupContainer(t, ctr)
@@ -180,5 +183,51 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON TYPES TO reader;`
 	}
 	if got, note := b.web(list), b.web("SELECT text FROM note"); got != granted || note != "new" {
 		t.Errorf("права из набора: %q, нужны %q; запись %q", got, granted, note)
+	}
+}
+
+// Остаток restore, убитого KILL: в ночной набор не попадает, а повтору restore не мешает, даже если занял весь том.
+func TestRestoreLeftovers(t *testing.T) {
+	t.Parallel()
+	b := newBackupBox(t)
+	b.must("mkdir /storage/.restore-killed && ! head -c 20000000 /dev/zero >/storage/.restore-killed/big 2>/dev/null")
+
+	b.must(backupCommand + "now && mv $(ls -d /backups/2* | grep -v " + goodSet + ") /backups/" + badSet)
+	if list := b.must("tar -tzf /backups/" + badSet + "/storage.tar.gz | tr '\\n' ' '"); list != "./ ./new.txt" {
+		t.Errorf("в наборе %q, нужны только файлы web", list)
+	}
+
+	if out, code := b.restore(goodSet); code != 0 {
+		t.Fatalf("restore после убитого: код %d\n%s", code, out)
+	}
+	if left := b.must("ls -A /storage | tr '\\n' ' '"); left != ".hidden dir" {
+		t.Errorf("в томе: %q", left)
+	}
+}
+
+// Второй restore, пока идёт первый, — отказ: распаковку первого он не удаляет, первый заканчивает.
+func TestRestoreRefusesSecond(t *testing.T) {
+	t.Parallel()
+	b := newBackupBox(t)
+	restore := backupCommand + "restore " + goodSet
+	// Первый restore ждёт таблицу, занятую другим соединением.
+	out := b.must(`db() { psql -X -U postgres -d web -qtA -c "$1"; }
+until_is() { i=0; until [ "$(db "$1")" = 1 ]; do i=$((i + 1)); [ $i -lt 100 ] || { echo "не дождались: $1"; exit 1; }; sleep 0.2; done; }
+psql -X -U web -d web -c "BEGIN; LOCK TABLE note; SELECT pg_sleep(120)" >/dev/null 2>&1 &
+until_is "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep'"
+{ ` + restore + ` >/first.log 2>&1; echo "первый: код $?" >>/first.log; } &
+until_is "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+` + restore + ` 2>&1; echo "второй: код $?"
+echo "распаковок: $(ls -d /storage/.restore-* | wc -l)"
+db "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep'" >/dev/null
+wait
+cat /first.log`)
+	for _, want := range []string{"другой restore ещё идёт, данные не тронуты", "второй: код 1", "распаковок: 1", "первый: код 0"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("нет «%s»:\n%s", want, out)
+		}
+	}
+	if note, files := b.web("SELECT text FROM note"), b.files(); note != "old" || files != "./.hidden ./dir/old.txt" {
+		t.Errorf("после restore: запись %q, файлы %q", note, files)
 	}
 }

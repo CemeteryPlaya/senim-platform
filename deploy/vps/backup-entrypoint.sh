@@ -154,7 +154,8 @@ cmd_now() {
   trap 'rm -rf "$tmp"' EXIT
   pg_dump -Fc -U web -d web -f "$tmp/web.dump"
   pg_dump -Fc -U identity_owner -d identity -f "$tmp/identity.dump"
-  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" .
+  # .restore-* — распаковка restore (идущего или убитого), не файлы web.
+  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" --exclude='./.restore-*' .
   {
     echo "time=$(date '+%Y-%m-%dT%H:%M:%S%z')"
     case " $* " in
@@ -241,6 +242,9 @@ cmd_restore() {
   for f in web.dump identity.dump storage.tar.gz manifest; do
     [ -f "$dir/$f" ] || die "в наборе $1 нет $f"
   done
+  # Один restore за раз. Замок — на самом каталоге тома (виден из любого контейнера), снимается вместе с процессами restore.
+  exec 9<"$STORAGE"
+  flock -n 9 || die "другой restore ещё идёт, данные не тронуты"
   # SQL обоих дампов — сначала целиком в файлы (каталог 0700 во временном контейнере), а не конвейером в psql: в sh нет pipefail, и
   # оборванное чтение дампа выглядело бы концом SQL. Повреждённый набор — отказ, пока обе базы нетронуты.
   work=$(mktemp -d)
@@ -252,8 +256,9 @@ cmd_restore() {
     pg_restore -f "$work/$db.sql" "$dir/$db.dump" || die "набор $1: $db.dump не читается, данные не тронуты"
   done
   # Файлы — тоже до замены баз: распаковка в том же томе ловит и повреждённый архив, и нехватку места, а потом остаётся
-  # переименование. Имя своё у каждого запуска: остаток убитого restore удалит следующий вместе с прежними файлами.
+  # переименование. Остаток убитого restore (замок свободен — живых нет) удаляется до распаковки: он занимает место.
   tar -tzf "$dir/storage.tar.gz" >/dev/null || die "набор $1: storage.tar.gz не читается, данные не тронуты"
+  find "$STORAGE" -mindepth 1 -maxdepth 1 -name '.restore-*' -exec rm -rf {} +
   new=$(mktemp -d "$STORAGE/.restore-XXXXXX")
   tar -xzf "$dir/storage.tar.gz" -C "$new" || die "набор $1: storage.tar.gz не распакован (нет места?), данные не тронуты"
   restore_db web web
