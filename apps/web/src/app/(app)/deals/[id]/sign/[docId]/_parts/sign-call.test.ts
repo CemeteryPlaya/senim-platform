@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialSigningState, signingReducer } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
 import type { ActionResult } from "@/platform/action";
-import { attempt, type Handled } from "./sign-call";
+import { attempt, attemptOver, type Handled } from "./sign-call";
 
 const handle = <T>(result: ActionResult<T>): Handled<T> =>
   result.ok ? { kind: "ok", data: result.data } : { kind: "error", error: result.error };
@@ -48,6 +48,13 @@ describe("attempt: вызов действия подписи при обрыв�
     const redirect = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login;307;" });
     expect(await attempt(gate, () => Promise.reject(redirect), handle)).toEqual({ kind: "leaving" });
     expect(gate.current).toBe(true);
+  });
+
+  it("попытка закончена при любом отказе сервера, кроме UNAVAILABLE; обрыв сети (кода нет) — повтор в той же сессии", () => {
+    expect(attemptOver({ code: "VALIDATION" })).toBe(true);
+    expect(attemptOver({ code: "INTERNAL" })).toBe(true);
+    expect(attemptOver({ code: "UNAVAILABLE" })).toBe(false);
+    expect(attemptOver({})).toBe(false);
   });
 
   it("ЭЦП: сбой начала возвращает к выбору способа с текстом, сбой проверки — к ожиданию в той же сессии", async () => {

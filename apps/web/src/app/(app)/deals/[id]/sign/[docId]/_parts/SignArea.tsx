@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useReducer, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useReducer, useRef, useState, type Dispatch, type RefObject } from "react";
 import { formatTime } from "@/features/format/format";
-import { initialSigningState, signingReducer, type SignMethodChoice, type SigningState } from "@/features/signing/state";
+import { initialSigningState, signingReducer, type SigningAction, type SigningSessionView, type SigningState, type SignMethodChoice } from "@/features/signing/state";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
+import { kit } from "@/i18n/ru/app/kit";
 import { masterSteps } from "@/i18n/ru/app/master-steps";
 import type { ConsentDocument } from "@/i18n/ru/consent";
-import { ActionDock, Button, Checkbox, Notice, RadioCard, RadioGroup, Section, SignaturePad, Stack, toast, type SignatureValue } from "@/kit";
+import { ActionDock, Button, ButtonLink, Checkbox, CopyButton, RadioCard, RadioGroup, Section, SignaturePad, Stack, toast, type SignatureValue } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../../../_shell/FormError";
@@ -15,8 +16,8 @@ import { outcomeOf } from "../../../../../_shell/form";
 import type { DealSide } from "../../../../../_shell/side";
 import { BankConsentText } from "../../../_parts/BankConsentText";
 import { completeSigningAction, signByHandAction, startSigningAction } from "../actions";
-import { attempt, type Handled } from "./sign-call";
-import { methodsFor, type SignKind, type StepView } from "./sign-view";
+import { attempt, attemptOver, type Handled } from "./sign-call";
+import { appLinkOf, type SignKind, type StepView } from "./sign-view";
 
 const t = dealApp.sign;
 const tc = masterSteps.sign.consent;
@@ -31,6 +32,8 @@ export type SignAreaProps = {
   /** Карточка сделки: туда — после подписи, с тостом. */
   dealHref: string;
   device: Device;
+  /** Способы ЭЦП: их считает сервер по устройству и провайдеру подписи (`methodsFor`). */
+  ecpMethods: readonly SignMethodChoice[];
   /** ФИО из профиля: подставляется в поле «Ввести ФИО» (можно изменить). */
   fullName: string;
   /**
@@ -63,7 +66,7 @@ function useHandle(dealHref: string) {
         return { kind: "leaving" };
       }
       if (agreed) return { kind: "error", error: agreed, field: "agreed" };
-      return { kind: "error", error: Object.values(outcome.fieldErrors)[0] ?? outcome.error };
+      return { kind: "error", error: Object.values(outcome.fieldErrors)[0] ?? outcome.error, ...(result.ok ? {} : { code: result.code }) };
     }
     return { kind: "ok", data: outcome.data };
   };
@@ -213,36 +216,73 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, fullName, co
   );
 }
 
-/** Время сессии вышло (по часам браузера): с этого момента — «Подписать заново». */
-function useExpired(state: SigningState): boolean {
-  const expiresAt = state.step === "awaiting" || state.step === "completing" ? state.session.expiresAt : null;
-  const at = expiresAt ? new Date(expiresAt).getTime() : null;
-  const [expiredAt, setExpiredAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (at === null) return;
-    const left = at - Date.now();
-    const timer = setTimeout(() => setExpiredAt(at), Math.max(0, left));
-    return () => clearTimeout(timer);
-  }, [at]);
-  return at !== null && expiredAt === at;
+/** Экран снова виден: человек вернулся из приложения или с другой вкладки. */
+function onScreenVisible(run: () => void): () => void {
+  const listener = () => {
+    if (document.visibilityState === "visible") run();
+  };
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
 }
 
-function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: SignAreaProps) {
+/**
+ * Срок сессии вышел, пока человек ждал (по часам браузера): попытка закончена. Пока идёт проверка, срок судит сервер.
+ * Телефон придерживает таймеры скрытой вкладки, поэтому срок сверяется и при возврате на экран.
+ */
+function useExpiry(state: SigningState, dispatch: Dispatch<SigningAction>) {
+  const at = state.step === "awaiting" ? new Date(state.session.expiresAt).getTime() : null;
+  useEffect(() => {
+    if (at === null) return;
+    const end = () => dispatch({ type: "ended", error: t.errors.expired });
+    const timer = setTimeout(end, Math.max(0, at - Date.now()));
+    const unlisten = onScreenVisible(() => {
+      if (Date.now() >= at) end();
+    });
+    return () => {
+      clearTimeout(timer);
+      unlisten();
+    };
+  }, [at, dispatch]);
+}
+
+/** Человек открыл eGov Mobile по ссылке этой сессии и вернулся на экран: теперь главное — «Я подписал». */
+function useAppReturn(sessionId: string | null) {
+  const opened = useRef<string | null>(null);
+  const [returned, setReturned] = useState<string | null>(null);
+  useEffect(() => onScreenVisible(() => setReturned(opened.current)), []);
+  return {
+    returned: sessionId !== null && returned === sessionId,
+    markOpened: () => {
+      opened.current = sessionId;
+    },
+  };
+}
+
+function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods: methods, consent }: SignAreaProps) {
   const handle = useHandle(dealHref);
   const lock = useConsentGate(consent);
   const reasonId = useId();
-  const methods = methodsFor(device);
   const finish = useFinish(kind, dealHref);
   const [state, dispatch] = useReducer(signingReducer, initialSigningState);
-  const expired = useExpired(state);
+  useExpiry(state, dispatch);
   const hint = useRef<HTMLParagraphElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
 
-  // Кнопка «Подписать» исчезла — фокус на подсказку, что делать дальше (иначе он падает в начало страницы).
-  const awaiting = state.step === "awaiting";
+  const session = state.step === "awaiting" || state.step === "completing" ? state.session : null;
+  const sessionId = session?.sessionId ?? null;
+  const appLink = device === "mobile" && session && !session.ready ? appLinkOf(session.mobileLink) : null;
+  const app = useAppReturn(sessionId);
+
+  // Началась новая сессия — фокус на подсказку, что делать дальше. Повтор проверки в той же сессии фокус не трогает.
   useEffect(() => {
-    if (awaiting) hint.current?.focus();
-  }, [awaiting]);
+    if (sessionId) hint.current?.focus();
+  }, [sessionId]);
+  // Попытка закончилась, и элемент с фокусом (подсказка, ссылка) исчез — фокус на «Начать заново», а не в начало страницы.
+  const ended = state.step === "ended";
+  useEffect(() => {
+    if (ended && document.activeElement === document.body) again.current?.focus({ preventScroll: true });
+  }, [ended]);
 
   async function start(method: SignMethodChoice) {
     if (busy.current) return;
@@ -264,24 +304,16 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: 
     if (busy.current || state.step !== "awaiting") return;
     const { sessionId } = state.session;
     dispatch({ type: "complete" });
-    // Обрыв сети — снова ожидание подписи в той же сессии с текстом сбоя; повтор проверки безопасен (сервер на повтор
-    // отвечает тем же успехом).
+    // Подпись ещё не пришла, сервис недоступен, обрыв сети — снова ожидание в той же сессии; повтор проверки безопасен
+    // (сервер на повтор отвечает тем же успехом). Любой другой отказ — попытка закончена, начать заново.
     const out = await attempt(busy, () => completeSigningAction({ dealId, documentId, sessionId }), handle);
     if (out === null || out.kind === "leaving") return;
     if (out.kind === "error") {
-      dispatch({ type: "failed", error: out.error });
+      dispatch({ type: attemptOver(out) ? "ended" : "failed", error: out.error });
       return;
     }
     dispatch({ type: "completed", fullySigned: out.data.fullySigned });
     finish();
-  }
-
-  function restart() {
-    if (state.step !== "awaiting") return;
-    const method = state.method;
-    // Действия применяются по порядку: сброс к выбору, затем новая сессия тем же способом.
-    dispatch({ type: "reset" });
-    void start(method);
   }
 
   const choosing = state.step === "choose" || state.step === "starting";
@@ -294,7 +326,7 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: 
         <Stack gap="tight">
           <StepTitle step={step} />
           {choosing && methods.length === 1 ? (
-            <p className="text-body text-muted">{t.ecp.phoneMethod}</p>
+            <p className="text-body text-muted">{device === "mobile" ? t.ecp.phoneMethod : t.ecp.computerMethod}</p>
           ) : choosing ? (
             <RadioGroup legend={t.ecp.methodLegend}>
               {methods.map((m) => (
@@ -310,18 +342,26 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: 
                 />
               ))}
             </RadioGroup>
-          ) : state.step === "awaiting" || state.step === "completing" ? (
-            <Awaiting state={state} expired={expired} hint={hint} />
+          ) : session ? (
+            <Awaiting session={session} appLink={appLink} hint={hint} />
           ) : null}
+          {state.step === "starting" && <SlowStart />}
         </Stack>
         {locked && (
           <p id={reasonId} className="text-body text-ink">
             {tc.locked}
           </p>
         )}
-        <SignError error={(state.step === "choose" || (state.step === "awaiting" && !expired)) && state.error ? state.error : null} />
+        <SignError error={state.step === "choose" || state.step === "awaiting" || state.step === "ended" ? state.error : null} />
       </Section>
       <ActionDock>
+        {/* Порядок кнопок постоянный: после возврата из приложения меняется только то, какая из двух главная. */}
+        {appLink && (
+          <ButtonLink href={appLink} target="_blank" rel="noopener noreferrer" prefetch={false} variant={app.returned ? "quiet" : "primary"} onClick={app.markOpened}>
+            {t.ecp.openApp}
+            <span className="sr-only">{` (${kit.externalHint})`}</span>
+          </ButtonLink>
+        )}
         {choosing || state.step === "done" ? (
           <Button
             onClick={() => state.step === "choose" && !locked && void start(state.method)}
@@ -331,15 +371,17 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: 
           >
             {t.ecp.start[kind]}
           </Button>
-        ) : expired ? (
-          <Button onClick={restart}>{t.ecp.restart}</Button>
+        ) : state.step === "ended" ? (
+          <Button ref={again} onClick={() => void start(state.method)}>
+            {t.ecp.restart}
+          </Button>
         ) : (
-          <Button onClick={complete} pending={state.step === "completing"}>
+          <Button variant={appLink && !app.returned ? "quiet" : "primary"} onClick={complete} pending={state.step === "completing"}>
             {t.ecp.check}
           </Button>
         )}
-        {/* Выбрать другой способ — только когда способов больше одного (на телефоне способ один). */}
-        {state.step === "awaiting" && methods.length > 1 && (
+        {/* Выбрать другой способ — только когда способов больше одного (на телефоне и при SIGEX способ один). */}
+        {(state.step === "awaiting" || state.step === "ended") && methods.length > 1 && (
           <Button variant="quiet" onClick={() => dispatch({ type: "reset" })}>
             {t.ecp.other}
           </Button>
@@ -349,29 +391,59 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, consent }: 
   );
 }
 
-function Awaiting({
-  state,
-  expired,
-  hint,
-}: {
-  state: Extract<SigningState, { step: "awaiting" | "completing" }>;
-  expired: boolean;
-  hint: RefObject<HTMLParagraphElement | null>;
-}) {
-  const { session } = state;
-  if (expired) return <Notice tone="warn" live>{t.ecp.expired}</Notice>;
+const SLOW_START_MS = 2_000;
+
+/** Начало затянулось (документ загружается в сервис подписи): чего ждём. При быстром ответе строка не мелькает. */
+function SlowStart() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_START_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className="text-body text-ink empty:hidden">
+      {slow && t.ecp.preparing}
+    </p>
+  );
+}
+
+function hintOf(session: SigningSessionView, appLink: string | null): string {
+  if (session.ready) return t.ecp.readyHint;
+  if (appLink) return t.ecp.appHint;
+  return session.method === "EGOV_QR" ? t.ecp.qrHint : t.ecp.ncalayerHint;
+}
+
+/**
+ * Подпись начата: что сделать и до какого времени. Компьютер — QR. Телефон со ссылкой в приложение — сначала подсказка
+ * (главная кнопка — в доке), ниже запасной путь: ссылка в буфер и QR поменьше для другого устройства. Подпись уже
+ * поставлена (`ready`) — ни QR, ни срока: осталось проверить.
+ */
+function Awaiting({ session, appLink, hint }: { session: SigningSessionView; appLink: string | null; hint: RefObject<HTMLParagraphElement | null> }) {
+  const qr = session.method === "EGOV_QR" && !session.ready && session.qrImage;
+  const image = qr && (
+    // QR — картинка data:image/png от сервера; оптимизатор изображений для data URL не нужен. Светлая подложка QR —
+    // часть картинки (сканер читает тёмное на светлом в обеих темах).
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={qr} alt={t.ecp.qrAlt} width={288} height={288} className={appLink ? "size-qr self-start rounded-field" : "size-72 self-start rounded-field"} />
+  );
   return (
     <Stack gap="tight">
-      {session.method === "EGOV_QR" && session.qrImage && (
-        // QR — картинка data:image/png от сервера; оптимизатор изображений для data URL не нужен. Светлая подложка QR —
-        // часть картинки (сканер читает тёмное на светлом в обеих темах).
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={session.qrImage} alt={t.ecp.qrAlt} width={288} height={288} className="size-72 self-start rounded-field" />
-      )}
+      {!appLink && image}
       <p ref={hint} tabIndex={-1} className="text-body text-ink outline-none">
-        {session.method === "EGOV_QR" ? t.ecp.qrHint : t.ecp.ncalayerHint}
+        {hintOf(session, appLink)}
       </p>
-      <p className="text-sub text-muted">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>
+      {!session.ready && <p className="text-sub text-muted">{t.ecp.expiresAt(formatTime(session.expiresAt))}</p>}
+      {appLink && (
+        <>
+          <p className="text-body text-muted">{t.ecp.appFallback}</p>
+          {/* Подпись — часть кнопки: нажатие на слова тоже копирует. */}
+          <label className="flex min-h-control cursor-pointer items-center gap-1 self-start text-body text-ink">
+            {t.ecp.copyLink}
+            <CopyButton value={appLink} label={t.ecp.copyLink} />
+          </label>
+          {image}
+        </>
+      )}
     </Stack>
   );
 }
