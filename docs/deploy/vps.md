@@ -159,7 +159,8 @@ Cloudflare: без него TLS-соединение обрывается. Postg
    ```
 
    Команда ничего не напечатала — в `/opt/senim` уже есть настроенный сайт, и тома, скорее всего, его. Не удаляйте их:
-   `init` вам не нужен.
+   `init` вам не нужен. Команда выше остановила сайт — запустите его снова:
+   `sudo env SENIM_PULL=0 /opt/senim/senim up`.
 
 3. **Сохраните секреты вне сервера.** Если потерять `stand.vars`, зашифрованные ИИН, БИН и IBAN в базе и в копиях
    расшифровать нельзя. Выведите два файла и сохраните их в менеджер паролей или другое надёжное место. Не отправляйте
@@ -560,7 +561,7 @@ sudo /opt/senim/senim logs backup    # ночные копии
 
 | Что | Срок | Что сделать |
 |---|---|---|
-| Сертификаты стенда (`certs/`, CA `senim-stand-ca`) | 5 лет с `init` | новый `init` делается только в новом каталоге и без прежних томов (раздел 4). Данные стенда не переносятся. Боевой сайт на том же сервере: сначала 10.2, пункты 1–4, затем 10.5 |
+| Сертификаты стенда (`certs/`, CA `senim-stand-ca`) | 5 лет с `init` | новый `init` делается только в новом каталоге и без прежних томов (раздел 4). Данные стенда не переносятся. Боевой сайт на том же сервере: сначала 10.2, пункты 1–4, затем 10.5. Во всех командах 10.2, 10.3 (пункт 4) и 10.5 вместо `/root/senim-stand` пишите `/root/senim-prod-old`: в `/root/senim-stand` может лежать архив стенда |
 | Сертификат Origin CA (`tls/origin.pem`) | выбран в шаге 5.3 (до 15 лет) | Cloudflare не предупреждает: выпустить новый (5.3), положить в `tls/`, затем `sudo /opt/senim/senim down && sudo env SENIM_PULL=0 /opt/senim/senim up`. Один `up` не подействует: edge читает файлы только при старте |
 | Токен GHCR | выбран в шаге 3 | новый токен и `docker login` (шаг 3) |
 | Сертификат SIGEX (только боевой сайт) | указан в самом сертификате | раздел 10.4 |
@@ -698,15 +699,15 @@ sudo /opt/senim/senim down
 1. Уберите боевой сайт. Это одна команда: сначала она проверяет, что копия стенда на месте и что `/opt/senim` — не стенд.
 
    ```sh
-   sudo sh -c 'test -s /root/senim-stand/backups/<набор>/manifest && test ! -e /root/senim-prod && ! grep -sqx stand /opt/senim/mode && docker compose -p senim down && docker volume rm -f senim_pg-data senim_nats-data senim_storage && mv -T /opt/senim /root/senim-prod && echo ГОТОВО'
+   sudo sh -c 'test -d /opt/senim && test -s /root/senim-stand/backups/<набор>/manifest && test ! -e /root/senim-prod && ! grep -sqx stand /opt/senim/mode && docker compose -p senim down && docker volume rm -f senim_pg-data senim_nats-data senim_storage && mv -T /opt/senim /root/senim-prod && echo ГОТОВО'
    ```
 
    Последняя строка — `ГОТОВО`. Нет её — не удаляйте тома отдельно, посмотрите, где какой каталог:
    `sudo ls -d /opt/senim /root/senim-stand /root/senim-prod`.
-   - Есть `senim-stand` и `senim-prod`, нет `/opt/senim` — этот пункт уже выполнен, переходите к пункту 2.
+   - Есть `senim-stand`, нет `/opt/senim` — боевого сайта на месте уже нет, переходите к пункту 2.
    - Нет `senim-stand`, есть `/opt/senim` — стенд уже возвращён. Пункт 3 нужен, только если вы его ещё не выполнили.
-   - Есть все три — `senim-prod` остался от прошлой попытки: `sudo mv -T /root/senim-prod /root/senim-prod-old` и
-     повторите команду.
+   - Есть все три — `senim-prod` остался от прошлой попытки: `sudo mv -T /root/senim-prod /root/senim-prod-failed`
+     и повторите команду.
    - Иначе исправьте причину из вывода и повторите команду.
 2. Верните каталог стенда:
 
@@ -817,11 +818,14 @@ sudo /opt/senim/senim down
 - **Вернули старую копию `stand.vars` без строки `SENIM_MODE`.** Стенд допишет её сам, боевой сайт откажет и подскажет, что
   дописать (раздел 9).
 - **Замена сертификата SIGEX.** Один `up` не подействует: web читает файлы только при старте.
-  1. Сохраните прежние файлы. Отказ `File exists` — они уже сохранены, второй раз не нужно:
+  1. Сохраните прежние файлы:
 
      ```sh
      sudo sh -c 'mkdir /root/sigex-old && cp -a /opt/senim/secrets/sigex/. /root/sigex-old/'
      ```
+
+     Отказ `File exists` — папка уже есть. Проверьте: `sudo ls -l /root/sigex-old`. Два файла с датами прежнего
+     сертификата — они сохранены, идите дальше. Иначе переименуйте папку и повторите команду.
 
   2. Положите новые (10.3, пункт 3).
   3. Перезапустите сайт без обновления версии:
