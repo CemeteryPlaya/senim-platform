@@ -1,0 +1,87 @@
+# Комплект VPS, режим стенда (показ PayLink): накладывается на compose.yaml, когда режим каталога — stand (файл mode).
+# Спеки docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md и 2026-12-17-prod-launch-design.md, 4.1.
+# Общим сервисам — только новые ключи environment; остальное — в compose.yaml (tools/standinit, TestStandRenderMatchesGolden).
+
+# Ключи стенда у web и у сида stand.
+x-web-stand: &web-stand
+  APP_ENV: staging
+  # Открытый стенд (решение владельца): код входа на экране, без пароля стенда; операторов закрывает 2FA.
+  STAND_OPEN: "true"
+  STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+  STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+  # Моки — по контуру: в staging разрешены, в prod конфиг их запрещает. PAYMENT_PROVIDER — явно: в staging умолчание freedompay.
+  SMS_PROVIDER: mock
+  SIGNATURE_PROVIDER: mock
+  PAYMENT_PROVIDER: mock
+
+services:
+  identity-migrate:
+    environment:
+      APP_ENV: staging
+
+  identity:
+    environment:
+      APP_ENV: staging
+      # Мок SMS и почты: код показывает web (стенд); в prod мок запрещён конфигом.
+      IDENTITY_OTP_PROVIDER: mock
+      IDENTITY_EMAIL_PROVIDER: mock
+      # Лимиты кодов щедрые (засеянные номера входят десятки раз в час); в staging разрешено.
+      IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_DAILY_GLOBAL_LIMIT: ${IDENTITY_OTP_DAILY_GLOBAL_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_DAILY_PREFIX_LIMIT: ${IDENTITY_OTP_DAILY_PREFIX_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_HOURLY_LIMIT: ${IDENTITY_EMAIL_CODE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_DAILY_LIMIT: ${IDENTITY_EMAIL_CODE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_CODE_COOLDOWN: ${IDENTITY_EMAIL_CODE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_IP_HOURLY_LIMIT: ${IDENTITY_OTP_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+      IDENTITY_EMAIL_VERIFY_DAILY_LIMIT: ${IDENTITY_EMAIL_VERIFY_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+
+  web:
+    environment: *web-stand
+
+  # Сид стенда и памятка (разово: senim up, reseed, memo). Окружение web + секреты 2FA засеянных оператора и админа;
+  # заводит людей в identity через mesh (сертификат web) и пишет файлы в общий с web том хранилища.
+  stand:
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web-stand:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    profiles: [seed]
+    restart: "no"
+    # Команда — CMD образа web-stand: sh scripts/stand-seed.sh --if-empty (apps/web/scripts/stand-seed.sh, один процесс
+    # Node; пересев senim reseed — без --if-empty). Своей command здесь нет: строка сида — в одном месте (tools/standinit,
+    # TestSeedCommandOneSource). 640m: замер сида 08.12 — anon 487 MiB, memory.peak 550 MiB; куча V8 — не больше 384 МБ.
+    mem_limit: 640m
+    # Как x-logging в compose.yaml: якоря YAML между файлами не работают.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # Окружение web целиком (compose.yaml, сервис web) и ключи стенда — копией: якоря между файлами не работают.
+    environment:
+      <<: *web-stand
+      NODE_OPTIONS: --max-old-space-size=384
+      APP_URL: https://${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
+      DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
+      TRUST_PROXY: "true"
+      PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?нет в stand.vars — запуск только через senim}
+      PII_HASH_KEY: ${WEB_PII_HASH_KEY:?нет в stand.vars — запуск только через senim}
+      FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?нет в stand.vars — запуск только через senim}
+      CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
+      V2_ENABLED: "true"
+      FEATURE_SUBMERCHANT_REGISTRY: "true"
+      STORAGE_PROVIDER: local
+      STORAGE_LOCAL_DIR: /app/storage
+      MESH_URL: https://mesh:9443
+      MESH_TLS_CERT_FILE: /certs/web.pem
+      MESH_TLS_KEY_FILE: /certs/web-key.pem
+      MESH_TLS_CA_FILE: /certs/ca.pem
+    volumes:
+      - storage:/app/storage
+      - ./certs/ca.pem:/certs/ca.pem:ro
+      - ./certs/web.pem:/certs/web.pem:ro
+      - ./certs/web-key.pem:/certs/web-key.pem:ro
+    depends_on:
+      web-migrate: { condition: service_completed_successfully }
+      mesh: { condition: service_healthy }

@@ -2,7 +2,7 @@
 # Команда стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6). Запуск — от root
 # (sudo); исключение — Git Bash на Windows (дымовая проверка на Docker Desktop: права bind-mount там не применяются).
 #
-#   senim install            комплект (compose.yaml, envoy/, скрипты, сама команда) из образа tools в каталог стенда;
+#   senim install            комплект (файлы compose, envoy/, скрипты, сама команда) из образа tools в каталог стенда;
 #                            stand.vars, certs/, tls/, backups/, postgres/, nats/ не трогает
 #   senim init <домен>       один раз: stand.vars (секреты), certs/, postgres/init/, nats/nats.conf; повторно — отказ
 #   senim up                 (есть данные — копия и ревизия для отката) → pull → права tls/ → сервисы → сид, если база
@@ -12,9 +12,14 @@
 #   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора)
 #   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов, с которыми работает стенд, в
 #                            manifest; эти образы получают тег своей ревизии (sha-xxxxxxx) — откат без реестра
-#   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора
+#   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора; набор
+#                            другого режима — отказ (набор без строки mode= — стенда)
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
+#
+# Режим каталога — stand или prod: файл mode и строка SENIM_MODE в stand.vars (спека 2026-12-17-prod-launch-design.md, 4.3).
+# Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда один раз
+# помечает как stand; расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки.
 #
 # Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
 # SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
@@ -62,11 +67,16 @@ PROJECT=${COMPOSE_PROJECT_NAME:-senim}
 VARS="$SENIM_DIR/stand.vars"
 export SENIM_DIR SENIM_HTTPS_BIND
 
-# var KEY — значение из окружения, иначе последняя строка KEY=… из stand.vars (файл не исполняется).
+# file_var KEY — последняя строка KEY=… из stand.vars (файл не исполняется).
+file_var() {
+  sed -n "s/^$1=//p" "$VARS" | tail -n 1
+}
+
+# var KEY — значение из окружения, иначе из stand.vars.
 var() {
   eval "v=\${$1:-}"
   if [ -z "$v" ] && [ -f "$VARS" ]; then
-    v=$(sed -n "s/^$1=//p" "$VARS" | tail -n 1)
+    v=$(file_var "$1")
   fi
   printf '%s' "$v"
 }
@@ -92,23 +102,61 @@ image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
 
+# Каталог старше режимов (stand.vars есть, нет ни mode, ни SENIM_MODE) — всегда стенд: один раз записать режим stand.
+# mode.new пишется раньше stand.vars, а mv места не требует: нехватка места не оставит каталог помеченным наполовину.
+adopt_old_dir() {
+  if [ -e "$SENIM_DIR/mode" ] || grep -q '^SENIM_MODE=' "$VARS"; then
+    return 0
+  fi
+  rm -f "$SENIM_DIR/mode.new"
+  echo stand >"$SENIM_DIR/mode.new" || die "не записан $SENIM_DIR/mode.new"
+  chmod 0444 "$SENIM_DIR/mode.new"
+  # Последняя строка stand.vars могла остаться без перевода строки (правка в редакторе).
+  if [ -n "$(tail -c 1 "$VARS")" ]; then
+    echo >>"$VARS" || die "не дописан $VARS"
+  fi
+  echo "SENIM_MODE=stand" >>"$VARS" || die "не дописан $VARS"
+  mv -f "$SENIM_DIR/mode.new" "$SENIM_DIR/mode"
+  say "записан режим stand: файл $SENIM_DIR/mode и SENIM_MODE=stand в $VARS"
+}
+
+# mode_of_dir — режим каталога (stand или prod). SENIM_MODE — только из файла: переменная окружения режим не меняет.
+mode_of_dir() {
+  dir_mode=""
+  [ ! -f "$SENIM_DIR/mode" ] || dir_mode=$(cat "$SENIM_DIR/mode")
+  vars_mode=$(file_var SENIM_MODE)
+  [ "$dir_mode" = "$vars_mode" ] ||
+    die "режим stand.vars не совпадает с режимом каталога: SENIM_MODE в $VARS — «${vars_mode:-нет}», файл $SENIM_DIR/mode — «${dir_mode:-нет}». Режим каталога не меняется: верните в обоих местах тот, с которым каталог создан"
+  case "$dir_mode" in
+    stand | prod) echo "$dir_mode" ;;
+    *) die "неизвестный режим каталога «$dir_mode» ($SENIM_DIR/mode и SENIM_MODE в $VARS): нужен stand или prod" ;;
+  esac
+}
+
+# need_vars — первая строка каждой команды, которая работает со стендом: режим каталога (MODE), файлы compose и переменные.
 need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
-  [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  adopt_old_dir
+  MODE=$(mode_of_dir) || exit 1
+  for f in compose.yaml "compose.$MODE.yaml"; do
+    [ -f "$SENIM_DIR/$f" ] || die "нет $SENIM_DIR/$f (режим каталога — $MODE): сначала senim install"
+  done
   # Обязательные переменные compose (${X:?…}): stand.vars пишет init один раз, а комплект новой версии может требовать
   # новую — тогда понятный отказ до compose, а не его общий текст.
   missing=""
   # Имена — словами (только A-Z0-9_); шаблон — буквально «${ИМЯ:?».
   # shellcheck disable=SC2013,SC2016
-  for key in $(grep -o '\${[A-Z0-9_]*:?' "$SENIM_DIR/compose.yaml" | sed 's/^\${//; s/:?$//' | sort -u); do
+  for key in $(cat "$SENIM_DIR/compose.yaml" "$SENIM_DIR/compose.$MODE.yaml" | grep -o '\${[A-Z0-9_]*:?' | sed 's/^\${//; s/:?$//' | sort -u); do
     [ -n "$(var "$key")" ] || missing="$missing $key"
   done
   [ -z "$missing" ] ||
     die "в $VARS нет:$missing — комплект новее stand.vars: допишите их (docs/deploy/vps.md, раздел 9)"
 }
 
+# compose — docker compose с парой файлов по режиму каталога (MODE ставит need_vars).
 compose() {
-  docker compose -p "$PROJECT" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" --env-file "$VARS" "$@"
+  docker compose -p "$PROJECT" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" \
+    -f "$SENIM_DIR/compose.$MODE.yaml" --env-file "$VARS" "$@"
 }
 
 # -T у разовых запусков, когда вывод не в терминал (скрипт, CI).
@@ -235,9 +283,10 @@ cmd_backup() {
   [ $# -eq 0 ] || usage
   need_vars
   mkdir -p "$SENIM_DIR/backups"
-  # Строки манифеста: тег стенда и для каждого образа — ревизия и Id того образа, с которым работает стенд (откат —
-  # SENIM_TAG=<ревизия> и restore этого набора). Образ с ревизией sha-* получает её тег: он хранится, пока хранится набор.
-  set -- "tag=$(stand_tag)"
+  # Строки манифеста: тег стенда, режим каталога (restore не берёт набор другого режима) и для каждого образа — ревизия и
+  # Id того образа, с которым работает стенд (откат — SENIM_TAG=<ревизия> и restore этого набора). Образ с ревизией sha-*
+  # получает её тег: он хранится, пока хранится набор.
+  set -- "tag=$(stand_tag)" "mode=$MODE"
   for name in $IMAGES; do
     id=$(stand_image "$name")
     if [ "$id" = - ]; then
@@ -356,6 +405,11 @@ cmd_restore() {
   set_name=${1%/}
   set_name=${set_name##*/}
   [ -f "$SENIM_DIR/backups/$set_name/manifest" ] || die "нет набора $SENIM_DIR/backups/$set_name"
+  # Набор без строки mode= сделан до режимов (или ночным заданием) — стенда.
+  set_mode=$(sed -n 's/^mode=//p' "$SENIM_DIR/backups/$set_name/manifest" | tail -n 1)
+  set_mode=${set_mode:-stand}
+  [ "$set_mode" = "$MODE" ] ||
+    die "набор $set_name — режима $set_mode, каталог — $MODE: восстанавливать можно только набор своего режима"
   # База нужна и для страховочного набора, и для restore (в том числе после senim down).
   compose up -d --wait postgres
   # Страховочный набор текущего состояния: восстановление не того набора обратимо. Восстанавливаемый набор счёт

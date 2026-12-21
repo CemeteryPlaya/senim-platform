@@ -73,9 +73,10 @@ export SENIM_DIR="$SCRATCH/senim" SENIM_PULL=0 SENIM_HTTPS_BIND="127.0.0.1:$PORT
 export COMPOSE_PROJECT_NAME=senim-vps-smoke
 unset SENIM_CONFIRM CRON_SCHEDULE SENIM_DOMAIN 2>/dev/null || true
 
+# Та же пара файлов, что у senim в режиме stand.
 compose() {
   docker compose -p "$COMPOSE_PROJECT_NAME" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" \
-    --env-file "$SENIM_DIR/stand.vars" "$@"
+    -f "$SENIM_DIR/compose.stand.yaml" --env-file "$SENIM_DIR/stand.vars" "$@"
 }
 
 # senim из каталога стенда — та копия, что разложил install (комплект образа tools); на Windows бит исполнения не переносится.
@@ -236,7 +237,7 @@ ok "в $PKI"
 # ── install, init, up ──────────────────────────────────────────────────────────
 step "senim install"
 if [ "$WINDOWS" = 1 ]; then sh "$REPO/deploy/vps/senim" install; else "$REPO/deploy/vps/senim" install; fi
-for f in senim compose.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
+for f in senim compose.yaml compose.stand.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
   [ -f "$SENIM_DIR/$f" ] || fail "install не положил $f"
 done
 for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example; do
@@ -267,7 +268,10 @@ senim up
 if [ "$WINDOWS" = 0 ]; then
   [ "$(file_mode "$SENIM_DIR/tls/origin-key.pem")" = 640 ] || fail "tls/origin-key.pem — $(file_mode "$SENIM_DIR/tls/origin-key.pem"), ожидалось 640"
   [ "$(stat -c %g "$SENIM_DIR/tls/origin-key.pem")" = 101 ] || fail "группа tls/origin-key.pem — не 101 (Envoy)"
+  [ "$(file_mode "$SENIM_DIR/mode")" = 444 ] || fail "mode — $(file_mode "$SENIM_DIR/mode"), ожидалось 444"
 fi
+[ "$(cat "$SENIM_DIR/mode")" = stand ] || fail "режим каталога (файл mode) — «$(cat "$SENIM_DIR/mode")», ожидался stand"
+[ "$(grep -c '^SENIM_MODE=stand$' "$SENIM_DIR/stand.vars")" = 1 ] || fail "в stand.vars нет одной строки SENIM_MODE=stand"
 ok "стенд поднят"
 
 step "память стенда (docker stats)"
@@ -440,6 +444,7 @@ for name in $IMAGES; do
   grep -q "^image $name revision=local id=sha256:[0-9a-f]\{64\}$" "$SET_DIR/manifest" || fail "manifest: нет ревизии local образа $name"
 done
 grep -q '^tag=local$' "$SET_DIR/manifest" || fail "manifest: нет tag=local"
+grep -q '^mode=stand$' "$SET_DIR/manifest" || fail "manifest: нет mode=stand"
 # Id — образа работающего контейнера, а не тега: при откате тег и данные расходятся.
 for pair in web:web tools:cron identity:identity; do
   running=$(docker inspect -f '{{.Image}}' "$(compose ps -q "${pair#*:}")")
