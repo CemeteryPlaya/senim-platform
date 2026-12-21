@@ -1,6 +1,7 @@
 # Что мешает подняться в прод
 
-Дата: 01.12.2026. Спека — `docs/superpowers/specs/2026-11-30-prod-readiness-merchant-switch-design.md`, разделы 5.9 и 7.
+Дата: 01.12.2026, обновлено 21.12.2026. Спека — `docs/superpowers/specs/2026-11-30-prod-readiness-merchant-switch-design.md`, разделы 5.9 и 7;
+боевой режим и SIGEX — `docs/superpowers/specs/2026-12-17-prod-launch-design.md`.
 Только перечень со ссылками на код: деплоя, регистрации сервисов и покупки домена здесь нет. Значения переменных и
 реквизитов не выдумываются: нет данных — поле пустое, `APP_ENV=prod` не стартует и называет, чего не хватает.
 
@@ -13,8 +14,9 @@
 | Что | Почему | Где в коде |
 |---|---|---|
 | Реквизиты организации | `APP_ENV=prod` не стартует, пока пусты обязательные поля `company.ts` (все, кроме `email`): «COMPANY: не заполнены реквизиты…» | [`company.ts`](../apps/web/src/config/company.ts), [`env.ts` → `appEnvChecks`](../apps/web/src/platform/env.ts#L230) |
-| Код входа (SMS / Telegram Gateway) в `identity` | `IDENTITY_OTP_PROVIDER` и `IDENTITY_EMAIL_PROVIDER` допускают только `mock`, а `mock` при `APP_ENV=prod` запрещён: **`identity` в prod не стартует**, вход невозможен. Доставка кода — план 6 (`notify`, Telegram Gateway, позже SMS), ADR-013 | [`identity/internal/config.go#L114`](../services/identity/internal/config.go#L114), [`pkg/config` → `Provider`](../pkg/config/config.go#L135), [ADR-013](adr/013-identity-login-and-user-projection.md) |
-| Подпись (SIGEX) | `SIGNATURE_PROVIDER=mock` при prod запрещён, а `sigex` — скелет без HTTP-клиента: подпись отвечает «Подпись через SIGEX ещё не подключена». **В prod оферта сделки и акт не подписываются** — сделка не заключается. Нужна документация SIGEX и клиент по ней | [`documents/providers/index.ts`](../apps/web/src/modules/documents/providers/index.ts), [`documents/providers/sigex.ts`](../apps/web/src/modules/documents/providers/sigex.ts), [`env.ts` → `mockChecks`](../apps/web/src/platform/env.ts#L191) |
+| Отправители кода входа и писем в `identity` | `IDENTITY_OTP_PROVIDER` и `IDENTITY_EMAIL_PROVIDER` допускают только `mock`, а `mock` при `APP_ENV=prod` запрещён: **`identity` в prod не стартует ни с каким значением**, вход невозможен. Ждём от владельца данные и документацию SMS-провайдера и почтового сервиса, после них — код отправителей | [`identity/internal/config.go`](../services/identity/internal/config.go) (`LoadServe`), [`run.go` → `newSender`, `newEmailSender`](../services/identity/internal/run.go), [ADR-013](adr/013-identity-login-and-user-projection.md) |
+| Первый оператор | **В prod нет способа выдать роль `OPERATOR`:** `senim admin` создаёт только администратора, в админке пользователи — только для чтения, `GrantRole` роли сотрудников не выдаёт, сид в prod запрещён. Без оператора некому проверять мастеров и подтверждать оплату при `PAYMENT_PROVIDER=manual`. Нужна команда или экран | [`roles.go` → `GrantRole`](../services/identity/internal/roles.go), [`grant_admin.go`](../services/identity/internal/grant_admin.go), [`admin/rules.ts`](../apps/web/src/modules/admin/rules.ts) |
+| Подпись (SIGEX): код готов, на живом сервисе не проверен | Клиент, регистрация документа, проверка подписи и экран сделаны; тесты — на поддельном транспорте. Осталось: пробная подпись `npm run --silent sigex:smoke` (тратит 1 регистрацию); сценарий с кнопкой «Открыть eGov Mobile» на живых iPhone и Android; `company.processors.signature` (без него prod не стартует) и редакция документов — SIGEX получает PDF сделки с ФИО и ИИН | [`providers/sigex.ts`](../apps/web/src/modules/documents/providers/sigex.ts), [`sigex-registration.ts`](../apps/web/src/modules/documents/sigex-registration.ts), [`scripts/sigex-smoke.ts`](../apps/web/scripts/sigex-smoke.ts) |
 | SMS-уведомления web | `SMS_PROVIDER=mock` при prod запрещён; `http` — универсальный шлюз (POST JSON с Bearer-токеном), формат конкретного провайдера не подтверждён. Нужны провайдер, его документация, `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER` | [`notifications/sms.ts`](../apps/web/src/modules/notifications/sms.ts), [`notifications/index.ts#L121`](../apps/web/src/modules/notifications/index.ts#L121) |
 | Платформа v2 включена | Вход и сессии идут через `identity` за mesh (`rpc.ts` без `V2_ENABLED` бросает ошибку). Нужны `V2_ENABLED=true`, `MESH_URL` (https), `MESH_TLS_CERT_FILE`, `MESH_TLS_KEY_FILE`, `MESH_TLS_CA_FILE` | [`platform/rpc.ts#L37`](../apps/web/src/platform/rpc.ts#L37), [`env.ts` → `meshChecks`](../apps/web/src/platform/env.ts#L253) |
 
@@ -32,7 +34,7 @@
 | `FILE_URL_SECRET`, `CRON_SECRET` | обязательны | dev-значения | менеджер секретов |
 | `STAND_ACCESS_PASSWORD`, `STAND_OPEN` | **запрещены** при prod | стенд | — |
 | `SMS_PROVIDER` (+ `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER`) | `http`, `mock` запрещён | `mock` | SMS-провайдер (основатели) |
-| `SIGNATURE_PROVIDER` | `sigex`, `mock` запрещён. **`sigex` — только скелет, клиента нет:** подпись отвечает «не подключена», в prod сделка не заключается (раздел 1) | `mock` | сервис подписи (основатели) |
+| `SIGNATURE_PROVIDER` (+ `SIGEX_TLS_CERT_FILE`, `SIGEX_TLS_KEY_FILE`) | `sigex`, `mock` запрещён. Файлы сертификата и ключа проверяются при старте. Необязательные `SIGEX_*` — [`apps/web/README.md`](../apps/web/README.md) | `mock` | сертификат SIGEX (владелец) |
 | `PAYMENT_PROVIDER` | по умолчанию `manual`; `mock` запрещён; `freedompay` разрешён только при `staging` | `manual` / `mock` | платёжный партнёр |
 | `STORAGE_PROVIDER` (+ `S3_*`) | S3-совместимое хранилище в РК. **Не проверяется при старте**: без переменной файлы пишутся на локальный диск (`./storage`) | `local` | хостинг в РК |
 | `EMAIL_PROVIDER`, `EMAIL_FROM` | есть только `mock`, и prod его **не запрещает**: акт приёмки письмом (ТЗ п. 7) в prod никуда не уходит. Почтовый сервис не выбран (TODO в коде) | `mock` | почтовый сервис и домен |
@@ -44,7 +46,7 @@
 Фоновые задачи: `/api/cron/run` с `Authorization: Bearer <CRON_SECRET>` ([`api/cron/run/route.ts`](../apps/web/src/app/api/cron/run/route.ts));
 расписание сейчас описано только для Vercel ([`apps/web/vercel.json`](../apps/web/vercel.json)), а Vercel для prod не подходит
 (хранение в РК) — на хостинге в РК нужен свой планировщик или процесс `npm run jobs -- --watch` ([`src/jobs.ts`](../apps/web/src/jobs.ts)).
-На стенде VPS планировщик уже есть — контейнер `cron` ([`deploy/vps/compose.yaml`](../deploy/vps/compose.yaml), каждые 10 мин); для prod его можно взять за образец.
+В комплекте VPS, и на стенде, и в боевом режиме, планировщик уже есть — контейнер `cron` ([`deploy/vps/compose.yaml`](../deploy/vps/compose.yaml), каждые 10 мин).
 
 ## 3. Переменные `identity` при `APP_ENV=prod`
 
@@ -66,15 +68,17 @@
 ## 4. Инфраструктура и миграции
 
 - **Стенд для машины разработчика:** [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) — все сервисы с `APP_ENV: dev`, базы без TLS (`sslmode=disable`), dev-пароли в [`dev.vars`](../deploy/compose/dev.vars).
-- **Показ PayLink — стенд на VPS** ([`deploy/vps/`](../deploy/vps), инструкция — [`docs/deploy/vps.md`](deploy/vps.md), спека — [`2026-12-07-vps-stand-paylink-design.md`](superpowers/specs/2026-12-07-vps-stand-paylink-design.md)): `APP_ENV=staging`, `STAND_OPEN=true`, моки входа, подписи и оплаты, HTTPS за Cloudflare (Origin CA, Full (strict), Authenticated Origin Pulls), секреты генерирует `senim init` на сервере, фоновые задачи — контейнер `cron` каждые 10 мин, ночные копии на диске сервера. Это не prod: блокеры раздела 1 остаются. Для prod из стенда не переносится: общий сертификат Authenticated Origin Pulls (нужен свой, Zone-level), CA стенда `senim-stand-ca`, копии на том же диске, щедрые лимиты кодов identity.
-- **Поток JetStream identity растёт без предела:** поток `SENIM_IDENTITY` создаётся без `MaxAge` и без лимита размера ([`pkg/outbox` → `EnsureStream`](../pkg/outbox/outbox.go#L87)). Для показа не нужно; до prod — задать `MaxAge` (не меньше срока, на который рассчитаны повторы потребителей и хранение inbox — комментарий в [`pkg/inbox`](../pkg/inbox/inbox.go#L24)).
+- **Показ PayLink — стенд на VPS** ([`deploy/vps/`](../deploy/vps), инструкция — [`docs/deploy/vps.md`](deploy/vps.md), спека — [`2026-12-07-vps-stand-paylink-design.md`](superpowers/specs/2026-12-07-vps-stand-paylink-design.md)): `APP_ENV=staging`, `STAND_OPEN=true`, моки входа, подписи и оплаты, HTTPS за Cloudflare (Origin CA, Full (strict), Authenticated Origin Pulls), секреты генерирует `senim init` на сервере, фоновые задачи — контейнер `cron` каждые 10 мин, ночные копии на диске сервера. Это не prod.
+- **Боевой режим VPS — сделан** (`senim init --prod`, [`compose.prod.yaml`](../deploy/vps/compose.prod.yaml), порядок — [`docs/deploy/vps.md`](deploy/vps.md), раздел 10): `APP_ENV=prod`, без моков, сида и открытого входа; лимиты кодов — умолчания identity; режим закреплён в каталоге, наборах копий и базе web. Запустится, когда закрыт раздел 1. Не боевое и остаётся: общий сертификат Authenticated Origin Pulls (нужен свой, Zone-level), свой CA `senim-stand-ca` для mTLS внутри сервера, копии на том же диске.
+- **Поток JetStream identity — срок хранения сделан:** события старше 30 суток удаляются (`IDENTITY_STREAM_MAX_AGE`, не меньше 7 суток). Остаётся риск: получатель, который простоял дольше этого срока, теряет события, и проекция пользователей в web отстаёт. Метрики отставания получателя нет.
 - **Домен и HTTPS:** edge (Envoy) слушает обычный HTTP на 8180 ([`envoy/edge.yaml`](../deploy/compose/envoy/edge.yaml)); для prod нужны домен, сертификат и HTTPS на входе (HSTS web уже включает в production — [`next.config.ts`](../apps/web/next.config.ts)).
 - **mTLS mesh:** [`envoy/mesh.yaml`](../deploy/compose/envoy/mesh.yaml), сертификаты от dev-CA — для prod свой CA и выпуск сертификатов.
 - **Роли баз:** [`postgres/init`](../deploy/compose/postgres/init), [`tools/dbinit`](../tools/dbinit); пароли — из менеджера секретов.
 - **Миграции:** web — `prisma migrate deploy` (цель `migrate` в [`apps/web/Dockerfile`](../apps/web/Dockerfile)); identity — подкоманда `migrate`. Сид стенда при `APP_ENV=prod` не пишется ([`prisma/seed.ts`](../apps/web/prisma/seed.ts)) — **каталог и список мастеров на старте пусты**, для показа нужны реальные одобренные мастера.
 - **Хранилище файлов:** S3-совместимое в РК; образ MinIO не выбран (профиль `storage`, план 4).
 - **Хостинг в РК:** не выбран. Закон о ПДн (ст. 12 п. 2, с 25.08.2026 без исключений): базы, файлы, резервные копии и логи с ПДн — в ЦОД в РК; Vercel и Neon не подходят ([правовое исследование, P1](legal/2026-11-07-legal-research.md)). Договор с хостингом — P17 там же.
-- **Резервные копии и их ротация:** в коде нет. План — `pg_dump`/WAL в S3 по расписанию с проверочным восстановлением ([спека v2, раздел 4](superpowers/specs/2026-11-08-platform-v2-architecture-design.md)); срок ротации нужен и для обещанных сроков удаления (раздел 5).
+- **Резервные копии и их ротация:** в комплекте VPS — ночной набор на диске сервера, хранятся 7 последних; вынос с сервера — вручную. План — `pg_dump`/WAL в S3 по расписанию с проверочным восстановлением ([спека v2, раздел 4](superpowers/specs/2026-11-08-platform-v2-architecture-design.md)); срок ротации нужен и для обещанных сроков удаления (раздел 5).
+- **Шифрование ПДн в web без `kid`:** `encryptPii` ([`platform/crypto.ts`](../apps/web/src/platform/crypto.ts)) не пишет номер ключа, в том числе у подписей SIGEX (CMS с ИИН). При смене `PII_ENCRYPTION_KEY` все такие поля нужно перешифровать разом; команды для этого нет.
 - **Секреты:** менеджер секретов хостинга; dev-значения из `dev.vars` в prod не использовать.
 
 ## 5. Тексты обещают больше, чем делает продукт
@@ -124,9 +128,10 @@
 - Ответственный за обработку ПДн: ФИО, телефон, e-mail.
 - Платёжный партнёр: наименование и вид (банк или платёжная организация). От вида уже зависят оферта, согласия и PDF сделки (раздел 5); если не банк — ещё ответ, как говорить в интерфейсе вместо «деньги в банке под защитой» и как назвать согласие `BANK_TRANSFER` и его цель.
 - Отзывы и «работа из сделки» в prod: выключить или дополнить документы (раздел 9, «Вопрос владельцу»).
-- Провайдеры: сервис подписи, SMS-сервис (и/или Telegram Gateway для кодов входа), хостинг в РК.
+- Провайдеры: SMS-сервис (и/или Telegram Gateway для кодов входа), почтовый сервис, хостинг в РК; наименование сервиса подписи для документов.
 - Дата редакции оферты и политики.
 - Наименование уполномоченного органа по ПДн (проверить актуальное).
 - Домен (и почтовый сервис).
 - От банка или партнёра: файл Visa Secure (VDAM); нужны ли знаки 3-D Secure; Mastercard Symbol или Acceptance Mark ([`SOURCES.md`](../apps/web/public/payments/SOURCES.md)).
-- Документация платёжного партнёра, SIGEX и SMS-провайдера — без неё клиенты не пишутся.
+- Документация платёжного партнёра, SMS-провайдера и почтового сервиса — без неё клиенты не пишутся.
+- Тариф SIGEX: бесплатный — 40 регистраций в месяц, это около 20 сделок (оферта и акт). Сделок больше — нужен тариф Lite.

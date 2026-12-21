@@ -87,7 +87,7 @@ npm run jobs -- --watch      # проход каждые 10 секунд
 | Приложение | `APP_ENV`, `APP_URL`, `STAND_ACCESS_PASSWORD`, `LOG_LEVEL`, `TRUST_PROXY` | `APP_ENV`: `dev` (моки), `staging` (песочница Freedom Pay), `prod` (пилот на `manual`; моки, `freedompay` и пароль стенда запрещены). `STAND_ACCESS_PASSWORD` — basic-auth всего сайта стенда (не короче 16 символов, требует `CRON_SECRET`) |
 | Персональные данные | `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` | 32 байта в base64 каждый, разные. Шифрование ИИН/БИН и IBAN мастера (AES-256-GCM) и HMAC для поиска |
 | Вход по SMS | `SMS_PROVIDER`, `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER` | Коды входа и их лимиты ведёт `identity` (Go); эти настройки остались для прочих SMS |
-| Подпись ЭЦП | `SIGNATURE_PROVIDER`, `SIGEX_BASE_URL` | |
+| Подпись ЭЦП | `SIGNATURE_PROVIDER`, `SIGEX_BASE_URL`, `SIGEX_TLS_CERT_FILE`, `SIGEX_TLS_KEY_FILE`, `SIGEX_TEMP_STORAGE_DAYS`, `SIGEX_MAX_REGISTRATIONS_PER_DEAL` | При `sigex` обязательны пути к клиентскому сертификату и ключу (`*_FILE`); файлы проверяются при старте. Адрес — `https://sigex.kz:10443`. Хранение документа в SIGEX — 14 суток (2–60), регистраций на сделку в месяц — 4 (2–20) |
 | Файлы | `STORAGE_PROVIDER`, `STORAGE_LOCAL_DIR`, `FILE_URL_SECRET`, `S3_*`, `BLOB_READ_WRITE_TOKEN` | Ссылки на файлы подписываются `FILE_URL_SECRET` |
 | ИИ | `AI_ENABLED`, `AI_PROVIDER`, `AI_GATEWAY_API_KEY`, `AI_TEXT_MODEL`, `AI_IMAGE_MODEL`, `AI_MAX_VISUALIZATIONS_PER_REQUEST`, `AI_DAILY_BUDGET_USD` | По умолчанию выключен |
 | Платежи | `PAYMENT_PROVIDER`, `FREEDOMPAY_API_URL`, `FREEDOMPAY_MERCHANT_ID`, `FREEDOMPAY_SECRET_KEY`, `FREEDOMPAY_PAYOUT_SECRET_KEY` | См. «Режимы провайдеров». `PAYMENT_RAIL`, `ESCROW_SIMULATOR_WEBHOOK_SECRET`, `BANK_API_URL`, `BANK_WEBHOOK_SECRET` и `AUTO_ACCEPT_DAYS` устарели (ADR-009) и удаляются вместе со старым кодом |
@@ -106,7 +106,7 @@ npm run jobs -- --watch      # проход каждые 10 секунд
 |---|---|---|---|
 | Платежи (`PaymentProvider`) | `PAYMENT_PROVIDER` | `mock` — тестовые платежи, подтверждаются сразу, в интерфейсе «тестовый платёж» (по умолчанию в `dev`) | `manual` — мост к эскроу Freedom Bank: оператор подтверждает каждую операцию номером, датой и сканом банковского документа (по умолчанию в `prod`); `freedompay` — только песочница в `staging` ([07](docs/bank/07-freedompay-integration.md)); `bcc` — интерфейс и TODO. Требования к банку — [03-escrow-integration.md](docs/bank/03-escrow-integration.md) |
 | SMS | `SMS_PROVIDER` | `mock` — код не отправляется, на стенде показывается на экране | `http` — каркас под SMS-шлюз РК; формат уточняется по документации провайдера |
-| Подпись ЭЦП | `SIGNATURE_PROVIDER` | `mock` — подпись имитируется, интерфейс предупреждает | `sigex` — порт и проверка готовы, HTTP-клиент SIGEX — после получения документации и доступа |
+| Подпись ЭЦП | `SIGNATURE_PROVIDER` | `mock` — подпись имитируется, интерфейс предупреждает | `sigex` — eGov Mobile через SIGEX (mTLS). Проверка на живом сервисе — `npm run --silent sigex:smoke`, тратит 1 регистрацию из квоты |
 | Хранилище файлов | `STORAGE_PROVIDER` | `local` — папка `./storage` | `s3` (любое S3-совместимое, в том числе облако РК), `vercel-blob` (стенд на Vercel, приватное) |
 | ИИ-помощник | `AI_ENABLED`, `AI_PROVIDER` | выключен; `mock` — детерминированные ответы | `gateway` — по ключу и моделям владельца |
 | E-mail акта | `EMAIL_PROVIDER` | `mock` | выбирает владелец |
