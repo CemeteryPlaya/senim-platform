@@ -10,7 +10,10 @@ import { ensureRegistered, rejectSigexSignature } from "./sigex-registration";
 
 const t = ru.documents;
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const ATTEMPT = "document.sigex.attempt";
 const REGISTERED = "document.sigex.registered";
+const REFUSED = "document.sigex.refused";
 
 const conflict = (message: string) => expect.objectContaining({ code: "CONFLICT", message });
 const PREPARING = conflict(t.errors.sigexPreparing);
@@ -39,16 +42,21 @@ function fakeSigex() {
   return { client, register, uploadData };
 }
 
-const start = (client: SigexClient, pdf: Uint8Array = new Uint8Array([1, 2, 3])) =>
-  ensureRegistered(doc.id, { client, pdf: async () => pdf, signal: new AbortController().signal, actor });
+const start = (client: SigexClient, pdf: Uint8Array = new Uint8Array([1, 2, 3]), signal = new AbortController().signal) =>
+  ensureRegistered(doc.id, { client, pdf: async () => pdf, signal, actor });
 
 const row = () =>
   db.document.findUniqueOrThrow({ where: { id: doc.id }, select: { sigexDocumentId: true, sigexRegisteredAt: true, sigexClaimAt: true, sigexRejectedSignIds: true } });
 const setRow = (data: { sigexDocumentId?: string; sigexRegisteredAt?: Date; sigexClaimAt?: Date; sigexRejectedSignIds?: number[] }) =>
   db.document.update({ where: { id: doc.id }, data });
 const auditOf = (action: string) => db.auditEvent.findMany({ where: { action, entityType: "document", entityId: doc.id }, orderBy: { seq: "asc" } });
-const pastRegistrations = (count: number, entityId: string, createdAt?: Date) =>
-  db.auditEvent.createMany({ data: Array.from({ length: count }, () => ({ actorRole: "SYSTEM", action: REGISTERED, entityType: "document", entityId, createdAt })) });
+const pastEvents = (action: string, count: number, entityId: string, createdAt?: Date) =>
+  db.auditEvent.createMany({ data: Array.from({ length: count }, () => ({ actorRole: "SYSTEM", action, entityType: "document", entityId, createdAt })) });
+/** Удавшиеся регистрации: у каждой в журнале есть и попытка. */
+async function pastRegistrations(count: number, entityId: string, createdAt?: Date) {
+  await pastEvents(ATTEMPT, count, entityId, createdAt);
+  await pastEvents(REGISTERED, count, entityId, createdAt);
+}
 const ago = (ms: number) => new Date(Date.now() - ms);
 
 /** Обещание, которое тест завершает сам: держит вызов SIGEX «в полёте». */
@@ -129,6 +137,25 @@ describe("ensureRegistered: захват", () => {
     expect((await start(client)).sigexDocumentId).toBe("sx1");
   });
 
+  it.each(["срок захвата", "вызывающий"])("вызовы SIGEX прерывает %s", async (who) => {
+    const [budget, caller] = [new AbortController(), new AbortController()];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(budget.signal);
+    const { client, register, uploadData } = fakeSigex();
+    const slow = deferred<{ sha256: string }>();
+    uploadData.mockReturnValueOnce(slow.promise);
+    const run = start(client, undefined, caller.signal);
+    await vi.waitFor(() => expect(uploadData).toHaveBeenCalled());
+    // Бюджет меньше захвата (30 с): свой вызов заканчивается раньше, чем захват могут перехватить.
+    expect(timeout).toHaveBeenCalledWith(25_000);
+    timeout.mockRestore();
+    const signals = [register.mock.calls[0][1], uploadData.mock.calls[0][1]];
+    expect(signals.map((x) => x.aborted)).toEqual([false, false]);
+    (who === "вызывающий" ? caller : budget).abort();
+    expect(signals.map((x) => x.aborted)).toEqual([true, true]);
+    slow.resolve({ sha256: doc.sha256 });
+    await run;
+  });
+
   it("регистрацию закончил другой запрос между чтением и захватом — второй регистрации и загрузки нет", async () => {
     const { client, register, uploadData } = fakeSigex();
     let run!: Promise<PromiseSettledResult<unknown>[]>;
@@ -139,7 +166,7 @@ describe("ensureRegistered: захват", () => {
       await vi.waitFor(async () => {
         const [{ waiting }] = await db.$queryRaw<{ waiting: bigint }[]>`
           SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted AND relation = '"AuditEvent"'::regclass`;
-        expect(waiting).toBe(1n);
+        expect(waiting).toBeGreaterThan(0n);
       });
       await tx.document.update({ where: { id: doc.id }, data: { sigexDocumentId: "other", sigexRegisteredAt: new Date() } });
     });
@@ -301,8 +328,8 @@ describe("ensureRegistered: квота", () => {
     expect(register).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ dealId: doc.dealId }));
     expect((await row()).sigexClaimAt).toBeNull();
-    // Отказ по пределу — до захвата: он не ждёт чужой захват и не трогает его.
-    const claim = ago(5_000);
+    // Отказ по пределу — до захвата: устаревший чужой захват не взят.
+    const claim = ago(31_000);
     await setRow({ sigexClaimAt: claim });
     await expect(start(client)).rejects.toEqual(conflict(t.errors.sigexLimit));
     expect((await row()).sigexClaimAt).toEqual(claim);
@@ -332,14 +359,46 @@ describe("ensureRegistered: квота", () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("предел действует и на сброс после отвергнутой дозагрузки; захват освобождён", async () => {
+  it("двойное нажатие на последней регистрации: идущая попытка — «готовится», а не предел", async () => {
+    await pastRegistrations(3, doc.id);
+    const { client, register } = fakeSigex();
+    const slow = deferred<{ sigexDocumentId: string }>();
+    register.mockReturnValueOnce(slow.promise);
+    const first = start(client);
+    await vi.waitFor(() => expect(register).toHaveBeenCalled());
+    await expect(start(client)).rejects.toEqual(PREPARING);
+    slow.resolve({ sigexDocumentId: "sx4" });
+    expect((await first).sigexDocumentId).toBe("sx4");
+  });
+
+  it("предел исчерпан — отвергнутая дозагрузка регистрацию не стирает; захват освобождён", async () => {
     await setRow({ sigexDocumentId: "old" });
     await pastRegistrations(4, doc.id);
     const { client, register, uploadData } = fakeSigex();
     uploadData.mockRejectedValueOnce(new SigexError("rejected"));
     await expect(start(client)).rejects.toEqual(conflict(t.errors.sigexLimit));
     expect(register).not.toHaveBeenCalled();
-    expect((await row()).sigexClaimAt).toBeNull();
+    expect(await row()).toMatchObject({ sigexDocumentId: "old", sigexClaimAt: null });
+    expect(await auditOf("document.sigex.reset")).toEqual([]);
+  });
+
+  it("начатую регистрацию сбросил другой запрос, пока этот ждал захват, — предел проверяется и под захватом", async () => {
+    await setRow({ sigexDocumentId: "old" });
+    await pastRegistrations(4, doc.id);
+    const { client, register, uploadData } = fakeSigex();
+    let run!: Promise<PromiseSettledResult<unknown>[]>;
+    await transaction(async (tx) => {
+      await tx.document.update({ where: { id: doc.id }, data: { sigexDocumentId: null } });
+      run = Promise.allSettled([start(client)]);
+      await vi.waitFor(async () => {
+        const blocked = await db.$queryRaw<unknown[]>`
+          SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+        expect(blocked).toHaveLength(1);
+      });
+    });
+    expect(await run).toEqual([{ status: "rejected", reason: conflict(t.errors.sigexLimit) }]);
+    expect(register).not.toHaveBeenCalled();
+    expect(uploadData).not.toHaveBeenCalled();
   });
 
   it("предел не мешает дозагрузке: регистрация уже потрачена", async () => {
@@ -361,6 +420,40 @@ describe("ensureRegistered: квота", () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
+  it("потерянная регистрация тоже предупреждает о квоте", async () => {
+    await pastRegistrations(31, "document-of-another-deal");
+    const { client, register } = fakeSigex();
+    register.mockImplementationOnce(async () => {
+      await setRow({ sigexClaimAt: new Date() }); // захват уже у другого запроса
+      return { sigexDocumentId: "late" };
+    });
+    await expect(start(client)).rejects.toEqual(PREPARING);
+    expect(warn.mock.calls.map(([m]) => m)).toContain("SIGEX: использовано 32 из 40 регистраций");
+  });
+
+  it("сбой базы при записи id — запись повторяется один раз, регистрация не теряется", async () => {
+    const { client, register } = fakeSigex();
+    let run!: ReturnType<typeof start>;
+    await transaction(async (tx) => {
+      register.mockImplementationOnce(async () => {
+        await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${doc.id} FOR UPDATE`;
+        return { sigexDocumentId: "sx1" };
+      });
+      run = start(client);
+      // Запись id ждёт строку — обрываем её соединение, как при сбое базы.
+      await vi.waitFor(async () => {
+        const killed = await db.$queryRaw<{ ok: boolean }[]>`
+          SELECT pg_terminate_backend(pid) AS ok FROM pg_stat_activity
+          WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+        expect(killed).toEqual([{ ok: true }]);
+      });
+    });
+    expect((await run).sigexDocumentId).toBe("sx1");
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(await auditOf(REGISTERED)).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("id не записался в базу — регистрация потеряна и видна в журнале, захват освобождён", async () => {
     const { client, register } = fakeSigex();
     const broken = "sx\u0000"; // PostgreSQL не хранит нулевой байт: запись id падает
@@ -368,6 +461,72 @@ describe("ensureRegistered: квота", () => {
     await expect(start(client)).rejects.toThrow();
     expect(error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ documentId: doc.id, sigexDocumentId: broken }));
     expect(await row()).toMatchObject({ sigexDocumentId: null, sigexClaimAt: null });
+    // Попытка без исхода: в пределе и квоте она считается потраченной.
+    expect([await auditOf(ATTEMPT), await auditOf(REGISTERED)].map((x) => x.length)).toEqual([1, 0]);
+  });
+});
+
+describe("ensureRegistered: неясный исход register", () => {
+  it("попытка записана до вызова SIGEX и остаётся в аудите, если register упал", async () => {
+    const { client, register } = fakeSigex();
+    register.mockImplementationOnce(async () => {
+      expect(await auditOf(ATTEMPT)).toHaveLength(1);
+      throw new SigexError("timeout", "ИИН 010203400506");
+    });
+    await expect(start(client)).rejects.toMatchObject({ kind: "timeout" });
+    expect(await auditOf(ATTEMPT)).toEqual([expect.objectContaining({ scope: `deal:${doc.dealId}`, actorRole: "CLIENT" })]);
+    expect(await auditOf(REFUSED)).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.any(String), { documentId: doc.id, dealId: doc.dealId, kind: "timeout", reason: "ИИН [скрыто]" });
+  });
+
+  it("попытка не записалась — register не вызван", async () => {
+    const { client, register } = fakeSigex();
+    actor = { kind: "user", id: "\u0000", role: "CLIENT" }; // PostgreSQL не хранит нулевой байт: запись аудита падает
+    await expect(start(client)).rejects.toThrow();
+    expect(register).not.toHaveBeenCalled();
+    expect((await row()).sigexClaimAt).toBeNull();
+  });
+
+  it.each(["timeout", "unavailable"] as const)("четыре %s подряд — пятый вызов даёт предел, register не вызван", async (kind) => {
+    const { client, register } = fakeSigex();
+    register.mockRejectedValue(new SigexError(kind));
+    for (let i = 0; i < 4; i++) await expect(start(client)).rejects.toMatchObject({ kind });
+    await expect(start(client)).rejects.toEqual(conflict(t.errors.sigexLimit));
+    expect(register).toHaveBeenCalledTimes(4);
+  });
+
+  it("неясные складываются с регистрациями месяца; старше 24 часов — не мешают", async () => {
+    await pastEvents(ATTEMPT, 4, doc.id, ago(24 * HOUR + 60_000));
+    await pastRegistrations(2, doc.id);
+    await pastEvents(ATTEMPT, 1, doc.id, ago(24 * HOUR - 60_000));
+    const { client, register } = fakeSigex();
+    register.mockRejectedValueOnce(new SigexError("timeout"));
+    await expect(start(client)).rejects.toMatchObject({ kind: "timeout" });
+    await expect(start(client)).rejects.toEqual(conflict(t.errors.sigexLimit));
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it("точный отказ SIGEX квоту не тратит: событие refused, в предел не входит", async () => {
+    const { client, register } = fakeSigex();
+    register.mockRejectedValue(new SigexError("rejected", "Bad title 010203400506"));
+    for (let i = 0; i < 5; i++) await expect(start(client)).rejects.toMatchObject({ kind: "rejected" });
+    expect(register).toHaveBeenCalledTimes(5);
+    const refused = await auditOf(REFUSED);
+    expect(refused).toHaveLength(5);
+    expect(refused[0].meta).toEqual({ reason: "Bad title [скрыто]" });
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("неясные за месяц входят в предупреждение квоты, отказы — нет", async () => {
+    await pastRegistrations(30, "document-of-another-deal");
+    await pastEvents(ATTEMPT, 3, "document-of-another-deal");
+    await pastEvents(REFUSED, 3, "document-of-another-deal");
+    const { client, register } = fakeSigex();
+    register.mockRejectedValueOnce(new SigexError("timeout"));
+    await expect(start(client)).rejects.toMatchObject({ kind: "timeout" });
+    expect(warn).not.toHaveBeenCalled();
+    await start(client);
+    expect(warn.mock.calls.map(([m]) => m)).toEqual(["SIGEX: использовано 32 из 40 регистраций"]);
   });
 });
 

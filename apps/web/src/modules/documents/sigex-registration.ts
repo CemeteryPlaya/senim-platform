@@ -12,6 +12,7 @@ import { SigexError, type SigexClient } from "./providers/sigex-client";
 /**
  * Регистрация документа у SIGEX (спека запуска в prod, §3.3). Каждый register тратит платную месячную квоту, поэтому:
  *  - вызовы SIGEX идут под захватом (Document.sigexClaimAt), но вне транзакций и блокировок строк;
+ *  - перед register пишется попытка: таймаут или падение процесса не теряют возможный расход из учёта;
  *  - id пишется сразу после register: сбой загрузки продолжается дозагрузкой в ту же регистрацию;
  *  - захват принадлежит тому, кто его записал: пишет и освобождает строку только владелец этого значения sigexClaimAt.
  * Документ можно подписывать, только когда задан sigexRegisteredAt (PDF загружен, sha256 сверен).
@@ -20,19 +21,22 @@ import { SigexError, type SigexClient } from "./providers/sigex-client";
 const t = ru.documents;
 const DAY_MS = 86_400_000;
 const CLAIM_MS = 30_000;
+/** Все вызовы SIGEX под захватом — меньше CLAIM_MS: запас на записи в базу, пока захват ещё не могут перехватить. */
+const SIGEX_BUDGET_MS = 25_000;
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const MONTHLY_QUOTA = 40;
 const QUOTA_WARN_FROM = 32;
-const REGISTERED = "document.sigex.registered";
 
 export type SigexRegistration = { sigexDocumentId: string; rejectedSignIds: number[] };
 type Deps = { client: SigexClient; pdf: () => Promise<Uint8Array>; signal: AbortSignal; actor: Actor };
 type Doc = { id: string; dealId: string; kind: DocumentKind; number: string; sha256: string };
 /** Захваченный документ: всё, что пишется дальше, пишется с условием «захват всё ещё мой». */
-type Claimed = { doc: Doc; claimAt: Date; pdf: Uint8Array; deps: Deps };
+type Claimed = { doc: Doc; claimAt: Date; pdf: Uint8Array; client: SigexClient; signal: AbortSignal; actor: Actor };
 
 const CLEARED = { sigexDocumentId: null, sigexRegisteredAt: null, sigexRejectedSignIds: [] };
 const preparing = () => fail.conflict(t.errors.sigexPreparing);
+/** Текст отказа SIGEX для аудита и журнала: только с маской (в нём бывает ИИН). */
+const reasonOf = (e: unknown) => errorMessage((e instanceof SigexError && e.sigexMessage) || e).slice(0, 200);
 const entityOf = (doc: Doc) => ({ entity: { type: "document", id: doc.id }, scope: scopeOf(doc.dealId) });
 
 /** id действующей регистрации документа у SIGEX; нет её — зарегистрировать или довести начатую до конца. */
@@ -47,13 +51,16 @@ export async function ensureRegistered(documentId: string, deps: Deps): Promise<
     if (isStored(sigexRegisteredAt)) return { sigexDocumentId, rejectedSignIds: doc.sigexRejectedSignIds };
     await dropExpired(doc, sigexDocumentId, deps.actor);
   }
+  // Идущая сейчас попытка входит в счёт предела: двойному нажатию отвечаем «готовится», а не «предел».
+  if (doc.sigexClaimAt && doc.sigexClaimAt >= staleBefore(new Date())) preparing();
   // Начатая регистрация (id есть, данные не загружены) уже потрачена: дозагрузке предел не мешает.
   if (!sigexDocumentId || sigexRegisteredAt) await assertDealLimit(doc.dealId);
 
   const claimAt = new Date();
+  const signal = AbortSignal.any([deps.signal, AbortSignal.timeout(SIGEX_BUDGET_MS)]);
   const started = await takeClaim(doc.id, claimAt);
   try {
-    return await registerAndUpload({ doc, claimAt, pdf, deps }, started);
+    return await registerAndUpload({ doc, claimAt, pdf, client: deps.client, signal, actor: deps.actor }, started);
   } finally {
     await releaseClaim(doc.id, claimAt);
   }
@@ -72,12 +79,15 @@ async function dropExpired(doc: Doc, sigexDocumentId: string, actor: Actor): Pro
 
 // ─── захват ─────────────────────────────────────────────────────────────────
 
+/** Захват, взятый раньше этого момента, устарел: его можно перехватить. */
+const staleBefore = (now: Date) => new Date(now.getTime() - CLAIM_MS);
+
 /**
  * Захват на 30 с и состояние регистрации на момент захвата: прочитанное до него мог изменить другой запрос.
  * Время — часы приложения с точностью до миллисекунды: timestamp(3) хранит его без потерь, и захват сверяется по значению.
  */
 async function takeClaim(id: string, claimAt: Date) {
-  const free = { OR: [{ sigexClaimAt: null }, { sigexClaimAt: { lt: new Date(claimAt.getTime() - CLAIM_MS) } }] };
+  const free = { OR: [{ sigexClaimAt: null }, { sigexClaimAt: { lt: staleBefore(claimAt) } }] };
   const [claimed] = await db.document.updateManyAndReturn({
     where: { id, sigexRegisteredAt: null, ...free },
     data: { sigexClaimAt: claimAt },
@@ -106,8 +116,12 @@ async function registerAndUpload(c: Claimed, started: { sigexDocumentId: string 
       return { sigexDocumentId, rejectedSignIds: started.sigexRejectedSignIds };
     } catch (e) {
       if (!isReuploadRejected(e)) throw e;
+      // До сброса: предел исчерпан — новой регистрации не будет, и стирать начатую незачем.
+      await assertDealLimit(c.doc.dealId);
       await dropRejected(c, sigexDocumentId, e);
     }
+  } else {
+    await assertDealLimit(c.doc.dealId);
   }
   const fresh = await register(c);
   await upload(c, fresh);
@@ -123,57 +137,79 @@ function isReuploadRejected(e: unknown): e is SigexError {
   return e instanceof SigexError && e.kind === "rejected";
 }
 
-async function dropRejected({ doc, claimAt, deps }: Claimed, sigexDocumentId: string, e: SigexError): Promise<void> {
+async function dropRejected({ doc, claimAt, actor }: Claimed, sigexDocumentId: string, e: SigexError): Promise<void> {
   await transaction(async (tx) => {
     const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId }, data: CLEARED });
     if (count !== 1) preparing();
-    const reason = errorMessage(e.sigexMessage ?? e).slice(0, 200);
-    await recordAudit(tx, { actor: deps.actor, action: "document.sigex.reset", ...entityOf(doc), before: { sigexDocumentId }, meta: { reason } });
+    await recordAudit(tx, { actor, action: "document.sigex.reset", ...entityOf(doc), before: { sigexDocumentId }, meta: { reason: reasonOf(e) } });
   });
 }
 
-/** Новая регистрация: предел сделки, register, сразу запись id. */
+/**
+ * Новая регистрация (предел проверил вызывающий): попытка в аудит, register, сразу запись id. Не записалась попытка —
+ * SIGEX не вызывается: расход без учёта хуже отказа.
+ */
 async function register(c: Claimed): Promise<string> {
-  const { doc, deps } = c;
-  await assertDealLimit(doc.dealId);
+  const { doc, client, signal, actor } = c;
+  await recordAudit(db, { actor, action: "document.sigex.attempt", ...entityOf(doc) });
   const kind = t.kinds[doc.kind];
-  const { sigexDocumentId } = await deps.client.register(
-    { title: t.sigexTitle(kind, doc.number), description: t.sigexDescription(kind, doc.number), tempStorageMs: env().SIGEX_TEMP_STORAGE_DAYS * DAY_MS },
-    deps.signal,
-  );
-  await saveRegistration(c, sigexDocumentId);
-  await warnQuota();
-  return sigexDocumentId;
+  const input = { title: t.sigexTitle(kind, doc.number), description: t.sigexDescription(kind, doc.number), tempStorageMs: env().SIGEX_TEMP_STORAGE_DAYS * DAY_MS };
+  try {
+    const { sigexDocumentId } = await client.register(input, signal).catch((e: unknown) => registerFailed(c, e));
+    await saveRegistration(c, sigexDocumentId);
+    return sigexDocumentId;
+  } finally {
+    await warnQuota();
+  }
 }
 
-/**
- * Квота уже потрачена: событие пишется и тогда, когда захват успели перехватить и id записать нельзя (`lost`) — иначе счёт
- * месяца разойдётся с SIGEX. Потерянная регистрация видна в журнале по своему id.
- */
-async function saveRegistration({ doc, claimAt, deps }: Claimed, sigexDocumentId: string): Promise<void> {
-  const lost = (extra: Record<string, unknown>) => logger.error("sigex: регистрация потеряна", { documentId: doc.id, sigexDocumentId, ...extra });
+/** SIGEX отказал точно — квота цела, попытка закрыта. Иначе исход неизвестен: попытка остаётся в счёте как потраченная. */
+async function registerFailed({ doc, actor }: Claimed, e: unknown): Promise<never> {
+  if (e instanceof SigexError && e.kind === "rejected") {
+    await recordAudit(db, { actor, action: "document.sigex.refused", ...entityOf(doc), meta: { reason: reasonOf(e) } });
+  } else {
+    const kind = e instanceof SigexError ? e.kind : "unknown";
+    logger.error("sigex: исход регистрации неизвестен", { documentId: doc.id, dealId: doc.dealId, kind, reason: reasonOf(e) });
+  }
+  throw e;
+}
+
+/** Записать id; сбой базы — один повтор. Регистрация без записанного id потеряна и видна в журнале по нему. */
+async function saveRegistration(c: Claimed, sigexDocumentId: string): Promise<void> {
+  const lost = { documentId: c.doc.id, dealId: c.doc.dealId, sigexDocumentId };
+  const save = () => writeRegistration(c, sigexDocumentId);
   let saved: boolean;
   try {
-    saved = await transaction(async (tx) => {
-      const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId: null }, data: { sigexDocumentId } });
-      await recordAudit(tx, { actor: deps.actor, action: REGISTERED, ...entityOf(doc), after: { sigexDocumentId }, meta: count === 1 ? undefined : { lost: true } });
-      return count === 1;
-    });
+    saved = await save().catch(save);
   } catch (e) {
-    lost({ error: e });
+    logger.error("sigex: регистрация потеряна", { ...lost, kind: "database", reason: reasonOf(e) });
     throw e;
   }
   if (saved) return;
-  lost({ reason: "claim-overtaken" });
+  logger.error("sigex: регистрация потеряна", { ...lost, kind: "claim-overtaken" });
   preparing();
 }
 
+/**
+ * Квота уже потрачена: событие пишется и тогда, когда захват успели перехватить и id записать нельзя (`lost`, ответ false).
+ * Повтор после сбоя, при котором первая запись всё же прошла, второго события не даёт.
+ */
+function writeRegistration({ doc, claimAt, actor }: Claimed, sigexDocumentId: string): Promise<boolean> {
+  return transaction(async (tx) => {
+    if ((await tx.document.count({ where: { id: doc.id, sigexDocumentId } })) > 0) return true;
+    const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId: null }, data: { sigexDocumentId } });
+    const lost = count !== 1;
+    await recordAudit(tx, { actor, action: "document.sigex.registered", ...entityOf(doc), after: { sigexDocumentId }, meta: lost ? { lost } : undefined });
+    return !lost;
+  });
+}
+
 /** PDF — в регистрацию; sha256 из ответа обязан совпасть с Document.sha256: подписывается именно он. */
-async function upload({ doc, claimAt, pdf, deps }: Claimed, sigexDocumentId: string): Promise<void> {
-  const { sha256 } = await deps.client.uploadData({ sigexDocumentId, pdf }, deps.signal);
+async function upload({ doc, claimAt, pdf, client, signal, actor }: Claimed, sigexDocumentId: string): Promise<void> {
+  const { sha256 } = await client.uploadData({ sigexDocumentId, pdf }, signal);
   if (sha256 !== doc.sha256) {
     logger.error("sigex: sha256 загруженного PDF не совпал с документом", { documentId: doc.id, sigexDocumentId });
-    await recordAudit(db, { actor: deps.actor, action: "document.sigex.mismatch", ...entityOf(doc), meta: { sigexDocumentId, sha256 } });
+    await recordAudit(db, { actor, action: "document.sigex.mismatch", ...entityOf(doc), meta: { sigexDocumentId, sha256 } });
     fail.unavailable(t.errors.damaged);
   }
   const { count } = await db.document.updateMany({
@@ -185,22 +221,41 @@ async function upload({ doc, claimAt, pdf, deps }: Claimed, sigexDocumentId: str
 
 // ─── квота ──────────────────────────────────────────────────────────────────
 
-/** Регистрации с начала месяца по Алматы — по журналу аудита (он не изменяется), а не по полям документов. */
-const registrationsThisMonth = (where: Prisma.AuditEventWhereInput = {}) =>
-  db.auditEvent.count({ where: { ...where, action: REGISTERED, createdAt: { gte: astanaMonthStart(new Date()) } } });
+/**
+ * Расход с момента `since` — по журналу аудита (он не изменяется), а не по полям документов. `unclear` — попытки без
+ * исхода (таймаут, падение процесса, id не записан): SIGEX мог их засчитать.
+ */
+async function usageSince(since: Date, where: Prisma.AuditEventWhereInput = {}): Promise<{ registered: number; unclear: number }> {
+  const actions = ["document.sigex.attempt", "document.sigex.registered", "document.sigex.refused"];
+  const rows = await db.auditEvent.groupBy({ by: ["action"], where: { ...where, action: { in: actions }, createdAt: { gte: since } }, _count: { _all: true } });
+  const [attempts, registered, refused] = actions.map((action) => rows.find((row) => row.action === action)?._count._all ?? 0);
+  return { registered, unclear: Math.max(0, attempts - registered - refused) };
+}
 
-/** Страховка от любого пути расхода квоты по кругу: не больше SIGEX_MAX_REGISTRATIONS_PER_DEAL на сделку в месяц. */
+/**
+ * Страховка от любого пути расхода квоты по кругу: не больше SIGEX_MAX_REGISTRATIONS_PER_DEAL на сделку в месяц (Алматы).
+ * Неясные попытки — только за сутки: нажатия во время аварии SIGEX не закрывают подпись до конца месяца.
+ * Два разных документа сделки одновременно могут превысить предел на одну регистрацию: захват — на документ, не на сделку.
+ */
 async function assertDealLimit(dealId: string): Promise<void> {
   const documents = await db.document.findMany({ where: { dealId }, select: { id: true } });
-  const used = await registrationsThisMonth({ entityType: "document", entityId: { in: documents.map((d) => d.id) } });
-  if (used < env().SIGEX_MAX_REGISTRATIONS_PER_DEAL) return;
-  logger.warn("sigex: предел регистраций сделки за месяц", { dealId, used });
+  const ofDeal = { entityType: "document", entityId: { in: documents.map((d) => d.id) } };
+  const now = new Date();
+  const [month, day] = await Promise.all([usageSince(astanaMonthStart(now), ofDeal), usageSince(new Date(now.getTime() - DAY_MS), ofDeal)]);
+  if (month.registered + day.unclear < env().SIGEX_MAX_REGISTRATIONS_PER_DEAL) return;
+  logger.warn("sigex: предел регистраций сделки за месяц", { dealId, registered: month.registered, unclear: day.unclear });
   fail.conflict(t.errors.sigexLimit);
 }
 
+/** Предупреждение о месячной квоте; его сбой не мешает подписи и не прячет исходную ошибку. */
 async function warnQuota(): Promise<void> {
-  const used = await registrationsThisMonth();
-  if (used >= QUOTA_WARN_FROM) logger.warn(`SIGEX: использовано ${used} из ${MONTHLY_QUOTA} регистраций`, { used });
+  try {
+    const { registered, unclear } = await usageSince(astanaMonthStart(new Date()));
+    const used = registered + unclear;
+    if (used >= QUOTA_WARN_FROM) logger.warn(`SIGEX: использовано ${used} из ${MONTHLY_QUOTA} регистраций`, { registered, unclear });
+  } catch (e) {
+    logger.warn("sigex: квоту посчитать не удалось", { error: e });
+  }
 }
 
 // ─── отвергнутая подпись ────────────────────────────────────────────────────

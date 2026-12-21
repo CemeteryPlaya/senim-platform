@@ -171,6 +171,8 @@ export const deal = {
       "document.superseded": "Документ заменён новой версией",
       "document.signing.started": "Сторона начала подпись документа",
       "document.hand_signature.added": "Сторона добавила подпись от руки",
+      "document.sigex.attempt": "Документ отправлен на подготовку к подписи ЭЦП",
+      "document.sigex.refused": "Сервис подписи отказал в подготовке документа",
       "document.sigex.registered": "Документ подготовлен к подписи ЭЦП",
       "document.sigex.expired": "Срок подготовки документа к ЭЦП истёк, документ готовится заново",
       "document.sigex.mismatch": "Файл в сервисе подписи не совпал с документом",
