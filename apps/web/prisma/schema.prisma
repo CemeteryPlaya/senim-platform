@@ -893,6 +893,12 @@ model Document {
   createdAt DateTime       @default(now())
   signedAt  DateTime?
 
+  /// Регистрация у SIGEX (спека запуска в prod, §3.3); пишет только documents/sigex-registration.ts.
+  sigexDocumentId      String? // id у SIGEX; записан — регистрация потрачена из квоты
+  sigexRegisteredAt    DateTime? // PDF загружен и sha256 сверен; только с ним документ можно подписывать
+  sigexClaimAt         DateTime? // захват на 30 с: кто-то сейчас регистрирует или загружает
+  sigexRejectedSignIds Int[]     @default([]) // подписи этой регистрации, которые ARNA отвергла
+
   signatures     Signature[]
   handSignatures HandSignature[]
   transactions   MoneyTransaction[]

@@ -5,6 +5,7 @@
 import { DealStatus, MoneyTransactionType, RegistrationStatus, RequestStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
+import { astanaMonthStart } from "@/platform/astana";
 import { db, type Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { assertAdmin } from "./access";
@@ -20,10 +21,7 @@ const DAYS: Record<Exclude<AdminPeriod, "month">, number | null> = { "7d": 7, "3
  * экранах один и тот же доход; остальные — скользящие N дней от «сейчас»; «всё время» — без границы.
  */
 function periodStart(period: AdminPeriod, now: Date): Date | null {
-  if (period === "month") {
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Almaty" }).format(now);
-    return new Date(`${today.slice(0, 8)}01T00:00:00.000+05:00`);
-  }
+  if (period === "month") return astanaMonthStart(now);
   const days = DAYS[period];
   return days === null ? null : new Date(now.getTime() - days * DAY);
 }

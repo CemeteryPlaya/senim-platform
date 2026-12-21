@@ -5,6 +5,9 @@ export const documents = {
   kinds: { CONTRACT: "Оферта", ACCEPTANCE_ACT: "Акт приёмки", MONEY_STATEMENT: "Выписка по деньгам", RELEASE_RECEIPT: "Расписка на раскрытие" },
   /** Что подписант видит в приложении подписи (eGov Mobile): вид и номер документа. */
   signingDescription: (kind: string, number: string) => `${kind} № ${number}`,
+  /** Карточка документа у SIGEX: вид и номер, без ФИО сторон. */
+  sigexTitle: (kind: string, number: string) => `${kind} № ${number}`,
+  sigexDescription: (kind: string, number: string) => `${kind} № ${number} — подпись сторон сделки`,
   parties: { CLIENT: "Покупатель", EXECUTOR: "Мастер" },
   status: { SIGNING: "Ждёт подписей", SIGNED: "Подписан", SUPERSEDED: "Заменён новой версией", NOT_REQUIRED: "Подпись не нужна" },
 
@@ -85,6 +88,9 @@ export const documents = {
     badSignatureImage: "Не удалось прочитать рисунок подписи. Нарисуйте подпись ещё раз",
     typedNameLength: "Напишите имя полностью: от 2 до 120 символов",
     sigexUnavailable: "Подпись через SIGEX ещё не подключена",
+    sigexPreparing: "Документ готовится к подписи — нажмите ещё раз через несколько секунд",
+    sigexLimit: "Подпись этой сделки временно недоступна — напишите в поддержку",
+    sigexTooLarge: "Документ слишком большой, подписать его в приложении не получится — напишите в поддержку",
     ncalayerUnavailable: "Подпись через NCALayer пока недоступна. Выберите eGov Mobile",
   },
 

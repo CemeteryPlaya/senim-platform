@@ -105,7 +105,7 @@ const ACCESS_MAP: Readonly<Record<string, Groups>> = {
     readonly: ["id", "provider", "externalEventId", "receivedAt", "processedAt", "error"],
   },
   Document: {
-    readonly: ["id", "dealId", "deal", "kind", "version", "number", "fileId", "file", "sha256", "status", "createdAt", "signedAt", "signatures", "handSignatures", "transactions"],
+    readonly: ["id", "dealId", "deal", "kind", "version", "number", "fileId", "file", "sha256", "status", "createdAt", "signedAt", "sigexDocumentId", "sigexRegisteredAt", "sigexClaimAt", "sigexRejectedSignIds", "signatures", "handSignatures", "transactions"],
   },
   Signature: {
     hidden: ["signature", "certSubject", "certIinLast4"],
