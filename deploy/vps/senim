@@ -11,6 +11,8 @@
 #                            пуста → проверка здоровья → адрес → чистка старых образов стенда. В prod сначала проверка
 #                            данных владельца, файлов SIGEX и Cloudflare (строка на каждую проблему); сида нет
 #   senim admin              сделать человека администратором: телефон — со стандартного ввода, не аргументом
+#   senim operator           сделать человека оператором: телефон — так же, со стандартного ввода. Оператор проверяет
+#                            мастеров, оплаты и споры; один человек — одна роль сотрудника
 #   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM),
 #                            перед пересевом — страховочный набор копий; в prod — отказ
 #   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора); в prod — отказ
@@ -546,7 +548,7 @@ cmd_up() {
     say "предупреждение: https://$domain/api/v2/healthz не ответил — DNS и Cloudflare ещё не настроены? (стенд внутри здоров)"
   fi
   if [ "$MODE" = prod ]; then
-    say "сайт: https://$domain; первый администратор — senim admin"
+    say "сайт: https://$domain; первый администратор — senim admin, первый оператор — senim operator"
   else
     say "стенд: https://$domain"
   fi
@@ -555,10 +557,10 @@ cmd_up() {
 
 # Телефон — только со стандартного ввода: аргумент senim остался бы в истории оболочки. В вывод senim он не попадает, и
 # identity его не пишет.
-cmd_admin() {
-  [ $# -eq 0 ] || usage
+# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator.
+grant_staff() {
   need_vars
-  if [ -t 0 ]; then printf 'Телефон администратора (+77001234567): '; fi
+  if [ -t 0 ]; then printf 'Телефон %s (+77001234567): ' "$3"; fi
   phone=""
   IFS= read -r phone || true
   phone=$(printf '%s' "$phone" | tr -d ' ()\r-')
@@ -567,9 +569,19 @@ cmd_admin() {
     '' | *[!0-9]*) die "нужен мобильный номер РК вида +77001234567 — введённое не похоже на номер" ;;
   esac
   [ -n "$(compose ps -q identity)" ] || die "identity не запущен: сначала senim up"
-  compose run --rm --no-deps -T identity grant-admin --phone "$phone" </dev/null ||
+  compose run --rm --no-deps -T identity "$1" --phone "$phone" </dev/null ||
     die "роль не выдана (причина — в строке identity выше)"
-  say "готово: этот человек — администратор; второй фактор (2FA) он настроит при первом входе"
+  say "готово: этот человек — $2; второй фактор (2FA) он настроит при первом входе"
+}
+
+cmd_admin() {
+  [ $# -eq 0 ] || usage
+  grant_staff grant-admin администратор администратора
+}
+
+cmd_operator() {
+  [ $# -eq 0 ] || usage
+  grant_staff grant-operator оператор оператора
 }
 
 # Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифестов хранимых наборов копий
@@ -686,6 +698,7 @@ case "$cmd" in
   init) cmd_init "$@" ;;
   up) cmd_up "$@" ;;
   admin) cmd_admin "$@" ;;
+  operator) cmd_operator "$@" ;;
   reseed) cmd_reseed "$@" ;;
   memo) cmd_memo "$@" ;;
   backup) cmd_backup "$@" ;;

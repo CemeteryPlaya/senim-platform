@@ -95,7 +95,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # Разовые запуски identity (grant-admin — senim admin; mfa-reset) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
+  # Разовые запуски identity (grant-admin — senim admin, grant-operator — senim operator; mfa-reset) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
   # (с теми же -p, -f и --env-file, что у senim).
   identity:
     <<: *identity

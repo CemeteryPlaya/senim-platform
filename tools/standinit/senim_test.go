@@ -42,7 +42,7 @@ senim_$FAKE_VOLUME}" ;;
   *" up -d --wait --remove-orphans "*) eval "${FAKE_ON_UP:-:}" ;;
   *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] && [ "$3" = "senim_$FAKE_VOLUME" ] ;;
   *" ps -q identity "*) [ "${FAKE_IDENTITY:-}" = down ] || echo cid ;;
-  *" grant-admin "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
+  *" grant-admin "* | *" grant-operator "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
   *" ps -q "* | *" ps -a -q "*) echo cid ;;
   *"State.Health.Status"*) echo healthy ;;
   *".Config.Image"*) echo senim/web:main ;;
@@ -746,49 +746,59 @@ func TestSenimProd(t *testing.T) {
 		d.mustRun("up")
 	})
 
-	t.Run("admin reads phone from stdin", func(t *testing.T) {
-		for name, input := range map[string]string{"строка": phone + "\n", "без перевода строки": phone, "CRLF": phone + "\r\n"} {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				d := newProdDir(t, nil)
-				d.stdin = input
-				out, docker := d.mustRun("admin")
-				assertPair(t, "prod", docker)
-				if last := docker[len(docker)-1]; !strings.HasSuffix(last, "run --rm --no-deps -T identity grant-admin --phone "+phone) {
-					t.Errorf("последний вызов docker: %s", last)
-				}
-				if strings.Contains(out, "7001234567") {
-					t.Errorf("номер в выводе senim:\n%s", out)
-				}
-			})
-		}
-	})
+	// senim admin и senim operator: одно и то же с разной командой identity и разными словами.
+	for cmd, c := range map[string]struct{ grant, prompt, done string }{
+		"admin":    {"grant-admin", "Телефон администратора", "готово: этот человек — администратор"},
+		"operator": {"grant-operator", "Телефон оператора", "готово: этот человек — оператор"},
+	} {
+		t.Run(cmd+" reads phone from stdin", func(t *testing.T) {
+			for name, input := range map[string]string{"строка": phone + "\n", "без перевода строки": phone, "CRLF": phone + "\r\n"} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					for mode, d := range map[string]*standDir{"prod": newProdDir(t, nil), "stand": newStandDir(t, standLine, map[string]string{"mode": "stand\n"})} {
+						d.stdin = input
+						out, docker := d.mustRun(cmd)
+						assertPair(t, mode, docker)
+						if last := docker[len(docker)-1]; !strings.HasSuffix(last, "run --rm --no-deps -T identity "+c.grant+" --phone "+phone) {
+							t.Errorf("последний вызов docker: %s", last)
+						}
+						if strings.Contains(out, "7001234567") {
+							t.Errorf("номер в выводе senim:\n%s", out)
+						}
+						if !strings.Contains(out, c.done) || strings.Contains(out, c.prompt) {
+							t.Errorf("нужно «%s», а приглашения без терминала быть не должно:\n%s", c.done, out)
+						}
+					}
+				})
+			}
+		})
 
-	t.Run("admin refuses without calling identity", func(t *testing.T) {
-		t.Parallel()
-		const secret = "7015550199" // не номер из подсказки отказа
-		d := newProdDir(t, nil)
-		for _, input := range []string{"", "\n", "не номер " + secret + "\n", "--phone " + secret + "\n", secret + ";id\n"} {
-			d.stdin = input
-			d.mustRefuse("нужен мобильный номер", "admin")
-			if out, _, _ := d.run("admin"); strings.Contains(out, secret) {
-				t.Errorf("отказ печатает введённое:\n%s", out)
+		t.Run(cmd+" refuses without calling identity", func(t *testing.T) {
+			t.Parallel()
+			const secret = "7015550199" // не номер из подсказки отказа
+			d := newProdDir(t, nil)
+			for _, input := range []string{"", "\n", "не номер " + secret + "\n", "--phone " + secret + "\n", secret + ";id\n"} {
+				d.stdin = input
+				d.mustRefuse("нужен мобильный номер", cmd)
+				if out, _, _ := d.run(cmd); strings.Contains(out, secret) {
+					t.Errorf("отказ печатает введённое:\n%s", out)
+				}
 			}
-		}
-		// Номер аргументом остался бы в истории оболочки и в ps.
-		d.stdin = ""
-		if out, docker, code := d.run("admin", "+7"+secret); code != 2 || len(docker) > 0 || strings.Contains(out, secret) {
-			t.Errorf("номер аргументом: код %d, docker %q\n%s", code, docker, out)
-		}
-		d.stdin = "+7" + secret + "\n"
-		for state, want := range map[string]string{"down": "сначала senim up", "fail": "роль не выдана"} {
-			d.envs = []string{"FAKE_IDENTITY=" + state}
-			out, _, code := d.run("admin")
-			if code != 1 || !strings.Contains(out, want) || strings.Contains(out, secret) {
-				t.Errorf("identity %s: код %d, ожидался отказ «%s»\n%s", state, code, want, out)
+			// Номер аргументом остался бы в истории оболочки и в ps.
+			d.stdin = ""
+			if out, docker, code := d.run(cmd, "+7"+secret); code != 2 || len(docker) > 0 || strings.Contains(out, secret) || !strings.Contains(out, "senim "+cmd+" ") {
+				t.Errorf("номер аргументом: код %d, docker %q\n%s", code, docker, out)
 			}
-		}
-	})
+			d.stdin = "+7" + secret + "\n"
+			for state, want := range map[string]string{"down": "сначала senim up", "fail": "роль не выдана"} {
+				d.envs = []string{"FAKE_IDENTITY=" + state}
+				out, _, code := d.run(cmd)
+				if code != 1 || !strings.Contains(out, want) || strings.Contains(out, secret) {
+					t.Errorf("identity %s: код %d, ожидался отказ «%s»\n%s", state, code, want, out)
+				}
+			}
+		})
+	}
 
 	t.Run("init passes mode to tools", func(t *testing.T) {
 		t.Parallel()

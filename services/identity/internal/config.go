@@ -256,13 +256,13 @@ func LoadHealthcheck(src config.Source) (HealthcheckConfig, error) {
 	return c, nil
 }
 
-// MfaResetConfig — настройки подкоманд mfa-reset и grant-admin: рабочая роль базы.
+// MfaResetConfig — настройки подкоманд mfa-reset, grant-admin и grant-operator: рабочая роль базы.
 type MfaResetConfig struct {
 	Env    config.AppEnv
 	AppDSN string
 }
 
-// LoadMfaReset читает переменные mfa-reset и grant-admin.
+// LoadMfaReset читает переменные mfa-reset, grant-admin и grant-operator.
 func LoadMfaReset(src config.Source) (MfaResetConfig, error) {
 	l := config.NewLoader(src)
 	c := MfaResetConfig{Env: l.Env(), AppDSN: l.PostgresDSN("IDENTITY_APP_DSN")}
