@@ -85,6 +85,16 @@ describe("env: production", () => {
     expect(problems({ ...production, SMS_PROVIDER: "mock" })).toMatch(/SMS_PROVIDER: mock запрещён при APP_ENV=prod/);
   });
 
+  it("при APP_ENV=prod адрес SMS-шлюза — только https://: по нему идут токен и телефоны", () => {
+    for (const url of ["http://sms.example", "HTTP://sms.example", "sms.example", "https:sms.example", "ftp://sms.example"]) {
+      const message = problems({ ...production, SMS_HTTP_URL: url });
+      expect(message).toMatch(/SMS_HTTP_URL: должен начинаться с https:\/\/ при APP_ENV=prod/);
+      expect(message).not.toContain(url);
+    }
+    expect(problems({ ...production, SMS_HTTP_URL: "http://sms.example", APP_ENV: "staging", PAYMENT_PROVIDER: "manual" })).not.toMatch(/SMS_HTTP_URL/);
+    expect(problems({ ...production, SMS_HTTP_URL: "" })).toMatch(/SMS_HTTP_URL: обязательна/);
+  });
+
   it("при APP_ENV=prod запрещает мок подписи — с именем переменной", () => {
     expect(problems({ ...production, SIGNATURE_PROVIDER: "mock" })).toMatch(/SIGNATURE_PROVIDER: mock запрещён при APP_ENV=prod/);
   });
@@ -200,7 +210,7 @@ describe("env: APP_URL при APP_ENV=prod (robots.txt, sitemap.xml, ссылк�
 
 describe("env: APP_ENV=prod без NODE_ENV=production", () => {
   it("секреты обязательны и при контуре prod", () => {
-    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
+    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
     for (const key of ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"]) {
       expect(problems(source)).toContain(`${key}: обязательна, когда APP_ENV=prod`);
     }
@@ -330,7 +340,7 @@ describe("env: обязательные переменные выбранных 
   });
 
   it("production без секретов — по строке на каждый, в прежнем порядке", () => {
-    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" })).toEqual(
+    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" })).toEqual(
       ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"].map((k) => `${k}: обязательна, когда NODE_ENV=production`),
     );
   });

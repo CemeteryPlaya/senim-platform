@@ -32,7 +32,7 @@
 | `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` | 32 байта base64, из менеджера секретов | dev-значения в `deploy/compose/dev.vars` | менеджер секретов хостинга |
 | `FILE_URL_SECRET`, `CRON_SECRET` | обязательны | dev-значения | менеджер секретов |
 | `STAND_ACCESS_PASSWORD`, `STAND_OPEN` | **запрещены** при prod | стенд | — |
-| `SMS_PROVIDER` (+ `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER`) | `http`, `mock` запрещён | `mock` | SMS-провайдер (основатели) |
+| `SMS_PROVIDER` (+ `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER`) | `http`, `mock` запрещён; `SMS_HTTP_URL` — только `https://`, проверяется при старте | `mock` | SMS-провайдер (основатели) |
 | `SIGNATURE_PROVIDER` (+ `SIGEX_TLS_CERT_FILE`, `SIGEX_TLS_KEY_FILE`) | `sigex`, `mock` запрещён. Файлы сертификата и ключа проверяются при старте. Необязательные `SIGEX_*` — [`apps/web/README.md`](../apps/web/README.md) | `mock` | сертификат SIGEX (владелец) |
 | `PAYMENT_PROVIDER` | по умолчанию `manual`; `mock` запрещён; `freedompay` разрешён только при `staging` | `manual` / `mock` | платёжный партнёр |
 | `STORAGE_PROVIDER` (+ `S3_*`) | S3-совместимое хранилище в РК. **Не проверяется при старте**: без переменной файлы пишутся на локальный диск (`./storage`). В комплекте VPS, и в боевом режиме, — пока локальный том `storage`; S3 в РК — позже | `local` | хостинг в РК |

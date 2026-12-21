@@ -236,11 +236,13 @@ function mockChecks({ env, issue }: Checks) {
   if (resolvePaymentProvider(env) === "mock") issue("PAYMENT_PROVIDER", "mock запрещён при APP_ENV=prod");
 }
 
-function providerChecks({ env, require }: Checks) {
+function providerChecks({ env, require, issue }: Checks) {
   if (env.SMS_PROVIDER === "http") {
     require("SMS_HTTP_URL", "SMS_PROVIDER=http");
     require("SMS_HTTP_TOKEN", "SMS_PROVIDER=http");
   }
+  // По этому адресу уходят токен шлюза и телефоны людей: в prod — только шифрованно.
+  if (env.APP_ENV === "prod" && env.SMS_HTTP_URL && !/^https:\/\//i.test(env.SMS_HTTP_URL)) issue("SMS_HTTP_URL", "должен начинаться с https:// при APP_ENV=prod");
   if (env.SIGNATURE_PROVIDER === "sigex") {
     for (const key of ["SIGEX_TLS_CERT_FILE", "SIGEX_TLS_KEY_FILE"] as const) require(key, "SIGNATURE_PROVIDER=sigex");
   }
