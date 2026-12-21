@@ -145,17 +145,21 @@ Cloudflare: без него TLS-соединение обрывается. Postg
    пункта 1. Не удаляйте его: в `stand.vars` лежат ключи шифрования.
 
    ```sh
-   sudo mv /opt/senim /opt/senim.old
+   sudo mv -T /opt/senim /opt/senim.old
    ```
+
+   Отказ `Directory not empty` — такой каталог уже есть, возьмите другое имя.
 
    `init` откажет и тогда, когда на сервере остался том базы прежнего стенда (`senim_pg-data`): пароли баз в нём старые.
-   Если эти данные не нужны, удалите тома и повторите `init`:
+   Если эти данные не нужны, остановите прежний стенд (`sudo docker compose -p senim down`), удалите тома и повторите
+   `init`:
 
    ```sh
-   sudo docker volume rm senim_pg-data senim_nats-data senim_storage
+   sudo sh -c 'test ! -e /opt/senim/stand.vars && docker volume rm senim_pg-data senim_nats-data senim_storage'
    ```
 
-   Если прежний стенд ещё работает, сначала остановите его: `sudo docker compose -p senim down`.
+   Команда ничего не напечатала — в `/opt/senim` уже есть настроенный сайт, и тома, скорее всего, его. Не удаляйте их:
+   `init` вам не нужен.
 
 3. **Сохраните секреты вне сервера.** Если потерять `stand.vars`, зашифрованные ИИН, БИН и IBAN в базе и в копиях
    расшифровать нельзя. Выведите два файла и сохраните их в менеджер паролей или другое надёжное место. Не отправляйте
@@ -414,13 +418,13 @@ sudo sh -c 'grep "^image web " /opt/senim/backups/*/manifest'
 обновлением**. Подставьте значения из строки отката и выполните три команды по порядку:
 
 ```sh
-sudo env SENIM_TAG=sha-1a2b3c4 /opt/senim/senim restore 2026-12-20-1530
-sudo env SENIM_TAG=sha-1a2b3c4 SENIM_PULL=0 /opt/senim/senim install
+sudo env SENIM_TAG=sha-1a2b3c4 /opt/senim/senim restore 2026-12-20-1530 &&
+sudo env SENIM_TAG=sha-1a2b3c4 SENIM_PULL=0 /opt/senim/senim install &&
 sudo env SENIM_TAG=sha-1a2b3c4 SENIM_PULL=0 /opt/senim/senim up
 ```
 
 **Восстановление удаляет из баз и файлов всё, чего нет в наборе:** и то, что появилось на сайте после него, и таблицы,
-схемы и записи, созданные в базах вручную. Следующую команду выполняйте, только если предыдущая закончилась без ошибки.
+схемы и записи, созданные в базах вручную. `&&` в конце строки не даст выполнить следующую команду, если эта упала.
 
 1. `restore` возвращает данные и запускает прежние образы. Работает ещё новый комплект.
 2. `install` возвращает прежний комплект файлов, в том числе команду `senim`. Он берёт его из образа `tools` прежней
@@ -458,7 +462,7 @@ senim: восстановлено из набора 2026-12-20-1530; верну�
 Здесь `install` идёт первым: восстанавливать снова должен новый комплект. Вернуть:
 
 ```sh
-sudo env SENIM_TAG=sha-9f8e7d6 SENIM_PULL=0 /opt/senim/senim install
+sudo env SENIM_TAG=sha-9f8e7d6 SENIM_PULL=0 /opt/senim/senim install &&
 sudo env SENIM_TAG=sha-9f8e7d6 /opt/senim/senim restore 2026-12-21-1012
 ```
 
@@ -661,8 +665,12 @@ sudo /opt/senim/senim down
 3. Уберите каталог стенда в архив целиком. Копии без своего `stand.vars` бесполезны: в нём ключи к ИИН, БИН и IBAN.
 
    ```sh
-   sudo mv /opt/senim /root/senim-stand
+   sudo mv -T /opt/senim /root/senim-stand
    ```
+
+   Отказ `Directory not empty` — такой архив уже есть. Проверьте `sudo cat /opt/senim/mode`. `prod` — стенд уже убран, а
+   это боевой каталог: не трогайте его. `stand` — возьмите другое имя, например `/root/senim-old`, и используйте его
+   дальше вместо `/root/senim-stand`.
 
    Проверьте копию перед следующим шагом. Должны быть `stand.vars` и четыре файла набора (`web.dump`, `identity.dump`,
    `storage.tar.gz`, `manifest`), все больше нуля:
@@ -674,28 +682,45 @@ sudo /opt/senim/senim down
 4. Удалите тома стенда. **Это необратимо:** от данных стенда останется только копия из пункта 1.
 
    ```sh
-   sudo docker volume rm senim_pg-data senim_nats-data senim_storage
+   sudo sh -c 'test -s /root/senim-stand/backups/<набор>/manifest && test ! -e /opt/senim && docker volume rm senim_pg-data senim_nats-data senim_storage'
    ```
 
-   Команда печатает три имени. Если она пишет `volume is in use`, стенд ещё работает: верните каталог
-   (`sudo mv /root/senim-stand /opt/senim`) и начните с пункта 2.
+   Команда печатает три имени; `no such volume` — этого тома уже нет. Ничего не напечатала — пункт 3 не выполнен или
+   боевой каталог уже создан: тома не удалены. Пишет `volume is in use` — стенд ещё работает: верните каталог
+   (`sudo mv -T /root/senim-stand /opt/senim`) и начните с пункта 2.
 
-**Вернуть стенд.** До раздела 10.3 — только две последние команды. После 10.3, если боевой сайт не запустился, — все
-пять, по одной.
+**Вернуть стенд.** До раздела 10.3 — только пункты 2 и 3. После 10.3, если боевой сайт не запустился, — все три.
+`<набор>` — из пункта 1 выше.
 
-**Третья команда безвозвратно удаляет всё, что записано на боевом сайте:** учётные записи, в том числе администратора и
-оператора, заявки, сделки и файлы. Если там уже регистрировались люди, этот путь не
-подходит: не начинайте его.
+**Первый пункт безвозвратно удаляет всё, что записано на боевом сайте:** учётные записи, в том числе администратора и
+оператора, заявки, сделки и файлы. Если там уже регистрировались люди, этот путь не подходит: не начинайте его.
 
-```sh
-sudo docker compose -p senim down
-sudo mv /opt/senim /root/senim-prod
-sudo docker volume rm senim_pg-data senim_nats-data senim_storage
-sudo mv /root/senim-stand /opt/senim
-sudo /opt/senim/senim restore <набор>
-```
+1. Уберите боевой сайт. Это одна команда: сначала она проверяет, что копия стенда на месте и что `/opt/senim` — не стенд.
 
-`no such volume` в ответе третьей команды — не ошибка: этот том не успел появиться. `<набор>` — из пункта 1.
+   ```sh
+   sudo sh -c 'test -s /root/senim-stand/backups/<набор>/manifest && test ! -e /root/senim-prod && ! grep -sqx stand /opt/senim/mode && docker compose -p senim down && docker volume rm -f senim_pg-data senim_nats-data senim_storage && mv -T /opt/senim /root/senim-prod && echo ГОТОВО'
+   ```
+
+   Последняя строка — `ГОТОВО`. Нет её — не удаляйте тома отдельно, посмотрите, где какой каталог:
+   `sudo ls -d /opt/senim /root/senim-stand /root/senim-prod`.
+   - Есть `senim-stand` и `senim-prod`, нет `/opt/senim` — этот пункт уже выполнен, переходите к пункту 2.
+   - Нет `senim-stand`, есть `/opt/senim` — стенд уже возвращён. Пункт 3 нужен, только если вы его ещё не выполнили.
+   - Есть все три — `senim-prod` остался от прошлой попытки: `sudo mv -T /root/senim-prod /root/senim-prod-old` и
+     повторите команду.
+   - Иначе исправьте причину из вывода и повторите команду.
+2. Верните каталог стенда:
+
+   ```sh
+   sudo mv -T /root/senim-stand /opt/senim
+   ```
+
+   `No such file or directory` — каталог уже возвращён, переходите дальше. `Directory not empty` — боевой сайт не
+   убран, вернитесь к пункту 1.
+3. Восстановите данные. Команда упала — исправьте причину и повторите только её:
+
+   ```sh
+   sudo /opt/senim/senim restore <набор>
+   ```
 
 ### 10.3. Поставить боевой сайт
 
@@ -779,9 +804,9 @@ sudo /opt/senim/senim restore <набор>
 
    Номер нужен другой, не администратора и не того, кто уже входил на сайт: один человек — одна роль сотрудника. Должно
    появиться `senim: готово: этот человек — оператор; …`.
-10. Сервер новый — укажите его адрес в A-записи (5.2). Откройте сайт и войдите администратором, затем оператором. Код должен прийти на телефон, а не показаться на экране.
-    После кода каждый подключает второй фактор. Уведомления о новых мастерах и оплатах оператор начнёт получать после
-    первого входа.
+10. Сервер новый — укажите его адрес в A-записи (5.2). Откройте сайт и войдите администратором, затем оператором. Код
+    должен прийти на телефон, а не показаться на экране. После кода каждый подключает второй фактор. Уведомления о новых
+    мастерах и оплатах оператор начнёт получать после первого входа.
 
 ### 10.4. Чем обслуживание отличается от стенда
 
@@ -792,7 +817,12 @@ sudo /opt/senim/senim restore <набор>
 - **Вернули старую копию `stand.vars` без строки `SENIM_MODE`.** Стенд допишет её сам, боевой сайт откажет и подскажет, что
   дописать (раздел 9).
 - **Замена сертификата SIGEX.** Один `up` не подействует: web читает файлы только при старте.
-  1. Сохраните прежние файлы: `sudo cp -a /opt/senim/secrets/sigex /root/sigex-old`.
+  1. Сохраните прежние файлы. Отказ `File exists` — они уже сохранены, второй раз не нужно:
+
+     ```sh
+     sudo sh -c 'mkdir /root/sigex-old && cp -a /opt/senim/secrets/sigex/. /root/sigex-old/'
+     ```
+
   2. Положите новые (10.3, пункт 3).
   3. Перезапустите сайт без обновления версии:
 
@@ -815,6 +845,7 @@ sudo /opt/senim/senim restore <набор>
 2. Зашифруйте. Команда дважды спросит новый пароль: сохраните его в менеджер паролей, без него копию не открыть.
 
    ```sh
+   sudo -v
    sudo tar -C /opt/senim/backups -cf - <набор> | openssl enc -aes-256-cbc -pbkdf2 -out ~/<набор>.tar.enc
    ```
 
@@ -847,8 +878,10 @@ sudo /opt/senim/senim restore <набор>
 3. Перенесите из него в новый файл всё, кроме паролей:
 
    ```sh
-   sudo sh -c 'cd /opt/senim && umask 077 && { grep -v "_PASSWORD=" /root/stand.vars.saved; grep "_PASSWORD=" stand.vars; } > stand.vars.new && mv stand.vars.new stand.vars'
+   sudo sh -c 'cd /opt/senim && umask 077 && grep -q "^WEB_PII_ENCRYPTION_KEY=." /root/stand.vars.saved && { grep -v "_PASSWORD=" /root/stand.vars.saved && grep "_PASSWORD=" stand.vars; } > stand.vars.new && mv stand.vars.new stand.vars && echo ГОТОВО'
    ```
+
+   Нет строки `ГОТОВО` — `stand.vars` не изменён: проверьте, что в `/root/stand.vars.saved` весь сохранённый файл.
 
    Не заменяйте файл целиком. Старые ключи нужны, чтобы расшифровать данные, а пароли баз и NATS `init` создал новые, и
    старые к ним не подойдут.
