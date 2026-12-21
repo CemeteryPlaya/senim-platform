@@ -5,7 +5,7 @@ import { db, transaction } from "@/platform/db";
 import { logger } from "@/platform/logger";
 import { makeDeal } from "../../../test/factories/deal";
 import { latestDocument } from "../../../test/factories/documents";
-import { SigexError, type SigexClient } from "./providers/sigex-client";
+import { createSigexClient, SigexError, type SigexClient } from "./providers/sigex-client";
 import { ensureRegistered, rejectSigexSignature } from "./sigex-registration";
 
 const t = ru.documents;
@@ -515,6 +515,24 @@ describe("ensureRegistered: неясный исход register", () => {
     expect(refused).toHaveLength(5);
     expect(refused[0].meta).toEqual({ reason: "Bad title [скрыто]" });
     expect(error).not.toHaveBeenCalled();
+  });
+
+  /** Настоящий клиент поверх поддельного транспорта: SIGEX отвечает 200 без ожидаемых полей. */
+  const malformed = () => createSigexClient(async () => ({ status: 200, body: "{}" }));
+
+  it("register ответил 200 без documentId — попытка неясная, а не отказ", async () => {
+    await expect(start(malformed())).rejects.toMatchObject({ kind: "unavailable" });
+    expect(await auditOf(ATTEMPT)).toHaveLength(1);
+    expect(await auditOf(REFUSED)).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ documentId: doc.id, kind: "unavailable" }));
+  });
+
+  it("дозагрузка ответила 200 без sha256 — регистрация не сброшена", async () => {
+    await setRow({ sigexDocumentId: "old" });
+    await expect(start(malformed())).rejects.toMatchObject({ kind: "unavailable" });
+    expect(await row()).toMatchObject({ sigexDocumentId: "old", sigexRegisteredAt: null, sigexClaimAt: null });
+    expect(await auditOf("document.sigex.reset")).toEqual([]);
+    expect(await auditOf(ATTEMPT)).toEqual([]);
   });
 
   it("неясные за месяц входят в предупреждение квоты, отказы — нет", async () => {

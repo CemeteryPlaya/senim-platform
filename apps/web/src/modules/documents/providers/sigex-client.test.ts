@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { logger } from "@/platform/logger";
-import { createSigexClient, SigexError, type SigexTransport } from "./sigex-client";
+import { createSigexClient, SigexError, type SigexClient, type SigexTransport } from "./sigex-client";
 
 type Req = Parameters<SigexTransport>[0];
 type Res = { status: number; body: string };
@@ -58,11 +58,19 @@ describe("sigex client", () => {
     expect(calls[0].bytes).toBe(pdf);
   });
 
-  it("uploadData without sha256 digest is rejected", async () => {
-    const { transport } = fake([ok({ digests: {} })]);
-    const e = await rejects(createSigexClient(transport).uploadData({ sigexDocumentId: "AbC123", pdf: new Uint8Array(1) }, signal()));
+  it.each([
+    ["register", {}, (c: SigexClient) => c.register({ title: "T", description: "D", tempStorageMs: 1000 }, signal())],
+    ["uploadData без sha256", { digests: {} }, (c: SigexClient) => c.uploadData({ sigexDocumentId: "A", pdf: new Uint8Array([1]) }, signal())],
+    ["uploadData с коротким sha256", { digests: { [OID]: "YQ==" } }, (c: SigexClient) => c.uploadData({ sigexDocumentId: "A", pdf: new Uint8Array([1]) }, signal())],
+    ["startEgovQr", { operationId: "op1" }, (c: SigexClient) => c.startEgovQr({ sigexDocumentId: "A", description: "D" }, signal())],
+    ["signatures", { signatures: "x" }, (c: SigexClient) => c.signatures({ sigexDocumentId: "A" }, signal())],
+    ["cms", {}, (c: SigexClient) => c.cms({ sigexDocumentId: "A", signId: 1 }, signal())],
+  ])("2xx without expected fields is unavailable, not retried: %s", async (_name, body, run) => {
+    const { calls, transport } = fake([ok(body)]);
+    const e = await rejects(run(createSigexClient(transport)));
     expect(e).toBeInstanceOf(SigexError);
-    expect(e.kind).toBe("rejected");
+    expect(e.kind).toBe("unavailable");
+    expect(calls).toHaveLength(1);
   });
 
   it("startEgovQr maps fields", async () => {
@@ -198,6 +206,24 @@ describe("sigex client", () => {
     const e = await rejects(createSigexClient(transport).cms({ sigexDocumentId: "AbC123", signId: 7 }, signal()));
     expect(e.kind).toBe("rejected");
     expect(calls).toHaveLength(1);
+  });
+
+  it("5xx with message is unavailable, keeps sigexMessage and requestId, logs masked", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const body = JSON.stringify({ message: "Internal error 900101300123", requestID: 7 });
+    const { calls, transport } = fake([{ status: 500, body }]);
+    const e = await rejects(createSigexClient(transport).register({ title: "T", description: "D", tempStorageMs: 1 }, signal()));
+    expect(e).toMatchObject({ kind: "unavailable", sigexMessage: "Internal error 900101300123", requestId: "7" });
+    expect(calls).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { op: "register", requestID: "7", message: "Internal error [скрыто]" });
+    warn.mockRestore();
+  });
+
+  it("message below 500 is rejected", async () => {
+    for (const status of [200, 403, 499]) {
+      const { transport } = fake([{ status, body: JSON.stringify({ message: "Access denied" }) }]);
+      expect((await rejects(createSigexClient(transport).cms({ sigexDocumentId: "A", signId: 1 }, signal()))).kind).toBe("rejected");
+    }
   });
 
   it("5xx json without message is unavailable", async () => {

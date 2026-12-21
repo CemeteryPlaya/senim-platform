@@ -95,7 +95,8 @@ export function createSigexClient(transport: SigexTransport): SigexClient {
       const requestId = parsed.requestID === undefined ? undefined : String(parsed.requestID);
       const text = typeof parsed.message === "string" ? parsed.message : undefined;
       logger.warn("sigex: ответ с ошибкой", { op, requestID: requestId, message: errorMessage(parsed.message).slice(0, 200) });
-      throw new SigexError("rejected", text, requestId);
+      // 5xx — сбой у SIGEX: запрос мог выполниться, это не точный отказ.
+      throw new SigexError(res.status >= 500 ? "unavailable" : "rejected", text, requestId);
     }
     if (res.status >= 400 && res.status < 500) throw new SigexError("rejected");
     if (res.status < 200 || res.status >= 300) throw new SigexError("unavailable");
@@ -118,9 +119,10 @@ export function createSigexClient(transport: SigexTransport): SigexClient {
     }
   }
 
+  /** 2xx без ожидаемых полей: исход неясен (SIGEX мог выполнить запрос). "rejected" — только message при статусе < 500 и 4xx. */
   const bad = (op: string) => {
     logger.warn("sigex: неожиданная форма ответа", { op });
-    return new SigexError("rejected");
+    return new SigexError("unavailable");
   };
   const id = (s: string) => encodeURIComponent(s);
 
