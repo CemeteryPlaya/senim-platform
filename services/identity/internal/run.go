@@ -255,7 +255,7 @@ func Serve(ctx context.Context, src config.Source, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("nats: jetstream: %w", err)
 	}
-	if _, err := outbox.EnsureStream(ctx, js, ServiceID); err != nil {
+	if _, err := outbox.EnsureStream(ctx, js, ServiceID, cfg.StreamMaxAge); err != nil {
 		return err
 	}
 

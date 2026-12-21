@@ -388,3 +388,24 @@ func TestProdAcceptsStricterCodeLimits(t *testing.T) {
 		}
 	}
 }
+
+// Срок хранения потока JetStream: 720 ч по умолчанию, меньше 168 ч — ошибка с именем переменной.
+func TestStreamMaxAge(t *testing.T) {
+	c, err := load(t, serveVars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.StreamMaxAge != 720*time.Hour {
+		t.Errorf("умолчание: %s, want 720h", c.StreamMaxAge)
+	}
+	ok := serveVars()
+	ok["IDENTITY_STREAM_MAX_AGE"] = "200h"
+	if c, err = load(t, ok); err != nil || c.StreamMaxAge != 200*time.Hour {
+		t.Fatalf("200h: %v, %s", err, c.StreamMaxAge)
+	}
+	for _, bad := range []string{"100h", "167h59m", "soon"} {
+		v := serveVars()
+		v["IDENTITY_STREAM_MAX_AGE"] = bad
+		mustFailNaming(t, v, "IDENTITY_STREAM_MAX_AGE")
+	}
+}

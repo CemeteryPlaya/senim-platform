@@ -83,16 +83,23 @@ func SourceOf(subject string) (source string, ok bool) {
 func StreamName(source string) string { return "SENIM_" + strings.ToUpper(source) }
 
 // EnsureStream создаёт или обновляет поток источника: субъекты senim.<source>.>,
-// окно дедупликации DuplicateWindow, хранение на диске.
-func EnsureStream(ctx context.Context, js jetstream.JetStream, source string) (jetstream.Stream, error) {
+// окно дедупликации DuplicateWindow, хранение на диске, срок хранения сообщений maxAge.
+// maxAge обязан быть положительным: поток без срока растёт без предела. Существующий
+// поток (в том числе созданный без срока) обновляется на месте: сообщения моложе срока
+// остаются, прочие настройки не меняются.
+func EnsureStream(ctx context.Context, js jetstream.JetStream, source string, maxAge time.Duration) (jetstream.Stream, error) {
 	if !sourceRe.MatchString(source) {
 		return nil, fmt.Errorf("outbox: недопустимый источник %q", source)
+	}
+	if maxAge <= 0 {
+		return nil, fmt.Errorf("outbox: срок хранения потока %s должен быть положительным, получено %s", StreamName(source), maxAge)
 	}
 	s, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       StreamName(source),
 		Subjects:   []string{"senim." + source + ".>"},
 		Storage:    jetstream.FileStorage,
 		Duplicates: DuplicateWindow,
+		MaxAge:     maxAge,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("outbox: поток %s: %w", StreamName(source), err)

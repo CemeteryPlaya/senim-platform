@@ -126,7 +126,7 @@ func newBus(t *testing.T) *bus {
 	}
 	t.Cleanup(nc.Close)
 	b := &bus{js: js, source: fmt.Sprintf("src%d", srcSeq.Add(1))}
-	if _, err := outbox.EnsureStream(ctx, js, b.source); err != nil {
+	if _, err := outbox.EnsureStream(ctx, js, b.source, 720*time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	b.cons, err = js.CreateOrUpdateConsumer(ctx, outbox.StreamName(b.source), jetstream.ConsumerConfig{
