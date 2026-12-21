@@ -494,7 +494,7 @@ later_migration BEGIN ROLLBACK || fail "миграция новее набора
 ok "обе базы принимают миграцию"
 
 step "senim restore — страховочный набор до восстановления"
-SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — SENIM_TAG=local senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
+SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — .*SENIM_TAG=local .*senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
 [ -n "$SAFE" ] && [ "$SAFE" != "$SET" ] && [ -s "$SENIM_DIR/backups/$SAFE/web.dump" ] || { cat "$LOG.restore"; fail "нет страховочного набора"; }
 ok "набор $SAFE"
 
@@ -512,7 +512,7 @@ ok "$(cat "$LOG")"
 
 step "senim reseed с подтверждением доменом — черновики стёрты, сид заново"
 SENIM_CONFIRM=$DOMAIN senim reseed </dev/null >"$LOG" 2>&1 || { cat "$LOG"; fail "reseed"; }
-grep -q "стенд пересеян; вернуть как было — SENIM_TAG=local senim restore [0-9-]*$" "$LOG" ||
+grep -q "стенд пересеян; вернуть как было — .*SENIM_TAG=local .*senim restore [0-9-]*$" "$LOG" ||
   { cat "$LOG"; fail "нет строки «стенд пересеян» со страховочным набором"; }
 if request_exists "$CF_ID"; then fail "черновик $CF_ID остался после пересева"; fi
 [ "$(psql_web 'SELECT count(*) FROM "Request"')" = 34 ] || fail "заявок после пересева — $(psql_web 'SELECT count(*) FROM "Request"'), нужно 34"

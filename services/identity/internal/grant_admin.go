@@ -30,11 +30,6 @@ var (
 	operatorGrant = staffGrant{command: "grant-operator", role: mfaRole, who: "оператор", whose: "оператора"}
 )
 
-// grantAdmin — тело identity grant-admin (правила — grantStaff).
-func grantAdmin(ctx context.Context, pool *pgxpool.Pool, phone string, now time.Time) (userID uuid.UUID, granted bool, err error) {
-	return grantStaff(ctx, pool, adminGrant, phone, now)
-}
-
 // grantStaff — тело grant-admin и grant-operator: в одной транзакции делает номер phone
 // сотрудником g. Номера нет — создаёт пользователя с единственной ролью g.role (она же
 // роль по умолчанию), пишет RoleGranted и аудит user.role_granted (actor_kind "cli").

@@ -75,7 +75,7 @@ func TestGrantAdminRefusesOtherRoles(t *testing.T) {
 	h := newHarness(t, nil)
 	for _, roles := range [][]string{{"CLIENT"}, {"CLIENT", "EXECUTOR"}, {"OPERATOR"}, {"MEASURER"}} {
 		u := h.user(roles, roles[0])
-		_, _, err := grantAdmin(context.Background(), h.pool, u.Phone, h.clock.now())
+		_, _, err := grantStaff(context.Background(), h.pool, adminGrant, u.Phone, h.clock.now())
 		if err == nil || !strings.Contains(err.Error(), "администратор не совмещает роли") || strings.Contains(err.Error(), u.Phone) {
 			t.Fatalf("%v: ошибка %v", roles, err)
 		}
@@ -98,7 +98,7 @@ func TestGrantAdminRefusesBlocked(t *testing.T) {
 	for _, roles := range [][]string{{"ADMIN"}, {"CLIENT"}} {
 		u := h.user(roles, roles[0])
 		h.block(u)
-		_, _, err := grantAdmin(context.Background(), h.pool, u.Phone, h.clock.now())
+		_, _, err := grantStaff(context.Background(), h.pool, adminGrant, u.Phone, h.clock.now())
 		if err == nil || !strings.Contains(err.Error(), "заблокирован") || strings.Contains(err.Error(), u.Phone) {
 			t.Fatalf("%v: ошибка %v", roles, err)
 		}

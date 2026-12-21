@@ -145,13 +145,23 @@ die_unfinished() {
   die "init прерван: в $SENIM_DIR нет или пуст $LAST_INIT_FILE (init пишет его последним), наборов копий и томов проекта $PROJECT нет. Если каталог рабочий (перенесён с другого сервера или у проекта другое имя), init не повторяйте: верните файл из своей копии каталога. Если нет — переименуйте каталог целиком: sudo mv $SENIM_DIR $old, затем повторите установку комплекта и init (docs/deploy/vps.md). Файл $old/stand.vars сохраните: в нём ключи, без которых ИИН, БИН и IBAN из копий не расшифровать"
 }
 
-# sudo_senim — начало команды senim для подсказки. sudo сбрасывает окружение, поэтому каталог и проект не по умолчанию — в
-# самой команде: иначе senim взял бы /opt/senim и другой стенд.
+# sudo_senim [ИМЯ=значение] — начало команды senim для подсказки. sudo сбрасывает окружение, поэтому каталог и проект не по
+# умолчанию — в самой команде: иначе senim взял бы /opt/senim и другой стенд.
 sudo_senim() {
   keep=""
   [ "$SENIM_DIR" = "$DEFAULT_DIR" ] || keep=" SENIM_DIR=$SENIM_DIR"
   [ "$PROJECT" = "$DEFAULT_PROJECT" ] || keep="$keep COMPOSE_PROJECT_NAME=$PROJECT"
+  keep="$keep${1:+ $1}"
   echo "sudo ${keep:+env$keep }$SENIM_DIR/senim"
+}
+
+# senim_hint <команда> [ИМЯ=значение] — команда senim для подсказки: на каталоге и проекте по умолчанию — короткая.
+senim_hint() {
+  if [ "$SENIM_DIR" = "$DEFAULT_DIR" ] && [ "$PROJECT" = "$DEFAULT_PROJECT" ]; then
+    echo "${2:+$2 }senim $1"
+  else
+    echo "$(sudo_senim "${2:-}") $1"
+  fi
 }
 
 # need_nats — для команд, которые поднимают nats: без nats.conf docker создал бы на его месте пустой каталог. Остальным
@@ -230,9 +240,75 @@ mode_of_dir() {
   echo "$dir_mode"
 }
 
+# vars_problem — «<номер строки> <причина>» первой строки stand.vars, на которой docker compose откажет и напечатает её саму;
+# пусто — таких нет. Разбор — как у compose (compose-go, dotenv): значение в кавычках бывает многострочным, после него на той
+# же строке может идти следующее. После сомнительного (обратная косая черта в кавычках; не ASCII в начале имени или значения —
+# compose считает неразрывный пробел пробелом) файл дальше не проверяется: решит compose.
+vars_problem() {
+  LC_ALL=C awk '
+    function bad(line, why) {
+      print line " " why
+      found = 1
+      exit
+    }
+    function broken_template(v) {
+      if (v ~ /[#\\]/ || index(v, "$$")) return 0
+      return v ~ /[$][{][ -@`{-~]/ || v ~ /[$][{][^}]*$/
+    }
+    {
+      rest = $0
+      while (1) {
+        if (quote != "") {
+          end = index(rest, quote)
+          slash = index(rest, "\\")
+          if (slash && (!end || slash < end)) { found = 1; exit }
+          if (!end) next
+          if (quote == "\"" && from == NR && broken_template(substr(rest, 1, end - 1))) bad(NR, "template")
+          rest = substr(rest, end + 1)
+          quote = ""
+        }
+        sub(/^[ \t\v\f\r]+/, "", rest)
+        if (rest == "" || rest ~ /^#/) next
+        if (rest ~ /^[^ -~]/) { found = 1; exit }
+        sub(/^export[ \t\v\f\r]+/, "", rest)
+        sep = match(rest, /[=:]/)
+        name = sep ? substr(rest, 1, sep - 1) : rest
+        if (name ~ /[!-,\/;<>-@\\^`{-~]/) bad(NR, "name")
+        if (!sep) next
+        rest = substr(rest, sep + 1)
+        sub(/^[ \t\v\f\r]+/, "", rest)
+        if (rest ~ /^[^ -~]/) { found = 1; exit }
+        first = substr(rest, 1, 1)
+        if (first != "\"" && first != "\047") {
+          if (broken_template(rest)) bad(NR, "template")
+          next
+        }
+        quote = first
+        from = NR
+        rest = substr(rest, 2)
+      }
+    }
+    END { if (!found && quote != "") print from " quote" }
+  ' "$VARS"
+}
+
+# check_vars_format — отказ с номером строки, без её содержимого: в ней может быть кусок секрета.
+check_vars_format() {
+  bad=$(vars_problem) || bad=""
+  [ -n "$bad" ] || return 0
+  # shellcheck disable=SC2016 # «${» и «$$» — буквально
+  case "${bad#* }" in
+    name) why="не похожа на ИМЯ=значение (возможно, значение перенеслось на новую строку)" ;;
+    quote) why="открытая кавычка не закрыта" ;;
+    *) why='после «${» нет имени и «}»; сам знак $ в значении пишется как $$' ;;
+  esac
+  die "в $VARS строка ${bad%% *}: $why. Исправьте её: sudo nano +${bad%% *} $VARS. Содержимое не печатаем: в нём может быть часть секрета"
+}
+
 # need_vars — первая строка каждой команды, которая работает со стендом: режим каталога (MODE), файлы compose и переменные.
 need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
+  check_vars_format
   adopt_old_dir
   MODE=$(mode_of_dir) || exit 1
   for f in compose.yaml "compose.$MODE.yaml"; do
@@ -575,17 +651,32 @@ cmd_up() {
 
 # Телефон — только со стандартного ввода: аргумент senim остался бы в истории оболочки. В вывод senim он не попадает, и
 # identity его не пишет.
-# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator.
-grant_staff() {
-  need_vars
-  if [ -t 0 ]; then printf 'Телефон %s (+77001234567): ' "$3"; fi
+# Ввод с терминала — отдельной функцией: тест подменяет её.
+is_terminal() { [ -t 0 ]; }
+
+# read_phone — строка стандартного ввода без пробелов, скобок и дефисов — в phone.
+read_phone() {
   phone=""
   IFS= read -r phone || true
   phone=$(printf '%s' "$phone" | tr -d ' ()\r-')
+}
+
+# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator. С терминала номер
+# спрашивается дважды: снять роль, выданную не тому человеку, команды нет.
+grant_staff() {
+  need_vars
+  if is_terminal; then printf 'Телефон %s (+77001234567): ' "$3"; fi
+  read_phone
   # Формат полностью проверяет identity (мобильный номер РК); здесь — чтобы лишнее не ушло в аргументы docker.
   case "${phone#+}" in
     '' | *[!0-9]*) die "нужен мобильный номер РК вида +77001234567 — введённое не похоже на номер" ;;
   esac
+  if is_terminal; then
+    typed=$phone
+    printf 'Тот же номер ещё раз: '
+    read_phone
+    [ "$phone" = "$typed" ] || die "номера не совпали, роль не выдана — повторите команду"
+  fi
   [ -n "$(compose ps -q identity)" ] || die "identity не запущен: сначала senim up"
   compose run --rm --no-deps -T identity "$1" --phone "$phone" </dev/null ||
     die "роль не выдана (причина — в строке identity выше)"
@@ -639,11 +730,11 @@ cmd_reseed() {
   compose up -d --wait postgres
   cmd_backup
   safety=$(last_set)
-  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  back="вернуть как было — $(senim_hint "restore ${safety##*/}" "SENIM_TAG=$(set_revision "$safety")")"
   # Команда сида — CMD образа web-stand (sh scripts/stand-seed.sh --if-empty), без --if-empty.
   # shellcheck disable=SC2046 # -T или ничего
   compose --profile seed run --rm --no-deps $(tty_flag) stand sh scripts/stand-seed.sh ||
-    die "пересев не завершился (вывод сида выше): повторите senim reseed; $back"
+    die "пересев не завершился (вывод сида выше): повторите $(senim_hint reseed); $back"
   say "стенд пересеян; $back"
 }
 
@@ -658,7 +749,7 @@ cmd_memo() {
 # way_back <код> — выход из restore до его конца: команда возврата к страховочному набору.
 way_back() {
   [ "$1" = 0 ] ||
-    echo "senim: restore из набора $set_name не завершено, данные уже могли смениться, сервисы могут быть остановлены: $back, или поднять как есть — senim up (причина — выше)" >&2
+    echo "senim: restore из набора $set_name не завершено, данные уже могли смениться, сервисы могут быть остановлены: $back, или поднять как есть — $(senim_hint up) (причина — выше)" >&2
 }
 
 cmd_restore() {
@@ -683,7 +774,7 @@ cmd_restore() {
   cmd_backup
   KEEP_SET=
   safety=$(last_set)
-  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  back="вернуть как было — $(senim_hint "restore ${safety##*/}" "SENIM_TAG=$(set_revision "$safety")")"
   # Дальше данные меняются: чем бы ни кончилось (отказ, сбой docker, Ctrl+C), последней строкой — как вернуться.
   trap 'way_back $?' EXIT
   trap 'exit 130' INT TERM

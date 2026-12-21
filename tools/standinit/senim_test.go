@@ -806,6 +806,39 @@ func TestSenimProd(t *testing.T) {
 		})
 	}
 
+	// С терминала номер спрашивается дважды: роль, выданную не тому человеку, команда снять не может. Терминал в тесте —
+	// подмена is_terminal в копии senim.
+	t.Run("terminal asks phone twice", func(t *testing.T) {
+		t.Parallel()
+		// Не номер из приглашения: его печатает сам senim.
+		const phone, other = "+77051112233", "+77015550199"
+		for _, cmd := range []string{"admin", "operator"} {
+			d := newProdDir(t, nil)
+			d.script = filepath.ToSlash(filepath.Join(d.bin, "senim-terminal"))
+			d.write(d.script, replaceLines(t, "deploy/vps/senim", map[string]string{"is_terminal() { [ -t 0 ]; }": "is_terminal() { true; }"}), 0o600)
+			for _, input := range []string{phone + "\n" + phone + "\n", phone + "\n+7 705 111-22-33\n"} {
+				d.stdin = input
+				out, docker := d.mustRun(cmd)
+				if last := docker[len(docker)-1]; !strings.HasSuffix(last, " --phone "+phone) || strings.Count(out, "Телефон ") != 1 || !strings.Contains(out, "ещё раз") {
+					t.Errorf("senim %s: %s\n%s", cmd, last, out)
+				}
+			}
+			for name, second := range map[string]string{"другой": other + "\n", "пусто": "\n", "конец ввода": ""} {
+				d.stdin = phone + "\n" + second
+				d.mustRefuse("номера не совпали", cmd)
+				if out, _, _ := d.run(cmd); strings.Contains(out, "7051112233") || strings.Contains(out, "7015550199") {
+					t.Errorf("%s: номер в выводе:\n%s", name, out)
+				}
+			}
+			// Первый ввод не похож на номер — второй раз не спрашивает.
+			d.stdin = "нет\n" + phone + "\n"
+			d.mustRefuse("нужен мобильный номер", cmd)
+			if out, _, _ := d.run(cmd); strings.Contains(out, "ещё раз") {
+				t.Errorf("спросил второй раз:\n%s", out)
+			}
+		}
+	})
+
 	t.Run("init passes mode to tools", func(t *testing.T) {
 		t.Parallel()
 		for want, args := range map[string][]string{
@@ -1027,9 +1060,43 @@ func TestSenimReseedNeedsRoles(t *testing.T) {
 	}
 }
 
+// Команда возврата несёт каталог и проект не по умолчанию (как подсказка с sudo), а на /opt/senim остаётся короткой.
+func TestSenimWayBackKeepsDirAndProject(t *testing.T) {
+	t.Parallel()
+	d := newStandDir(t, standLine, map[string]string{"mode": "stand\n", oldSet: "tag=main\n"})
+	dir := filepath.ToSlash(d.dir)
+	byDefault := filepath.ToSlash(filepath.Join(d.bin, "senim-default-dir"))
+	d.write(byDefault, replaceLines(t, "deploy/vps/senim", map[string]string{"DEFAULT_DIR=/opt/senim": "DEFAULT_DIR=" + dir}), 0o600)
+	const tag, set = "SENIM_TAG=sha-0123456 ", " 2026-12-21-0300"
+	for _, c := range []struct{ script, project, back, up string }{
+		{byDefault, "", tag + "senim restore" + set, " — senim up "},
+		{byDefault, "senim-2", "sudo env COMPOSE_PROJECT_NAME=senim-2 " + tag + dir + "/senim restore" + set, " — sudo env COMPOSE_PROJECT_NAME=senim-2 " + dir + "/senim up "},
+		{"", "", "sudo env SENIM_DIR=" + dir + " " + tag + dir + "/senim restore" + set, " — sudo env SENIM_DIR=" + dir + " " + dir + "/senim up "},
+	} {
+		d.script = c.script
+		envs := []string{"SENIM_CONFIRM=stand.example.kz"}
+		if c.project != "" {
+			envs = append(envs, "COMPOSE_PROJECT_NAME="+c.project)
+		}
+		d.envs = envs
+		for _, args := range [][]string{{"reseed"}, {"restore", "2026-12-20-0300"}} {
+			if out, _ := d.mustRun(args...); !strings.Contains(out, "; вернуть как было — "+c.back+"\n") {
+				t.Errorf("senim %v: нет «%s»:\n%s", args, c.back, out)
+			}
+		}
+		d.envs = append(envs, "FAKE_ON_UP=exit 1")
+		if out, _, code := d.run("restore", "2026-12-20-0300"); code == 0 || !strings.Contains(out, "вернуть как было — "+c.back+",") || !strings.Contains(out, c.up) {
+			t.Errorf("обрыв restore: код %d, нужны «%s» и «%s»:\n%s", code, c.back, c.up, out)
+		}
+	}
+}
+
 // После начала замены данных любой обрыв restore печатает команду возврата к страховочному набору.
 func TestSenimRestoreAlwaysPrintsWayBack(t *testing.T) {
-	const back = "SENIM_TAG=sha-0123456 senim restore 2026-12-21-0300"
+	const (
+		tag  = "вернуть как было — "
+		back = "SENIM_TAG=sha-0123456 "
+	)
 	for name, env := range map[string]string{
 		"сбой restore":                "FAKE_ON_RESTORE=exit 1",
 		"сбой последнего up":          "FAKE_ON_UP=exit 1",
@@ -1045,7 +1112,7 @@ func TestSenimRestoreAlwaysPrintsWayBack(t *testing.T) {
 			}
 			d.envs = []string{env}
 			out, _, code := d.run("restore", "2026-12-20-0300")
-			if code == 0 || strings.Count(out, back) != 1 || strings.Contains(out, "восстановлено из набора") {
+			if code == 0 || strings.Count(out, tag) != 1 || !strings.Contains(out, back) || strings.Contains(out, "восстановлено из набора") {
 				t.Errorf("код %d, нужна одна команда «%s»:\n%s", code, back, out)
 			}
 		})
@@ -1053,11 +1120,11 @@ func TestSenimRestoreAlwaysPrintsWayBack(t *testing.T) {
 	t.Run("успех и отказ до замены", func(t *testing.T) {
 		t.Parallel()
 		d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n"})
-		if out, _ := d.mustRun("restore", "2026-12-20-0300"); strings.Count(out, back) != 1 || strings.Contains(out, "не завершено") {
+		if out, _ := d.mustRun("restore", "2026-12-20-0300"); strings.Count(out, tag) != 1 || !strings.Contains(out, back) || strings.Contains(out, "не завершено") {
 			t.Errorf("успешный restore:\n%s", out)
 		}
 		d.remove(sigexKey)
-		if out, _, _ := d.run("restore", "2026-12-20-0300"); strings.Contains(out, back) {
+		if out, _, _ := d.run("restore", "2026-12-20-0300"); strings.Contains(out, tag) {
 			t.Errorf("данные не менялись, а совет — вернуть:\n%s", out)
 		}
 	})
