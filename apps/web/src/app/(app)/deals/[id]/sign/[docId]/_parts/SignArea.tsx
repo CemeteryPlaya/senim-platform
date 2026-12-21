@@ -74,17 +74,40 @@ function useHandle(dealHref: string, gated: boolean) {
   };
 }
 
+const DOCK = "[data-action-dock]";
+
+/**
+ * `scroll-padding` корня знает шапку компьютера в одну строку; на сколько настоящая выше (вторая строка, крупный шрифт) —
+ * элемент с `below-top-bar` получает замером.
+ */
+function clearTopBar(el: HTMLElement) {
+  const bar = document.querySelector("[data-top-bar]")?.getBoundingClientRect().height ?? 0;
+  const known = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  el.style.setProperty("--top-bar-extra", `${Math.max(0, bar - known)}px`);
+}
+
+/**
+ * Текст отказа — в поле зрения, а видимый не двигает экран: QR над ним остаётся на месте. `above-dock` считает док в одну
+ * кнопку, а со ссылкой в приложение их две — высоту дока телефона даёт замер.
+ */
+function showError(box: HTMLElement) {
+  clearTopBar(box);
+  const dock = document.querySelector(DOCK)?.getBoundingClientRect().height;
+  if (dock) box.style.setProperty("--underlay-dock", `calc(${dock}px + var(--spacing-stack-tight))`);
+  box.scrollIntoView({ block: "nearest" });
+}
+
 /**
  * Ошибка у кнопки подписи — в поле зрения: на телефоне кнопка висит в доке у нижнего края и закрывает конец экрана, где
- * стоит текст ошибки, — экран прокручивается так, чтобы текст был по центру (мгновенно, без анимации).
+ * стоит текст ошибки, — экран сдвигается, только если текст не виден, и не дальше нужного (мгновенно, без анимации).
  */
 function SignError({ error }: { error: string | null | undefined }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (error) box.current?.scrollIntoView({ block: "center" });
+    if (error && box.current) showError(box.current);
   }, [error]);
   return (
-    <div ref={box} className="empty:hidden">
+    <div ref={box} className="below-top-bar empty:hidden mobile:above-dock">
       <FormError error={error ?? null} />
     </div>
   );
@@ -276,14 +299,12 @@ function useAppReturn(sessionId: string | null) {
 }
 
 /**
- * QR над подсказкой: `nearest` не двигает экран, если всё и так видно; QR — последним: не хватает места на оба — виден код.
- * `scroll-padding` корня знает шапку компьютера в одну строку; на сколько настоящая выше (вторая строка, крупный шрифт) — QR
- * получает замером (`below-top-bar`).
+ * QR над подсказкой: `nearest` не двигает экран, если всё и так видно; QR — последним: не хватает места на всё — виден код.
+ * Компьютер: первым — блок с «Я подписал» (он в потоке под подсказкой); на телефоне док прилип к низу и виден всегда.
  */
-function showQrAndHint(qr: HTMLElement, hint: HTMLElement | null) {
-  const bar = document.querySelector("[data-top-bar]")?.getBoundingClientRect().height ?? 0;
-  const known = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-  qr.style.setProperty("--top-bar-extra", `${Math.max(0, bar - known)}px`);
+function showQrAndHint(qr: HTMLElement, hint: HTMLElement | null, device: Device) {
+  clearTopBar(qr);
+  if (device === "desktop") document.querySelector(DOCK)?.scrollIntoView({ block: "nearest" });
   hint?.scrollIntoView({ block: "nearest" });
   qr.scrollIntoView({ block: "nearest" });
 }
@@ -311,9 +332,9 @@ function EcpStep({ dealId, documentId, kind, step, dealHref, device, ecpMethods:
   useEffect(() => {
     if (!sessionId) return;
     hint.current?.focus({ preventScroll: true });
-    if (topQr.current) showQrAndHint(topQr.current, hint.current);
+    if (topQr.current) showQrAndHint(topQr.current, hint.current, device);
     else hint.current?.scrollIntoView({ block: "center" });
-  }, [sessionId]);
+  }, [sessionId, device]);
   // Попытка закончилась, и элемент с фокусом (подсказка, ссылка) исчез — фокус на «Начать заново», а не в начало страницы.
   const ended = state.step === "ended";
   useEffect(() => {

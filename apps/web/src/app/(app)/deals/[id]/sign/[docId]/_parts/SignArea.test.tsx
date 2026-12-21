@@ -184,7 +184,7 @@ describe("подсказка не остаётся под доком телеф�
     expect(scrolled.filter((s) => s.text === t.ecp.appHint)).toHaveLength(1);
     h.complete.mockResolvedValueOnce(refusal("VALIDATION", t.errors.canceled));
     await press(button(t.ecp.check));
-    expect(scrolled.at(-1)).toEqual({ text: t.errors.canceled, options: CENTER });
+    expect(scrolled.at(-1)).toEqual({ text: t.errors.canceled, options: NEAREST });
     h.start.mockResolvedValue(session({ sessionId: "s2" }));
     await press(button(t.ecp.restart));
     expect(scrolled.at(-1)).toEqual({ text: t.ecp.appHint, options: CENTER });
@@ -215,13 +215,15 @@ describe("QR над подсказкой: код виден целиком, по
   });
 
   it.each([
-    ["компьютер", "desktop", {}, t.ecp.qrHint],
-    ["телефон без ссылки", "mobile", { mobileLink: undefined }, t.ecp.otherDeviceHint],
-  ] as const)("%s: сначала подсказка, последним QR — оба только если не видны; фокус на подсказке", async (_name, device, over, hint) => {
+    ["компьютер: сначала «Я подписал»", "desktop", {}, t.ecp.qrHint, [{ text: t.ecp.check, options: NEAREST }]],
+    // Док телефона прилип к низу и виден всегда: его не прокручивают.
+    ["телефон без ссылки", "mobile", { mobileLink: undefined }, t.ecp.otherDeviceHint, []],
+  ] as const)("%s, затем подсказка, последним QR — только если не видны; фокус на подсказке", async (_name, device, over, hint, before) => {
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     await begin(device, over);
     // `nearest` видимое не двигает; QR последним: не хватает места — виден он.
     expect(scrolled).toEqual([
+      ...before,
       { text: hint, options: NEAREST },
       { text: t.ecp.qrAlt, options: NEAREST },
     ]);
@@ -255,6 +257,40 @@ describe("QR над подсказкой: код виден целиком, по
     document.documentElement.style.setProperty("scroll-padding-top", "52px");
     await begin("desktop");
     expect(qr()?.style.getPropertyValue("--top-bar-extra")).toBe(extra);
+  });
+});
+
+describe("текст отказа виден, QR под шапку не уходит", () => {
+  const rect = Element.prototype.getBoundingClientRect;
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = rect;
+    document.querySelector("[data-top-bar]")?.remove();
+    document.documentElement.removeAttribute("style");
+  });
+  /** Высоты прилипших краёв: шапка компьютера в две строки и док в две кнопки. */
+  function edges() {
+    document.body.append(Object.assign(document.createElement("header"), { id: "bar" }));
+    document.getElementById("bar")?.setAttribute("data-top-bar", "");
+    document.documentElement.style.setProperty("scroll-padding-top", "52px");
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute("data-top-bar")) return { height: 96 } as DOMRect;
+      if (this.hasAttribute("data-action-dock")) return { height: 104 } as DOMRect;
+      return rect.call(this);
+    };
+  }
+
+  it.each(["mobile", "desktop"] as const)("%s: подпись ещё не пришла — экран сдвинут, только если текст не виден; запас — шапка и настоящий док", async (device) => {
+    edges();
+    await begin(device);
+    h.complete.mockResolvedValueOnce(PENDING);
+    await press(button(t.ecp.check));
+    expect(alert()).toBe(t.errors.pending);
+    expect(scrolled.at(-1)).toEqual({ text: t.errors.pending, options: NEAREST });
+    const box = root().querySelector('[role="alert"]')?.closest<HTMLElement>(".below-top-bar");
+    expect(box?.className.split(" ")).toContain("mobile:above-dock");
+    expect(box?.style.getPropertyValue("--top-bar-extra")).toBe("44px");
+    // Со ссылкой в приложение в доке телефона две кнопки: запас на одну оставил бы текст под доком.
+    expect(box?.style.getPropertyValue("--underlay-dock")).toBe("calc(104px + var(--spacing-stack-tight))");
   });
 });
 
