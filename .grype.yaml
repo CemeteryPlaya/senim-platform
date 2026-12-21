@@ -1,0 +1,15 @@
+# Исключения скана образов (anchore/scan-action, .github/workflows/v2.yml). Каждое — с причиной и точным пакетом.
+#
+# CVE-2026-151128, CVE-2026-151129 — Perl Module::Load < 0.40. Debian считает по исходному пакету perl, поэтому grype
+# указывает на perl-base из node:24-trixie-slim. Самого модуля в perl-base нет: `perl -MModule::Load -e1` в образе —
+# «Can't locate Module/Load.pm» (проверено 21.12.2026). Исправления в Debian пока нет. Удалить обе записи, когда
+# perl-base обновится; если в образ попадёт perl-modules, исключение на него не действует (указан только perl-base).
+ignore:
+  - vulnerability: CVE-2026-151128
+    package:
+      name: perl-base
+      type: deb
+  - vulnerability: CVE-2026-151129
+    package:
+      name: perl-base
+      type: deb
