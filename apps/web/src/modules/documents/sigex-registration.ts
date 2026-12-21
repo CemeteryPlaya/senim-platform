@@ -30,6 +30,8 @@ const QUOTA_WARN_FROM = 32;
 export type SigexRegistration = { sigexDocumentId: string; rejectedSignIds: number[] };
 type Deps = { client: SigexClient; pdf: () => Promise<Uint8Array>; signal: AbortSignal; actor: Actor };
 type Doc = { id: string; dealId: string; kind: DocumentKind; number: string; sha256: string };
+/** Состояние регистрации в строке документа. */
+type State = { sigexDocumentId: string | null; sigexRegisteredAt: Date | null; sigexClaimAt: Date | null; sigexRejectedSignIds: number[] };
 /** Захваченный документ: всё, что пишется дальше, пишется с условием «захват всё ещё мой». */
 type Claimed = { doc: Doc; claimAt: Date; pdf: Uint8Array; client: SigexClient; signal: AbortSignal; actor: Actor };
 
@@ -44,17 +46,16 @@ export async function ensureRegistered(documentId: string, deps: Deps): Promise<
   const pdf = await deps.pdf();
   if (pdf.byteLength > MAX_PDF_BYTES) fail.validation(t.errors.sigexTooLarge);
 
-  const doc = await db.document.findUnique({ where: { id: documentId } });
-  if (!doc) return fail.notFound(t.errors.notFound);
+  const doc = await loadDocument(documentId);
   const { sigexDocumentId, sigexRegisteredAt } = doc;
-  if (sigexDocumentId && sigexRegisteredAt) {
-    if (isStored(sigexRegisteredAt)) return { sigexDocumentId, rejectedSignIds: doc.sigexRejectedSignIds };
-    await dropExpired(doc, sigexDocumentId, deps.actor);
-  }
-  // Идущая сейчас попытка входит в счёт предела: двойному нажатию отвечаем «готовится», а не «предел».
-  if (doc.sigexClaimAt && doc.sigexClaimAt >= staleBefore(new Date())) preparing();
+  const ready = readyOrBusy(doc);
+  if (ready) return ready;
+  if (sigexDocumentId && sigexRegisteredAt) await dropExpired(doc, sigexDocumentId, deps.actor);
   // Начатая регистрация (id есть, данные не загружены) уже потрачена: дозагрузке предел не мешает.
-  if (!sigexDocumentId || sigexRegisteredAt) await assertDealLimit(doc.dealId);
+  if (!sigexDocumentId || sigexRegisteredAt) {
+    const parallel = await checkLimitBeforeClaim(doc);
+    if (parallel) return parallel;
+  }
 
   const claimAt = new Date();
   const signal = AbortSignal.any([deps.signal, AbortSignal.timeout(SIGEX_BUDGET_MS)]);
@@ -64,6 +65,28 @@ export async function ensureRegistered(documentId: string, deps: Deps): Promise<
   } finally {
     await releaseClaim(doc.id, claimAt);
   }
+}
+
+const loadDocument = async (id: string) => (await db.document.findUnique({ where: { id } })) ?? fail.notFound(t.errors.notFound);
+
+/** Действующая регистрация; её сейчас делает другой запрос — «готовится»; иначе null: нужна работа. */
+function readyOrBusy(state: State): SigexRegistration | null {
+  const { sigexDocumentId, sigexRegisteredAt, sigexClaimAt } = state;
+  if (sigexDocumentId && sigexRegisteredAt && isStored(sigexRegisteredAt)) return { sigexDocumentId, rejectedSignIds: state.sigexRejectedSignIds };
+  if (sigexClaimAt && sigexClaimAt >= staleBefore(new Date())) preparing();
+  return null;
+}
+
+/**
+ * Предел сделки до захвата. Его могла исчерпать попытка параллельного запроса, начатая после чтения документа, поэтому
+ * перед отказом документ перечитывается: регистрация готова — вернуть её, идёт — «готовится», начата — дозагрузить (null).
+ */
+async function checkLimitBeforeClaim(doc: Doc): Promise<SigexRegistration | null> {
+  const usage = await dealUsage(doc.dealId);
+  if (!usage.reached) return null;
+  const fresh = await loadDocument(doc.id);
+  const ready = readyOrBusy(fresh);
+  return ready || fresh.sigexDocumentId ? ready : refuseByLimit(doc.dealId, usage);
 }
 
 /** Хранилище SIGEX удалит документ через SIGEX_TEMP_STORAGE_DAYS; последние сутки не начинаем подпись в нём. */
@@ -151,6 +174,8 @@ async function dropRejected({ doc, claimAt, actor }: Claimed, sigexDocumentId: s
  */
 async function register(c: Claimed): Promise<string> {
   const { doc, client, signal, actor } = c;
+  // Время вышло до вызова — SIGEX не вызывался, расхода нет: попытку не пишем.
+  if (signal.aborted) throw new SigexError("timeout");
   await recordAudit(db, { actor, action: "document.sigex.attempt", ...entityOf(doc) });
   const kind = t.kinds[doc.kind];
   const input = { title: t.sigexTitle(kind, doc.number), description: t.sigexDescription(kind, doc.number), tempStorageMs: env().SIGEX_TEMP_STORAGE_DAYS * DAY_MS };
@@ -166,7 +191,12 @@ async function register(c: Claimed): Promise<string> {
 /** SIGEX отказал точно — квота цела, попытка закрыта. Иначе исход неизвестен: попытка остаётся в счёте как потраченная. */
 async function registerFailed({ doc, actor }: Claimed, e: unknown): Promise<never> {
   if (e instanceof SigexError && e.kind === "rejected") {
-    await recordAudit(db, { actor, action: "document.sigex.refused", ...entityOf(doc), meta: { reason: reasonOf(e) } });
+    try {
+      await recordAudit(db, { actor, action: "document.sigex.refused", ...entityOf(doc), meta: { reason: reasonOf(e) } });
+    } catch (auditError) {
+      // Вызывающему — отказ SIGEX, а не сбой записи; попытка без исхода остаётся в счёте как потраченная.
+      logger.error("sigex: отказ в регистрации не записан в аудит", { documentId: doc.id, dealId: doc.dealId, error: auditError });
+    }
   } else {
     const kind = e instanceof SigexError ? e.kind : "unknown";
     logger.error("sigex: исход регистрации неизвестен", { documentId: doc.id, dealId: doc.dealId, kind, reason: reasonOf(e) });
@@ -192,14 +222,19 @@ async function saveRegistration(c: Claimed, sigexDocumentId: string): Promise<vo
 
 /**
  * Квота уже потрачена: событие пишется и тогда, когда захват успели перехватить и id записать нельзя (`lost`, ответ false).
- * Повтор после сбоя, при котором первая запись всё же прошла, второго события не даёт.
+ * Повтор после потерянного ответа базы: блокировка строки ждёт конца первой записи, событие с этим id уже есть — второго нет.
  */
 function writeRegistration({ doc, claimAt, actor }: Claimed, sigexDocumentId: string): Promise<boolean> {
+  const event = { action: "document.sigex.registered", ...entityOf(doc), after: { sigexDocumentId } };
   return transaction(async (tx) => {
-    if ((await tx.document.count({ where: { id: doc.id, sigexDocumentId } })) > 0) return true;
+    const [row] = await tx.$queryRaw<{ sigexDocumentId: string | null }[]>`SELECT "sigexDocumentId" FROM "Document" WHERE id = ${doc.id} FOR UPDATE`;
+    const recorded = await tx.auditEvent.count({
+      where: { action: event.action, entityType: event.entity.type, entityId: event.entity.id, after: { equals: event.after } },
+    });
+    if (recorded > 0) return row?.sigexDocumentId === sigexDocumentId;
     const { count } = await tx.document.updateMany({ where: { id: doc.id, sigexClaimAt: claimAt, sigexDocumentId: null }, data: { sigexDocumentId } });
     const lost = count !== 1;
-    await recordAudit(tx, { actor, action: "document.sigex.registered", ...entityOf(doc), after: { sigexDocumentId }, meta: lost ? { lost } : undefined });
+    await recordAudit(tx, { actor, ...event, meta: lost ? { lost } : undefined });
     return !lost;
   });
 }
@@ -232,19 +267,32 @@ async function usageSince(since: Date, where: Prisma.AuditEventWhereInput = {}):
   return { registered, unclear: Math.max(0, attempts - registered - refused) };
 }
 
+type DealUsage = { registered: number; unclear: number; reached: boolean };
+
 /**
  * Страховка от любого пути расхода квоты по кругу: не больше SIGEX_MAX_REGISTRATIONS_PER_DEAL на сделку в месяц (Алматы).
  * Неясные попытки — только за сутки: нажатия во время аварии SIGEX не закрывают подпись до конца месяца.
  * Два разных документа сделки одновременно могут превысить предел на одну регистрацию: захват — на документ, не на сделку.
  */
-async function assertDealLimit(dealId: string): Promise<void> {
+async function dealUsage(dealId: string): Promise<DealUsage> {
   const documents = await db.document.findMany({ where: { dealId }, select: { id: true } });
   const ofDeal = { entityType: "document", entityId: { in: documents.map((d) => d.id) } };
   const now = new Date();
   const [month, day] = await Promise.all([usageSince(astanaMonthStart(now), ofDeal), usageSince(new Date(now.getTime() - DAY_MS), ofDeal)]);
-  if (month.registered + day.unclear < env().SIGEX_MAX_REGISTRATIONS_PER_DEAL) return;
-  logger.warn("sigex: предел регистраций сделки за месяц", { dealId, registered: month.registered, unclear: day.unclear });
-  fail.conflict(t.errors.sigexLimit);
+  const { registered } = month;
+  const { unclear } = day;
+  return { registered, unclear, reached: registered + unclear >= env().SIGEX_MAX_REGISTRATIONS_PER_DEAL };
+}
+
+function refuseByLimit(dealId: string, { registered, unclear }: DealUsage): never {
+  logger.warn("sigex: предел регистраций сделки за месяц", { dealId, registered, unclear });
+  return fail.conflict(t.errors.sigexLimit);
+}
+
+/** Предел под своим захватом: параллельной регистрации этого документа здесь быть не может. */
+async function assertDealLimit(dealId: string): Promise<void> {
+  const usage = await dealUsage(dealId);
+  if (usage.reached) refuseByLimit(dealId, usage);
 }
 
 /** Предупреждение о месячной квоте; его сбой не мешает подписи и не прячет исходную ошибку. */

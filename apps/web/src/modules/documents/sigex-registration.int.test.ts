@@ -8,6 +8,19 @@ import { latestDocument } from "../../../test/factories/documents";
 import { createSigexClient, SigexError, type SigexClient } from "./providers/sigex-client";
 import { ensureRegistered, rejectSigexSignature } from "./sigex-registration";
 
+/** Ответ базы на COMMIT потерян: транзакция записана, а вызывающий получает ошибку соединения. */
+const network = vi.hoisted(() => ({ loseNextCommitReply: false }));
+vi.mock("@/platform/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/platform/db")>();
+  const lossy: typeof actual.transaction = async (fn) => {
+    const result = await actual.transaction(fn);
+    if (!network.loseNextCommitReply) return result;
+    network.loseNextCommitReply = false;
+    throw new Error("Connection terminated unexpectedly");
+  };
+  return { ...actual, transaction: lossy };
+});
+
 const t = ru.documents;
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -371,6 +384,34 @@ describe("ensureRegistered: квота", () => {
     expect((await first).sigexDocumentId).toBe("sx4");
   });
 
+  it.each([
+    ["регистрирует сейчас — «готовится»", () => ({ sigexClaimAt: new Date() }), { status: "rejected", reason: PREPARING }, 0],
+    ["уже зарегистрировал — его регистрация", () => ({ sigexDocumentId: "other", sigexRegisteredAt: new Date() }), { status: "fulfilled", value: { sigexDocumentId: "other", rejectedSignIds: [] } }, 0],
+    ["не смог загрузить PDF — дозагрузка в его регистрацию", () => ({ sigexDocumentId: "other" }), { status: "fulfilled", value: { sigexDocumentId: "other", rejectedSignIds: [] } }, 1],
+    ["не дождался SIGEX — предел", () => ({}), { status: "rejected", reason: conflict(t.errors.sigexLimit) }, 0],
+  ])("последнюю регистрацию занял параллельный запрос после чтения документа: %s", async (_name, state, expected, uploads) => {
+    await pastRegistrations(3, doc.id);
+    const { client, register, uploadData } = fakeSigex();
+    let run!: Promise<PromiseSettledResult<unknown>[]>;
+    await transaction(async (tx) => {
+      // Счёт предела ждёт журнал: документ уже прочитан — без захвата и без регистрации.
+      await tx.$executeRaw`LOCK TABLE "AuditEvent" IN ACCESS EXCLUSIVE MODE`;
+      run = Promise.allSettled([start(client)]);
+      await vi.waitFor(async () => {
+        const [{ waiting }] = await db.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted AND relation = '"AuditEvent"'::regclass`;
+        expect(waiting).toBeGreaterThan(0n);
+      });
+      await tx.auditEvent.create({ data: { actorRole: "SYSTEM", action: ATTEMPT, entityType: "document", entityId: doc.id } });
+      await tx.document.update({ where: { id: doc.id }, data: state() });
+    });
+    expect(await run).toEqual([expected]);
+    expect(register).not.toHaveBeenCalled();
+    expect(uploadData).toHaveBeenCalledTimes(uploads);
+    // Предупреждение о пределе — только когда отказал действительно предел.
+    expect(warn).toHaveBeenCalledTimes("reason" in expected && expected.reason !== PREPARING ? 1 : 0);
+  });
+
   it("предел исчерпан — отвергнутая дозагрузка регистрацию не стирает; захват освобождён", async () => {
     await setRow({ sigexDocumentId: "old" });
     await pastRegistrations(4, doc.id);
@@ -454,6 +495,31 @@ describe("ensureRegistered: квота", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("ответ базы потерян после записи id — повтор видит запись: одна регистрация в учёте, подпись продолжается", async () => {
+    const { client, register } = fakeSigex();
+    register.mockImplementationOnce(async () => {
+      network.loseNextCommitReply = true;
+      return { sigexDocumentId: "sx1" };
+    });
+    expect((await start(client)).sigexDocumentId).toBe("sx1");
+    expect(network.loseNextCommitReply).toBe(false);
+    expect(await auditOf(REGISTERED)).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("ответ базы потерян после записи потерянной регистрации — в учёте она одна", async () => {
+    const { client, register } = fakeSigex();
+    register.mockImplementationOnce(async () => {
+      await setRow({ sigexClaimAt: new Date() }); // захват уже у другого запроса
+      network.loseNextCommitReply = true;
+      return { sigexDocumentId: "late" };
+    });
+    await expect(start(client)).rejects.toEqual(PREPARING);
+    expect(network.loseNextCommitReply).toBe(false);
+    expect(await auditOf(REGISTERED)).toEqual([expect.objectContaining({ after: { sigexDocumentId: "late" }, meta: { lost: true } })]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   it("id не записался в базу — регистрация потеряна и видна в журнале, захват освобождён", async () => {
     const { client, register } = fakeSigex();
     const broken = "sx\u0000"; // PostgreSQL не хранит нулевой байт: запись id падает
@@ -477,6 +543,24 @@ describe("ensureRegistered: неясный исход register", () => {
     expect(await auditOf(ATTEMPT)).toEqual([expect.objectContaining({ scope: `deal:${doc.dealId}`, actorRole: "CLIENT" })]);
     expect(await auditOf(REFUSED)).toEqual([]);
     expect(error).toHaveBeenCalledWith(expect.any(String), { documentId: doc.id, dealId: doc.dealId, kind: "timeout", reason: "ИИН [скрыто]" });
+  });
+
+  it("время вызова уже вышло — SIGEX не вызывается, попытка в учёт не идёт, захват освобождён", async () => {
+    const { client, register } = fakeSigex();
+    await expect(start(client, undefined, AbortSignal.abort())).rejects.toEqual(new SigexError("timeout"));
+    expect(register).not.toHaveBeenCalled();
+    expect(await auditOf(ATTEMPT)).toEqual([]);
+    expect(await row()).toMatchObject({ sigexDocumentId: null, sigexClaimAt: null });
+  });
+
+  it("отказ SIGEX не записался в аудит — вызывающий видит отказ, сбой в журнале, попытка остаётся в счёте", async () => {
+    const { client, register } = fakeSigex();
+    const refusal = new SigexError("rejected", "Bad title\u0000"); // нулевой байт jsonb не хранит: запись refused падает
+    register.mockRejectedValueOnce(refusal);
+    await expect(start(client)).rejects.toBe(refusal);
+    expect([await auditOf(ATTEMPT), await auditOf(REFUSED)].map((x) => x.length)).toEqual([1, 0]);
+    expect(error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ documentId: doc.id, dealId: doc.dealId }));
+    expect((await row()).sigexClaimAt).toBeNull();
   });
 
   it("попытка не записалась — register не вызван", async () => {
