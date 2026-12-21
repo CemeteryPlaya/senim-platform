@@ -21,7 +21,8 @@ import { kztToTiyn } from "@/modules/payments";
 import { isDatabaseEmpty } from "@/platform/deployment-mode";
 import { env } from "@/platform/env";
 import { registerPorts } from "@/ports";
-import { DEFAULT_FURNITURE_TYPES, suggestSegment } from "@/verticals/furniture";
+import { suggestSegment } from "@/verticals/furniture";
+import { createDefaultFurnitureTypes } from "@/verticals/furniture/default-types";
 import {
   ADMIN,
   CLIENTS,
@@ -365,7 +366,7 @@ async function fill(tx: Tx, plan: SeedPlan, identityUsers: User[]): Promise<Ids>
   for (const user of identityUsers) await projectUser(user, tx);
   const users: UserIds = new Map(identityUsers.map((u) => [u.phone, u.id]));
 
-  await tx.furnitureType.createMany({ data: DEFAULT_FURNITURE_TYPES.map((t, i) => ({ slug: t.slug, name: t.name, sortOrder: i })) });
+  await createDefaultFurnitureTypes(tx);
   const types = new Map((await tx.furnitureType.findMany()).map((t) => [t.slug as FurnitureSlug, t.id]));
   // Цены материалов и типовые расчёты (ADR-007): ориентир, оператор заменит реальными.
   await seedMaterialPrices(tx, types);

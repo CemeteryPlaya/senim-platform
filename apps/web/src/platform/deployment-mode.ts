@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@/generated/prisma/client";
-import { db, Prisma } from "./db";
+import { db, Prisma, transaction, type Tx } from "./db";
 import { errorMessage, logger } from "./logger";
 
 /**
@@ -8,6 +8,9 @@ import { errorMessage, logger } from "./logger";
  * она только сверяется: стенд с кодами на экране не поднимется на боевой базе, prod — на базе стенда. Одной переменной
  * окружения это не обойти.
  */
+
+/** Стартовые справочники новой боевой базы: сида там нет. Что в них — решает вызывающий, платформа вертикалей не знает. */
+type FillEmptyProd = (tx: Tx) => Promise<void>;
 
 const STAND_BASE = "база стенда: в prod нужна пустая база";
 const PROD_BASE = "база боевого режима: запуск в режиме стенда запрещён";
@@ -25,13 +28,13 @@ export async function isDatabaseEmpty(client: Pick<PrismaClient, "user" | "furni
 
 /**
  * Сверяет режим базы с APP_ENV; в базу без метки пишет её. Prod помечает только пустую базу: старый стенд без метки боевым
- * не становится. Сбой запроса — ошибка с причиной: без ответа базы режим неизвестен, запускаться нельзя.
+ * не становится; вместе с меткой в неё пишутся стартовые справочники (`fillEmptyProd`). Сбой запроса — ошибка с причиной: без ответа базы режим неизвестен, запускаться нельзя.
  */
-export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod"): Promise<void> {
+export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod", fillEmptyProd: FillEmptyProd): Promise<void> {
   const mode = appEnv === "prod" ? "prod" : "stand";
   let marked: string | null;
   try {
-    marked = await withDeadline(readOrWriteMark(mode));
+    marked = await withDeadline(readOrWriteMark(mode, fillEmptyProd));
   } catch (error) {
     if (!isTableMissing(error)) throw new Error(`не удалось проверить режим базы (${errorMessage(error)}): нужна доступная база web`, { cause: error });
     const hint = "в базе нет таблицы DeploymentMode: примените миграции (npx prisma migrate deploy)";
@@ -44,8 +47,8 @@ export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod"): 
   if (marked !== mode) throw new Error(mode === "prod" ? STAND_BASE : PROD_BASE);
 }
 
-async function readOrWriteMark(mode: "stand" | "prod"): Promise<string | null> {
-  return (await readMark()) ?? (await writeMark(mode));
+async function readOrWriteMark(mode: "stand" | "prod", fillEmptyProd: FillEmptyProd): Promise<string | null> {
+  return (await readMark()) ?? (await writeMark(mode, fillEmptyProd));
 }
 
 async function withDeadline<T>(work: Promise<T>): Promise<T> {
@@ -66,13 +69,18 @@ async function readMark(): Promise<string | null> {
 
 /**
  * INSERT … ON CONFLICT DO NOTHING, затем чтение: из одновременных первых стартов пишет один, остальные сверяются с его
- * строкой. null — метки нет и ставить её нельзя: prod на непустой базе.
+ * строкой. Справочники prod создаёт только тот, кто записал метку, в той же транзакции: метка и справочники — всё или ничего.
+ * null — метки нет и ставить её нельзя: prod на непустой базе.
  */
-async function writeMark(mode: "stand" | "prod"): Promise<string | null> {
-  if (mode === "stand" || (await isDatabaseEmpty(db))) {
-    const { count } = await db.deploymentMode.createMany({ data: { ...ROW, mode }, skipDuplicates: true });
-    if (count > 0) logger.info("deployment_mode.recorded", { mode });
-  }
+async function writeMark(mode: "stand" | "prod", fillEmptyProd: FillEmptyProd): Promise<string | null> {
+  const recorded = await transaction(async (tx) => {
+    if (mode === "prod" && !(await isDatabaseEmpty(tx))) return false;
+    const { count } = await tx.deploymentMode.createMany({ data: { ...ROW, mode }, skipDuplicates: true });
+    if (count === 0) return false;
+    if (mode === "prod") await fillEmptyProd(tx);
+    return true;
+  });
+  if (recorded) logger.info("deployment_mode.recorded", { mode });
   return readMark();
 }
 

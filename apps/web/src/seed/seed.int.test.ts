@@ -11,7 +11,9 @@ import { segmentPriceHints } from "@/modules/requests";
 import { ConsentKind, KycStatus as ProtoKycStatus } from "@/gen/senim/identity/v1/identity_pb";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import { db } from "@/platform/db";
+import { assertDeploymentMode } from "@/platform/deployment-mode";
 import { typicalEstimateSchema } from "@/verticals/furniture";
+import { createDefaultFurnitureTypes } from "@/verticals/furniture/default-types";
 import { useSeedStorage } from "../../test/factories/documents";
 import { setEnv } from "../../test/factories/identity";
 import { identityFake } from "../../test/stubs/identity";
@@ -56,6 +58,8 @@ const sum = (rows: { type: string; status: string; amountTiyn: bigint }[], type:
 // Сид дорогой (сделки идут сервисами, документы — PDF): одна засевка на тест, проверки сгруппированы.
 describe("данные стенда", () => {
   it("заявки и торг: все статусы заявок; путь ТЗ — без сценария до договора, у живого отклика открытая цена", { timeout: 120_000 }, async () => {
+    // Как на стенде: метку режима пишет prisma/seed.ts (или первый старт web), и база остаётся пустой для сида.
+    await assertDeploymentMode("staging", createDefaultFurnitureTypes);
     await seedStand(db);
 
     const groups = await db.request.groupBy({ by: ["status"], _count: true });

@@ -14,8 +14,10 @@ export async function register(): Promise<void> {
     const { checkSignatureConfig } = await import("@/modules/documents");
     checkSignatureConfig();
     // Режим закреплён в базе: стенд не стартует на боевой базе, prod — на базе стенда. База не ответила — тоже отказ.
+    // Сида в prod нет: новая боевая база получает типы мебели вместе с меткой режима.
     const { assertDeploymentMode } = await import("@/platform/deployment-mode");
-    await assertDeploymentMode(env().APP_ENV);
+    const { createDefaultFurnitureTypes } = await import("@/verticals/furniture/default-types");
+    await assertDeploymentMode(env().APP_ENV, createDefaultFurnitureTypes);
     const { registerPorts } = await import("@/ports");
     registerPorts();
   } catch (error) {

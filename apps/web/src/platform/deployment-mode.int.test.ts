@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { db } from "./db";
-import { assertDeploymentMode } from "./deployment-mode";
+import { DEFAULT_FURNITURE_TYPES } from "@/verticals/furniture";
+import { createDefaultFurnitureTypes } from "@/verticals/furniture/default-types";
+import { db, type Tx } from "./db";
+import * as deployment from "./deployment-mode";
+
+const assertDeploymentMode = (appEnv: "dev" | "staging" | "prod", fillEmptyProd = createDefaultFurnitureTypes) => deployment.assertDeploymentMode(appEnv, fillEmptyProd);
 
 const rows = () => db.deploymentMode.findMany({ select: { id: true, mode: true } });
 const mark = (mode: string) => db.deploymentMode.create({ data: { mode } });
 const createUser = () => db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });
 const furnitureType = () => db.furnitureType.create({ data: { slug: "kitchen", name: "Кухня" } });
+
+const typeRows = () => db.furnitureType.findMany({ select: { slug: true, name: true, sortOrder: true, active: true }, orderBy: { sortOrder: "asc" } });
+const ALL_TYPES = DEFAULT_FURNITURE_TYPES.map(({ slug, name }, sortOrder) => ({ slug, name, sortOrder, active: true }));
 
 const UNMARKED = "база не пуста и без метки режима: в prod нужна пустая база";
 const PROD_BASE = "база боевого режима: запуск в режиме стенда запрещён";
@@ -66,15 +73,18 @@ describe("assertDeploymentMode", () => {
   it("concurrent first start writes one row: одинаковый режим — проходят все", async () => {
     await Promise.all(Array.from({ length: 8 }, () => assertDeploymentMode("prod")));
     expect(await rows()).toEqual([{ id: 1, mode: "prod" }]);
+    expect(await typeRows()).toEqual(ALL_TYPES);
   });
 
   it("concurrent first start writes one row: стенд и prod разом — проходит один режим, другой отказывает", async () => {
     for (let round = 0; round < 10; round++) {
       await db.deploymentMode.deleteMany();
+      await db.furnitureType.deleteMany();
       const [stand, prod] = await Promise.allSettled([assertDeploymentMode("staging"), assertDeploymentMode("prod")]);
       const [row, ...rest] = await rows();
       expect(rest).toEqual([]);
       expect([stand.status, prod.status]).toEqual(row?.mode === "prod" ? ["rejected", "fulfilled"] : ["fulfilled", "rejected"]);
+      expect(await typeRows()).toEqual(row?.mode === "prod" ? ALL_TYPES : []);
     }
   });
 
@@ -87,5 +97,36 @@ describe("assertDeploymentMode", () => {
     } finally {
       await db.$executeRaw`ALTER TABLE "DeploymentMode_off" RENAME TO "DeploymentMode"`;
     }
+  });
+});
+
+describe("типы мебели в новой боевой базе", () => {
+  it("создаются вместе с меткой; дальше список ведёт оператор — повторный старт ничего не возвращает", async () => {
+    await assertDeploymentMode("prod");
+    expect(await rows()).toEqual([{ id: 1, mode: "prod" }]);
+    expect(await typeRows()).toEqual(ALL_TYPES);
+
+    await db.furnitureType.delete({ where: { slug: "dresser" } });
+    await db.furnitureType.update({ where: { slug: "kitchen" }, data: { name: "Кухни" } });
+    const edited = await typeRows();
+    await assertDeploymentMode("prod");
+    expect(await typeRows()).toEqual(edited);
+  });
+
+  it("не создались — метки тоже нет, следующий старт делает всё заново", async () => {
+    const broken = async (tx: Tx) => {
+      await createDefaultFurnitureTypes(tx);
+      throw new Error("сбой записи типов");
+    };
+    await expect(assertDeploymentMode("prod", broken)).rejects.toThrow("сбой записи типов");
+    expect([await rows(), await typeRows()]).toEqual([[], []]);
+    await assertDeploymentMode("prod");
+    expect(await typeRows()).toEqual(ALL_TYPES);
+  });
+
+  it.each(["dev", "staging"] as const)("%s: типов нет, база остаётся пустой для сида", async (appEnv) => {
+    await assertDeploymentMode(appEnv);
+    expect(await typeRows()).toEqual([]);
+    expect(await deployment.isDatabaseEmpty(db)).toBe(true);
   });
 });

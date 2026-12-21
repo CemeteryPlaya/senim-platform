@@ -1,8 +1,8 @@
 import type { Segment } from "@/generated/prisma/enums";
 
 /**
- * Справочники мебельной вертикали. Типы мебели — стартовый набор для сида:
- * дальше справочник ведёт оператор (таблица FurnitureType).
+ * Справочники мебельной вертикали. Типы мебели — стартовый набор для сида
+ * и новой боевой базы (default-types.ts): дальше справочник ведёт оператор (таблица FurnitureType).
  */
 export const DEFAULT_FURNITURE_TYPES = [
   { slug: "kitchen", name: "Кухня" },
