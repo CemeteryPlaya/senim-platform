@@ -240,16 +240,25 @@ mode_of_dir() {
   echo "$dir_mode"
 }
 
-# vars_problem — «<номер строки> <причина>» первой строки stand.vars, на которой docker compose откажет и напечатает её саму;
-# пусто — таких нет. Разбор — как у compose (compose-go, dotenv): значение в кавычках бывает многострочным, после него на той
-# же строке может идти следующее. После сомнительного (обратная косая черта в кавычках; не ASCII в начале имени или значения —
-# compose считает неразрывный пробел пробелом) файл дальше не проверяется: решит compose.
+# vars_problem — «<номер строки> <причина> [<имя>]» первой строки stand.vars, на которой docker compose откажет и напечатает её
+# саму или молча подставит переменную вместо части значения (dollar); пусто — таких нет. Разбор — как у compose (compose-go,
+# dotenv): значение в кавычках бывает многострочным, после него на той же строке может идти следующее; подстановки нет в
+# одинарных кавычках и после $$ (в двойных — и после \$). После сомнительного (не ASCII в начале имени или значения, кроме
+# кириллицы в значении: compose считает неразрывный пробел пробелом) файл дальше не проверяется: решит compose.
 vars_problem() {
   LC_ALL=C awk '
     function bad(line, why) {
       print line " " why
       found = 1
       exit
+    }
+    function substituted(v) {
+      gsub(/[$][$]/, " ", v)
+      return v ~ /[$][A-Za-z_{]/
+    }
+    function dollar(line) {
+      sub(/[ \t\v\f\r]+$/, "", name)
+      bad(line, "dollar " (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/ ? name : ""))
     }
     function broken_template(v) {
       if (v ~ /[#\\]/ || index(v, "$$")) return 0
@@ -259,12 +268,20 @@ vars_problem() {
       rest = $0
       while (1) {
         if (quote != "") {
-          end = index(rest, quote)
-          slash = index(rest, "\\")
-          if (slash && (!end || slash < end)) { found = 1; exit }
-          if (!end) next
-          if (quote == "\"" && from == NR && broken_template(substr(rest, 1, end - 1))) bad(NR, "template")
-          rest = substr(rest, end + 1)
+          n = length(rest)
+          for (i = 1; i <= n; i++) {
+            c = substr(rest, i, 1)
+            if (c == quote) break
+            # Экранированный символ — не кавычка и не начало подстановки.
+            if (c == "\\") { i++; slashed = 1; c = " " }
+            text = text c
+          }
+          if (i > n) { text = text " "; next }
+          if (quote == "\"") {
+            if (from == NR && !slashed && broken_template(text)) bad(NR, "template")
+            if (substituted(text)) dollar(from)
+          }
+          rest = substr(rest, i + 1)
           quote = ""
         }
         sub(/^[ \t\v\f\r]+/, "", rest)
@@ -277,14 +294,18 @@ vars_problem() {
         if (!sep) next
         rest = substr(rest, sep + 1)
         sub(/^[ \t\v\f\r]+/, "", rest)
-        if (rest ~ /^[^ -~]/) { found = 1; exit }
+        if (rest ~ /^[^ -~]/ && rest !~ /^[\320-\323]/) { found = 1; exit }
         first = substr(rest, 1, 1)
         if (first != "\"" && first != "\047") {
           if (broken_template(rest)) bad(NR, "template")
+          comment = index(rest, " #")
+          if (substituted(comment ? substr(rest, 1, comment - 1) : rest)) dollar(NR)
           next
         }
         quote = first
         from = NR
+        text = ""
+        slashed = 0
         rest = substr(rest, 2)
       }
     }
@@ -292,7 +313,7 @@ vars_problem() {
   ' "$VARS"
 }
 
-# check_vars_format — отказ с номером строки, без её содержимого: в ней может быть кусок секрета.
+# check_vars_format — отказ с номером строки (и именем переменной), без значения: в нём может быть кусок секрета.
 check_vars_format() {
   bad=$(vars_problem) || bad=""
   [ -n "$bad" ] || return 0
@@ -300,6 +321,10 @@ check_vars_format() {
   case "${bad#* }" in
     name) why="не похожа на ИМЯ=значение (возможно, значение перенеслось на новую строку)" ;;
     quote) why="открытая кавычка не закрыта" ;;
+    dollar*)
+      name=${bad#* dollar}
+      why="в значении${name% } знак \$: docker compose подставит вместо него переменную, и значение исказится. Запишите \$\$ вместо каждого \$ или возьмите всё значение в одинарные кавычки"
+      ;;
     *) why='после «${» нет имени и «}»; сам знак $ в значении пишется как $$' ;;
   esac
   die "в $VARS строка ${bad%% *}: $why. Исправьте её: sudo nano +${bad%% *} $VARS. Содержимое не печатаем: в нём может быть часть секрета"
