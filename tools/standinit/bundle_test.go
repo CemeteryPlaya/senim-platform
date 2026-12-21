@@ -236,20 +236,23 @@ func TestProdBundleHasNoStand(t *testing.T) {
 			"APP_ENV":                 "prod",
 			"IDENTITY_OTP_PROVIDER":   owner("IDENTITY_OTP_PROVIDER"),
 			"IDENTITY_EMAIL_PROVIDER": owner("IDENTITY_EMAIL_PROVIDER"),
+			"IDENTITY_STREAM_MAX_AGE": "${IDENTITY_STREAM_MAX_AGE:-720h}",
 		}},
 		"web": yamlMap{
 			"environment": yamlMap{
-				"APP_ENV":                "prod",
-				"SIGNATURE_PROVIDER":     "sigex",
-				"SIGEX_TLS_CERT_FILE":    "/secrets/sigex/client-cert.crt",
-				"SIGEX_TLS_KEY_FILE":     "/secrets/sigex/client-key.pem",
-				"SMS_PROVIDER":           "http",
-				"SMS_HTTP_URL":           owner("SMS_HTTP_URL"),
-				"SMS_HTTP_TOKEN":         owner("SMS_HTTP_TOKEN"),
-				"SMS_SENDER":             owner("SMS_SENDER"),
-				"PAYMENT_PROVIDER":       "manual",
-				"FEATURE_REVIEWS":        owner("FEATURE_REVIEWS"),
-				"FEATURE_DEAL_PORTFOLIO": owner("FEATURE_DEAL_PORTFOLIO"),
+				"APP_ENV":                          "prod",
+				"SIGNATURE_PROVIDER":               "sigex",
+				"SIGEX_TLS_CERT_FILE":              "/secrets/sigex/client-cert.crt",
+				"SIGEX_TLS_KEY_FILE":               "/secrets/sigex/client-key.pem",
+				"SIGEX_MAX_REGISTRATIONS_PER_DEAL": "${SIGEX_MAX_REGISTRATIONS_PER_DEAL:-4}",
+				"SIGEX_TEMP_STORAGE_DAYS":          "${SIGEX_TEMP_STORAGE_DAYS:-14}",
+				"SMS_PROVIDER":                     "http",
+				"SMS_HTTP_URL":                     owner("SMS_HTTP_URL"),
+				"SMS_HTTP_TOKEN":                   owner("SMS_HTTP_TOKEN"),
+				"SMS_SENDER":                       owner("SMS_SENDER"),
+				"PAYMENT_PROVIDER":                 "manual",
+				"FEATURE_REVIEWS":                  owner("FEATURE_REVIEWS"),
+				"FEATURE_DEAL_PORTFOLIO":           owner("FEATURE_DEAL_PORTFOLIO"),
 			},
 			"volumes": []any{"./secrets/sigex:/secrets/sigex:ro"},
 		},
@@ -267,7 +270,8 @@ func TestProdBundleHasNoStand(t *testing.T) {
 }
 
 // Первый senim up после init не упирается в «комплект новее stand.vars»: каждую обязательную переменную пары (${X:?…})
-// пишет standinit того же режима; необязательные (${X:-}) данные владельца — тоже строкой в stand.vars.
+// пишет standinit того же режима; необязательные (${X:-}) данные владельца — тоже строкой в stand.vars. Настройки со своим
+// умолчанием (${X:-4}) init не пишет: образец prod называет их закомментированной строкой с тем же умолчанием.
 func TestInitVarsCoverCompose(t *testing.T) {
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
@@ -278,9 +282,15 @@ func TestInitVarsCoverCompose(t *testing.T) {
 					t.Errorf("init не пишет %s", m[1])
 				}
 			}
-			for _, m := range regexp.MustCompile(`\$\{([A-Z0-9_]+):-`).FindAllStringSubmatch(text, -1) {
-				if _, ok := vars[m[1]]; !ok && !strings.HasPrefix(m[1], "SENIM_BUNDLE_") && m[1] != "SENIM_HTTPS_BIND" {
+			for _, m := range regexp.MustCompile(`\$\{([A-Z0-9_]+):-([^}]*)\}`).FindAllStringSubmatch(text, -1) {
+				_, ok := vars[m[1]]
+				if ok || strings.HasPrefix(m[1], "SENIM_BUNDLE_") || m[1] == "SENIM_HTTPS_BIND" {
+					continue
+				}
+				if m[2] == "" {
 					t.Errorf("в stand.vars нет строки %s", m[1])
+				} else if !strings.Contains(readText(t, "deploy/vps/stand.vars.prod.example"), "\n# "+m[1]+"="+m[2]+"\n") {
+					t.Errorf("stand.vars.prod.example: нет строки «# %s=%s»", m[1], m[2])
 				}
 			}
 		})

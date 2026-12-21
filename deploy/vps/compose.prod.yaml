@@ -3,6 +3,7 @@
 # Общим сервисам — только новые ключи environment и тома с новым путём (tools/standinit, TestProdBundleHasNoStand).
 # Сида здесь нет. V2_ENABLED и FEATURE_SUBMERCHANT_REGISTRY — в compose.yaml, лимиты кодов — умолчания identity.
 # Данные владельца здесь необязательны для compose («:-», а не «:?»): пустые называет senim up — все сразу, с пояснением.
+# Настройки со своим умолчанием («:-4») init не пишет: умолчание — то же, что в коде сервиса, образец — stand.vars.prod.example.
 
 services:
   identity-migrate:
@@ -14,6 +15,7 @@ services:
       APP_ENV: prod
       IDENTITY_OTP_PROVIDER: ${IDENTITY_OTP_PROVIDER:-}
       IDENTITY_EMAIL_PROVIDER: ${IDENTITY_EMAIL_PROVIDER:-}
+      IDENTITY_STREAM_MAX_AGE: ${IDENTITY_STREAM_MAX_AGE:-720h}
 
   web:
     environment:
@@ -21,6 +23,8 @@ services:
       SIGNATURE_PROVIDER: sigex
       SIGEX_TLS_CERT_FILE: /secrets/sigex/client-cert.crt
       SIGEX_TLS_KEY_FILE: /secrets/sigex/client-key.pem
+      SIGEX_MAX_REGISTRATIONS_PER_DEAL: ${SIGEX_MAX_REGISTRATIONS_PER_DEAL:-4}
+      SIGEX_TEMP_STORAGE_DAYS: ${SIGEX_TEMP_STORAGE_DAYS:-14}
       SMS_PROVIDER: http
       SMS_HTTP_URL: ${SMS_HTTP_URL:-}
       SMS_HTTP_TOKEN: ${SMS_HTTP_TOKEN:-}
