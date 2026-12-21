@@ -83,14 +83,15 @@ function retext(e: unknown): unknown {
   if (e.message === tc.missing || e.message === t.superseded) return e;
   // Редакция согласия сменилась: ошибка у отметки, экран перечитывается на месте и показывает новую редакцию.
   if (e.details?.reason === CONSENT_VERSION_CHANGED) return new AppError(e.code, tc.changed, { fieldErrors: { agreed: [tc.changed] } });
-  // Повторить можно на этом же экране, а на CONFLICT он уходит на карточку сделки — поэтому код другой.
-  const retryHere: Readonly<Record<string, string>> = {
+  // Человек остаётся на этом экране и видит, что делать: нажать ещё раз, а при пределе регистраций — написать в поддержку.
+  // На CONFLICT экран ушёл бы на карточку сделки, поэтому код другой.
+  const stayHere: Readonly<Record<string, string>> = {
     [m.pending]: t.pending,
     [m.sigexPreparing]: t.sigexPreparing,
     [m.sigexLimit]: t.sigexLimit,
   };
-  const retry = retryHere[e.message];
-  if (retry) return new AppError("UNAVAILABLE", retry);
+  const stay = stayHere[e.message];
+  if (stay) return new AppError("UNAVAILABLE", stay);
   const byMessage: Readonly<Record<string, string>> = {
     [m.otherSigner]: t.otherSigner,
     [m.signerIinMissing]: t.iinMissing,

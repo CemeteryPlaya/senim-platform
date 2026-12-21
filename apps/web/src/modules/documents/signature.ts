@@ -28,6 +28,14 @@ export type SignedCert = {
   organization: boolean;
 };
 
+/**
+ * Чем подпись отличается от другой подписи того же документа: сертификат и метка времени. Документ у SIGEX один на обе стороны,
+ * а подписант у них может быть один (ADR-003), но одна подпись закрывает ровно одну сторону.
+ */
+export type SignatureKey = { certSerial: string; signedAt: Date };
+/** Date и столбец timestamp(3) хранят целые миллисекунды: время после записи в базу то же. */
+export const isSameSignature = (a: SignatureKey, b: SignatureKey): boolean => a.certSerial === b.certSerial && a.signedAt.getTime() === b.signedAt.getTime();
+
 /** Что провайдеру нужно от документа и действия (собирает signing.ts); мок контекст не использует. */
 export type SigningContext = {
   /** Документ у SIGEX зарегистрирован, PDF загружен. Может потратить регистрацию из месячной квоты. */
@@ -36,6 +44,8 @@ export type SigningContext = {
   sigexDocumentId: string | null;
   /** Подписи этой регистрации, которые ARNA уже отвергла. */
   rejectedSignIds: readonly number[];
+  /** Подписи, уже записанные за стороны этого документа: второй раз не предлагаются. */
+  usedSignatures: readonly SignatureKey[];
   /** ИИН ожидаемого подписанта: при начале подписи — всегда, при завершении — только для готовой подписи (`sign.*`). */
   expectedIin?: string;
   /** Общий бюджет времени действия на вызовы провайдера. */
@@ -87,6 +97,9 @@ export interface SignatureProvider {
   startSigning(input: { documentId: string; description: string; sha256: string; method: SignMethod; signer: Signer }, ctx: SigningContext): Promise<SigningSession>;
   /** Сессия не этого документа или прежней регистрации — AppError «сессия устарела». */
   getResult(sessionId: string, ctx: SigningContext): Promise<SigningResult>;
-  /** Подпись действительна и сделана под этим документом. */
+  /**
+   * Можно ли принять подпись. Мок сверяет и хэш документа; sigex судит только о сертификате (cert): что подписан этот
+   * документ, следует из регистрации (sha256 PDF сверен при загрузке) и сессии (getResult), CMS он не разбирает.
+   */
   verify(input: { cms: string; sha256: string; cert?: SignedCert }): Promise<VerifiedSignature>;
 }

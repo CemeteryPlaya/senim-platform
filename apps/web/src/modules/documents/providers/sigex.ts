@@ -1,7 +1,7 @@
 import { ru } from "@/i18n/ru";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
-import type { SignatureProvider, SignedCert, VerifiedSignature } from "../signature";
+import { isSameSignature, type SignatureProvider, type SignedCert, type SigningContext, type VerifiedSignature } from "../signature";
 import type { SigexClient, SigexSignatureItem } from "./sigex-client";
 import { iinOf, subjectName } from "./sigex-dn";
 import { formatSigexSession, parseSigexSession } from "./sigex-session";
@@ -21,6 +21,11 @@ const isKnownSignId = (signId: number) => Number.isInteger(signId) && signId > 0
 
 const stale = () => fail.validation(e.sessionStale);
 const isSignedBy = (item: SigexSignatureItem, iin: string | undefined) => iin !== undefined && iinOf(item.userId) === iin;
+/** Подпись уже записана за другую сторону (подписант у сторон один): этой нужна своя. */
+function isUsed(item: SigexSignatureItem, { usedSignatures }: SigningContext): boolean {
+  const { serial: certSerial, signedAt } = certOf(item);
+  return usedSignatures.some((used) => isSameSignature(used, { certSerial, signedAt }));
+}
 
 export function createSigexProvider(client: SigexClient): SignatureProvider {
   return {
@@ -31,7 +36,7 @@ export function createSigexProvider(client: SigexClient): SignatureProvider {
       const { sigexDocumentId, rejectedSignIds } = await ctx.ensureRegistered();
       // Человек уже подписал, а «Я подписал» не нажал (телефон выгрузил вкладку): второй раз подписывать не нужно.
       const signatures = await client.signatures({ sigexDocumentId }, ctx.signal);
-      const ready = signatures.find((s) => isSignedBy(s, ctx.expectedIin) && isKnownSignId(s.signId) && !rejectedSignIds.includes(s.signId));
+      const ready = signatures.find((s) => isSignedBy(s, ctx.expectedIin) && isKnownSignId(s.signId) && !rejectedSignIds.includes(s.signId) && !isUsed(s, ctx));
       if (ready) {
         return { sessionId: formatSigexSession({ doc: sigexDocumentId, sign: ready.signId }), method, expiresAt: new Date(Date.now() + READY_TTL_MS), ready: true };
       }
@@ -72,6 +77,10 @@ export function createSigexProvider(client: SigexClient): SignatureProvider {
         return { status: "failed", reason: "error" };
       }
       const cms = await client.cms({ sigexDocumentId, signId }, signal);
+      if (!looksLikeCms(cms)) {
+        logger.error("sigex: CMS подписи не читается", { sigexDocumentId, signId, length: cms.length });
+        return { status: "failed", reason: "error" };
+      }
       return { status: "signed", cms, method: "EGOV_QR", cert: certOf(item), signId };
     },
 
@@ -110,6 +119,12 @@ function certOf(item: SigexSignatureItem): SignedCert {
     hasTimestamp: timestamp !== null,
     organization: item.businessId !== "",
   };
+}
+
+/** base64, внутри которого DER SEQUENCE (первый байт 0x30); содержимое CMS не разбирается. */
+function looksLikeCms(cms: string): boolean {
+  const text = cms.replace(/\s+/g, "");
+  return text.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(text) && Buffer.from(text, "base64")[0] === 0x30;
 }
 
 const textOf = (v: unknown) => (typeof v === "string" ? v : "");

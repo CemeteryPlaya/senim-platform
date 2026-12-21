@@ -23,7 +23,8 @@ export function sigexItem(signId: number, iin: string, over: Record<string, unkn
     from: now - YEAR,
     until: now + YEAR,
     storedAt: now,
-    tsp: { timeStamp: now },
+    // У каждой подписи своя метка времени: по ней и номеру сертификата ARNA отличает подписи одного человека.
+    tsp: { timeStamp: now + (signId % 1000) },
     ocsp: { certStatus: "good" },
     ...over,
   };
@@ -55,5 +56,5 @@ export function fakeSigex() {
   return { client, state, sign };
 }
 
-/** «CMS» подделки: как настоящая, несёт сертификат с ИИН. */
-export const sigexCms = (userId: string) => Buffer.from(`cms with certificate of ${userId}`).toString("base64");
+/** «CMS» подделки: как настоящая, начинается с DER SEQUENCE и несёт сертификат с ИИН. */
+export const sigexCms = (userId: string) => Buffer.concat([Buffer.from([0x30, 0x82]), Buffer.from(`cms with certificate of ${userId}`)]).toString("base64");

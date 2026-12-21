@@ -19,7 +19,7 @@ import { sigexClient, signatureProvider } from "./providers";
 import { SigexError } from "./providers/sigex-client";
 import { parseSigexSession } from "./providers/sigex-session";
 import { ensureRegistered, rejectSigexSignature } from "./sigex-registration";
-import type { SigningContext, SigningResult } from "./signature";
+import { isSameSignature, type SigningContext, type SigningResult } from "./signature";
 import type { StartedSigning } from "./views";
 
 const t = ru.documents;
@@ -31,7 +31,7 @@ function loadDocument(client: Db, documentId: string) {
     where: { id: documentId },
     include: {
       deal: { select: { id: true, clientId: true, executor: { select: { userId: true } } } },
-      signatures: { select: { party: true } },
+      signatures: { select: { party: true, certSerial: true, signedAt: true } },
       handSignatures: { select: { party: true } },
     },
   });
@@ -94,7 +94,7 @@ async function lockedState(tx: Tx, doc: LoadedDocument) {
   assertOpen(locked.status);
   if (locked.sha256 !== doc.sha256) fail.conflict(t.errors.superseded);
   if (!(await dealAcceptsSignature(tx, doc.dealId, doc.kind))) fail.conflict(t.errors.dealNotSignable);
-  return { sha256: locked.sha256, have: signedParties(fresh), rejectedSignIds: fresh.sigexRejectedSignIds };
+  return { sha256: locked.sha256, have: signedParties(fresh), rejectedSignIds: fresh.sigexRejectedSignIds, usedSignatures: fresh.signatures };
 }
 
 // ─── полностью подписан ─────────────────────────────────────────────────────
@@ -241,6 +241,7 @@ function signingContext(user: CurrentUser, doc: LoadedDocument, own: { signal: A
     // id без sigexRegisteredAt — PDF не загружен или его sha256 не сверен: подписи в такой регистрации не принимаются.
     sigexDocumentId: doc.sigexRegisteredAt ? doc.sigexDocumentId : null,
     rejectedSignIds: doc.sigexRejectedSignIds,
+    usedSignatures: doc.signatures,
     ensureRegistered: async () => {
       // Регистрация тратит квоту: пока identity раскрывала ИИН, документ могли заменить, а сделку — отменить.
       await ecpSignerOf(user, doc.id);
@@ -284,12 +285,14 @@ function isReadySignature(sessionId: string): boolean {
  * Завершить подпись ЭЦП: сервер сам берёт подпись у провайдера и проверяет её (verify).
  * Подпись сохраняется только при valid и совпадении ИИН подписанта: ИИН сертификата сверяет identity (VerifySignerIin — с ИИН
  * личности или подписанта стороны, без раскрытия). Подпись SIGEX, которую ARNA не приняла, отмечается отвергнутой: регистрация
- * остаётся, а эта подпись больше не предлагается. Двойное нажатие — одна запись.
+ * остаётся, а эта подпись больше не предлагается. Одна подпись закрывает одну сторону. Двойное нажатие — одна запись.
  * Документ подписан полностью — deal-core.onDocumentSigned в той же транзакции.
  */
 export async function completeSigning(user: CurrentUser, input: { documentId: string; sessionId: string }): Promise<{ fullySigned: boolean }> {
   const signal = AbortSignal.timeout(COMPLETE_BUDGET_MS);
   const { doc, party } = await signerOf(user, input.documentId);
+  // Подпись записана, а ответ потерялся: повтору провайдер не нужен (его сбой не должен скрыть готовую подпись).
+  if (signedParties(doc).ecp.includes(party)) fail.conflict(t.errors.alreadySignedByYou);
   const provider = signatureProvider();
   const expectedIin = provider.name === "sigex" && isReadySignature(input.sessionId) ? (await expectedSigner(doc.dealId, user.id, party)).iin : undefined;
   const ctx = signingContext(user, doc, { signal, expectedIin });
@@ -309,9 +312,11 @@ export async function completeSigning(user: CurrentUser, input: { documentId: st
   if (!certIin || !(await verifySignerIin(user.id, certIin, party))) return refuse(t.errors.otherSigner);
 
   return afterCommit(doc, await transaction(async (tx) => {
-    const { sha256, have, rejectedSignIds } = await lockedState(tx, doc);
+    const { sha256, have, rejectedSignIds, usedSignatures } = await lockedState(tx, doc);
     if (have.ecp.includes(party)) fail.conflict(t.errors.alreadySignedByYou);
     if (signId !== undefined && rejectedSignIds.includes(signId)) fail.validation(t.errors.sessionStale);
+    // Подпись годная, но уже записана за другую сторону: не отвергается, этой стороне нужна своя.
+    if (usedSignatures.some((used) => isSameSignature(used, verified))) fail.validation(t.errors.sessionStale);
     try {
       await tx.signature.create({
         data: {

@@ -29,6 +29,7 @@ const context = (over: Partial<SigningContext> = {}): SigningContext => ({
   ensureRegistered: async () => ({ sigexDocumentId: "sxDoc", rejectedSignIds: [] }),
   sigexDocumentId: "sxDoc",
   rejectedSignIds: [],
+  usedSignatures: [],
   signal: new AbortController().signal,
   ...over,
 });
@@ -114,6 +115,18 @@ describe("провайдер sigex", () => {
     expect(client.startEgovQr).toHaveBeenCalledTimes(1);
   });
 
+  it("ready skips signature already used by the other party", async () => {
+    const { state, provider } = make();
+    const used = sigexItem(7, IIN);
+    const key = { certSerial: used.serialNumber, signedAt: new Date(used.tsp!.timeStamp) };
+    state.signatures = [used];
+    const ctx = context({ expectedIin: IIN, usedSignatures: [key] });
+    expect(await provider.startSigning(input, ctx)).toMatchObject({ sessionId: "sx1.sxDoc.op.op1" });
+    // Вторая, отдельная подпись тем же сертификатом — уже готовая.
+    state.signatures = [used, sigexItem(8, IIN, { tsp: { timeStamp: used.tsp!.timeStamp + 1 } })];
+    expect(await provider.startSigning(input, ctx)).toMatchObject({ sessionId: "sx1.sxDoc.sign.8", ready: true });
+  });
+
   it("без ожидаемого ИИН готовая подпись не берётся", async () => {
     const { state, provider } = make();
     state.signatures = [sigexItem(7, "undefined")];
@@ -166,6 +179,28 @@ describe("провайдер sigex", () => {
     state.operation = { status: "signed", signId: 7 };
     expect(await provider.getResult("sx1.sxDoc.op.op1", context())).toEqual({ status: "failed", reason: "error" });
     expect(client.cms).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["пробелы вместо данных", " \n "],
+    ["не base64", "MII*"],
+    ["обрезанный base64", "MIIBC"],
+    ["не DER SEQUENCE", Buffer.from("<html>").toString("base64")],
+  ])("CMS не читается (%s) — отказ, в журнале только факт и длина", async (_name, cms) => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const { client, sign, provider } = make();
+    sign(sigexItem(7, IIN));
+    client.cms.mockResolvedValueOnce(cms);
+    expect(await provider.getResult("sx1.sxDoc.op.op1", context())).toEqual({ status: "failed", reason: "error" });
+    expect(error.mock.calls).toEqual([[expect.any(String), { sigexDocumentId: "sxDoc", signId: 7, length: cms.length }]]);
+  });
+
+  it("CMS с переводами строк принимается", async () => {
+    const { client, sign, provider } = make();
+    sign(sigexItem(7, IIN));
+    const cms = `${sigexCms(IIN).replace(/(.{16})/g, "$1\r\n")}\n`;
+    client.cms.mockResolvedValueOnce(cms);
+    expect(await provider.getResult("sx1.sxDoc.op.op1", context())).toMatchObject({ status: "signed", cms });
   });
 
   it("signId вне int4 — отказ и запись в журнал", async () => {

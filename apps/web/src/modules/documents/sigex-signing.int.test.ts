@@ -4,6 +4,7 @@ import { cancelDeal } from "@/modules/deal-core";
 import { decryptPii } from "@/platform/crypto";
 import { db, transaction } from "@/platform/db";
 import { logger } from "@/platform/logger";
+import { makeClient, makeExecutor } from "../../../test/factories";
 import { makeDeal, type DealFixture } from "../../../test/factories/deal";
 import { latestDocument, signTyped, useDocuments } from "../../../test/factories/documents";
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
@@ -188,6 +189,59 @@ describe("подпись принята", () => {
   });
 });
 
+describe("одна подпись — одна сторона", () => {
+  const master = {
+    start: () => startSigning(f.executor, id, "EGOV_QR"),
+    complete: (sessionId: string) => completeSigning(f.executor, { documentId: id, sessionId }),
+  };
+  const ecpParties = async () => (await db.signature.findMany({ where: { documentId: id }, orderBy: { party: "asc" } })).map((s) => s.party);
+
+  /** Покупатель и мастер — один человек с двумя аккаунтами: ИИН у обеих сторон один. */
+  beforeEach(async () => {
+    const [client, executor] = [await makeClient(), await makeExecutor()];
+    const { iinEnc } = await db.user.findUniqueOrThrow({ where: { id: client.id } });
+    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { binIinEnc: iinEnc! } });
+    f = await makeDeal({ client, executor });
+    ({ id } = await latestDocument(f.dealId, "CONTRACT"));
+    clientIin = identityFake.personIinOf(client.id);
+    expect(identityFake.partyNumbersOf(executor.id)?.binIin).toBe(clientIin);
+  });
+
+  it.each(["sx1.sx1.sign.7", "sx1.sx1.op.op1"])("подпись покупателя за мастера не засчитывается: %s", async (reused) => {
+    const { sessionId } = await start();
+    // Метка с долями миллисекунды: база хранит целые, сравнение обязано это пережить.
+    sigex.sign(sigexItem(7, clientIin, { tsp: { timeStamp: Date.now() + 0.7 } }));
+    await complete(sessionId);
+
+    const own = await master.start();
+    expect(own.ready).toBeUndefined();
+    expect(own).toMatchObject({ sessionId: "sx1.sx1.op.op2", qrImage: expect.any(String) });
+    await expect(master.complete(reused)).rejects.toEqual(STALE);
+    expect(await ecpParties()).toEqual(["CLIENT"]);
+    // Подпись годная и принадлежит покупателю: отвергнутой не отмечается.
+    expect((await row()).sigexRejectedSignIds).toEqual([]);
+    expect(await auditOf("document.sigex.rejected")).toEqual([]);
+
+    sigex.sign(sigexItem(8, clientIin));
+    await master.complete(own.sessionId);
+    expect(await ecpParties()).toEqual(["CLIENT", "EXECUTOR"]);
+    await signTyped(f.client, id);
+    expect(await signTyped(f.executor, id)).toEqual({ fullySigned: true });
+  });
+
+  it("обе стороны одновременно завершают одну подпись — записана одна", async () => {
+    await start();
+    sigex.sign(sigexItem(7, clientIin));
+    const [a, b] = [await start(), await master.start()];
+    expect([a.sessionId, b.sessionId]).toEqual(["sx1.sx1.sign.7", "sx1.sx1.sign.7"]);
+    const results = await Promise.allSettled([complete(a.sessionId), master.complete(b.sessionId)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: STALE });
+    expect(await ecpParties()).toHaveLength(1);
+    expect((await row()).sigexRejectedSignIds).toEqual([]);
+  });
+});
+
 describe("подпись отвергнута", () => {
   /** Ни подписи, ни новой регистрации; signId отмечен отвергнутым с причиной. */
   async function expectRejected(signId: number, reason: string) {
@@ -235,7 +289,7 @@ describe("подпись отвергнута", () => {
     sigex.sign(sigexItem(7, clientIin));
     sigex.client.cms.mockImplementationOnce(async () => {
       await db.document.update({ where: { id }, data: { sigexRejectedSignIds: [7] } });
-      return "Y21z";
+      return sigexCms("");
     });
     await expect(complete(sessionId)).rejects.toEqual(STALE);
     expect(await db.signature.count()).toBe(0);
@@ -295,6 +349,35 @@ describe("чужая или устаревшая сессия ничего не 
 });
 
 describe("отказы SIGEX", () => {
+  it("подпись записана, а ответ потерян: повтор при сбое SIGEX — «уже подписано», SIGEX не вызывается", async () => {
+    const { sessionId } = await start();
+    sigex.sign(sigexItem(7, clientIin));
+    await complete(sessionId);
+    sigex.client.operation.mockClear().mockRejectedValue(new SigexError("unavailable"));
+    await expect(complete(sessionId)).rejects.toEqual(refusal("CONFLICT", t.alreadySignedByYou));
+    expect(sigex.client.operation).not.toHaveBeenCalled();
+  });
+
+  it("таймаут cms после списка подписей — ни подписи, ни отметки; повтор успешен", async () => {
+    const { sessionId } = await start();
+    sigex.sign(sigexItem(7, clientIin));
+    sigex.client.cms.mockRejectedValueOnce(new SigexError("timeout"));
+    await expect(complete(sessionId)).rejects.toEqual(refusal("UNAVAILABLE", t.sigexUnavailable));
+    expect(await db.signature.count()).toBe(0);
+    expect((await row()).sigexRejectedSignIds).toEqual([]);
+    expect(await complete(sessionId)).toEqual({ fullySigned: false });
+    expect(await db.signature.count()).toBe(1);
+  });
+
+  it("CMS не читается — ни подписи, ни отметки отвергнутой", async () => {
+    const { sessionId } = await start();
+    sigex.sign(sigexItem(7, clientIin));
+    sigex.client.cms.mockResolvedValueOnce("не base64");
+    await expect(complete(sessionId)).rejects.toEqual(refusal("VALIDATION", t.signCheckFailed));
+    expect(await db.signature.count()).toBe(0);
+    expect((await row()).sigexRejectedSignIds).toEqual([]);
+  });
+
   it.each([
     ["canceled", t.signCanceled],
     ["expired", t.signExpired],
