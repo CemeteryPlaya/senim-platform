@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { DocumentsPort } from "@/modules/deal-core";
@@ -27,6 +29,23 @@ async function refusedStart(): Promise<string> {
   } finally {
     exit.mockRestore();
     log.mockRestore();
+  }
+}
+
+/** Выполняет fn с клиентом базы, направленным на порт 127.0.0.1, где базы нет. */
+async function withDatabaseAt(port: number, fn: () => Promise<void>): Promise<void> {
+  const global = globalThis as unknown as { prisma?: PrismaClient };
+  const saved = { client: global.prisma, url: process.env.DATABASE_URL };
+  delete global.prisma;
+  process.env.DATABASE_URL = `postgresql://postgres:postgres@127.0.0.1:${port}/senim_v2web_test`;
+  resetEnvCache();
+  try {
+    await fn();
+  } finally {
+    await db.$disconnect();
+    global.prisma = saved.client;
+    process.env.DATABASE_URL = saved.url;
+    resetEnvCache();
   }
 }
 
@@ -67,19 +86,31 @@ describe("instrumentation.register", () => {
 
   it("база недоступна: режим не проверить — процесс завершается, а не пропускает проверку", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
-    const global = globalThis as unknown as { prisma?: PrismaClient };
-    const saved = { client: global.prisma, url: process.env.DATABASE_URL };
-    delete global.prisma;
-    process.env.DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:1/senim_v2web_test";
-    resetEnvCache();
-    try {
+    await withDatabaseAt(1, async () => {
       expect(await refusedStart()).toMatch(/не удалось проверить режим базы.*P1001/);
       expect(registry.senimDocumentsPort).toBeUndefined();
+    });
+  });
+
+  it("база принимает соединение и молчит: через 10 секунд процесс завершается с причиной", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    const sockets: Socket[] = [];
+    const silent = createServer((socket) => void sockets.push(socket));
+    const connected = once(silent, "connection");
+    await once(silent.listen(0, "127.0.0.1"), "listening");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await withDatabaseAt((silent.address() as AddressInfo).port, async () => {
+        const refused = refusedStart();
+        await connected;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await refused).toContain("не удалось проверить режим базы (база не ответила за 10 с)");
+        sockets.forEach((socket) => socket.destroy());
+      });
     } finally {
-      await db.$disconnect();
-      global.prisma = saved.client;
-      process.env.DATABASE_URL = saved.url;
-      resetEnvCache();
+      vi.useRealTimers();
+      sockets.forEach((socket) => socket.destroy());
+      silent.close();
     }
   });
 

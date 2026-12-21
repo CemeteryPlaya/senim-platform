@@ -14,11 +14,10 @@ import { env } from "../src/platform/env";
 import { logger } from "../src/platform/logger";
 
 async function main() {
-  // Сид идёт мимо instrumentation.ts, поэтому сам сверяет режим базы — до записей и вызовов identity: на боевой базе ошибка
-  // при любых флагах. При APP_ENV=prod данные не пишутся и так (seedPlan), а метку там ставит только web.
-  const appEnv = env().APP_ENV;
-  if (appEnv !== "prod") await assertDeploymentMode(appEnv);
   const plan = seedPlan({ appEnv: process.env.APP_ENV, empty: await isDatabaseEmpty(db), ifEmpty: process.argv.includes("--if-empty") });
+  // Сид идёт мимо instrumentation.ts, поэтому сам сверяет режим базы — до записей и вызовов identity: на боевой базе ошибка, с
+  // --if-empty тоже. Проверка ставит метку, поэтому идёт после отказов seedPlan (он только читает): отказ базу не меняет.
+  if (plan === "seed" || plan === "reseed" || plan === "skip-not-empty") await assertDeploymentMode(env().APP_ENV);
   switch (plan) {
     case "seed":
       await markStorage();

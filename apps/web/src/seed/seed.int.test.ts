@@ -395,7 +395,7 @@ describe("данные стенда", () => {
 });
 
 /** prisma/seed.ts отдельным процессом (как stand-seed.sh); mesh — сервер-счётчик: любое обращение к identity видно. */
-async function runSeedScript(...args: string[]): Promise<{ code: number; output: string; identityConnections: number; storageTouched: boolean }> {
+async function runSeedScript(args: string[], appEnv = "dev"): Promise<{ code: number; output: string; identityConnections: number; storageTouched: boolean }> {
   let identityConnections = 0;
   const mesh = createServer((socket) => {
     identityConnections += 1;
@@ -409,7 +409,7 @@ async function runSeedScript(...args: string[]): Promise<{ code: number; output:
       execFile(
         process.execPath,
         ["--import", "tsx", "--import", "./scripts/server-only-hook.mjs", "prisma/seed.ts", ...args],
-        { env: { ...process.env, APP_ENV: "dev", V2_ENABLED: "true", MESH_URL: `http://127.0.0.1:${(mesh.address() as AddressInfo).port}`, STORAGE_LOCAL_DIR: storage } },
+        { env: { ...process.env, APP_ENV: appEnv, V2_ENABLED: "true", MESH_URL: `http://127.0.0.1:${(mesh.address() as AddressInfo).port}`, STORAGE_LOCAL_DIR: storage } },
         (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, output: stdout + stderr }),
       );
     });
@@ -426,7 +426,7 @@ describe("метка режима базы (спека 2026-12-17, §4.3)", () =
     async (_name, filled, args) => {
       await db.deploymentMode.create({ data: { mode: "prod" } });
       if (filled) await db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });
-      const run = await runSeedScript(...args);
+      const run = await runSeedScript(args);
       expect(run).toMatchObject({ code: 1, identityConnections: 0, storageTouched: false });
       expect(run.output).toContain("база боевого режима: запуск в режиме стенда запрещён");
       expect(await db.user.count()).toBe(filled ? 1 : 0);
@@ -434,6 +434,14 @@ describe("метка режима базы (спека 2026-12-17, §4.3)", () =
       expect(await db.deploymentMode.findMany({ select: { id: true, mode: true } })).toEqual([{ id: 1, mode: "prod" }]);
     },
   );
+
+  it("без APP_ENV на непустой базе без метки сид отказывает и базу не меняет: метка не пишется", { timeout: 60_000 }, async () => {
+    await db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });
+    const run = await runSeedScript([], "");
+    expect(run).toMatchObject({ code: 1, identityConnections: 0, storageTouched: false });
+    expect(run.output).toContain("seed.refused: база не пуста");
+    expect(await db.deploymentMode.count()).toBe(0);
+  });
 
   it("reseed keeps mode row: пересев не удаляет и не меняет строку режима", { timeout: 240_000 }, async () => {
     await db.user.create({ data: { phone: "+77010000001", role: "CLIENT", roles: ["CLIENT"] } });

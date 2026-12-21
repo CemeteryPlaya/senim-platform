@@ -15,6 +15,9 @@ const UNMARKED_BASE = "база не пуста и без метки режим�
 
 const ROW = { id: 1 };
 
+/** Срок всей проверки: драйвер базы сам ждёт соединения и ответа без ограничения. */
+const CHECK_TIMEOUT_MS = 10_000;
+
 /** Пустая база: нет ни пользователей, ни справочника. По ней решают и prod без метки, и сид стенда. */
 export async function isDatabaseEmpty(client: Pick<PrismaClient, "user" | "furnitureType">): Promise<boolean> {
   return (await client.user.count()) === 0 && (await client.furnitureType.count()) === 0;
@@ -28,7 +31,7 @@ export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod"): 
   const mode = appEnv === "prod" ? "prod" : "stand";
   let marked: string | null;
   try {
-    marked = (await readMark()) ?? (await writeMark(mode));
+    marked = await withDeadline(readOrWriteMark(mode));
   } catch (error) {
     if (!isTableMissing(error)) throw new Error(`не удалось проверить режим базы (${errorMessage(error)}): нужна доступная база web`, { cause: error });
     const hint = "в базе нет таблицы DeploymentMode: примените миграции (npx prisma migrate deploy)";
@@ -39,6 +42,22 @@ export async function assertDeploymentMode(appEnv: "dev" | "staging" | "prod"): 
   }
   if (marked === null) throw new Error(UNMARKED_BASE);
   if (marked !== mode) throw new Error(mode === "prod" ? STAND_BASE : PROD_BASE);
+}
+
+async function readOrWriteMark(mode: "stand" | "prod"): Promise<string | null> {
+  return (await readMark()) ?? (await writeMark(mode));
+}
+
+async function withDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`база не ответила за ${CHECK_TIMEOUT_MS / 1000} с`)), CHECK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function readMark(): Promise<string | null> {
