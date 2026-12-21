@@ -1,12 +1,12 @@
 # Комплект VPS, общая часть (спеки docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6, и
 # 2026-12-17-prod-launch-design.md, 4.1). Сам по себе файл не запускается: APP_ENV, провайдеров и лимиты кодов задаёт файл
-# режима — compose.stand.yaml (стенд). Файл режима только добавляет ключи environment и свои сервисы (tools/standinit,
-# TestStandRenderMatchesGolden): тома, лимиты и зависимости общих сервисов — здесь.
+# режима — compose.stand.yaml (стенд) или compose.prod.yaml (боевой). Файл режима только добавляет ключи environment, тома с
+# новым путём и свои сервисы (tools/standinit, mergeMode): остальное у общих сервисов — здесь.
 # Запуск — только командой senim (она выбирает пару файлов по режиму каталога, передаёт --env-file stand.vars и имя проекта):
-#   senim up | reseed | memo | backup | restore <набор> | logs [сервис] | down
+#   senim up | admin | reseed | memo | backup | restore <набор> | logs [сервис] | down
 # Каталог стенда (SENIM_DIR, по умолчанию /opt/senim): файлы compose, envoy/, скрипты — комплект образа tools (senim install);
-# stand.vars, certs/, postgres/init/, nats/ — senim init; mode — режим каталога (ставит senim); tls/ — сертификаты Cloudflare
-# (кладёт владелец); backups/ — копии.
+# stand.vars, certs/, postgres/init/, nats/, mode (режим каталога) — senim init; tls/ — сертификаты Cloudflare, в prod ещё
+# secrets/sigex/ — сертификат и ключ SIGEX (кладёт владелец); backups/ — копии.
 # Путь запроса: Cloudflare → edge:443 (TLS Origin CA, клиентский сертификат Authenticated Origin Pulls) → web:3000 →
 # mesh:9443 (gRPC, mTLS) → identity. Наружу — только 443 edge (SENIM_HTTPS_BIND); Postgres, NATS и mesh не публикуются.
 # APP_ENV обоих режимов — строгий: identity ходит в Postgres по TLS с проверкой (sslmode=verify-full), секреты — из stand.vars.
@@ -95,7 +95,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # Разовые запуски identity (mfa-reset, grant-admin) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
+  # Разовые запуски identity (grant-admin — senim admin; mfa-reset) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
   # (с теми же -p, -f и --env-file, что у senim).
   identity:
     <<: *identity

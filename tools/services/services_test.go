@@ -240,3 +240,39 @@ func TestStandVarsExampleCoversDevVars(t *testing.T) {
 		}
 	}
 }
+
+// Образец боевого режима — образец стенда без секретов 2FA сида и без лимитов кодов identity (в prod — умолчания сервиса),
+// плюс данные владельца. SENIM_MODE — в обоих.
+func TestProdVarsExampleIsStandWithoutSeed(t *testing.T) {
+	stand := varKeys(t, filepath.Join(root, "deploy", "vps", "stand.vars.example"))
+	prod := varKeys(t, filepath.Join(root, "deploy", "vps", "stand.vars.prod.example"))
+	if !stand["SENIM_MODE"] {
+		t.Error("stand.vars.example: нет SENIM_MODE")
+	}
+	want := map[string]bool{}
+	standOnly := regexp.MustCompile(`^(STAND_.*_TOTP_SECRET|IDENTITY_(OTP|EMAIL)_.*_(LIMIT|COOLDOWN))$`)
+	for k := range stand {
+		if !standOnly.MatchString(k) {
+			want[k] = true
+		}
+	}
+	if dropped := len(stand) - len(want); dropped != 2+12 {
+		t.Errorf("ключей только стенда — %d, ожидалось 14", dropped)
+	}
+	for _, k := range []string{
+		"SMS_HTTP_URL", "SMS_HTTP_TOKEN", "SMS_SENDER", "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER",
+		"FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO",
+	} {
+		want[k] = true
+	}
+	for k := range want {
+		if !prod[k] {
+			t.Errorf("stand.vars.prod.example: нет %s", k)
+		}
+	}
+	for k := range prod {
+		if !want[k] {
+			t.Errorf("stand.vars.prod.example: лишний ключ %s", k)
+		}
+	}
+}

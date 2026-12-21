@@ -2,13 +2,14 @@
 # Команды образа tools стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2 и 5.5).
 # Каталог стенда монтируется в /out; install и init выполняются от root.
 #
-#   install        — комплект /bundle (файлы compose, senim, envoy/, скрипты) в /out; не трогает stand.vars, certs/,
-#                    tls/, backups/, postgres/, nats/. Повторный install заменяет только изменившиеся файлы комплекта
-#                    (новый файл рядом и mv); файлы, которых больше нет в комплекте, не удаляет. Порядок: сначала прочие
+#   install        — комплект /bundle (файлы compose, senim, envoy/, скрипты) в /out; не трогает stand.vars, mode, certs/,
+#                    tls/, secrets/, backups/, postgres/, nats/. Повторный install заменяет только изменившиеся файлы
+#                    комплекта (новый файл рядом и mv); файлы, которых больше нет в комплекте, не удаляет. Порядок: сначала прочие
 #                    файлы, затем senim, последним compose.yaml.
-#   init <домен>   — один раз: stand.vars, certs/ (CA senim-stand-ca, 5 лет, и Postgres), postgres/init/00-roles.sql и
-#                    01-web.sql, nats/nats.conf. Уже инициализированный каталог — отказ, ничего не перезаписывается.
-#                    Сбой посередине — удалить каталог стенда целиком и повторить.
+#   init [--prod] <домен> — один раз: stand.vars, mode (режим каталога: stand, с --prod — prod; 0444), certs/ (CA
+#                    senim-stand-ca, 5 лет, и Postgres), postgres/init/00-roles.sql и 01-web.sql, nats/nats.conf; с --prod —
+#                    ещё пустой secrets/sigex/ (сертификат и ключ SIGEX кладёт владелец). Уже инициализированный каталог —
+#                    отказ, ничего не перезаписывается. Сбой посередине — удалить каталог стенда целиком и повторить.
 #   cron           — контейнер cron: CRON_SECRET — в файл /run/senim-cron.secret (0600), crontab — с CRON_SCHEDULE, без
 #                    секрета (у заданий crond нет окружения контейнера, а строку задания видно в ps), затем crond -f.
 #                    Задание — cronping (tools/cronping): GET с Authorization: Bearer <секрет из файла>; заголовок
@@ -35,7 +36,7 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   install
-  init <домен>
+  init [--prod] <домен>
   cron
 EOF
   exit 2
@@ -44,7 +45,7 @@ EOF
 # Файлы и каталоги стенда, которые install не трогает: секреты, сертификаты, данные и сгенерированные конфиги.
 protected() {
   case "$1" in
-    stand.vars | certs | tls | backups | postgres | nats) return 0 ;;
+    stand.vars | mode | certs | tls | secrets | backups | postgres | nats) return 0 ;;
   esac
   return 1
 }
@@ -82,21 +83,38 @@ cmd_install() {
 }
 
 cmd_init() {
+  mode=stand
+  if [ "${1:-}" = --prod ]; then
+    mode=prod
+    shift
+  fi
   [ $# -eq 1 ] || usage
   domain=$1
   [ -d "$OUT" ] || die "нет каталога $OUT: смонтируйте каталог стенда (-v <каталог>:/out)"
-  for f in stand.vars certs/ca.pem certs/ca-key.pem postgres/init/00-roles.sql postgres/init/01-web.sql nats/nats.conf; do
+  for f in stand.vars mode certs/ca.pem certs/ca-key.pem postgres/init/00-roles.sql postgres/init/01-web.sql nats/nats.conf; do
     if [ -e "$OUT/$f" ]; then
       die "init: $f уже есть — стенд уже инициализирован, ничего не перезаписано (после сбоя init удалите каталог стенда целиком и повторите)"
     fi
   done
-  standinit vars -domain "$domain" -out "$OUT"
+  # Режим — в двух местах, senim их сверяет: SENIM_MODE в stand.vars и файл mode. Сначала vars: на неверном домене он
+  # отказывает, ничего не создав, и init можно повторить.
+  if [ "$mode" = prod ]; then
+    standinit vars -prod -domain "$domain" -out "$OUT"
+  else
+    standinit vars -domain "$domain" -out "$OUT"
+  fi
+  echo "$mode" >"$OUT/mode"
+  chmod 0444 "$OUT/mode"
+  if [ "$mode" = prod ]; then
+    mkdir -p "$OUT/secrets/sigex"
+    chmod 0700 "$OUT/secrets" "$OUT/secrets/sigex"
+  fi
   devcerts -out "$OUT/certs" -ca-name "$STAND_CA" -days "$CERT_DAYS"
   standinit postgres-cert -certs "$OUT/certs" -days "$CERT_DAYS"
   dbinit -vars "$OUT/stand.vars" -out "$OUT/postgres/init/00-roles.sql"
   mkdir -p "$OUT/nats"
   natsconf -vars "$OUT/stand.vars" -out "$OUT/nats/nats.conf"
-  echo "tools: init — стенд $domain готов: stand.vars, certs/, postgres/init/, nats/nats.conf"
+  echo "tools: init — каталог $domain (режим $mode) готов: stand.vars, mode, certs/, postgres/init/, nats/nats.conf"
 }
 
 # Расписание crontab: пять полей из цифр и * / , - (значение попадает в crontab как есть).

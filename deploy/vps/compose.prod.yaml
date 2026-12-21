@@ -1,0 +1,41 @@
+# Комплект VPS, боевой режим: накладывается на compose.yaml, когда режим каталога — prod (файл mode, его пишет
+# senim init --prod). Спека docs/superpowers/specs/2026-12-17-prod-launch-design.md, 4.1, 4.2 и 4.6.
+# Общим сервисам — только новые ключи environment и тома с новым путём (tools/standinit, TestProdBundleHasNoStand).
+# Сида здесь нет. V2_ENABLED и FEATURE_SUBMERCHANT_REGISTRY — в compose.yaml, лимиты кодов — умолчания identity.
+# Данные владельца здесь необязательны для compose («:-», а не «:?»): пустые называет senim up — все сразу, с пояснением.
+
+services:
+  identity-migrate:
+    environment:
+      APP_ENV: prod
+
+  identity:
+    environment:
+      APP_ENV: prod
+      IDENTITY_OTP_PROVIDER: ${IDENTITY_OTP_PROVIDER:-}
+      IDENTITY_EMAIL_PROVIDER: ${IDENTITY_EMAIL_PROVIDER:-}
+
+  web:
+    environment:
+      APP_ENV: prod
+      SIGNATURE_PROVIDER: sigex
+      SIGEX_TLS_CERT_FILE: /secrets/sigex/client-cert.crt
+      SIGEX_TLS_KEY_FILE: /secrets/sigex/client-key.pem
+      SMS_PROVIDER: http
+      SMS_HTTP_URL: ${SMS_HTTP_URL:-}
+      SMS_HTTP_TOKEN: ${SMS_HTTP_TOKEN:-}
+      SMS_SENDER: ${SMS_SENDER:-}
+      # Оплату и выплату проводит банк, оператор отмечает их вручную (ADR-009).
+      PAYMENT_PROVIDER: manual
+      # Выключенный флаг — явное false: пустую строку web счёл бы включением, поэтому senim up на ней останавливается.
+      FEATURE_REVIEWS: ${FEATURE_REVIEWS:-}
+      FEATURE_DEAL_PORTFOLIO: ${FEATURE_DEAL_PORTFOLIO:-}
+    volumes:
+      # Сертификат и ключ mTLS SIGEX кладёт владелец; права root:1000 (web — uid 1000), 0750 и 0640 ставит senim up.
+      - ./secrets/sigex:/secrets/sigex:ro
+
+  # Режим каталога — в манифест каждого набора, и ночного тоже: senim restore не берёт набор другого режима, а набор без
+  # mode= считает стендовым.
+  backup:
+    environment:
+      SENIM_MODE: prod

@@ -1,13 +1,14 @@
-// Команда standinit готовит секреты и TLS Postgres стенда на VPS (спека
-// docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2 и 5.2.1):
+// Команда standinit готовит секреты и TLS Postgres каталога на VPS — стенда или боевого (спеки
+// docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2 и 5.2.1, и 2026-12-17-prod-launch-design.md, 4.4):
 //
-//	standinit vars -domain <домен> -out <каталог стенда>
-//	    stand.vars (0600) и postgres/init/01-web.sql; отказ, если хотя бы один уже есть.
+//	standinit vars [-prod] -domain <домен> -out <каталог стенда>
+//	    stand.vars (0600) и postgres/init/01-web.sql; отказ, если хотя бы один уже есть. С -prod — боевой набор:
+//	    SENIM_MODE=prod, без секретов 2FA сида и лимитов кодов, данные владельца — пустыми строками.
 //	standinit postgres-cert -certs <каталог certs> [-days 1825]
 //	    postgres.pem и postgres-key.pem (SAN postgres) от ca.pem и ca-key.pem стенда (их выпускает devcerts).
 //
 // Порядок вызовов — init в образе tools (deploy/vps): vars → devcerts → postgres-cert → dbinit → natsconf.
-// Форматы секретов — по строгим проверкам APP_ENV=staging: pkg/config (Secret, Distinct),
+// Форматы секретов — по строгим проверкам APP_ENV staging и prod: pkg/config (Secret, Distinct),
 // pkg/natsx, pkg/pii, services/identity/internal/config.go, apps/web/src/platform/env.ts.
 package main
 
@@ -60,7 +61,7 @@ var identityLimits = []kv{
 }
 
 var errUsage = errors.New(`usage:
-  standinit vars -domain <домен> -out <каталог стенда>
+  standinit vars [-prod] -domain <домен> -out <каталог стенда>
   standinit postgres-cert -certs <каталог certs> [-days 1825]`)
 
 func main() {
@@ -82,13 +83,14 @@ func run(args []string) error {
 	case "vars":
 		domain := set.String("domain", "", "домен стенда, например stand.example.kz")
 		out := set.String("out", "", "каталог стенда")
+		prod := set.Bool("prod", false, "боевой режим")
 		if err := parse(set, args[1:]); err != nil {
 			return err
 		}
 		if *out == "" {
 			return fmt.Errorf("-out обязателен: %w", errUsage)
 		}
-		return runVars(*domain, filepath.Clean(*out))
+		return runVars(*domain, filepath.Clean(*out), *prod)
 	case "postgres-cert":
 		certs := set.String("certs", "", "каталог certs с ca.pem и ca-key.pem")
 		days := set.Int("days", defaultCertDays, "срок сертификата, дней")
@@ -162,9 +164,32 @@ func (s *secrets) totp() string {
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(s.bytes(totpBytes))
 }
 
+// ownerSections — данные владельца в боевом режиме: пустые строки, их заполняет он сам; пока пусто, senim up называет
+// каждую (deploy/vps/senim, check_prod).
+var ownerSections = []section{
+	{"SMS-провайдер web: адрес HTTP API, токен и имя отправителя. Заполняет владелец.", []kv{
+		{"SMS_HTTP_URL", ""},
+		{"SMS_HTTP_TOKEN", ""},
+		{"SMS_SENDER", ""},
+	}},
+	{"Провайдеры кодов identity: кода входа и кода почты. mock в prod запрещён. Заполняет владелец.", []kv{
+		{"IDENTITY_OTP_PROVIDER", ""},
+		{"IDENTITY_EMAIL_PROVIDER", ""},
+	}},
+	{"Отзывы и портфолио сделок: true или false. Выключенный флаг — явное false, пустая строка останавливает senim up.", []kv{
+		{"FEATURE_REVIEWS", ""},
+		{"FEATURE_DEAL_PORTFOLIO", ""},
+	}},
+}
+
 // generate строит содержимое stand.vars: все ключи deploy/compose/dev.vars, кроме MINIO_*,
-// плюс ключи стенда (спека 5.2.1). Все секреты — из crypto/rand, попарно различны.
-func generate(domain string) ([]section, error) {
+// плюс ключи стенда (спека 5.2.1). Все секреты — из crypto/rand, попарно различны. prod — без секретов 2FA сида и без
+// лимитов кодов (в prod — умолчания identity), с пустыми данными владельца.
+func generate(domain string, prod bool) ([]section, error) {
+	mode := "stand"
+	if prod {
+		mode = "prod"
+	}
 	var s secrets
 	var db, nats []kv
 	for _, name := range services.Go {
@@ -185,26 +210,34 @@ func generate(domain string) ([]section, error) {
 			{"WEB_FILE_URL_SECRET", s.hex()},
 			{"WEB_CRON_SECRET", s.hex()},
 		}},
-		{"Телеметрия на стенде не отправляется (в staging допустимо пусто или https://).", []kv{
+		{"Телеметрия не отправляется (вне dev допустимо пусто или https://).", []kv{
 			{"OTEL_EXPORTER_OTLP_ENDPOINT", ""},
 		}},
 		{"identity: ключи — std-base64 ровно 32 байт; KEK ПДн — kid:base64; kid подписи — случайный.", []kv{
 			{"IDENTITY_OTP_HMAC_KEY", s.base64()},
 			{"IDENTITY_TOKEN_SIGNING_KEY", s.base64()},
-			{"IDENTITY_TOKEN_KID", "stand-" + hex.EncodeToString(s.bytes(4))},
+			{"IDENTITY_TOKEN_KID", mode + "-" + hex.EncodeToString(s.bytes(4))},
 			{"IDENTITY_PII_KEKS", piiKID + ":" + s.base64()},
 			{"IDENTITY_PII_KEK_CURRENT", piiKID},
 			{"IDENTITY_PII_INDEX_KEY", s.base64()},
 		}},
-		{"Лимиты кодов identity — щедрые, как в dev.vars: засеянные номера входят десятки раз в час.", identityLimits},
-		{"Стенд: домен, образы, расписание крона, секреты 2FA засеянных оператора и админа (base32 без '=', 20 байт).", []kv{
+		{"Каталог: режим (тот же, что в файле mode; не менять), домен, образы, расписание крона.", []kv{
+			{"SENIM_MODE", mode},
 			{"SENIM_DOMAIN", domain},
 			{"SENIM_TAG", "main"},
 			{"SENIM_IMAGE_PREFIX", imagePrefix},
 			{"CRON_SCHEDULE", cronSchedule},
-			{"STAND_OPERATOR_TOTP_SECRET", s.totp()},
-			{"STAND_ADMIN_TOTP_SECRET", s.totp()},
 		}},
+	}
+	if prod {
+		res = append(res, ownerSections...)
+	} else {
+		res = append(res,
+			section{"Лимиты кодов identity — щедрые, как в dev.vars: засеянные номера входят десятки раз в час.", identityLimits},
+			section{"Секреты 2FA засеянных оператора и админа: base32 без '=', 20 байт.", []kv{
+				{"STAND_OPERATOR_TOTP_SECRET", s.totp()},
+				{"STAND_ADMIN_TOTP_SECRET", s.totp()},
+			}})
 	}
 	if s.err != nil {
 		return nil, fmt.Errorf("случайные байты: %w", s.err)
@@ -214,7 +247,7 @@ func generate(domain string) ([]section, error) {
 
 func render(sections []section) []byte {
 	var b strings.Builder
-	b.WriteString("# Секреты стенда на VPS. Сгенерировано tools/standinit (senim init). Не коммитить и не пересылать.\n")
+	b.WriteString("# Секреты каталога на VPS. Сгенерировано tools/standinit (senim init). Не коммитить и не пересылать.\n")
 	b.WriteString("# Права 600, root; в контейнеры не монтируется: docker compose читает файл через --env-file.\n")
 	b.WriteString("# Оболочкой не исполняется (в CRON_SCHEDULE есть '*'): значения без кавычек, KEY=value.\n")
 	for _, sec := range sections {
@@ -245,7 +278,7 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 // runVars пишет stand.vars и 01-web.sql. Если хотя бы один файл уже есть, ничего не
 // пишет и не создаёт: повторный init не перезаписывает ключи (сбой посередине init —
 // удалить каталог целиком и повторить).
-func runVars(domain, out string) error {
+func runVars(domain, out string, prod bool) error {
 	if err := validateDomain(domain); err != nil {
 		return err
 	}
@@ -255,7 +288,7 @@ func runVars(domain, out string) error {
 			return fmt.Errorf("%w: init выполняется один раз; чтобы начать заново, удалите каталог стенда целиком", err)
 		}
 	}
-	sections, err := generate(domain)
+	sections, err := generate(domain, prod)
 	if err != nil {
 		return err
 	}

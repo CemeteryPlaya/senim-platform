@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Образ tools стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2 и 5.5):
 # devcerts, natsconf, dbinit, standinit, cronping (задание cron), crond, комплект файлов стенда в /bundle. Команды — install,
-# init <домен>, cron (deploy/vps/tools-entrypoint.sh), от root. Контекст сборки — корень репозитория:
+# init [--prod] <домен>, cron (deploy/vps/tools-entrypoint.sh), от root. Контекст сборки — корень репозитория:
 #   docker build -f deploy/vps/tools.Dockerfile .
 
 # Тот же патч, что toolchain в go.mod (тест tools/services: TestDockerfilesUseToolchain).
@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./tools/devcerts 
 FROM alpine:3.24 AS bundle
 COPY deploy/vps/ /bundle/
 COPY deploy/compose/envoy/mesh.yaml deploy/compose/envoy/healthcheck.sh /bundle/envoy/
-RUN rm -f /bundle/tools.Dockerfile /bundle/tools-entrypoint.sh /bundle/smoke.sh /bundle/stand.vars /bundle/stand.vars.example \
+RUN rm -f /bundle/tools.Dockerfile /bundle/tools-entrypoint.sh /bundle/smoke.sh /bundle/stand.vars /bundle/stand.vars.example /bundle/stand.vars.prod.example \
  && find /bundle -type d -exec chmod 0755 {} + \
  && find /bundle -type f -exec chmod 0644 {} + \
  && find /bundle -type f \( -name '*.sh' -o -name senim \) -exec chmod 0755 {} +

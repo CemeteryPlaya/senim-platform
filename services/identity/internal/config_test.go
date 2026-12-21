@@ -180,6 +180,15 @@ func TestProdRejectsMockEmail(t *testing.T) {
 	mustFailNaming(t, v, "IDENTITY_EMAIL_PROVIDER")
 }
 
+// Пустые провайдеры в prod: compose.prod.yaml передаёт пустую строку, пока владелец не заполнил stand.vars, — сервис не
+// стартует и называет обе переменные.
+func TestProdRejectsEmptyProviders(t *testing.T) {
+	v := prodVars()
+	v["IDENTITY_OTP_PROVIDER"] = ""
+	v["IDENTITY_EMAIL_PROVIDER"] = ""
+	mustFailNaming(t, v, "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER")
+}
+
 // Вне prod (staging со строгими секретами) моки SMS и почты допустимы: стенд стартует и
 // показывает код на экране (shown_code).
 func TestStagingAllowsMocks(t *testing.T) {

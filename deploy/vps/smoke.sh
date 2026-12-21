@@ -237,10 +237,10 @@ ok "в $PKI"
 # ── install, init, up ──────────────────────────────────────────────────────────
 step "senim install"
 if [ "$WINDOWS" = 1 ]; then sh "$REPO/deploy/vps/senim" install; else "$REPO/deploy/vps/senim" install; fi
-for f in senim compose.yaml compose.stand.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
+for f in senim compose.yaml compose.stand.yaml compose.prod.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
   [ -f "$SENIM_DIR/$f" ] || fail "install не положил $f"
 done
-for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example; do
+for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example stand.vars.prod.example; do
   [ ! -e "$SENIM_DIR/$f" ] || fail "install положил лишний $f"
 done
 if [ "$WINDOWS" = 0 ]; then
@@ -252,6 +252,8 @@ ok "комплект в $SENIM_DIR"
 step "senim init $DOMAIN"
 senim init "$DOMAIN"
 [ -f "$SENIM_DIR/stand.vars" ] || fail "нет stand.vars"
+[ "$(cat "$SENIM_DIR/mode")" = stand ] || fail "init не записал режим stand в файл mode"
+[ ! -e "$SENIM_DIR/secrets" ] || fail "init стенда создал secrets/"
 if [ "$WINDOWS" = 0 ]; then
   [ "$(file_mode "$SENIM_DIR/stand.vars")" = 600 ] || fail "stand.vars — $(file_mode "$SENIM_DIR/stand.vars"), ожидалось 600"
 fi

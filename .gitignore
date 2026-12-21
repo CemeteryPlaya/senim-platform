@@ -4,7 +4,7 @@ node_modules/
 /tmp/
 *.vars.local
 deploy/compose/certs/
-# Секреты стенда на VPS (tools/standinit); в git — только deploy/vps/stand.vars.example.
+# Секреты стенда на VPS (tools/standinit); в git — только образцы stand.vars*.example.
 deploy/vps/stand.vars
 .superpowers/
 .claude/

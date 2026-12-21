@@ -2,30 +2,39 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// Команда senim (deploy/vps/senim) с поддельными docker, id, uname, chown и curl: режим каталога и пара файлов compose.
+// Команда senim (deploy/vps/senim) с поддельными docker, id, uname, chown, chmod и curl: режим каталога и пара файлов compose.
 // Настоящие init и up гоняет deploy/vps/smoke.sh (задача CI vps-smoke).
 
 // fakeCommands — команды, которые senim зовёт из PATH. docker пишет аргументы строкой в $FAKE_LOG; «backup now» кладёт
-// набор с манифестом, как backup-entrypoint.sh. Тома базы нет, пока нет $FAKE_VOLUME.
+// набор с манифестом, как backup-entrypoint.sh. Есть только том $FAKE_VOLUME (например, pg-data). identity не запущен и
+// не выдаёт роль при $FAKE_IDENTITY=down и fail. chown и chmod пишут аргументы в $FAKE_PERMS.
 var fakeCommands = map[string]string{
 	"id":    `echo 0`,
 	"uname": `echo Linux`,
-	"chown": `exit 0`,
-	"curl":  `exit 1`,
+	"chown": `echo "chown $*" >>"$FAKE_PERMS"`,
+	"chmod": `echo "chmod $*" >>"$FAKE_PERMS"
+PATH=${PATH#*:}
+chmod "$@"`,
+	"curl": `exit 1`,
 	// mv — настоящий (PATH без каталога подделок); с FAKE_ABORT после него senim прерывается.
 	"mv": `PATH=${PATH#*:}
 mv "$@" && [ -z "${FAKE_ABORT:-}" ]`,
 	"docker": `echo "$*" >>"$FAKE_LOG"
 case " $* " in
-  *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] ;;
+  *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] && [ "$3" = "senim_$FAKE_VOLUME" ] ;;
+  *" ps -q identity "*) [ "${FAKE_IDENTITY:-}" = down ] || echo cid ;;
+  *" grant-admin "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
   *" ps -q "* | *" ps -a -q "*) echo cid ;;
   *"State.Health.Status"*) echo healthy ;;
   *".Config.Image"*) echo senim/web:main ;;
@@ -40,18 +49,45 @@ case " $* " in
 esac`,
 }
 
-// standDir — каталог стенда для senim.
+// standDir — каталог стенда для senim; stdin — стандартный ввод senim (пусто — конец файла).
 type standDir struct {
-	t    *testing.T
-	dir  string
-	bin  string
-	log  string
-	envs []string
+	t     *testing.T
+	dir   string
+	bin   string
+	log   string
+	perms string
+	envs  []string
+	stdin string
 }
 
-// newStandDir — каталог с комплектом, stand.vars (обязательные переменные комплекта заполнены) и tls/. files — ещё файлы
-// каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
+// newStandDir — каталог с комплектом стенда без метки режима: SENIM_MODE и mode тест дописывает сам.
 func newStandDir(t *testing.T, extraVars string, files map[string]string) *standDir {
+	t.Helper()
+	return newDir(t, "stand", extraVars, files)
+}
+
+// Поддельные файлы SIGEX: senim проверяет только, что они есть и не пусты.
+const (
+	sigexCert = "secrets/sigex/client-cert.crt"
+	sigexKey  = "secrets/sigex/client-key.pem"
+)
+
+// newProdDir — боевой каталог, готовый к senim up: обе половины метки, данные владельца, поддельные файлы SIGEX. files
+// накладываются поверх; пустая строка — пустой файл.
+func newProdDir(t *testing.T, files map[string]string) *standDir {
+	t.Helper()
+	all := map[string]string{"mode": "prod\n", sigexCert: "подделка", sigexKey: "подделка"}
+	maps.Copy(all, files)
+	vars := prodLine
+	for _, key := range ownerKeys {
+		vars += key + "=value-of-" + key + "\n"
+	}
+	return newDir(t, "prod", vars, all)
+}
+
+// newDir — каталог с compose.yaml и compose.<mode>.yaml, stand.vars (обязательные переменные пары заполнены) и tls/. files —
+// ещё файлы каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
+func newDir(t *testing.T, mode, extraVars string, files map[string]string) *standDir {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("нет sh: гоняет CI")
@@ -61,12 +97,13 @@ func newStandDir(t *testing.T, extraVars string, files map[string]string) *stand
 	for name, body := range fakeCommands {
 		d.write(filepath.Join(d.bin, name), "#!/bin/sh\n"+body+"\n", 0o700)
 	}
+	d.perms = filepath.Join(d.bin, "perms.log")
 	d.write(d.log, "", 0o600)
 
 	var vars strings.Builder
 	seen := map[string]bool{"SENIM_DOMAIN": true}
 	vars.WriteString("SENIM_DOMAIN=stand.example.kz\n")
-	for _, name := range []string{"compose.yaml", "compose.stand.yaml"} {
+	for _, name := range []string{"compose.yaml", "compose." + mode + ".yaml"} {
 		text := readText(t, "deploy/vps/"+name)
 		d.write(filepath.Join(d.dir, name), text, 0o600)
 		for _, m := range regexp.MustCompile(`\$\{([A-Z0-9_]+):\?`).FindAllStringSubmatch(text, -1) {
@@ -107,6 +144,15 @@ func (d *standDir) read(rel string) string {
 	return string(b)
 }
 
+func (d *standDir) remove(rels ...string) {
+	d.t.Helper()
+	for _, rel := range rels {
+		if err := os.Remove(d.path(rel)); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+}
+
 func (d *standDir) exists(rel string) bool {
 	d.t.Helper()
 	_, err := os.Lstat(d.path(rel))
@@ -119,9 +165,8 @@ func (d *standDir) exists(rel string) bool {
 // run — sh deploy/vps/senim <args>: вывод (stdout и stderr), вызовы docker этого запуска и код выхода.
 func (d *standDir) run(args ...string) (out string, docker []string, code int) {
 	d.t.Helper()
-	if err := os.WriteFile(d.log, nil, 0o600); err != nil {
-		d.t.Fatal(err)
-	}
+	d.write(d.log, "", 0o600)
+	d.write(d.perms, "", 0o600)
 	cmd := exec.Command("sh", append([]string{filepath.ToSlash(filepath.Join(root, "deploy/vps/senim"))}, args...)...) //nolint:gosec // G204: свой скрипт
 	for _, kv := range os.Environ() {
 		// Переменные senim из окружения разработчика важнее stand.vars — в тест не попадают.
@@ -132,8 +177,10 @@ func (d *standDir) run(args ...string) (out string, docker []string, code int) {
 	cmd.Env = append(cmd.Env,
 		"PATH="+d.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"SENIM_DIR="+filepath.ToSlash(d.dir),
-		"FAKE_LOG="+filepath.ToSlash(d.log))
+		"FAKE_LOG="+filepath.ToSlash(d.log),
+		"FAKE_PERMS="+filepath.ToSlash(d.perms))
 	cmd.Env = append(cmd.Env, d.envs...)
+	cmd.Stdin = strings.NewReader(d.stdin)
 	b, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
@@ -225,6 +272,7 @@ func TestSenimMode(t *testing.T) {
 		t.Parallel()
 		d := newStandDir(t, prodLine, map[string]string{"mode": "prod\n"})
 		d.mustRefuse("compose.prod.yaml", "up")
+		d.mustRefuse("compose.prod.yaml", "init", "--prod", "arna.example.kz")
 	})
 
 	t.Run("old dir becomes stand", func(t *testing.T) {
@@ -338,7 +386,7 @@ func TestSenimMode(t *testing.T) {
 func TestSenimUpUsesStandPair(t *testing.T) {
 	t.Parallel()
 	d := newStandDir(t, "", nil)
-	d.envs = []string{"FAKE_VOLUME=1"}
+	d.envs = []string{"FAKE_VOLUME=pg-data"}
 	out, docker := d.mustRun("up")
 	assertStandPair(t, docker)
 	calls := strings.Join(docker, "\n")
@@ -357,13 +405,13 @@ func TestSenimUpUsesStandPair(t *testing.T) {
 }
 
 func TestSenimBackupMode(t *testing.T) {
-	newDir := func(t *testing.T, manifest string) *standDir {
+	standWithSet := func(t *testing.T, manifest string) *standDir {
 		return newStandDir(t, standLine, map[string]string{"mode": "stand\n", oldSet: manifest})
 	}
 
 	t.Run("backup writes mode to manifest", func(t *testing.T) {
 		t.Parallel()
-		d := newDir(t, "tag=main\n")
+		d := standWithSet(t, "tag=main\n")
 		d.mustRun("backup")
 		lines := strings.Split(d.read("backups/2026-12-21-0300/manifest"), "\n")
 		if lines[0] != "tag=main" || lines[1] != "mode=stand" {
@@ -373,7 +421,7 @@ func TestSenimBackupMode(t *testing.T) {
 
 	t.Run("restore refuses other mode", func(t *testing.T) {
 		t.Parallel()
-		d := newDir(t, "tag=main\nmode=prod\n")
+		d := standWithSet(t, "tag=main\nmode=prod\n")
 		d.mustRefuse("набор 2026-12-20-0300 — режима prod, каталог — stand", "restore", "2026-12-20-0300")
 	})
 
@@ -383,7 +431,7 @@ func TestSenimBackupMode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			d := newDir(t, manifest)
+			d := standWithSet(t, manifest)
 			_, docker := d.mustRun("restore", "2026-12-20-0300")
 			assertStandPair(t, docker)
 			if calls := strings.Join(docker, "\n"); !strings.Contains(calls, "backup restore 2026-12-20-0300") {
@@ -397,6 +445,393 @@ func TestSenimBackupMode(t *testing.T) {
 		d := newStandDir(t, prodLine, map[string]string{"mode": "prod\n", "compose.prod.yaml": "services: {}\n", oldSet: "tag=main\n"})
 		d.mustRefuse("набор 2026-12-20-0300 — режима stand, каталог — prod", "restore", "2026-12-20-0300")
 	})
+
+	// Ночной набор: манифест пишет настоящий backup-entrypoint.sh строкой crontab, без окружения контейнера.
+	t.Run("nightly set carries mode of its dir", func(t *testing.T) {
+		t.Parallel()
+		prodSet, standSet := nightlyManifest(t, "prod"), nightlyManifest(t, "stand")
+		if strings.Count(prodSet, "\nmode=prod\n") != 1 || strings.Count(prodSet, "mode=") != 1 {
+			t.Errorf("манифест ночного набора prod:\n%s", prodSet)
+		}
+		if strings.Contains(standSet, "mode=") || !strings.Contains(standSet, "\ntag=main\n") {
+			t.Errorf("манифест ночного набора стенда изменился:\n%s", standSet)
+		}
+
+		stand := standWithSet(t, prodSet)
+		stand.mustRefuse("режима prod, каталог — stand", "restore", "2026-12-20-0300")
+		prod := newProdDir(t, map[string]string{oldSet: standSet})
+		prod.mustRefuse("режима stand, каталог — prod", "restore", "2026-12-20-0300")
+
+		prod.write(prod.path(oldSet), prodSet, 0o600)
+		_, docker := prod.mustRun("restore", "2026-12-20-0300")
+		assertPair(t, "prod", docker)
+		if !strings.Contains(strings.Join(docker, "\n"), "backup restore 2026-12-20-0300") {
+			t.Errorf("restore не вызван: %q", docker)
+		}
+		stand.write(stand.path(oldSet), standSet, 0o600)
+		stand.mustRun("restore", "2026-12-20-0300")
+	})
+}
+
+// nightlyManifest запускает backup-entrypoint.sh cron с окружением сервиса backup режима mode (из файлов compose), затем
+// строку его crontab с пустым окружением, как crond, — и отдаёт manifest набора. pg_dump, tar и crond — поддельные.
+func nightlyManifest(t *testing.T, mode string) string {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("нет sh: гоняет CI")
+	}
+	tmp := filepath.ToSlash(t.TempDir())
+	d := &standDir{t: t, dir: tmp}
+	for name, body := range map[string]string{
+		"crond":   "exit 0",
+		"pg_dump": `while [ "$1" != -f ]; do shift; done; echo dump >"$2"`,
+		"tar":     `echo files >"$2"`,
+	} {
+		d.write(d.path("bin/"+name), "#!/bin/sh\n"+body+"\n", 0o700)
+	}
+	d.write(d.path("backups/keep"), "", 0o600)
+	d.write(d.path("backup.sh"), replaceLines(t, "deploy/vps/backup-entrypoint.sh", map[string]string{
+		"BACKUPS=/backups":                           "BACKUPS=" + tmp + "/backups",
+		"CRONTAB=/etc/crontabs/root":                 "CRONTAB=" + tmp + "/crontab",
+		"SELF=/usr/local/bin/senim-backup.sh":        "SELF=" + tmp + "/backup.sh",
+		"export PGPASSFILE=/run/senim-backup.pgpass": "export PGPASSFILE=" + tmp + "/pgpass",
+	}), 0o600)
+
+	path := "PATH=" + d.path("bin") + string(os.PathListSeparator) + os.Getenv("PATH")
+	cron := exec.Command("sh", tmp+"/backup.sh", "cron") //nolint:gosec // G204: свой скрипт
+	cron.Env = []string{path}
+	env := readBundle(t, mode)["backup"].(yamlMap)["environment"].(yamlMap)
+	// Значения ${…} — из stand.vars; TZ без файла зоны: скрипт не трогает /etc/localtime машины.
+	given := map[string]string{"TZ": "Test/Zone", "SENIM_TAG": "main", "WEB_DB_PASSWORD": "aa11", "IDENTITY_OWNER_PASSWORD": "bb22"}
+	for key, v := range env {
+		value, ok := given[key]
+		if !ok {
+			value = fmt.Sprint(v)
+		}
+		cron.Env = append(cron.Env, key+"="+value)
+	}
+	if out, err := cron.CombinedOutput(); err != nil {
+		t.Fatalf("backup cron: %v\n%s", err, out)
+	}
+	fields := strings.SplitN(strings.TrimSpace(d.read("crontab")), " ", 6)
+	job := strings.TrimSuffix(fields[len(fields)-1], " >/proc/1/fd/1 2>&1")
+	night := exec.Command("sh", "-c", job) //nolint:gosec // G204: строка crontab своего скрипта
+	night.Env = []string{path}
+	if out, err := night.CombinedOutput(); err != nil {
+		t.Fatalf("задание crontab: %v\n%s", err, out)
+	}
+	sets, err := filepath.Glob(filepath.Join(tmp, "backups", "2*", "manifest"))
+	if err != nil || len(sets) != 1 {
+		t.Fatalf("наборов — %d, нужен один: %v", len(sets), err)
+	}
+	return readFile(t, sets[0])
+}
+
+// replaceLines — текст скрипта репозитория, в котором строки from заменены на to; каждая встречается ровно один раз.
+func replaceLines(t *testing.T, rel string, lines map[string]string) string {
+	t.Helper()
+	script := readText(t, rel)
+	for from, to := range lines {
+		if strings.Count(script, "\n"+from+"\n") != 1 {
+			t.Fatalf("%s: нет одной строки %q", rel, from)
+		}
+		script = strings.Replace(script, "\n"+from+"\n", "\n"+to+"\n", 1)
+	}
+	return script
+}
+
+func TestSenimProd(t *testing.T) {
+	const phone = "+77001234567"
+
+	t.Run("prod up skips seed", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		d.envs = []string{"FAKE_VOLUME=pg-data"}
+		out, docker := d.mustRun("up")
+		assertPair(t, "prod", docker)
+		calls := strings.Join(docker, "\n")
+		for _, want := range []string{"stand.vars pull", "stand.vars up -d --wait --remove-orphans"} {
+			if !strings.Contains(calls, want) {
+				t.Errorf("нет вызова docker compose … %s:\n%s", want, calls)
+			}
+		}
+		for _, call := range docker {
+			if strings.HasPrefix(call, "compose ") && (strings.Contains(call, "--profile") || strings.HasSuffix(call, " stand")) {
+				t.Errorf("сид в боевом режиме: %s", call)
+			}
+		}
+		if !strings.Contains(d.read("backups/2026-12-21-0300/manifest"), "\nmode=prod\n") {
+			t.Error("набор перед обновлением — без mode=prod")
+		}
+		if !strings.Contains(out, "https://stand.example.kz") {
+			t.Errorf("нет адреса:\n%s", out)
+		}
+	})
+
+	t.Run("prod up names empty owner keys", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		vars := d.read("stand.vars")
+		for _, key := range ownerKeys {
+			// Пусто для compose — и пробелы, и пустые кавычки, и комментарий вместо значения.
+			for _, value := range []string{key + "=\n", key + "= \n", key + "=\"\"\n", key + "= # позже\n", ""} {
+				if key != ownerKeys[0] && value != key+"=\n" {
+					continue
+				}
+				d.write(d.path("stand.vars"), strings.Replace(vars, key+"=value-of-"+key+"\n", value, 1), 0o600)
+				d.mustRefuse("в stand.vars пусто: "+key+" — ", "up")
+			}
+		}
+		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMS_HTTP_URL\n", "=\n", 1), 0o600)
+		d.mustRefuse("в stand.vars пусто: SMS_HTTP_URL — данные SMS-провайдера", "up")
+		if out, _, _ := d.run("up"); strings.Contains(out, "value-of-") {
+			t.Errorf("в выводе — значения из stand.vars:\n%s", out)
+		}
+	})
+
+	t.Run("empty owner key in environment refuses", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		// Пустую переменную окружения docker compose предпочёл бы строке stand.vars.
+		d.envs = []string{"SMS_SENDER="}
+		d.mustRefuse("пусто: SMS_SENDER", "up")
+	})
+
+	t.Run("prod up lists every problem", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, map[string]string{sigexCert: "", "tls/origin.pem": ""})
+		vars := d.read("stand.vars")
+		for _, key := range ownerKeys {
+			vars = strings.Replace(vars, key+"=value-of-"+key, key+"=", 1)
+		}
+		d.write(d.path("stand.vars"), vars, 0o600)
+		d.mustRefuse("client-cert.crt", "up")
+		out, _, _ := d.run("up")
+		// Семь ключей, сертификат SIGEX, сертификат Cloudflare — по строке на проблему.
+		if n := strings.Count(out, "senim: в stand.vars пусто: ") + strings.Count(out, "senim: нет "); n != 9 {
+			t.Errorf("проблем названо %d, ожидалось 9:\n%s", n, out)
+		}
+	})
+
+	t.Run("prod up needs sigex files", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{sigexCert, sigexKey} {
+			d := newProdDir(t, map[string]string{name: ""})
+			d.mustRefuse(name, "up")
+			if err := os.Remove(d.path(name)); err != nil {
+				t.Fatal(err)
+			}
+			d.mustRefuse(name, "up")
+		}
+	})
+
+	t.Run("up sets sigex perms", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		d.mustRun("up")
+		perms := strings.ReplaceAll(readFile(t, d.perms), filepath.ToSlash(d.dir)+"/", "")
+		for _, want := range []string{
+			"chown root:1000 secrets/sigex", "chmod 0750 secrets/sigex",
+			"chown root:1000 " + sigexCert, "chmod 0640 " + sigexCert,
+			"chown root:1000 " + sigexKey, "chmod 0640 " + sigexKey,
+			"chown root:101 tls", "chmod 0750 tls", "chown root:101 tls/origin-key.pem", "chmod 0640 tls/origin-key.pem",
+		} {
+			if !slices.Contains(strings.Split(perms, "\n"), want) {
+				t.Errorf("нет %q:\n%s", want, perms)
+			}
+		}
+
+		stand := newStandDir(t, "", nil)
+		stand.mustRun("up")
+		if strings.Contains(readFile(t, stand.perms), "/secrets") {
+			t.Error("стенд трогает secrets/sigex")
+		}
+	})
+
+	t.Run("prod reseed and memo refuse", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		d.envs = []string{"SENIM_CONFIRM=stand.example.kz"}
+		d.mustRefuse("в боевом режиме сида нет", "reseed")
+		d.mustRefuse("в боевом режиме сида нет", "memo")
+	})
+
+	t.Run("other commands use prod pair", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		for _, cmd := range []string{"backup", "logs", "down"} {
+			_, docker := d.mustRun(cmd)
+			assertPair(t, "prod", docker)
+		}
+	})
+
+	t.Run("admin reads phone from stdin", func(t *testing.T) {
+		for name, input := range map[string]string{"строка": phone + "\n", "без перевода строки": phone, "CRLF": phone + "\r\n"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				d := newProdDir(t, nil)
+				d.stdin = input
+				out, docker := d.mustRun("admin")
+				assertPair(t, "prod", docker)
+				if last := docker[len(docker)-1]; !strings.HasSuffix(last, "run --rm --no-deps -T identity grant-admin --phone "+phone) {
+					t.Errorf("последний вызов docker: %s", last)
+				}
+				if strings.Contains(out, "7001234567") {
+					t.Errorf("номер в выводе senim:\n%s", out)
+				}
+			})
+		}
+	})
+
+	t.Run("admin refuses without calling identity", func(t *testing.T) {
+		t.Parallel()
+		const secret = "7015550199" // не номер из подсказки отказа
+		d := newProdDir(t, nil)
+		for _, input := range []string{"", "\n", "не номер " + secret + "\n", "--phone " + secret + "\n", secret + ";id\n"} {
+			d.stdin = input
+			d.mustRefuse("нужен мобильный номер", "admin")
+			if out, _, _ := d.run("admin"); strings.Contains(out, secret) {
+				t.Errorf("отказ печатает введённое:\n%s", out)
+			}
+		}
+		// Номер аргументом остался бы в истории оболочки и в ps.
+		d.stdin = ""
+		if out, docker, code := d.run("admin", "+7"+secret); code != 2 || len(docker) > 0 || strings.Contains(out, secret) {
+			t.Errorf("номер аргументом: код %d, docker %q\n%s", code, docker, out)
+		}
+		d.stdin = "+7" + secret + "\n"
+		for state, want := range map[string]string{"down": "сначала senim up", "fail": "роль не выдана"} {
+			d.envs = []string{"FAKE_IDENTITY=" + state}
+			out, _, code := d.run("admin")
+			if code != 1 || !strings.Contains(out, want) || strings.Contains(out, secret) {
+				t.Errorf("identity %s: код %d, ожидался отказ «%s»\n%s", state, code, want, out)
+			}
+		}
+	})
+
+	t.Run("init passes mode to tools", func(t *testing.T) {
+		t.Parallel()
+		for want, args := range map[string][]string{
+			"init --prod arna.example.kz": {"init", "--prod", "arna.example.kz"},
+			"init arna.example.kz":        {"init", "arna.example.kz"},
+		} {
+			d := newProdDir(t, nil)
+			d.write(d.path("compose.stand.yaml"), "services: {}\n", 0o600)
+			d.remove("stand.vars", "mode")
+			_, docker := d.mustRun(args...)
+			if last := docker[len(docker)-1]; !strings.HasSuffix(last, "/tools:main "+want) {
+				t.Errorf("senim %v: %s", args, last)
+			}
+		}
+	})
+
+	t.Run("init refuses doubtful mode", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		for _, args := range [][]string{{"init", "--prod"}, {"init", "arna.example.kz", "--prod"}, {"init", "-prod"}, {"init", "--Prod", "arna.example.kz"}} {
+			if out, docker, code := d.run(args...); code != 2 || len(docker) > 0 {
+				t.Errorf("senim %v: код %d, docker %q\n%s", args, code, docker, out)
+			}
+		}
+		// Каталог уже с режимом — и стендовый, и боевой, и с одной половиной метки.
+		init := []string{"init", "--prod", "arna.example.kz"}
+		d.mustRefuse("только в новом каталоге", init...)
+		d.remove("mode")
+		d.mustRefuse("только в новом каталоге", init...)
+		d.write(d.path("mode"), "stand\n", 0o600)
+		d.remove("stand.vars")
+		d.mustRefuse("только в новом каталоге", init...)
+		// Тома прежнего стенда — любой из трёх: в них его данные, события и файлы.
+		d.remove("mode")
+		for _, volume := range []string{"pg-data", "nats-data", "storage"} {
+			d.envs = []string{"FAKE_VOLUME=" + volume}
+			out, docker, code := d.run(init...)
+			if code != 1 || !strings.Contains(out, "том senim_"+volume) || strings.Contains(strings.Join(docker, "\n"), "run ") {
+				t.Errorf("том %s: код %d, docker %q\n%s", volume, code, docker, out)
+			}
+		}
+	})
+}
+
+// init в образе tools: обе половины метки (файл mode и SENIM_MODE), при --prod — каталог secrets/sigex. standinit собран из
+// этого репозитория, остальные программы образа — поддельные.
+func TestInitWritesMode(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("нет sh: гоняет CI")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newInit := func(t *testing.T) (d *standDir, init func(args ...string) (string, error)) {
+		tmp := filepath.ToSlash(t.TempDir())
+		d = &standDir{t: t, dir: tmp + "/out"}
+		d.write(d.path("compose.yaml"), "", 0o600)
+		for _, name := range []string{"devcerts", "dbinit", "natsconf"} {
+			d.write(tmp+"/bin/"+name, "#!/bin/sh\nexit 0\n", 0o700)
+		}
+		d.write(tmp+"/bin/standinit", "#!/bin/sh\n[ \"$1\" = vars ] || exit 0\nexport STANDINIT_MAIN=1\nexec '"+filepath.ToSlash(exe)+"' \"$@\"\n", 0o700)
+		d.write(tmp+"/entrypoint.sh", replaceLines(t, "deploy/vps/tools-entrypoint.sh", map[string]string{"OUT=/out": "OUT=" + d.dir}), 0o600)
+		return d, func(args ...string) (string, error) {
+			cmd := exec.Command("sh", append([]string{tmp + "/entrypoint.sh", "init"}, args...)...) //nolint:gosec // G204: свой скрипт
+			cmd.Env = append(os.Environ(), "PATH="+filepath.FromSlash(tmp+"/bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+			b, err := cmd.CombinedOutput()
+			return string(b), err
+		}
+	}
+
+	for mode, args := range map[string][]string{"stand": {"arna.example.kz"}, "prod": {"--prod", "arna.example.kz"}} {
+		t.Run("init "+mode, func(t *testing.T) {
+			t.Parallel()
+			d, init := newInit(t)
+			if out, err := init(args...); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := d.read("mode"); got != mode+"\n" {
+				t.Errorf("mode = %q", got)
+			}
+			if strings.Count(d.read("stand.vars"), "\nSENIM_MODE="+mode+"\n") != 1 {
+				t.Errorf("в stand.vars нет одной строки SENIM_MODE=%s", mode)
+			}
+			if got := d.exists("secrets/sigex"); got != (mode == "prod") {
+				t.Errorf("secrets/sigex есть: %v", got)
+			}
+			before := d.read("stand.vars")
+			for _, again := range [][]string{{"other.example.kz"}, {"--prod", "other.example.kz"}} {
+				if out, err := init(again...); err == nil || d.read("stand.vars") != before || d.read("mode") != mode+"\n" {
+					t.Errorf("повторный init %v: %v\n%s", again, err, out)
+				}
+			}
+			// Удалён только stand.vars: файл mode по-прежнему держит режим.
+			d.remove("stand.vars", "postgres/init/01-web.sql")
+			if out, err := init(args...); err == nil || !strings.Contains(out, "mode уже есть") {
+				t.Errorf("init при файле mode: %v\n%s", err, out)
+			}
+		})
+	}
+
+	t.Run("bad domain leaves no mode", func(t *testing.T) {
+		t.Parallel()
+		d, init := newInit(t)
+		for _, args := range [][]string{{"--prod", "https://arna.example.kz"}, {"--prod"}, {"--prod", "--prod"}} {
+			if out, err := init(args...); err == nil {
+				t.Errorf("init %v прошёл\n%s", args, out)
+			}
+			if d.exists("mode") || d.exists("stand.vars") || d.exists("secrets") {
+				t.Errorf("init %v: отказ оставил файлы — повторить нельзя", args)
+			}
+		}
+	})
+}
+
+// TestMain: с STANDINIT_MAIN тестовая программа — сама команда standinit (её зовёт tools-entrypoint.sh в TestInitWritesMode).
+func TestMain(m *testing.M) {
+	if os.Getenv("STANDINIT_MAIN") != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
 }
 
 // install кладёт compose.yaml последним, senim — перед ним, остальное (и compose.stand.yaml) — раньше: прерванный install не
@@ -408,21 +843,18 @@ func TestInstallOrder(t *testing.T) {
 	}
 	tmp := filepath.ToSlash(t.TempDir())
 	d := &standDir{t: t, dir: tmp + "/out"}
-	bundle := []string{"backup-entrypoint.sh", "compose.stand.yaml", "compose.yaml", "envoy/edge.yaml", "postgres-entrypoint.sh", "senim"}
+	bundle := []string{"backup-entrypoint.sh", "compose.prod.yaml", "compose.stand.yaml", "compose.yaml", "envoy/edge.yaml", "postgres-entrypoint.sh", "senim"}
 	for _, name := range bundle {
 		d.write(tmp+"/bundle/"+name, readText(t, "deploy/vps/"+name), 0o600)
 		d.write(d.path(name), "прежняя версия\n", 0o600)
 	}
-	d.write(tmp+"/bundle/stand.vars", "чужой", 0o600)
-	d.write(d.path("stand.vars"), "свой", 0o600)
-	script := readText(t, "deploy/vps/tools-entrypoint.sh")
-	for from, to := range map[string]string{"\nOUT=/out\n": "\nOUT=" + d.dir + "\n", "\nBUNDLE=/bundle\n": "\nBUNDLE=" + tmp + "/bundle\n"} {
-		if strings.Count(script, from) != 1 {
-			t.Fatalf("tools-entrypoint.sh: нет строки %q", from)
-		}
-		script = strings.Replace(script, from, to, 1)
+	own := []string{"stand.vars", "mode", sigexCert, "backups/x/manifest"}
+	for _, name := range own {
+		d.write(tmp+"/bundle/"+name, "чужой", 0o600)
+		d.write(d.path(name), "свой", 0o600)
 	}
-	d.write(tmp+"/entrypoint.sh", script, 0o600)
+	d.write(tmp+"/entrypoint.sh", replaceLines(t, "deploy/vps/tools-entrypoint.sh",
+		map[string]string{"OUT=/out": "OUT=" + d.dir, "BUNDLE=/bundle": "BUNDLE=" + tmp + "/bundle"}), 0o600)
 	install := func() []string {
 		out, err := exec.Command("sh", tmp+"/entrypoint.sh", "install").CombinedOutput() //nolint:gosec // G204: свой скрипт
 		if err != nil {
@@ -440,18 +872,25 @@ func TestInstallOrder(t *testing.T) {
 			t.Errorf("%s не обновлён", name)
 		}
 	}
-	if d.read("stand.vars") != "свой" {
-		t.Error("install заменил stand.vars")
+	for _, name := range own {
+		if d.read(name) != "свой" {
+			t.Errorf("install заменил %s", name)
+		}
 	}
 	if again := install(); len(again) != 0 {
 		t.Errorf("повторный install заменил неизменившиеся файлы: %q", again)
 	}
 }
 
-// assertStandPair — каждый docker compose запущен с парой compose.yaml и compose.stand.yaml, в этом порядке.
 func assertStandPair(t *testing.T, docker []string) {
 	t.Helper()
-	pair := regexp.MustCompile(`^compose -p senim --project-directory (\S+) -f (\S+)/compose\.yaml -f (\S+)/compose\.stand\.yaml --env-file (\S+)/stand\.vars `)
+	assertPair(t, "stand", docker)
+}
+
+// assertPair — каждый docker compose запущен с парой compose.yaml и compose.<mode>.yaml, в этом порядке.
+func assertPair(t *testing.T, mode string, docker []string) {
+	t.Helper()
+	pair := regexp.MustCompile(`^compose -p senim --project-directory (\S+) -f (\S+)/compose\.yaml -f (\S+)/compose\.` + mode + `\.yaml --env-file (\S+)/stand\.vars `)
 	seen := false
 	for _, call := range docker {
 		if !strings.HasPrefix(call, "compose ") {
@@ -460,7 +899,7 @@ func assertStandPair(t *testing.T, docker []string) {
 		seen = true
 		m := pair.FindStringSubmatch(call)
 		if m == nil || m[1] != m[2] || m[1] != m[3] || m[1] != m[4] {
-			t.Errorf("docker compose не парой стенда: %s", call)
+			t.Errorf("docker compose не парой %s: %s", mode, call)
 		}
 	}
 	if !seen {

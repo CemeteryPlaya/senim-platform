@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -46,8 +47,8 @@ func parseCompose(t *testing.T, name string) (top, services yamlMap) {
 }
 
 // mergeMode накладывает сервисы файла режима на сервисы compose.yaml. Разрешено только то, что docker compose сливает
-// без своих правил: новый сервис — целиком, у общего сервиса — новые ключи environment. Остальное — ошибка, поэтому это
-// слияние не расходится со слиянием docker compose.
+// без своих правил: новый сервис — целиком, у общего сервиса — новые ключи environment и тома с новым путём в контейнере.
+// Остальное — ошибка, поэтому это слияние не расходится со слиянием docker compose.
 func mergeMode(common, mode yamlMap) (yamlMap, error) {
 	res := maps.Clone(common)
 	for name, raw := range mode {
@@ -72,8 +73,16 @@ func mergeMode(common, mode yamlMap) (yamlMap, error) {
 			env = maps.Clone(m)
 		}
 		for key, v := range overlay {
+			if key == "volumes" {
+				volumes, err := addVolumes(base["volumes"], v)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
+				svc["volumes"] = volumes
+				continue
+			}
 			if key != "environment" {
-				return nil, fmt.Errorf("%s: файл режима задаёт %s — у общего сервиса можно только добавить environment", name, key)
+				return nil, fmt.Errorf("%s: файл режима задаёт %s — у общего сервиса можно только добавить environment и тома", name, key)
 			}
 			add, ok := v.(yamlMap)
 			if !ok {
@@ -86,8 +95,37 @@ func mergeMode(common, mode yamlMap) (yamlMap, error) {
 				env[k] = value
 			}
 		}
-		svc["environment"] = env
+		if len(env) > 0 {
+			svc["environment"] = env
+		}
 		res[name] = svc
+	}
+	return res, nil
+}
+
+// addVolumes — тома compose.yaml и за ними тома файла режима. Том с путём в контейнере, который уже занят, docker compose
+// заменил бы — здесь это ошибка. Разбирается только краткая запись «откуда:куда[:ro]».
+func addVolumes(base, add any) ([]any, error) {
+	var res []any
+	seen := map[string]bool{}
+	for _, part := range []any{base, add} {
+		volumes, ok := part.([]any)
+		if !ok && part != nil {
+			return nil, fmt.Errorf("volumes — не список: %v", part)
+		}
+		for _, v := range volumes {
+			s, _ := v.(string)
+			fields := strings.Split(s, ":")
+			if len(fields) != 2 && (len(fields) != 3 || fields[2] != "ro") {
+				return nil, fmt.Errorf("том %v: нужна запись «откуда:куда[:ro]»", v)
+			}
+			target := path.Clean(fields[1])
+			if seen[target] {
+				return nil, fmt.Errorf("том %s: путь %s в контейнере уже занят", s, target)
+			}
+			seen[target] = true
+			res = append(res, v)
+		}
 	}
 	return res, nil
 }
@@ -110,9 +148,12 @@ func readBundle(t *testing.T, mode string) yamlMap {
 }
 
 func TestMergeModeRule(t *testing.T) {
-	common := yamlMap{"web": yamlMap{"mem_limit": "1g", "environment": yamlMap{"A": "1"}}, "mesh": yamlMap{"mem_limit": "1g"}}
+	common := yamlMap{
+		"web":  yamlMap{"mem_limit": "1g", "environment": yamlMap{"A": "1"}, "volumes": []any{"a:/a:ro"}},
+		"mesh": yamlMap{"mem_limit": "1g"},
+	}
 	got, err := mergeMode(common, yamlMap{
-		"web":  yamlMap{"environment": yamlMap{"B": "2"}},
+		"web":  yamlMap{"environment": yamlMap{"B": "2"}, "volumes": []any{"./b:/b:ro"}},
 		"mesh": yamlMap{"environment": yamlMap{"C": "3"}},
 		"seed": yamlMap{"volumes": []any{"x:/x"}},
 	})
@@ -120,7 +161,7 @@ func TestMergeModeRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := yamlMap{
-		"web":  yamlMap{"mem_limit": "1g", "environment": yamlMap{"A": "1", "B": "2"}},
+		"web":  yamlMap{"mem_limit": "1g", "environment": yamlMap{"A": "1", "B": "2"}, "volumes": []any{"a:/a:ro", "./b:/b:ro"}},
 		"mesh": yamlMap{"mem_limit": "1g", "environment": yamlMap{"C": "3"}},
 		"seed": yamlMap{"volumes": []any{"x:/x"}},
 	}
@@ -128,7 +169,11 @@ func TestMergeModeRule(t *testing.T) {
 		t.Fatalf("слияние: %v, ожидалось %v", got, want)
 	}
 	for name, overlay := range map[string]yamlMap{
-		"тома":               {"volumes": []any{"x:/x"}},
+		"замена тома":        {"volumes": []any{"x:/a"}},
+		"замена тома, /a/":   {"volumes": []any{"x:/a/:ro"}},
+		"том дважды":         {"volumes": []any{"x:/x", "y:/x"}},
+		"том — карта":        {"volumes": []any{yamlMap{"source": "x", "target": "/x"}}},
+		"тома — не список":   {"volumes": "x:/x"},
 		"зависимости":        {"depends_on": yamlMap{}},
 		"лимит":              {"mem_limit": "2g"},
 		"тот же ключ":        {"environment": yamlMap{"A": "2"}},
@@ -154,6 +199,91 @@ func TestCommonComposeHasNoStand(t *testing.T) {
 				t.Errorf("compose.yaml: %s.%s — ключ стенда, место в compose.stand.yaml", name, key)
 			}
 		}
+	}
+}
+
+// Боевой режим (спека 2026-12-17-prod-launch-design.md, 4.2): в слиянии compose.yaml и compose.prod.yaml нет ничего
+// стендового, а всё, что добавляет compose.prod.yaml, — ровно эта таблица. Данные владельца — только ${X:-}: пустое
+// значение называет senim up (4.6), а не need_vars.
+func TestProdBundleHasNoStand(t *testing.T) {
+	services := readBundle(t, "prod")
+	if _, ok := services["stand"]; ok {
+		t.Error("в боевом комплекте есть сервис stand")
+	}
+	for name, raw := range services {
+		svc := raw.(yamlMap)
+		if svc["profiles"] != nil {
+			t.Errorf("%s: профиль %v — разовых сервисов в prod нет", name, svc["profiles"])
+		}
+		env, _ := svc["environment"].(yamlMap)
+		for key, v := range env {
+			if strings.HasPrefix(key, "STAND_") || strings.Contains(fmt.Sprint(v), "STAND_") {
+				t.Errorf("%s.%s: ключ стенда", name, key)
+			}
+			if strings.HasSuffix(key, "_PROVIDER") && v == "mock" {
+				t.Errorf("%s.%s: mock", name, key)
+			}
+			if limitRe.MatchString(key) {
+				t.Errorf("%s.%s: лимиты кодов в prod — умолчания identity", name, key)
+			}
+		}
+	}
+
+	owner := func(key string) string { return "${" + key + ":-}" }
+	want := yamlMap{
+		"identity-migrate": yamlMap{"environment": yamlMap{"APP_ENV": "prod"}},
+		"identity": yamlMap{"environment": yamlMap{
+			"APP_ENV":                 "prod",
+			"IDENTITY_OTP_PROVIDER":   owner("IDENTITY_OTP_PROVIDER"),
+			"IDENTITY_EMAIL_PROVIDER": owner("IDENTITY_EMAIL_PROVIDER"),
+		}},
+		"web": yamlMap{
+			"environment": yamlMap{
+				"APP_ENV":                "prod",
+				"SIGNATURE_PROVIDER":     "sigex",
+				"SIGEX_TLS_CERT_FILE":    "/secrets/sigex/client-cert.crt",
+				"SIGEX_TLS_KEY_FILE":     "/secrets/sigex/client-key.pem",
+				"SMS_PROVIDER":           "http",
+				"SMS_HTTP_URL":           owner("SMS_HTTP_URL"),
+				"SMS_HTTP_TOKEN":         owner("SMS_HTTP_TOKEN"),
+				"SMS_SENDER":             owner("SMS_SENDER"),
+				"PAYMENT_PROVIDER":       "manual",
+				"FEATURE_REVIEWS":        owner("FEATURE_REVIEWS"),
+				"FEATURE_DEAL_PORTFOLIO": owner("FEATURE_DEAL_PORTFOLIO"),
+			},
+			"volumes": []any{"./secrets/sigex:/secrets/sigex:ro"},
+		},
+		"backup": yamlMap{"environment": yamlMap{"SENIM_MODE": "prod"}},
+	}
+	if _, overlay := parseCompose(t, "compose.prod.yaml"); !reflect.DeepEqual(overlay, want) {
+		t.Errorf("compose.prod.yaml:\n%v\nожидалось:\n%v", overlay, want)
+	}
+	web := services["web"].(yamlMap)["environment"].(yamlMap)
+	for _, key := range []string{"V2_ENABLED", "FEATURE_SUBMERCHANT_REGISTRY"} {
+		if web[key] != "true" {
+			t.Errorf("web.%s = %v, нужно true", key, web[key])
+		}
+	}
+}
+
+// Первый senim up после init не упирается в «комплект новее stand.vars»: каждую обязательную переменную пары (${X:?…})
+// пишет standinit того же режима; необязательные (${X:-}) данные владельца — тоже строкой в stand.vars.
+func TestInitVarsCoverCompose(t *testing.T) {
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			_, vars := genVars(t, mode)
+			text := readText(t, "deploy/vps/compose.yaml") + readText(t, "deploy/vps/compose."+mode+".yaml")
+			for _, m := range regexp.MustCompile(`\$\{([A-Z0-9_]+):\?`).FindAllStringSubmatch(text, -1) {
+				if vars[m[1]] == "" {
+					t.Errorf("init не пишет %s", m[1])
+				}
+			}
+			for _, m := range regexp.MustCompile(`\$\{([A-Z0-9_]+):-`).FindAllStringSubmatch(text, -1) {
+				if _, ok := vars[m[1]]; !ok && !strings.HasPrefix(m[1], "SENIM_BUNDLE_") && m[1] != "SENIM_HTTPS_BIND" {
+					t.Errorf("в stand.vars нет строки %s", m[1])
+				}
+			}
+		})
 	}
 }
 
@@ -266,7 +396,7 @@ func TestSeedCommandOneSource(t *testing.T) {
 	if !strings.Contains(senim, " stand sh scripts/stand-seed.sh ") {
 		t.Fatal("senim reseed: нужен запуск stand sh scripts/stand-seed.sh")
 	}
-	for _, rel := range []string{"deploy/vps/senim", "deploy/vps/compose.yaml", "deploy/vps/compose.stand.yaml"} {
+	for _, rel := range []string{"deploy/vps/senim", "deploy/vps/compose.yaml", "deploy/vps/compose.stand.yaml", "deploy/vps/compose.prod.yaml"} {
 		for line := range strings.SplitSeq(readText(t, rel), "\n") {
 			if strings.Contains(line, "prisma/seed.ts") && !strings.HasPrefix(strings.TrimSpace(line), "#") {
 				t.Errorf("%s: строка сида мимо stand-seed.sh: %s", rel, strings.TrimSpace(line))

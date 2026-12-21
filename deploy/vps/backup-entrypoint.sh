@@ -6,11 +6,13 @@
 #
 #   cron                  — пароли — в PGPASSFILE, crontab (0600) — с тегом и часовым поясом (у заданий crond нет окружения
 #                           контейнера): в 03:00 по Алматы — now; затем crond -f. Вывод заданий — в stdout контейнера.
+#                           SENIM_MODE контейнера (режим каталога; задан только в prod) — тоже в crontab.
 #   now [строка …]        — набор backups/<ГГГГ-ММ-ДД-ЧЧММ>/ (0700, файлы 0600): web.dump, identity.dump (pg_dump -Fc),
 #                           storage.tar.gz, manifest (время, tag= и строки-аргументы: тег и образы, с которыми работает
-#                           стенд, пишет senim backup; без строки tag= — SENIM_TAG контейнера). Имя набора занимается
-#                           атомарно (mkdir каталога .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7
-#                           последних наборов; брошенные .tmp-* старше 2 часов удаляются.
+#                           стенд, пишет senim backup; без строки tag= — SENIM_TAG контейнера, без mode= — SENIM_MODE,
+#                           если он задан: набор без mode= — стенда). Имя набора занимается атомарно (mkdir каталога
+#                           .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7 последних наборов; брошенные
+#                           .tmp-* старше 2 часов удаляются.
 #   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (edge, cron, web, mesh и identity
 #                           остановлены — это делает senim restore).
 set -eu
@@ -54,6 +56,14 @@ check_tag() {
   esac
 }
 
+# Режим каталога: пусто (стенд) или prod. Подставляется в crontab без кавычек; неизвестный — отказ, а не набор без метки.
+check_mode() {
+  case "${SENIM_MODE:-}" in
+    '' | stand | prod) ;;
+    *) die "SENIM_MODE: нужно stand или prod" ;;
+  esac
+}
+
 # Пароли из окружения контейнера (старт контейнера, senim backup и restore) — в PGPASSFILE. Задание crond окружения
 # контейнера не получает и берёт файл, записанный при старте.
 setup_auth() {
@@ -79,12 +89,14 @@ set_tz() {
 cmd_cron() {
   [ $# -eq 0 ] || usage
   check_tag
+  check_mode
   setup_auth
   set_tz
   mkdir -p "${CRONTAB%/*}"
   (
     umask 077
-    printf '%s TZ=%s SENIM_TAG=%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" "$SELF" >"$CRONTAB"
+    printf '%s TZ=%s SENIM_TAG=%s%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" \
+      "${SENIM_MODE:+ SENIM_MODE=$SENIM_MODE}" "$SELF" >"$CRONTAB"
   )
   chmod 0600 "$CRONTAB"
   echo "backup: cron — расписание «$SCHEDULE» ($(date '+%Z %z')), копии в $BACKUPS, хранится $KEEP"
@@ -130,6 +142,7 @@ prune() {
 
 cmd_now() {
   check_tag
+  check_mode
   setup_auth
   set_tz
   umask 077
@@ -147,6 +160,10 @@ cmd_now() {
     case " $* " in
       *" tag="*) ;;
       *) echo "tag=$SENIM_TAG" ;;
+    esac
+    case " $* " in
+      *" mode="*) ;;
+      *) [ -z "${SENIM_MODE:-}" ] || echo "mode=$SENIM_MODE" ;;
     esac
     for line in "$@"; do
       echo "$line"
