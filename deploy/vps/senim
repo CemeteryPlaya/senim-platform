@@ -24,8 +24,8 @@
 # Режим каталога — stand или prod: файл mode и строка SENIM_MODE в stand.vars (спека 2026-12-17-prod-launch-design.md, 4.3).
 # Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда
 # помечает как stand (и дописывает недостающее, если у стенда пропало что-то одно); prod пишет только init --prod в новом
-# каталоге. Расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки. Так же отказ, если init не
-# дошёл до конца (нет nats/nats.conf — его init пишет последним).
+# каталоге. Расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки. Нет nats/nats.conf (init пишет
+# его последним) — отказ up и restore: они поднимают nats.
 #
 # Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
 # SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
@@ -42,7 +42,8 @@ ENVOY_GID=101
 WEB_GID=1000
 TLS_FILES="origin.pem origin-key.pem origin-pull-ca.pem"
 SIGEX_FILES="client-cert.crt client-key.pem"
-# Последний файл init (tools-entrypoint.sh, cmd_init) и тома с данными.
+# Последние файлы init (tools-entrypoint.sh, cmd_init: сначала роли, затем nats) и тома с данными.
+ROLES_FILE=postgres/init/00-roles.sql
 LAST_INIT_FILE=nats/nats.conf
 DATA_VOLUMES="pg-data nats-data storage"
 # Git Bash не переписывает пути в аргументах docker (-v <каталог>:/out).
@@ -115,11 +116,17 @@ image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
 
-# init_unfinished — init прервался, и терять в каталоге нечего: нет ни последнего файла init, ни наборов копий, ни томов
-# данных. Только тогда отказ советует удалить каталог; Docker не ответил — не советует. Docker спрашиваем, лишь когда файла
-# нет, и только о списке томов.
+# init_file <файл> — файл, который пишет init, на месте: обычный и не пустой (пустой — init прервался на записи, каталог —
+# его создал docker для bind-mount).
+init_file() {
+  [ -f "$SENIM_DIR/$1" ] && [ -s "$SENIM_DIR/$1" ]
+}
+
+# init_unfinished — init прервался, данных рядом не видно: нет ни последнего файла init, ни наборов копий, ни томов проекта.
+# Так выглядит и рабочий каталог на новом сервере или с другим именем проекта, поэтому удалять его не советуем никогда.
+# Docker не ответил — считаем, что данные есть. Docker спрашиваем, лишь когда файла нет, и только о списке томов.
 init_unfinished() {
-  [ ! -f "$SENIM_DIR/$LAST_INIT_FILE" ] || return 1
+  ! init_file "$LAST_INIT_FILE" || return 1
   [ -z "$(last_set)" ] || return 1
   volumes=$(docker volume ls -q 2>/dev/null) || return 1
   for volume in $DATA_VOLUMES; do
@@ -127,9 +134,25 @@ init_unfinished() {
   done
 }
 
-# die_unfinished — отказ с советом начать init заново; вызывать только после init_unfinished.
+# die_unfinished — отказ с советом отложить каталог и повторить init; вызывать только после init_unfinished.
 die_unfinished() {
-  die "init прерван: в $SENIM_DIR нет $LAST_INIT_FILE (его init пишет последним), томов данных и наборов копий тоже нет. Сохраните свои файлы из tls/ и secrets/, если уже положили их, удалите каталог $SENIM_DIR и начните заново: установка комплекта и init (docs/deploy/vps.md)"
+  old=$SENIM_DIR.old
+  [ ! -e "$old" ] || old=$SENIM_DIR.$(date +%Y%m%d-%H%M%S)
+  die "init прерван: в $SENIM_DIR нет или пуст $LAST_INIT_FILE (init пишет его последним), наборов копий и томов проекта $PROJECT нет. Если каталог рабочий (перенесён с другого сервера или у проекта другое имя), init не повторяйте: верните файл из своей копии каталога. Если нет — переименуйте каталог целиком: sudo mv $SENIM_DIR $old, затем повторите установку комплекта и init (docs/deploy/vps.md). Файл $old/stand.vars сохраните: в нём ключи, без которых ИИН, БИН и IBAN из копий не расшифровать"
+}
+
+# need_nats — для команд, которые поднимают nats: без nats.conf docker создал бы на его месте пустой каталог. Остальным
+# командам файл не нужен. Есть 00-roles.sql (предпоследний файл init) — не хватает только nats.conf, и его соберёт natsconf
+# из stand.vars; нет — одной командой каталог не починить.
+need_nats() {
+  ! init_file "$LAST_INIT_FILE" || return 0
+  if init_file "$ROLES_FILE"; then
+    clear=""
+    [ ! -d "$SENIM_DIR/$LAST_INIT_FILE" ] || clear="sudo $SENIM_DIR/senim down && sudo rmdir $SENIM_DIR/$LAST_INIT_FILE && "
+    die "нет или пуст $SENIM_DIR/$LAST_INIT_FILE — без него не запустится nats. Соберите его из stand.vars и повторите команду: ${clear}sudo mkdir -p $SENIM_DIR/${LAST_INIT_FILE%/*} && sudo docker run --rm -v $SENIM_DIR:/out --entrypoint natsconf $(image tools) -vars /out/stand.vars -out /out/$LAST_INIT_FILE"
+  fi
+  if init_unfinished; then die_unfinished; fi
+  die "в $SENIM_DIR нет или пусты $LAST_INIT_FILE и $ROLES_FILE, а данные проекта $PROJECT, возможно, есть (тома или наборы копий): верните их из своей копии каталога. Сам каталог сохраните: в stand.vars — пароли и ключи к данным"
 }
 
 # Пометка стенда: файл mode и строка SENIM_MODE=stand. Нет обоих (каталог старше режимов) или одного, а второе — stand
@@ -192,11 +215,6 @@ need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
   adopt_old_dir
   MODE=$(mode_of_dir) || exit 1
-  # Без этого файла compose поднял бы стенд с пустым каталогом на его месте (docker создаёт источник bind-mount сам).
-  if [ ! -f "$SENIM_DIR/$LAST_INIT_FILE" ]; then
-    if init_unfinished; then die_unfinished; fi
-    die "нет файла $SENIM_DIR/$LAST_INIT_FILE, без него сервисы не запустятся: верните его из своей копии каталога $SENIM_DIR. Каталог не удаляйте: в нём пароли к данным"
-  fi
   for f in compose.yaml "compose.$MODE.yaml"; do
     [ -f "$SENIM_DIR/$f" ] || die "нет $SENIM_DIR/$f (режим каталога — $MODE): сначала senim install"
   done
@@ -485,6 +503,7 @@ cmd_backup() {
 cmd_up() {
   [ $# -eq 0 ] || usage
   need_vars
+  need_nats
   domain=$(var SENIM_DOMAIN)
   [ -n "$domain" ] || die "SENIM_DOMAIN пуст в $VARS"
   if [ "$MODE" = prod ]; then check_prod; fi
@@ -605,9 +624,16 @@ cmd_memo() {
   compose --profile seed run --rm --no-deps $(tty_flag) stand npm run --silent stand:memo
 }
 
+# way_back <код> — выход из restore до его конца: команда возврата к страховочному набору.
+way_back() {
+  [ "$1" = 0 ] ||
+    echo "senim: restore из набора $set_name не завершено, данные уже могли смениться, сервисы могут быть остановлены: $back, или поднять как есть — senim up (причина — выше)" >&2
+}
+
 cmd_restore() {
   [ $# -eq 1 ] || usage
   need_vars
+  need_nats
   set_name=${1%/}
   set_name=${set_name##*/}
   [ -f "$SENIM_DIR/backups/$set_name/manifest" ] || die "нет набора $SENIM_DIR/backups/$set_name"
@@ -627,13 +653,17 @@ cmd_restore() {
   KEEP_SET=
   safety=$(last_set)
   back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  # Дальше данные меняются: чем бы ни кончилось (отказ, сбой docker, Ctrl+C), последней строкой — как вернуться.
+  trap 'way_back $?' EXIT
+  trap 'exit 130' INT TERM
   # Кроме web, identity и cron — и зависящие от них edge и mesh: иначе их healthcheck за время restore уходит в
   # unhealthy, и up --wait отказывает («dependency failed to start»), не дождавшись их снова.
   compose stop edge cron web mesh identity
   compose run --rm --no-deps -T backup restore "$set_name" ||
-    die "восстановление из набора $set_name не прошло (вывод выше); стенд остановлен — $back, или поднять как есть: senim up"
+    die "восстановление из набора $set_name не прошло (вывод выше)"
   if [ "$MODE" = prod ]; then give_files; fi
   compose up -d --wait --remove-orphans
+  trap - EXIT INT TERM
   say "восстановлено из набора $set_name; $back"
 }
 

@@ -277,7 +277,7 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
 // runVars пишет stand.vars и 01-web.sql. Если хотя бы один файл уже есть, ничего не
 // пишет и не создаёт: повторный init не перезаписывает ключи (сбой посередине init —
-// удалить каталог целиком и повторить).
+// переименовать каталог целиком и повторить).
 func runVars(domain, out string, prod bool) error {
 	if err := validateDomain(domain); err != nil {
 		return err
@@ -285,7 +285,7 @@ func runVars(domain, out string, prod bool) error {
 	varsPath, sqlPath := filepath.Join(out, varsFile), filepath.Join(out, filepath.FromSlash(webSQLPath))
 	for _, p := range []string{varsPath, sqlPath} {
 		if err := mustNotExist(p); err != nil {
-			return fmt.Errorf("%w: init выполняется один раз; чтобы начать заново, удалите каталог стенда целиком", err)
+			return fmt.Errorf("%w: init выполняется один раз; чтобы начать заново, переименуйте каталог целиком и сохраните stand.vars — в нём ключи к данным", err)
 		}
 	}
 	sections, err := generate(domain, prod)

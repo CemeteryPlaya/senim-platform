@@ -9,7 +9,7 @@
 #   init [--prod] <домен> — один раз: stand.vars, mode (режим каталога: stand, с --prod — prod; 0444), certs/ (CA
 #                    senim-stand-ca, 5 лет, и Postgres), postgres/init/00-roles.sql и 01-web.sql, nats/nats.conf; с --prod —
 #                    ещё пустой secrets/sigex/ (сертификат и ключ SIGEX кладёт владелец). Уже инициализированный каталог —
-#                    отказ, ничего не перезаписывается. Сбой посередине — удалить каталог стенда целиком и повторить.
+#                    отказ, ничего не перезаписывается. Сбой посередине — переименовать каталог стенда и повторить.
 #   cron           — контейнер cron: CRON_SECRET — в файл /run/senim-cron.secret (0600), crontab — с CRON_SCHEDULE, без
 #                    секрета (у заданий crond нет окружения контейнера, а строку задания видно в ps), затем crond -f.
 #                    Задание — cronping (tools/cronping): GET с Authorization: Bearer <секрет из файла>; заголовок
@@ -93,7 +93,7 @@ cmd_init() {
   [ -d "$OUT" ] || die "нет каталога $OUT: смонтируйте каталог стенда (-v <каталог>:/out)"
   for f in stand.vars mode certs/ca.pem certs/ca-key.pem postgres/init/00-roles.sql postgres/init/01-web.sql nats/nats.conf; do
     if [ -e "$OUT/$f" ]; then
-      die "init: $f уже есть — стенд уже инициализирован, ничего не перезаписано (после сбоя init удалите каталог стенда целиком и повторите)"
+      die "init: $f уже есть — стенд уже инициализирован, ничего не перезаписано (после сбоя init переименуйте каталог целиком, например в /opt/senim.old, и повторите установку комплекта и init; stand.vars сохраните — в нём ключи к данным)"
     fi
   done
   # Режим — в двух местах, senim их сверяет: SENIM_MODE в stand.vars и файл mode. Сначала vars: на неверном домене он

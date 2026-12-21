@@ -506,8 +506,9 @@ func TestRefusesExistingVars(t *testing.T) {
 			prepare(t, dir)
 			before := listFiles(t, dir)
 			for _, mode := range modes {
-				if err := run(varsArgs(mode, "other.example.kz", dir)); err == nil {
-					t.Fatalf("%s: ожидался отказ", mode)
+				// В stand.vars — ключи к данным: удалить каталог отказ не советует.
+				if err := run(varsArgs(mode, "other.example.kz", dir)); err == nil || strings.Contains(err.Error(), "удалите") || !strings.Contains(err.Error(), "переименуйте каталог") {
+					t.Fatalf("%s: ожидался отказ с советом переименовать каталог, получено: %v", mode, err)
 				}
 			}
 			after := listFiles(t, dir)

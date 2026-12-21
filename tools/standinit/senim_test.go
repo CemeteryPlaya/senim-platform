@@ -20,7 +20,7 @@ import (
 // fakeCommands — команды, которые senim зовёт из PATH. docker пишет аргументы строкой в $FAKE_LOG; «backup now» кладёт
 // набор с манифестом, как backup-entrypoint.sh. Есть только том $FAKE_VOLUME (например, pg-data). identity не запущен и
 // не выдаёт роль при $FAKE_IDENTITY=down и fail; Docker не отвечает на volume ls при $FAKE_DOCKER=down; $FAKE_ON_PULL —
-// команда, которая выполняется во время pull. chown, chmod и docker пишут аргументы в $FAKE_PERMS — в порядке вызовов.
+// команда, которая выполняется во время pull, $FAKE_ON_RESTORE и $FAKE_ON_UP — во время restore и up всех сервисов. chown, chmod и docker пишут аргументы в $FAKE_PERMS — в порядке вызовов.
 var fakeCommands = map[string]string{
 	"id":    `echo 0`,
 	"uname": `echo Linux`,
@@ -38,6 +38,8 @@ case " $* " in
   *" volume ls "*) [ "${FAKE_DOCKER:-}" != down ] && echo "other_pg-data${FAKE_VOLUME:+
 senim_$FAKE_VOLUME}" ;;
   *" pull "*) eval "${FAKE_ON_PULL:-:}" ;;
+  *" backup restore "*) eval "${FAKE_ON_RESTORE:-:}" ;;
+  *" up -d --wait --remove-orphans "*) eval "${FAKE_ON_UP:-:}" ;;
   *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] && [ "$3" = "senim_$FAKE_VOLUME" ] ;;
   *" ps -q identity "*) [ "${FAKE_IDENTITY:-}" = down ] || echo cid ;;
   *" grant-admin "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
@@ -92,7 +94,7 @@ func newProdDir(t *testing.T, files map[string]string) *standDir {
 }
 
 // newDir — каталог с compose.yaml и compose.<mode>.yaml, stand.vars (обязательные переменные пары заполнены), tls/ и
-// nats/nats.conf (последний файл init). files — ещё файлы каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
+// последние файлы init. files — ещё файлы каталога (mode, наборы копий); extraVars дописывается в stand.vars как есть.
 func newDir(t *testing.T, mode, extraVars string, files map[string]string) *standDir {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -124,6 +126,7 @@ func newDir(t *testing.T, mode, extraVars string, files map[string]string) *stan
 		d.write(d.path("tls/"+name), "x", 0o600)
 	}
 	d.write(d.path(lastInitFile), "x", 0o600)
+	d.write(d.path(rolesFile), "x", 0o600)
 	for name, text := range files {
 		d.write(d.path(name), text, 0o600)
 	}
@@ -132,6 +135,9 @@ func newDir(t *testing.T, mode, extraVars string, files map[string]string) *stan
 
 // lastInitFile — файл, который init пишет последним: по нему senim узнаёт, что init завершён.
 const lastInitFile = "nats/nats.conf"
+
+// rolesFile — предпоследний файл init: он есть — кроме nats.conf, init сделал всё.
+const rolesFile = "postgres/init/00-roles.sql"
 
 func (d *standDir) path(rel string) string { return filepath.Join(d.dir, filepath.FromSlash(rel)) }
 
@@ -839,91 +845,158 @@ func symlink(t *testing.T, target, link string) {
 	}
 }
 
-// Прерванный init: нет его последнего файла. senim не запускает на таком каталоге ничего, а удалить каталог советует, только
-// если терять нечего — нет ни томов данных, ни наборов копий; иначе (и когда Docker не ответил) — прежний текст.
+// Прерванный init: нет его последнего файла (или он пуст). Удалять каталог senim не советует никогда: в stand.vars — ключи,
+// без которых копии не расшифровать, а «ни томов, ни копий» бывает и у рабочего каталога (другой сервер, другое имя проекта).
 func TestSenimUnfinishedInit(t *testing.T) {
-	const advice = "удалите каталог"
-	// onlyVolumeList — единственный допустимый вызов docker при отказе: список томов, он ничего не меняет.
-	onlyVolumeList := func(t *testing.T, docker []string) {
+	const (
+		rename = "переименуйте каталог целиком"
+		build  = "--entrypoint natsconf"
+		giveUp = "верните их из своей копии каталога"
+	)
+	initProd := []string{"init", "--prod", "arna.example.kz"}
+	// refuse — отказ; единственный допустимый вызов docker — список томов, он ничего не меняет.
+	refuse := func(t *testing.T, d *standDir, want string, args ...string) string {
 		t.Helper()
+		out, docker, code := d.run(args...)
+		if code != 1 || !strings.Contains(out, want) {
+			t.Errorf("senim %v: код %d, ожидался отказ «%s»\n%s", args, code, want, out)
+		}
+		if strings.Contains(strings.ToLower(out), "удалите") {
+			t.Errorf("senim %v советует удалить:\n%s", args, out)
+		}
 		for _, call := range docker {
 			if call != "volume ls -q" {
 				t.Errorf("отказ после вызова docker %s", call)
 			}
 		}
-	}
-	refuse := func(t *testing.T, d *standDir, args ...string) string {
-		t.Helper()
-		out, docker, code := d.run(args...)
-		if code != 1 {
-			t.Errorf("senim %v: код %d, ожидался отказ\n%s", args, code, out)
-		}
-		onlyVolumeList(t, docker)
 		return out
 	}
 
 	for name, c := range map[string]struct {
-		mode string
-		drop []string
-		args []string
-		old  string // текст, когда терять есть что
+		drop  []string
+		args  []string
+		other string // отказ, когда есть тома, наборы копий или Docker не ответил
 	}{
-		"prod, нет mode, up":     {"prod", []string{"mode"}, []string{"up"}, "создайте файл mode со строкой prod"},
-		"prod, нет mode, init":   {"prod", []string{"mode"}, []string{"init", "--prod", "arna.example.kz"}, "только в новом каталоге"},
-		"prod, есть mode, init":  {"prod", nil, []string{"init", "--prod", "arna.example.kz"}, "только в новом каталоге"},
-		"prod, есть mode, up":    {"prod", nil, []string{"up"}, "верните"},
-		"stand, есть mode, logs": {"stand", nil, []string{"logs"}, "верните"},
+		"нет mode, up":   {[]string{"mode", rolesFile}, []string{"up"}, "создайте файл mode со строкой prod"},
+		"нет mode, init": {[]string{"mode", rolesFile}, initProd, "только в новом каталоге"},
+		"init":           {[]string{rolesFile}, initProd, "только в новом каталоге"},
+		"up":             {[]string{rolesFile}, []string{"up"}, giveUp},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			newBroken := func() *standDir {
-				d := newProdDir(t, nil)
-				if c.mode == "stand" {
-					d = newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+			for _, empty := range []bool{false, true} {
+				newBroken := func() *standDir {
+					d := newProdDir(t, nil)
+					d.remove(append([]string{lastInitFile}, c.drop...)...)
+					if empty {
+						d.write(d.path(lastInitFile), "", 0o600)
+					}
+					return d
 				}
-				d.remove(append([]string{lastInitFile}, c.drop...)...)
-				return d
-			}
-			d := newBroken()
-			if out := refuse(t, d, c.args...); !strings.Contains(out, advice) || !strings.Contains(out, "init прерван") {
-				t.Errorf("нет совета удалить недоделанный каталог:\n%s", out)
-			}
-			keep := func(state string, d *standDir) {
-				if out := refuse(t, d, c.args...); strings.Contains(out, advice) || !strings.Contains(out, c.old) {
-					t.Errorf("%s: нужен текст «%s» без совета удалить:\n%s", state, c.old, out)
+				d := newBroken()
+				dir := filepath.ToSlash(d.dir)
+				out := refuse(t, d, rename, c.args...)
+				for _, want := range []string{"init прерван", "mv " + dir + " " + dir + ".old", "проекта senim", "stand.vars", "ИИН, БИН и IBAN"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("в отказе нет «%s»:\n%s", want, out)
+					}
 				}
-			}
-			for _, env := range []string{"FAKE_VOLUME=pg-data", "FAKE_VOLUME=nats-data", "FAKE_VOLUME=storage", "FAKE_DOCKER=down"} {
-				d.envs = []string{env}
-				keep(env, d)
-			}
-			withSet := newBroken()
-			withSet.write(withSet.path(oldSet), "tag=main\n", 0o600)
-			keep("есть набор копий", withSet)
-			if c.args[0] == "init" || len(c.drop) > 0 {
-				// Каталог завершён — совета нет и без томов (senim down и docker volume rm уже были).
-				d.envs = nil
-				d.write(d.path(lastInitFile), "x", 0o600)
-				keep("init завершён", d)
+				// Имя .old занято: mv положил бы каталог внутрь него.
+				if err := os.Mkdir(d.dir+".old", 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if out := refuse(t, d, rename, c.args...); strings.Contains(out, dir+".old ") {
+					t.Errorf("предложено занятое имя:\n%s", out)
+				}
+				for _, env := range []string{"FAKE_VOLUME=pg-data", "FAKE_VOLUME=nats-data", "FAKE_VOLUME=storage", "FAKE_DOCKER=down"} {
+					d.envs = []string{env}
+					if out := refuse(t, d, c.other, c.args...); strings.Contains(out, rename) {
+						t.Errorf("%s: совет начать заново:\n%s", env, out)
+					}
+				}
+				withSet := newBroken()
+				withSet.write(withSet.path(oldSet), "tag=main\n", 0o600)
+				if out := refuse(t, withSet, c.other, c.args...); strings.Contains(out, rename) {
+					t.Errorf("есть набор копий, а совет — начать заново:\n%s", out)
+				}
 			}
 		})
 	}
 
-	t.Run("every command refuses", func(t *testing.T) {
+	// Не хватает только nats.conf: отказ у команд, которые поднимают nats, — с командой, которая его соберёт.
+	t.Run("only nats.conf is missing", func(t *testing.T) {
 		t.Parallel()
 		d := newStandDir(t, standLine, map[string]string{"mode": "stand\n", oldSet: "tag=main\n"})
-		d.remove(lastInitFile)
-		for _, args := range append([][]string{{"admin"}}, everyCommand...) {
-			if out := refuse(t, d, args...); !strings.Contains(out, lastInitFile) {
-				t.Errorf("senim %v: отказ не называет %s:\n%s", args, lastInitFile, out)
+		d.envs = []string{"SENIM_CONFIRM=stand.example.kz"}
+		dir := filepath.ToSlash(d.dir)
+		check := func(state string) {
+			for _, args := range [][]string{{"up"}, {"restore", "2026-12-20-0300"}} {
+				out := refuse(t, d, build, args...)
+				for _, want := range []string{"mkdir -p " + dir + "/nats && ", "-v " + dir + ":/out", "/tools:", "-vars /out/stand.vars -out /out/" + lastInitFile} {
+					if !strings.Contains(out, want) {
+						t.Errorf("%s, senim %v: в команде нет «%s»:\n%s", state, args, want, out)
+					}
+				}
+				if got := strings.Contains(out, "senim down && sudo rmdir "+dir+"/"+lastInitFile+" && "); got != (state == "каталог") {
+					t.Errorf("%s, senim %v: rmdir в команде — %v:\n%s", state, args, got, out)
+				}
+			}
+			for _, args := range [][]string{{"reseed"}, {"memo"}, {"backup"}, {"logs"}, {"down"}} {
+				_, docker := d.mustRun(args...)
+				assertStandPair(t, docker)
+				// Сервисы поднимаются только поимённо, разовые запуски — без зависимостей: nats не стартует.
+				for _, call := range docker {
+					if strings.Contains(call, " up ") && !strings.HasSuffix(call, " up -d --wait postgres") ||
+						strings.Contains(call, " run ") && !strings.Contains(call, " --no-deps ") {
+						t.Errorf("%s, senim %v поднимает nats: docker %s", state, args, call)
+					}
+				}
 			}
 		}
-		// Пустой каталог на месте файла — след docker, который поднял сервисы на недоделанном каталоге.
-		if err := os.MkdirAll(d.path(lastInitFile), 0o700); err != nil {
+		d.remove(lastInitFile)
+		check("нет файла")
+		d.write(d.path(lastInitFile), "", 0o600)
+		check("пустой")
+		d.remove(lastInitFile)
+		if err := os.Mkdir(d.path(lastInitFile), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if out := refuse(t, d, "up"); !strings.Contains(out, lastInitFile) {
-			t.Errorf("каталог на месте файла:\n%s", out)
+		check("каталог")
+	})
+}
+
+// После начала замены данных любой обрыв restore печатает команду возврата к страховочному набору.
+func TestSenimRestoreAlwaysPrintsWayBack(t *testing.T) {
+	const back = "SENIM_TAG=sha-0123456 senim restore 2026-12-21-0300"
+	for name, env := range map[string]string{
+		"сбой restore":                "FAKE_ON_RESTORE=exit 1",
+		"сбой последнего up":          "FAKE_ON_UP=exit 1",
+		"прерван последний up":        `FAKE_ON_UP=kill -TERM "$PPID"`,
+		"пропал сертификат":           `FAKE_ON_RESTORE=: >"$SENIM_DIR/tls/origin.pem"`,
+		"ключ SIGEX подменён ссылкой": `FAKE_ON_RESTORE=mv -f "$SENIM_DIR/key.link" "$SENIM_DIR/` + sigexKey + `"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n"})
+			if strings.Contains(env, "key.link") {
+				symlink(t, d.path(sigexCert), d.path("key.link"))
+			}
+			d.envs = []string{env}
+			out, _, code := d.run("restore", "2026-12-20-0300")
+			if code == 0 || strings.Count(out, back) != 1 || strings.Contains(out, "восстановлено из набора") {
+				t.Errorf("код %d, нужна одна команда «%s»:\n%s", code, back, out)
+			}
+		})
+	}
+	t.Run("успех и отказ до замены", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n"})
+		if out, _ := d.mustRun("restore", "2026-12-20-0300"); strings.Count(out, back) != 1 || strings.Contains(out, "не завершено") {
+			t.Errorf("успешный restore:\n%s", out)
+		}
+		d.remove(sigexKey)
+		if out, _, _ := d.run("restore", "2026-12-20-0300"); strings.Contains(out, back) {
+			t.Errorf("данные не менялись, а совет — вернуть:\n%s", out)
 		}
 	})
 }
@@ -996,10 +1069,13 @@ func TestInitWritesMode(t *testing.T) {
 			if strings.Count(d.read("stand.vars"), "\nSENIM_MODE="+mode+"\n") != 1 {
 				t.Errorf("в stand.vars нет одной строки SENIM_MODE=%s", mode)
 			}
-			// Последний шаг init — nats/nats.conf: по нему senim узнаёт завершённый init.
+			// Последние шаги init — 00-roles.sql, затем nats/nats.conf: по ним senim узнаёт завершённый init.
 			order := strings.Split(strings.TrimSpace(d.read("../order")), "\n")
 			if last := order[len(order)-1]; !strings.HasSuffix(last, "-out "+d.dir+"/"+lastInitFile) {
 				t.Errorf("последний шаг init — %s", last)
+			}
+			if prev := order[len(order)-2]; !strings.HasSuffix(prev, "-out "+d.dir+"/"+rolesFile) {
+				t.Errorf("предпоследний шаг init — %s", prev)
 			}
 			if got := d.exists("secrets/sigex"); got != (mode == "prod") {
 				t.Errorf("secrets/sigex есть: %v", got)
@@ -1008,6 +1084,9 @@ func TestInitWritesMode(t *testing.T) {
 			for _, again := range [][]string{{"other.example.kz"}, {"--prod", "other.example.kz"}} {
 				if out, err := init(again...); err == nil || d.read("stand.vars") != before || d.read("mode") != mode+"\n" {
 					t.Errorf("повторный init %v: %v\n%s", again, err, out)
+				} else if !strings.Contains(out, "переименуйте каталог целиком") || strings.Contains(out, "удалите") {
+					// В stand.vars — ключи шифрования: удалять каталог советовать нельзя.
+					t.Errorf("повторный init %v:\n%s", again, out)
 				}
 			}
 			// Удалён только stand.vars: файл mode по-прежнему держит режим.
