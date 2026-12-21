@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { cancelDeal } from "@/modules/deal-core";
 import { decryptPii } from "@/platform/crypto";
@@ -416,7 +416,12 @@ describe("документа у SIGEX больше нет: точный отка
     expect((await start()).sessionId).toBe("sx1.sx2.op.op2");
   });
 
-  it("два нажатия разом — один сброс и одна новая регистрация", async () => {
+  it.each([
+    ["время захвата разное", false],
+    ["время захвата совпало до миллисекунды: чужой захват не снимается", true],
+  ])("два нажатия разом — один сброс и одна новая регистрация (%s)", async (_name, sameMoment) => {
+    if (sameMoment) vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+    onTestFinished(() => void vi.useRealTimers());
     let refused = 0;
     let bothRefused!: () => void;
     const both = new Promise<void>((resolve) => (bothRefused = resolve));

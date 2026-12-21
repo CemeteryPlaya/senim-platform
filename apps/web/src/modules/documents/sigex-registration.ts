@@ -83,9 +83,9 @@ export async function replaceRegistration(documentId: string, refused: { sigexDo
   if (usage.reached) return (await replaced()) ?? refuseByLimit(doc.dealId, usage);
 
   const claim = newClaim(doc, pdf, deps);
+  // Сброс сразу берёт захват: между ними никто не начнёт свою регистрацию. Не взят — освобождать нечего: у соседа он может быть с тем же временем.
+  if (!(await resetRefused(claim, refused.sigexDocumentId, null, refused.cause))) return (await replaced()) ?? preparing();
   try {
-    // Сброс сразу берёт захват: между ними никто не начнёт свою регистрацию.
-    if (!(await resetRefused(claim, refused.sigexDocumentId, null, refused.cause))) return (await replaced()) ?? preparing();
     return await registerNew(claim);
   } finally {
     await releaseClaim(doc.id, claim.claimAt);
