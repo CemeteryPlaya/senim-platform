@@ -1,0 +1,405 @@
+backup:
+    command:
+        - cron
+    depends_on:
+        postgres:
+            condition: service_healthy
+    entrypoint:
+        - /bin/sh
+        - /usr/local/bin/senim-backup.sh
+    environment:
+        IDENTITY_OWNER_PASSWORD: ${IDENTITY_OWNER_PASSWORD:?нет в stand.vars — запуск только через senim}
+        SENIM_TAG: ${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+        TZ: Asia/Almaty
+        WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}
+    healthcheck:
+        interval: 30s
+        retries: 3
+        start_interval: 1s
+        start_period: 10s
+        test:
+            - CMD
+            - pidof
+            - crond
+        timeout: 3s
+    image: postgres:17-alpine
+    init: true
+    labels:
+        senim.bundle: ${SENIM_BUNDLE_BACKUP:-}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 224m
+    restart: unless-stopped
+    volumes:
+        - ./backup-entrypoint.sh:/usr/local/bin/senim-backup.sh:ro
+        - ./backups:/backups
+        - storage:/storage
+        - ./certs/ca.pem:/certs/ca.pem:ro
+cron:
+    command:
+        - cron
+    depends_on:
+        web:
+            condition: service_healthy
+    environment:
+        CRON_SCHEDULE: ${CRON_SCHEDULE:-}
+        CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
+        TZ: Asia/Almaty
+    healthcheck:
+        interval: 30s
+        retries: 3
+        start_interval: 1s
+        start_period: 10s
+        test:
+            - CMD
+            - pidof
+            - crond
+        timeout: 3s
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/tools:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    init: true
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 32m
+    restart: unless-stopped
+edge:
+    command:
+        - --log-level
+        - warn
+    depends_on:
+        web:
+            condition: service_healthy
+    entrypoint:
+        - /bin/sh
+        - /etc/envoy/edge-entrypoint.sh
+    environment:
+        SENIM_DOMAIN: ${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
+    healthcheck:
+        interval: 5s
+        retries: 20
+        start_interval: 1s
+        start_period: 30s
+        test:
+            - CMD
+            - bash
+            - /etc/envoy/healthcheck.sh
+        timeout: 3s
+    image: envoyproxy/envoy:v1.39.6
+    labels:
+        senim.bundle: ${SENIM_BUNDLE_EDGE:-}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 128m
+    ports:
+        - ${SENIM_HTTPS_BIND:-0.0.0.0:443}:443
+    restart: unless-stopped
+    volumes:
+        - ./envoy/edge.yaml:/etc/envoy/edge.yaml:ro
+        - ./envoy/edge-entrypoint.sh:/etc/envoy/edge-entrypoint.sh:ro
+        - ./envoy/healthcheck.sh:/etc/envoy/healthcheck.sh:ro
+        - ./tls/origin.pem:/etc/envoy/tls/origin.pem:ro
+        - ./tls/origin-key.pem:/etc/envoy/tls/origin-key.pem:ro
+        - ./tls/origin-pull-ca.pem:/etc/envoy/tls/origin-pull-ca.pem:ro
+identity:
+    command:
+        - serve
+    depends_on:
+        identity-migrate:
+            condition: service_completed_successfully
+        nats:
+            condition: service_healthy
+    environment:
+        APP_ENV: staging
+        IDENTITY_APP_DSN: postgres://identity_app:${IDENTITY_APP_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+        IDENTITY_EMAIL_CODE_COOLDOWN: ${IDENTITY_EMAIL_CODE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+        IDENTITY_EMAIL_CODE_DAILY_LIMIT: ${IDENTITY_EMAIL_CODE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_EMAIL_CODE_HOURLY_LIMIT: ${IDENTITY_EMAIL_CODE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_EMAIL_PROVIDER: mock
+        IDENTITY_EMAIL_VERIFY_DAILY_LIMIT: ${IDENTITY_EMAIL_VERIFY_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_DAILY_GLOBAL_LIMIT: ${IDENTITY_OTP_DAILY_GLOBAL_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_DAILY_PREFIX_LIMIT: ${IDENTITY_OTP_DAILY_PREFIX_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_HMAC_KEY: ${IDENTITY_OTP_HMAC_KEY:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_IP_HOURLY_LIMIT: ${IDENTITY_OTP_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_PROVIDER: mock
+        IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_TOKEN_KID: ${IDENTITY_TOKEN_KID:?нет в stand.vars — запуск только через senim}
+        IDENTITY_TOKEN_SIGNING_KEY: ${IDENTITY_TOKEN_SIGNING_KEY:?нет в stand.vars — запуск только через senim}
+        NATS_PASSWORD: ${IDENTITY_NATS_PASSWORD:?нет в stand.vars — запуск только через senim}
+        NATS_URL: tls://nats:4222
+        NATS_USER: identity
+        OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+        PII_INDEX_KEY: ${IDENTITY_PII_INDEX_KEY:?нет в stand.vars — запуск только через senim}
+        PII_KEK_CURRENT: ${IDENTITY_PII_KEK_CURRENT:?нет в stand.vars — запуск только через senim}
+        PII_KEKS: ${IDENTITY_PII_KEKS:?нет в stand.vars — запуск только через senim}
+        TLS_CA_FILE: /certs/ca.pem
+        TLS_CERT_FILE: /certs/identity.pem
+        TLS_KEY_FILE: /certs/identity-key.pem
+    healthcheck:
+        interval: 5s
+        retries: 12
+        start_interval: 1s
+        start_period: 20s
+        test:
+            - CMD
+            - /identity
+            - healthcheck
+        timeout: 4s
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/identity:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 128m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+        - ./certs/ca.pem:/certs/ca.pem:ro
+        - ./certs/identity.pem:/certs/identity.pem:ro
+        - ./certs/identity-key.pem:/certs/identity-key.pem:ro
+identity-migrate:
+    command:
+        - migrate
+    depends_on:
+        postgres:
+            condition: service_healthy
+    environment:
+        APP_ENV: staging
+        IDENTITY_OWNER_DSN: postgres://identity_owner:${IDENTITY_OWNER_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/identity?sslmode=verify-full&sslrootcert=/certs/ca.pem
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/identity:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 384m
+    restart: "no"
+    volumes:
+        - ./certs/ca.pem:/certs/ca.pem:ro
+mesh:
+    command:
+        - -c
+        - /etc/envoy/mesh.yaml
+        - --log-level
+        - warn
+    depends_on:
+        identity:
+            condition: service_healthy
+    healthcheck:
+        interval: 5s
+        retries: 20
+        start_interval: 1s
+        start_period: 30s
+        test:
+            - CMD
+            - bash
+            - /etc/envoy/healthcheck.sh
+            - identity
+            - "1"
+        timeout: 3s
+    image: envoyproxy/envoy:v1.39.6
+    labels:
+        senim.bundle: ${SENIM_BUNDLE_MESH:-}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 128m
+    restart: unless-stopped
+    volumes:
+        - ./envoy/mesh.yaml:/etc/envoy/mesh.yaml:ro
+        - ./envoy/healthcheck.sh:/etc/envoy/healthcheck.sh:ro
+        - ./certs/ca.pem:/certs/ca.pem:ro
+        - ./certs/mesh.pem:/certs/mesh.pem:ro
+        - ./certs/mesh-key.pem:/certs/mesh-key.pem:ro
+nats:
+    command:
+        - -c
+        - /etc/nats/nats.conf
+    healthcheck:
+        interval: 5s
+        retries: 20
+        start_interval: 1s
+        start_period: 30s
+        test:
+            - CMD
+            - wget
+            - -q
+            - -O
+            - /dev/null
+            - http://127.0.0.1:8222/healthz?js-enabled-only=true
+        timeout: 3s
+    image: nats:2-alpine
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 128m
+    restart: unless-stopped
+    volumes:
+        - nats-data:/data
+        - ./nats/nats.conf:/etc/nats/nats.conf:ro
+        - ./certs/ca.pem:/certs/ca.pem:ro
+        - ./certs/nats.pem:/certs/nats.pem:ro
+        - ./certs/nats-key.pem:/certs/nats-key.pem:ro
+postgres:
+    entrypoint:
+        - /bin/sh
+        - /usr/local/bin/senim-postgres-entrypoint.sh
+    environment:
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?нет в stand.vars — запуск только через senim}
+    healthcheck:
+        interval: 5s
+        retries: 20
+        start_interval: 1s
+        start_period: 30s
+        test:
+            - CMD
+            - pg_isready
+            - -h
+            - 127.0.0.1
+            - -U
+            - postgres
+        timeout: 3s
+    image: postgres:17-alpine
+    labels:
+        senim.bundle: ${SENIM_BUNDLE_POSTGRES:-}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 768m
+    restart: unless-stopped
+    volumes:
+        - pg-data:/var/lib/postgresql/data
+        - ./postgres/init:/docker-entrypoint-initdb.d:ro
+        - ./postgres-entrypoint.sh:/usr/local/bin/senim-postgres-entrypoint.sh:ro
+        - ./certs/postgres.pem:/certs/postgres.pem:ro
+        - ./certs/postgres-key.pem:/certs/postgres-key.pem:ro
+stand:
+    depends_on:
+        mesh:
+            condition: service_healthy
+        web-migrate:
+            condition: service_completed_successfully
+    environment:
+        APP_ENV: staging
+        APP_URL: https://${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
+        CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
+        DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
+        FEATURE_SUBMERCHANT_REGISTRY: "true"
+        FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?нет в stand.vars — запуск только через senim}
+        MESH_TLS_CA_FILE: /certs/ca.pem
+        MESH_TLS_CERT_FILE: /certs/web.pem
+        MESH_TLS_KEY_FILE: /certs/web-key.pem
+        MESH_URL: https://mesh:9443
+        NODE_OPTIONS: --max-old-space-size=384
+        PAYMENT_PROVIDER: mock
+        PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?нет в stand.vars — запуск только через senim}
+        PII_HASH_KEY: ${WEB_PII_HASH_KEY:?нет в stand.vars — запуск только через senim}
+        SIGNATURE_PROVIDER: mock
+        SMS_PROVIDER: mock
+        STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+        STAND_OPEN: "true"
+        STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+        STORAGE_LOCAL_DIR: /app/storage
+        STORAGE_PROVIDER: local
+        TRUST_PROXY: "true"
+        V2_ENABLED: "true"
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web-stand:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 640m
+    profiles:
+        - seed
+    restart: "no"
+    volumes:
+        - storage:/app/storage
+        - ./certs/ca.pem:/certs/ca.pem:ro
+        - ./certs/web.pem:/certs/web.pem:ro
+        - ./certs/web-key.pem:/certs/web-key.pem:ro
+web:
+    depends_on:
+        mesh:
+            condition: service_healthy
+        web-migrate:
+            condition: service_completed_successfully
+    environment:
+        APP_ENV: staging
+        APP_URL: https://${SENIM_DOMAIN:?нет в stand.vars — запуск только через senim}
+        CRON_SECRET: ${WEB_CRON_SECRET:?нет в stand.vars — запуск только через senim}
+        DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
+        FEATURE_SUBMERCHANT_REGISTRY: "true"
+        FILE_URL_SECRET: ${WEB_FILE_URL_SECRET:?нет в stand.vars — запуск только через senim}
+        MESH_TLS_CA_FILE: /certs/ca.pem
+        MESH_TLS_CERT_FILE: /certs/web.pem
+        MESH_TLS_KEY_FILE: /certs/web-key.pem
+        MESH_URL: https://mesh:9443
+        PAYMENT_PROVIDER: mock
+        PII_ENCRYPTION_KEY: ${WEB_PII_ENCRYPTION_KEY:?нет в stand.vars — запуск только через senim}
+        PII_HASH_KEY: ${WEB_PII_HASH_KEY:?нет в stand.vars — запуск только через senim}
+        SIGNATURE_PROVIDER: mock
+        SMS_PROVIDER: mock
+        STAND_ADMIN_TOTP_SECRET: ${STAND_ADMIN_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+        STAND_OPEN: "true"
+        STAND_OPERATOR_TOTP_SECRET: ${STAND_OPERATOR_TOTP_SECRET:?нет в stand.vars — запуск только через senim}
+        STORAGE_LOCAL_DIR: /app/storage
+        STORAGE_PROVIDER: local
+        TRUST_PROXY: "true"
+        V2_ENABLED: "true"
+    healthcheck:
+        interval: 5s
+        retries: 20
+        start_interval: 1s
+        start_period: 30s
+        test:
+            - CMD
+            - node
+            - -e
+            - 'fetch(''http://127.0.0.1:3000/api/v2/healthz'').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+        timeout: 4s
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 896m
+    restart: unless-stopped
+    volumes:
+        - storage:/app/storage
+        - ./certs/ca.pem:/certs/ca.pem:ro
+        - ./certs/web.pem:/certs/web.pem:ro
+        - ./certs/web-key.pem:/certs/web-key.pem:ro
+web-migrate:
+    depends_on:
+        postgres:
+            condition: service_healthy
+    environment:
+        DATABASE_URL: postgresql://web:${WEB_DB_PASSWORD:?нет в stand.vars — запуск только через senim}@postgres:5432/web?sslmode=disable
+    image: ${SENIM_IMAGE_PREFIX:?нет в stand.vars — запуск только через senim}/web-migrate:${SENIM_TAG:?нет в stand.vars — запуск только через senim}
+    logging:
+        driver: json-file
+        options:
+            max-file: "3"
+            max-size: 10m
+    mem_limit: 384m
+    restart: "no"

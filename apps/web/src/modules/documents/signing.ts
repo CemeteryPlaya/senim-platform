@@ -5,15 +5,21 @@ import { recordAudit, requestOrigin } from "@/modules/audit";
 import { isFullySigned, isSignable, missingOf, onDocumentSigned, processDealMoney, signingFlags, type SignedParties } from "@/modules/deal-core";
 import { actorOf, revealParties, verifySignerIin, type CurrentUser, type PartyDetails } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
-import { last4 } from "@/platform/crypto";
+import { encryptPii, last4 } from "@/platform/crypto";
 import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { enqueueJob } from "@/platform/jobs";
+import { errorMessage, logger } from "@/platform/logger";
 import { canReadDocument, partyOf } from "./access";
 import { EMAIL_ACT_JOB } from "./email";
 import { assertHandImage, storeHandImage } from "./hand-image";
 import { lockDeal, scopeOf } from "./issue";
-import { signatureProvider } from "./providers";
+import { originalPdfBytes } from "./original-pdf";
+import { sigexClient, signatureProvider } from "./providers";
+import { SigexError } from "./providers/sigex-client";
+import { parseSigexSession } from "./providers/sigex-session";
+import { ensureRegistered, rejectSigexSignature, replaceRegistration } from "./sigex-registration";
+import { isSameSignature, type SigningContext, type SigningResult } from "./signature";
 import type { StartedSigning } from "./views";
 
 const t = ru.documents;
@@ -25,7 +31,7 @@ function loadDocument(client: Db, documentId: string) {
     where: { id: documentId },
     include: {
       deal: { select: { id: true, clientId: true, executor: { select: { userId: true } } } },
-      signatures: { select: { party: true } },
+      signatures: { select: { party: true, certSerial: true, signedAt: true } },
       handSignatures: { select: { party: true } },
     },
   });
@@ -88,7 +94,7 @@ async function lockedState(tx: Tx, doc: LoadedDocument) {
   assertOpen(locked.status);
   if (locked.sha256 !== doc.sha256) fail.conflict(t.errors.superseded);
   if (!(await dealAcceptsSignature(tx, doc.dealId, doc.kind))) fail.conflict(t.errors.dealNotSignable);
-  return { sha256: locked.sha256, have: signedParties(fresh) };
+  return { sha256: locked.sha256, have: signedParties(fresh), rejectedSignIds: fresh.sigexRejectedSignIds, usedSignatures: fresh.signatures };
 }
 
 // ─── полностью подписан ─────────────────────────────────────────────────────
@@ -210,42 +216,112 @@ async function expectedSigner(dealId: string, userId: string, party: SignParty):
   return { fullName, iin };
 }
 
-/** Начать подпись ЭЦП стороной сделки. Подписывается sha256 PDF, сохранённый в Document. */
-export async function startSigning(user: CurrentUser, documentId: string, method: SignMethod): Promise<StartedSigning> {
+/** Бюджет вызовов SIGEX в одном действии; у identity — свой дедлайн. Edge держит запрос 60 с. */
+const START_BUDGET_MS = 25_000;
+const COMPLETE_BUDGET_MS = 15_000;
+
+const FAILED: Record<Extract<SigningResult, { status: "failed" }>["reason"], string> = {
+  canceled: t.errors.signCanceled,
+  expired: t.errors.signExpired,
+  error: t.errors.signCheckFailed,
+};
+
+/** Сторона, которая может подписать документ ЭЦП сейчас: своей подписи ещё нет, шаг сделки её принимает. */
+async function ecpSignerOf(user: CurrentUser, documentId: string): Promise<{ doc: LoadedDocument; party: SignParty }> {
   const { doc, party } = await signerOf(user, documentId);
   if (!missingOf(doc.kind, signingFlags(), party, signedParties(doc)).ecp) fail.conflict(t.errors.alreadySignedByYou);
   // Шаг сделки не тот (отменена, ещё не сдана): сессию у провайдера (QR eGov Mobile) не открываем.
   if (!(await dealAcceptsSignature(db, doc.dealId, doc.kind))) fail.conflict(t.errors.dealNotSignable);
-  const { fullName, iin } = await expectedSigner(doc.dealId, user.id, party);
-  const provider = signatureProvider();
-  const session = await provider.startSigning({ documentId, description: t.signingDescription(t.kinds[doc.kind], doc.number), sha256: doc.sha256, method, signer: { userId: user.id, fullName, iin } });
-  await recordAudit(db, { actor: actorOf(user), action: "document.signing.started", entity: { type: "document", id: documentId }, scope: scopeOf(doc.dealId), meta: { method, provider: provider.name } });
-  const qrImage = session.qrPayload ? await QRCode.toDataURL(session.qrPayload, { margin: 1, width: 288 }) : undefined;
-  return { ...session, qrImage, provider: provider.name };
+  return { doc, party };
+}
+
+function signingContext(user: CurrentUser, doc: LoadedDocument, own: { signal: AbortSignal; expectedIin?: string }): SigningContext {
+  // Регистрация тратит квоту: пока identity раскрывала ИИН или отвечал SIGEX, документ могли заменить, а сделку — отменить.
+  const registrationDeps = async () => {
+    await ecpSignerOf(user, doc.id);
+    return { client: sigexClient(), pdf: () => originalPdfBytes(doc.id), signal: own.signal, actor: actorOf(user) };
+  };
+  return {
+    ...own,
+    // id без sigexRegisteredAt — PDF не загружен или его sha256 не сверен: подписи в такой регистрации не принимаются.
+    sigexDocumentId: doc.sigexRegisteredAt ? doc.sigexDocumentId : null,
+    rejectedSignIds: doc.sigexRejectedSignIds,
+    usedSignatures: doc.signatures,
+    ensureRegistered: async () => ensureRegistered(doc.id, await registrationDeps()),
+    replaceRegistration: async (refused) => replaceRegistration(doc.id, refused, await registrationDeps()),
+  };
 }
 
 /**
- * Завершить подпись ЭЦП: сервер сам берёт CMS у провайдера и проверяет её (verify) против хэша документа.
- * Подпись сохраняется только при valid, совпадении sha256 и ИИН подписанта: ИИН сертификата сверяет identity
- * (VerifySignerIin — с ИИН личности или подписанта стороны, без раскрытия). Двойное нажатие — одна запись.
+ * Сбой SIGEX → текст человеку. Причина и requestID — только в журнал: в тексте SIGEX бывает ИИН. `refuse` — вид отказа
+ * SIGEX: на UNAVAILABLE экран сохраняет сессию, на VALIDATION предлагает начать заново.
+ */
+async function withSigexErrors<T>(documentId: string, refuse: (message: string) => never, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (!(e instanceof SigexError)) throw e;
+    logger.warn("sigex: вызов не удался", { documentId, kind: e.kind, requestID: e.requestId, reason: e.sigexMessage && errorMessage(e.sigexMessage).slice(0, 200) });
+    return e.kind === "rejected" ? refuse(t.errors.sigexRejected) : fail.unavailable(t.errors.sigexUnavailable);
+  }
+}
+
+/** Начать подпись ЭЦП стороной сделки. Подписывается sha256 PDF, сохранённый в Document. */
+export async function startSigning(user: CurrentUser, documentId: string, method: SignMethod): Promise<StartedSigning> {
+  const signal = AbortSignal.timeout(START_BUDGET_MS);
+  const { doc, party } = await ecpSignerOf(user, documentId);
+  const { fullName, iin } = await expectedSigner(doc.dealId, user.id, party);
+  const provider = signatureProvider();
+  const ctx = signingContext(user, doc, { signal, expectedIin: iin });
+  const input = { documentId, description: t.signingDescription(t.kinds[doc.kind], doc.number), sha256: doc.sha256, method, signer: { userId: user.id, fullName, iin } };
+  const session = await withSigexErrors(documentId, fail.unavailable, () => provider.startSigning(input, ctx));
+  await recordAudit(db, { actor: actorOf(user), action: "document.signing.started", entity: { type: "document", id: documentId }, scope: scopeOf(doc.dealId), meta: { method, provider: provider.name } });
+  const qrImage = session.qrImage ?? (session.qrPayload ? await QRCode.toDataURL(session.qrPayload, { margin: 1, width: 288 }) : undefined);
+  return { ...session, qrImage, provider: provider.name };
+}
+
+/** Готовая подпись SIGEX (`sign.*`): её принимают только от владельца ожидаемого ИИН, поэтому он раскрывается. */
+function isReadySignature(sessionId: string): boolean {
+  const session = parseSigexSession(sessionId);
+  return session !== null && "sign" in session;
+}
+
+/**
+ * Завершить подпись ЭЦП: сервер сам берёт подпись у провайдера и проверяет её (verify).
+ * Подпись сохраняется только при valid и совпадении ИИН подписанта: ИИН сертификата сверяет identity (VerifySignerIin — с ИИН
+ * личности или подписанта стороны, без раскрытия). Подпись SIGEX, которую ARNA не приняла, отмечается отвергнутой: регистрация
+ * остаётся, а эта подпись больше не предлагается. Одна подпись закрывает одну сторону. Двойное нажатие — одна запись.
  * Документ подписан полностью — deal-core.onDocumentSigned в той же транзакции.
  */
 export async function completeSigning(user: CurrentUser, input: { documentId: string; sessionId: string }): Promise<{ fullySigned: boolean }> {
+  const signal = AbortSignal.timeout(COMPLETE_BUDGET_MS);
   const { doc, party } = await signerOf(user, input.documentId);
+  // Подпись записана, а ответ потерялся: повтору провайдер не нужен (его сбой не должен скрыть готовую подпись).
+  if (signedParties(doc).ecp.includes(party)) fail.conflict(t.errors.alreadySignedByYou);
   const provider = signatureProvider();
+  const expectedIin = provider.name === "sigex" && isReadySignature(input.sessionId) ? (await expectedSigner(doc.dealId, user.id, party)).iin : undefined;
+  const ctx = signingContext(user, doc, { signal, expectedIin });
 
-  const result = await provider.getResult(input.sessionId);
+  const result = await withSigexErrors(doc.id, fail.validation, () => provider.getResult(input.sessionId, ctx));
   if (result.status === "pending") return fail.conflict(t.errors.pending);
-  if (result.status === "failed") return fail.validation(t.errors.rejected(result.error));
+  if (result.status === "failed") return fail.validation(FAILED[result.reason]);
 
-  const verified = await provider.verify({ cms: result.cms, sha256: doc.sha256 });
-  if (!verified.valid) return fail.validation(t.errors.rejected(verified.reason));
+  const { signId, cert } = result;
+  const refuse = async (reason: string): Promise<never> => {
+    if (signId !== undefined && ctx.sigexDocumentId) await rejectSigexSignature(doc.id, { sigexDocumentId: ctx.sigexDocumentId, signId, reason, actor: actorOf(user) });
+    return fail.validation(reason);
+  };
+  const verified = await provider.verify({ cms: result.cms, sha256: doc.sha256, cert });
+  if (!verified.valid) return refuse(verified.reason);
   const { certIin } = verified;
-  if (!certIin || !(await verifySignerIin(user.id, certIin, party))) return fail.validation(t.errors.otherSigner);
+  if (!certIin || !(await verifySignerIin(user.id, certIin, party))) return refuse(t.errors.otherSigner);
 
   return afterCommit(doc, await transaction(async (tx) => {
-    const { sha256, have } = await lockedState(tx, doc);
+    const { sha256, have, rejectedSignIds, usedSignatures } = await lockedState(tx, doc);
     if (have.ecp.includes(party)) fail.conflict(t.errors.alreadySignedByYou);
+    if (signId !== undefined && rejectedSignIds.includes(signId)) fail.validation(t.errors.sessionStale);
+    // Подпись годная, но уже записана за другую сторону: не отвергается, этой стороне нужна своя.
+    if (usedSignatures.some((used) => isSameSignature(used, verified))) fail.validation(t.errors.sessionStale);
     try {
       await tx.signature.create({
         data: {
@@ -254,7 +330,8 @@ export async function completeSigning(user: CurrentUser, input: { documentId: st
           party,
           method: result.method,
           signedSha256: sha256,
-          signature: result.cms,
+          // CMS SIGEX несёт сертификат с открытым ИИН; у мока ИИН внутри уже запечатан.
+          signature: provider.name === "sigex" ? encryptPii(result.cms) : result.cms,
           certSubject: verified.certSubject,
           certSerial: verified.certSerial,
           certIinLast4: last4(certIin),
@@ -272,6 +349,7 @@ export async function completeSigning(user: CurrentUser, input: { documentId: st
       entity: { type: "document", id: doc.id },
       scope: scopeOf(doc.dealId),
       after: { party, method: result.method, signedSha256: sha256, certSerial: verified.certSerial },
+      meta: cert && { certIssuer: errorMessage(cert.issuer) },
     });
     return afterSignature(tx, doc, user, party);
   }));

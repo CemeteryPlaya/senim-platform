@@ -2,7 +2,7 @@
 # `senim init <домен>` (tools/standinit) в каталог стенда: права 600, root, в git не попадает.
 # Форматы — спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2.1; все секреты
 # попарно различны. Ключи — все из deploy/compose/dev.vars, кроме MINIO_*, плюс ключи стенда
-# (сверяют tools/services и tools/standinit).
+# (сверяют tools/services и tools/standinit). Образец боевого режима — stand.vars.prod.example.
 
 # Пароли ролей баз Go-сервисов (tools/dbinit): hex от 32 случайных байт.
 IDENTITY_OWNER_PASSWORD=
@@ -69,9 +69,10 @@ IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT=
 IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT=
 IDENTITY_EMAIL_VERIFY_DAILY_LIMIT=
 
-# Стенд: домен (имя хоста без схемы, пути и порта), тег образов (main), префикс образов
-# (ghcr.io/cemeteryplaya/senim-platform), расписание крона (*/10 * * * *), секреты 2FA засеянных
-# оператора и админа — base32 без '=' от 20 случайных байт.
+# Стенд: режим каталога (stand — тот же, что в файле mode), домен (имя хоста без схемы, пути и порта),
+# тег образов (main), префикс образов (ghcr.io/cemeteryplaya/senim-platform), расписание крона
+# (*/10 * * * *), секреты 2FA засеянных оператора и админа — base32 без '=' от 20 случайных байт.
+SENIM_MODE=
 SENIM_DOMAIN=
 SENIM_TAG=
 SENIM_IMAGE_PREFIX=

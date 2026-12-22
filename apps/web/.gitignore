@@ -79,3 +79,6 @@ next-env.d.ts
 # отчёты инструментов качества (npm run quality:*)
 /reports/
 /.stryker-tmp/
+
+# смоук SIGEX: QR подписи
+/sigex-smoke-qr.png

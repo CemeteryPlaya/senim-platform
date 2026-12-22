@@ -9,7 +9,8 @@ import { signedCopyForEmail } from "./read";
 // (собственноручная и ЭЦП), подписанные ссылки и отправка акта на e-mail.
 export type * from "./signature";
 export type { CompleteSigning, CreateAcceptanceAct, CreateContract, CreatedDocument } from "./contracts";
-export { signatureProvider } from "./providers";
+export { isSigningSessionId, signatureProvider } from "./providers";
+export { checkSignatureConfig } from "./providers/sigex-config";
 export { createAcceptanceAct, createAcceptanceActIssuedAt, createContract, createContractIssuedAt, ensureMoneyStatement, withdrawContract } from "./issue";
 export { completeSigning, signByHand, startSigning, type HandSignatureInput } from "./signing";
 export {

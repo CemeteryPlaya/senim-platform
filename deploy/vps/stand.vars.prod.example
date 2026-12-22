@@ -1,0 +1,86 @@
+# Образец секретов боевого каталога на VPS: только ключи, без значений. Настоящий stand.vars пишет
+# `senim init --prod <домен>` (tools/standinit -prod): права 600, root, в git не попадает.
+# Спека docs/superpowers/specs/2026-12-17-prod-launch-design.md, 4.4 и 4.6. Ключи — как в stand.vars.example, но без
+# секретов 2FA сида (STAND_*_TOTP_SECRET) и без лимитов кодов identity (в prod — умолчания сервиса); плюс семь ключей
+# владельца в конце: init пишет их пустыми, и пока хоть один пуст, senim up не запускается
+# (сверяют tools/services и tools/standinit).
+
+# Пароли ролей баз Go-сервисов (tools/dbinit): hex от 32 случайных байт.
+IDENTITY_OWNER_PASSWORD=
+IDENTITY_APP_PASSWORD=
+DEAL_OWNER_PASSWORD=
+DEAL_APP_PASSWORD=
+MARKETPLACE_OWNER_PASSWORD=
+MARKETPLACE_APP_PASSWORD=
+DOCUMENTS_OWNER_PASSWORD=
+DOCUMENTS_APP_PASSWORD=
+FILES_OWNER_PASSWORD=
+FILES_APP_PASSWORD=
+NOTIFY_OWNER_PASSWORD=
+NOTIFY_APP_PASSWORD=
+OPERATOR_OWNER_PASSWORD=
+OPERATOR_APP_PASSWORD=
+AUDIT_OWNER_PASSWORD=
+AUDIT_APP_PASSWORD=
+
+# Пароли учётных записей NATS (tools/natsconf, ADR-012): std-base64 от 32 случайных байт.
+IDENTITY_NATS_PASSWORD=
+DEAL_NATS_PASSWORD=
+MARKETPLACE_NATS_PASSWORD=
+DOCUMENTS_NATS_PASSWORD=
+FILES_NATS_PASSWORD=
+NOTIFY_NATS_PASSWORD=
+OPERATOR_NATS_PASSWORD=
+AUDIT_NATS_PASSWORD=
+
+# Postgres и база web: hex от 32 случайных байт. WEB_DB_PASSWORD совпадает с postgres/init/01-web.sql.
+POSTGRES_PASSWORD=
+WEB_DB_PASSWORD=
+
+# web: ключи ПДн — std-base64 ровно 32 байт; подпись ссылок на файлы и секрет крона — hex 32 байт.
+WEB_PII_ENCRYPTION_KEY=
+WEB_PII_HASH_KEY=
+WEB_FILE_URL_SECRET=
+WEB_CRON_SECRET=
+
+# Пусто: телеметрия не отправляется; иначе — только https://.
+OTEL_EXPORTER_OTLP_ENDPOINT=
+
+# identity: ключи — std-base64 ровно 32 байт; IDENTITY_TOKEN_KID — случайный короткий идентификатор;
+# IDENTITY_PII_KEKS — k1:<std-base64 32 байт>, IDENTITY_PII_KEK_CURRENT — k1.
+IDENTITY_OTP_HMAC_KEY=
+IDENTITY_TOKEN_SIGNING_KEY=
+IDENTITY_TOKEN_KID=
+IDENTITY_PII_KEKS=
+IDENTITY_PII_KEK_CURRENT=
+IDENTITY_PII_INDEX_KEY=
+
+# Каталог: режим (prod — тот же, что в файле mode), домен (имя хоста без схемы, пути и порта), тег образов (main),
+# префикс образов (ghcr.io/cemeteryplaya/senim-platform), расписание крона (*/10 * * * *).
+SENIM_MODE=
+SENIM_DOMAIN=
+SENIM_TAG=
+SENIM_IMAGE_PREFIX=
+CRON_SCHEDULE=
+
+# Заполняет владелец. SMS-провайдер web: адрес HTTP API, токен и имя отправителя.
+SMS_HTTP_URL=
+SMS_HTTP_TOKEN=
+SMS_SENDER=
+
+# Заполняет владелец. Провайдеры кодов identity: кода входа и кода почты. mock в prod запрещён.
+IDENTITY_OTP_PROVIDER=
+IDENTITY_EMAIL_PROVIDER=
+
+# Заполняет владелец. Отзывы и портфолио сделок (docs/prod-readiness.md, раздел 9): true или false.
+# Выключенный флаг — явное false: пустая строка останавливает senim up.
+FEATURE_REVIEWS=
+FEATURE_DEAL_PORTFOLIO=
+
+# Необязательные: init этих строк не пишет, без них действует умолчание, указанное здесь. Нужно другое — допишите строку без #.
+# Сколько раз в месяц можно регистрировать документы одной сделки в SIGEX (2–20): предел исчерпан — подпись сделки закрыта.
+# SIGEX_MAX_REGISTRATIONS_PER_DEAL=4
+# Сколько суток SIGEX хранит документ после регистрации (2–60).
+# SIGEX_TEMP_STORAGE_DAYS=14
+# Сколько хранятся события identity в NATS (168h–8760h).
+# IDENTITY_STREAM_MAX_AGE=720h

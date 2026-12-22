@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { initialSigningState, focusTargetAfter, signedAnnouncement, signStep, signingReducer, type SigningSessionView } from "./state";
 
-const session: SigningSessionView = { sessionId: "s1", method: "EGOV_QR", qrImage: "data:image/png;base64,AA", expiresAt: new Date(0), provider: "mock" };
+const session: SigningSessionView = { sessionId: "s1", method: "EGOV_QR", qrImage: "data:image/png;base64,AA", expiresAt: new Date(0), provider: "mock", deadline: 0 };
 
 describe("signingReducer", () => {
   it("выбор способа → старт → ожидание с QR → проверка → готово", () => {
@@ -28,6 +28,18 @@ describe("signingReducer", () => {
     const awaiting = signingReducer(signingReducer(initialSigningState, { type: "start" }), { type: "started", session });
     const s = signingReducer(signingReducer(awaiting, { type: "complete" }), { type: "failed", error: "Подпись ещё не получена" });
     expect(s).toMatchObject({ step: "awaiting", session, error: "Подпись ещё не получена" });
+  });
+
+  it("попытка закончена (отмена, срок, отказ) — сессии с её QR больше нет; начать можно сразу тем же способом", () => {
+    const awaiting = signingReducer(signingReducer(initialSigningState, { type: "start" }), { type: "started", session });
+    const over = { step: "ended", method: "EGOV_QR", error: "Срок вышел" };
+    expect(signingReducer(awaiting, { type: "ended", error: "Срок вышел" })).toEqual(over);
+    const ended = signingReducer(signingReducer(awaiting, { type: "complete" }), { type: "ended", error: "Срок вышел" });
+    expect(ended).toEqual(over);
+    expect(signingReducer(ended, { type: "complete" })).toBe(ended);
+    expect(signingReducer(ended, { type: "start" })).toEqual({ step: "starting", method: "EGOV_QR" });
+    expect(signingReducer(ended, { type: "reset" })).toEqual({ step: "choose", method: "EGOV_QR" });
+    expect(signingReducer(initialSigningState, { type: "ended", error: "x" })).toBe(initialSigningState);
   });
 
   it("«Выбрать другой способ» сбрасывает сессию", () => {
@@ -104,6 +116,7 @@ describe("focusTargetAfter — куда перевести фокус после
   it("вернулись к выбору из ожидания или проверки — на выбранный способ", () => {
     expect(focusTargetAfter("awaiting", "choose")).toBe("method");
     expect(focusTargetAfter("completing", "choose")).toBe("method");
+    expect(focusTargetAfter("ended", "choose")).toBe("method");
   });
 
   it("шаг не сменился или сменился без исчезнувшей кнопки — фокус не трогаем", () => {

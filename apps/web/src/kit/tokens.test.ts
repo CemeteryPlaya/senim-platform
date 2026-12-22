@@ -30,6 +30,16 @@ const BLOCKS = {
   "тёмная по системе": { body: () => block(darkMedia, /:root:not\(\[data-theme="light"\]\)/), theme: TOKENS.dark },
 };
 
+describe("запас прокрутки у прилипших краёв", () => {
+  const utility = (name: string) => new RegExp(String.raw`@utility ${name}\s*\{([\s\S]*?)\n\}`).exec(css)?.[1] ?? "";
+  it("below-top-bar — остаток шапки сверх scroll-padding корня, безопасная зона и растворение под шапкой", () => {
+    expect(utility("below-top-bar")).toMatch(/scroll-margin-top: calc\(var\(--top-bar-extra, 0px\) \+ env\(safe-area-inset-top\) \+ 0\.75rem\);/);
+  });
+  it("above-dock — панель вкладок, док и переход подложки над ним", () => {
+    expect(utility("above-dock")).toMatch(/scroll-margin-bottom: calc\(var\(--tab-bar-block, 0px\) \+ var\(--underlay-dock, 0px\) \+ 1\.5rem\);/);
+  });
+});
+
 describe("tokens.css совпадает с TOKENS", () => {
   it("в обеих темах одни и те же роли: сплошные в TOKENS, полупрозрачные в TRANSLUCENT", () => {
     const solid = COLOR_ROLES.filter((role) => !(role in TRANSLUCENT));

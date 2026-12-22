@@ -1,20 +1,33 @@
 #!/bin/sh
-# Команда стенда на VPS (спека docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6). Запуск — от root
-# (sudo); исключение — Git Bash на Windows (дымовая проверка на Docker Desktop: права bind-mount там не применяются).
+# Команда стенда и боевого сайта на VPS (спеки docs/superpowers/specs/2026-12-07-vps-stand-paylink-design.md, 5.2–5.6, и
+# 2026-12-17-prod-launch-design.md, 4). Запуск — от root (sudo); исключение — Git Bash на Windows (дымовая проверка на
+# Docker Desktop: права bind-mount там не применяются).
 #
-#   senim install            комплект (compose.yaml, envoy/, скрипты, сама команда) из образа tools в каталог стенда;
-#                            stand.vars, certs/, tls/, backups/, postgres/, nats/ не трогает
-#   senim init <домен>       один раз: stand.vars (секреты), certs/, postgres/init/, nats/nats.conf; повторно — отказ
+#   senim install            комплект (файлы compose, envoy/, скрипты, сама команда) из образа tools в каталог стенда;
+#                            stand.vars, mode, certs/, tls/, secrets/, backups/, postgres/, nats/ не трогает
+#   senim init [--prod] <домен>   один раз: stand.vars (секреты), certs/, postgres/init/, nats/nats.conf, режим каталога —
+#                            стенд, а с --prod — боевой (и каталог secrets/sigex/); повторно — отказ
 #   senim up                 (есть данные — копия и ревизия для отката) → pull → права tls/ → сервисы → сид, если база
-#                            пуста → проверка здоровья → адрес → чистка старых образов стенда
+#                            пуста → проверка здоровья → адрес → чистка старых образов стенда. В prod сначала проверка
+#                            данных владельца, файлов SIGEX и Cloudflare (строка на каждую проблему); сида нет
+#   senim admin              сделать человека администратором: телефон — со стандартного ввода, не аргументом
+#   senim operator           сделать человека оператором: телефон — так же, со стандартного ввода. Оператор проверяет
+#                            мастеров, оплаты и споры; один человек — одна роль сотрудника
 #   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM),
-#                            перед пересевом — страховочный набор копий
-#   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора)
+#                            перед пересевом — страховочный набор копий; в prod — отказ
+#   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора); в prod — отказ
 #   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов, с которыми работает стенд, в
 #                            manifest; эти образы получают тег своей ревизии (sha-xxxxxxx) — откат без реестра
-#   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора
+#   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора; набор
+#                            другого режима — отказ (набор без строки mode= — стенда); в prod сначала те же проверки, что в up
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
+#
+# Режим каталога — stand или prod: файл mode и строка SENIM_MODE в stand.vars (спека 2026-12-17-prod-launch-design.md, 4.3).
+# Он выбирает пару файлов compose: compose.yaml и compose.<режим>.yaml. Каталог старше режимов первая же команда
+# помечает как stand (и дописывает недостающее, если у стенда пропало что-то одно); prod пишет только init --prod в новом
+# каталоге. Расхождение mode и SENIM_MODE — отказ всех команд, кроме install, init и справки. Нет nats/nats.conf (init пишет
+# его последним) — отказ up и restore: они поднимают nats.
 #
 # Переменные: SENIM_DIR (каталог стенда, /opt/senim), SENIM_PULL (1 — docker pull перед install и up; 0 — без),
 # SENIM_HTTPS_BIND (адрес edge на хосте, 0.0.0.0:443), SENIM_CONFIRM (домен для reseed без терминала). SENIM_DOMAIN,
@@ -25,8 +38,18 @@ set -eu
 IMAGES="identity web web-migrate web-stand tools"
 DEFAULT_PREFIX=ghcr.io/cemeteryplaya/senim-platform
 DEFAULT_TAG=main
+DEFAULT_DIR=/opt/senim
+DEFAULT_PROJECT=senim
 # Edge Envoy работает от uid/gid 101: ключ Origin CA читается группой.
 ENVOY_GID=101
+# web работает от node (uid и gid 1000): ключ SIGEX читается группой.
+WEB_GID=1000
+TLS_FILES="origin.pem origin-key.pem origin-pull-ca.pem"
+SIGEX_FILES="client-cert.crt client-key.pem"
+# Последние файлы init (tools-entrypoint.sh, cmd_init: сначала роли, затем nats) и тома с данными.
+ROLES_FILE=postgres/init/00-roles.sql
+LAST_INIT_FILE=nats/nats.conf
+DATA_VOLUMES="pg-data nats-data storage"
 # Git Bash не переписывает пути в аргументах docker (-v <каталог>:/out).
 export MSYS_NO_PATHCONV=1
 
@@ -49,7 +72,7 @@ case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;;
 esac
 
-SENIM_DIR=${SENIM_DIR:-/opt/senim}
+SENIM_DIR=${SENIM_DIR:-$DEFAULT_DIR}
 if [ "$WINDOWS" = 1 ]; then
   # Docker Desktop понимает C:/…, а не /c/…
   SENIM_DIR=$(cygpath -m "$SENIM_DIR")
@@ -58,15 +81,20 @@ elif [ "$(id -u)" != 0 ]; then
 fi
 SENIM_PULL=${SENIM_PULL:-1}
 SENIM_HTTPS_BIND=${SENIM_HTTPS_BIND:-0.0.0.0:443}
-PROJECT=${COMPOSE_PROJECT_NAME:-senim}
+PROJECT=${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}
 VARS="$SENIM_DIR/stand.vars"
 export SENIM_DIR SENIM_HTTPS_BIND
 
-# var KEY — значение из окружения, иначе последняя строка KEY=… из stand.vars (файл не исполняется).
+# file_var KEY — последняя строка KEY=… из stand.vars (файл не исполняется).
+file_var() {
+  sed -n "s/^$1=//p" "$VARS" | tail -n 1
+}
+
+# var KEY — значение из окружения, иначе из stand.vars.
 var() {
   eval "v=\${$1:-}"
   if [ -z "$v" ] && [ -f "$VARS" ]; then
-    v=$(sed -n "s/^$1=//p" "$VARS" | tail -n 1)
+    v=$(file_var "$1")
   fi
   printf '%s' "$v"
 }
@@ -92,23 +120,246 @@ image() {
   echo "$SENIM_IMAGE_PREFIX/$1:$SENIM_TAG"
 }
 
+# init_file <файл> — файл, который пишет init, на месте: обычный и не пустой (пустой — init прервался на записи, каталог —
+# его создал docker для bind-mount).
+init_file() {
+  [ -f "$SENIM_DIR/$1" ] && [ -s "$SENIM_DIR/$1" ]
+}
+
+# init_unfinished — init прервался, данных рядом не видно: нет ни последнего файла init, ни наборов копий, ни томов проекта.
+# Так выглядит и рабочий каталог на новом сервере или с другим именем проекта, поэтому удалять его не советуем никогда.
+# Docker не ответил — считаем, что данные есть. Docker спрашиваем, лишь когда файла нет, и только о списке томов.
+init_unfinished() {
+  ! init_file "$LAST_INIT_FILE" || return 1
+  [ -z "$(last_set)" ] || return 1
+  volumes=$(docker volume ls -q 2>/dev/null) || return 1
+  for volume in $DATA_VOLUMES; do
+    ! printf '%s\n' "$volumes" | grep -qxF "${PROJECT}_$volume" || return 1
+  done
+}
+
+# die_unfinished — отказ с советом отложить каталог и повторить init; вызывать только после init_unfinished.
+die_unfinished() {
+  old=$SENIM_DIR.old
+  [ ! -e "$old" ] || old=$SENIM_DIR.$(date +%Y%m%d-%H%M%S)
+  die "init прерван: в $SENIM_DIR нет или пуст $LAST_INIT_FILE (init пишет его последним), наборов копий и томов проекта $PROJECT нет. Если каталог рабочий (перенесён с другого сервера или у проекта другое имя), init не повторяйте: верните файл из своей копии каталога. Если нет — переименуйте каталог целиком: sudo mv $SENIM_DIR $old, затем повторите установку комплекта и init (docs/deploy/vps.md). Файл $old/stand.vars сохраните: в нём ключи, без которых ИИН, БИН и IBAN из копий не расшифровать"
+}
+
+# sudo_senim [ИМЯ=значение] — начало команды senim для подсказки. sudo сбрасывает окружение, поэтому каталог и проект не по
+# умолчанию — в самой команде: иначе senim взял бы /opt/senim и другой стенд.
+sudo_senim() {
+  keep=""
+  [ "$SENIM_DIR" = "$DEFAULT_DIR" ] || keep=" SENIM_DIR=$SENIM_DIR"
+  [ "$PROJECT" = "$DEFAULT_PROJECT" ] || keep="$keep COMPOSE_PROJECT_NAME=$PROJECT"
+  keep="$keep${1:+ $1}"
+  echo "sudo ${keep:+env$keep }$SENIM_DIR/senim"
+}
+
+# senim_hint <команда> [ИМЯ=значение] — команда senim для подсказки: на каталоге и проекте по умолчанию — короткая.
+senim_hint() {
+  if [ "$SENIM_DIR" = "$DEFAULT_DIR" ] && [ "$PROJECT" = "$DEFAULT_PROJECT" ]; then
+    echo "${2:+$2 }senim $1"
+  else
+    echo "$(sudo_senim "${2:-}") $1"
+  fi
+}
+
+# need_nats — для команд, которые поднимают nats: без nats.conf docker создал бы на его месте пустой каталог. Остальным
+# командам файл не нужен. Есть 00-roles.sql (предпоследний файл init) — не хватает только nats.conf, и его соберёт natsconf
+# из stand.vars; нет — одной командой каталог не починить.
+need_nats() {
+  ! init_file "$LAST_INIT_FILE" || return 0
+  if init_file "$ROLES_FILE"; then
+    clear=""
+    [ ! -d "$SENIM_DIR/$LAST_INIT_FILE" ] || clear="$(sudo_senim) down && sudo rmdir $SENIM_DIR/$LAST_INIT_FILE && "
+    die "нет или пуст $SENIM_DIR/$LAST_INIT_FILE — без него не запустится nats. Соберите его из stand.vars и повторите команду: ${clear}sudo mkdir -p $SENIM_DIR/${LAST_INIT_FILE%/*} && sudo docker run --rm -v $SENIM_DIR:/out --entrypoint natsconf $(image tools) -vars /out/stand.vars -out /out/$LAST_INIT_FILE"
+  fi
+  if init_unfinished; then die_unfinished; fi
+  die "в $SENIM_DIR нет или пусты $LAST_INIT_FILE и $ROLES_FILE, а данные проекта $PROJECT, возможно, есть (тома или наборы копий): верните их из своей копии каталога. Сам каталог сохраните: в stand.vars — пароли и ключи к данным"
+}
+
+# need_roles — для reseed: он поднимает Postgres, а без 00-roles.sql новая база осталась бы без ролей.
+need_roles() {
+  ! init_file "$ROLES_FILE" || return 0
+  if init_unfinished; then die_unfinished; fi
+  die "в $SENIM_DIR нет или пуст $ROLES_FILE — без него в новой базе не будет ролей: верните файл из своей копии каталога. Сам каталог сохраните: в stand.vars — пароли и ключи к данным"
+}
+
+# Пометка стенда: файл mode и строка SENIM_MODE=stand. Нет обоих (каталог старше режимов) или одного, а второе — stand
+# (вернули копию stand.vars, сделанную до режимов; пометка прервалась) — дописать недостающее. Остальное не трогается:
+# решает mode_of_dir. Нет обоих, но есть secrets/sigex (его создаёт только init --prod) — не стенд, а боевой каталог без
+# метки: отказ, ничего не пишется. Сначала mode (новый файл рядом и mv), затем строка: обрыв между ними допишет следующая команда.
+adopt_old_dir() {
+  if [ ! -e "$SENIM_DIR/mode" ] && ! grep -q '^SENIM_MODE=' "$VARS" &&
+    { [ -e "$SENIM_DIR/secrets/sigex" ] || [ -L "$SENIM_DIR/secrets/sigex" ]; }; then
+    die "режим каталога неизвестен: нет файла $SENIM_DIR/mode и строки SENIM_MODE в $VARS, но есть $SENIM_DIR/secrets/sigex — его создаёт только init --prod. Если каталог боевой, создайте файл mode со строкой prod и допишите в $VARS строку SENIM_MODE=prod; если это стенд — уберите secrets/sigex из каталога и повторите команду"
+  fi
+  dir_mode=stand
+  if [ -e "$SENIM_DIR/mode" ]; then dir_mode=$(cat "$SENIM_DIR/mode"); fi
+  vars_mode=stand
+  if grep -q '^SENIM_MODE=' "$VARS"; then vars_mode=$(file_var SENIM_MODE); fi
+  if [ "$dir_mode" != stand ] || [ "$vars_mode" != stand ]; then
+    return 0
+  fi
+  marked=""
+  if [ ! -e "$SENIM_DIR/mode" ]; then
+    rm -f "$SENIM_DIR/mode.new"
+    echo stand >"$SENIM_DIR/mode.new" || die "не записан $SENIM_DIR/mode.new"
+    chmod 0444 "$SENIM_DIR/mode.new"
+    mv -f "$SENIM_DIR/mode.new" "$SENIM_DIR/mode" || die "не записан $SENIM_DIR/mode"
+    marked=" файл $SENIM_DIR/mode"
+  fi
+  if ! grep -q '^SENIM_MODE=' "$VARS"; then
+    # Последняя строка stand.vars могла остаться без перевода строки (правка в редакторе).
+    if [ -n "$(tail -c 1 "$VARS")" ]; then
+      echo >>"$VARS" || die "не дописан $VARS"
+    fi
+    echo "SENIM_MODE=stand" >>"$VARS" || die "не дописан $VARS"
+    marked="$marked${marked:+,} строка SENIM_MODE=stand в $VARS"
+  fi
+  [ -z "$marked" ] || say "записан режим stand:$marked"
+}
+
+# mode_of_dir — режим каталога (stand или prod); иначе отказ с действием: что проверить или дописать. SENIM_MODE — только
+# из файла: переменная окружения режим не меняет.
+mode_of_dir() {
+  if [ ! -e "$SENIM_DIR/mode" ]; then
+    if init_unfinished; then die_unfinished; fi
+    die "в $VARS — SENIM_MODE=$(file_var SENIM_MODE), а файла $SENIM_DIR/mode нет. Проверьте строку SENIM_MODE в $VARS: у стенда — SENIM_MODE=stand; если каталог боевой, создайте файл mode со строкой prod"
+  fi
+  dir_mode=$(cat "$SENIM_DIR/mode")
+  case "$dir_mode" in
+    stand | prod) ;;
+    *) die "неизвестный режим каталога «$dir_mode»: в файле $SENIM_DIR/mode нужна одна строка — stand или prod, та же, что SENIM_MODE в $VARS" ;;
+  esac
+  grep -q '^SENIM_MODE=' "$VARS" ||
+    die "режим каталога — $dir_mode (файл $SENIM_DIR/mode), а в $VARS нет SENIM_MODE. Проверьте, что stand.vars — от этого каталога, и допишите строку SENIM_MODE=$dir_mode"
+  vars_mode=$(file_var SENIM_MODE)
+  [ "$vars_mode" = "$dir_mode" ] ||
+    die "режим stand.vars не совпадает с режимом каталога: SENIM_MODE=$vars_mode, а в файле $SENIM_DIR/mode — $dir_mode. Проверьте, что stand.vars — от этого каталога, и исправьте в $VARS строку на SENIM_MODE=$dir_mode"
+  echo "$dir_mode"
+}
+
+# vars_problem — «<номер строки> <причина> [<имя>]» первой строки stand.vars, на которой docker compose откажет и напечатает её
+# саму или молча подставит переменную вместо части значения (dollar); пусто — таких нет. Разбор — как у compose (compose-go,
+# dotenv): значение в кавычках бывает многострочным, после него на той же строке может идти следующее; подстановки нет в
+# одинарных кавычках и после $$ (в двойных — и после \$). После сомнительного (не ASCII в начале имени или значения, кроме
+# кириллицы в значении: compose считает неразрывный пробел пробелом) файл дальше не проверяется: решит compose.
+vars_problem() {
+  LC_ALL=C awk '
+    function bad(line, why) {
+      print line " " why
+      found = 1
+      exit
+    }
+    function substituted(v) {
+      gsub(/[$][$]/, " ", v)
+      return v ~ /[$][A-Za-z_{]/
+    }
+    function dollar(line) {
+      sub(/[ \t\v\f\r]+$/, "", name)
+      bad(line, "dollar " (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/ ? name : ""))
+    }
+    function broken_template(v) {
+      if (v ~ /[#\\]/ || index(v, "$$")) return 0
+      return v ~ /[$][{][ -@`{-~]/ || v ~ /[$][{][^}]*$/
+    }
+    {
+      rest = $0
+      while (1) {
+        if (quote != "") {
+          n = length(rest)
+          for (i = 1; i <= n; i++) {
+            c = substr(rest, i, 1)
+            if (c == quote) break
+            # Экранированный символ — не кавычка и не начало подстановки.
+            if (c == "\\") { i++; slashed = 1; c = " " }
+            text = text c
+          }
+          if (i > n) { text = text " "; next }
+          if (quote == "\"") {
+            if (from == NR && !slashed && broken_template(text)) bad(NR, "template")
+            if (substituted(text)) dollar(from)
+          }
+          rest = substr(rest, i + 1)
+          quote = ""
+        }
+        sub(/^[ \t\v\f\r]+/, "", rest)
+        if (rest == "" || rest ~ /^#/) next
+        if (rest ~ /^[^ -~]/) { found = 1; exit }
+        sub(/^export[ \t\v\f\r]+/, "", rest)
+        sep = match(rest, /[=:]/)
+        name = sep ? substr(rest, 1, sep - 1) : rest
+        if (name ~ /[!-,\/;<>-@\\^`{-~]/) bad(NR, "name")
+        if (!sep) next
+        rest = substr(rest, sep + 1)
+        sub(/^[ \t\v\f\r]+/, "", rest)
+        if (rest ~ /^[^ -~]/ && rest !~ /^[\320-\323]/) { found = 1; exit }
+        first = substr(rest, 1, 1)
+        if (first != "\"" && first != "\047") {
+          if (broken_template(rest)) bad(NR, "template")
+          comment = index(rest, " #")
+          if (substituted(comment ? substr(rest, 1, comment - 1) : rest)) dollar(NR)
+          next
+        }
+        quote = first
+        from = NR
+        text = ""
+        slashed = 0
+        rest = substr(rest, 2)
+      }
+    }
+    END { if (!found && quote != "") print from " quote" }
+  ' "$VARS"
+}
+
+# check_vars_format — отказ с номером строки (и именем переменной), без значения: в нём может быть кусок секрета.
+check_vars_format() {
+  bad=$(vars_problem) || bad=""
+  [ -n "$bad" ] || return 0
+  # shellcheck disable=SC2016 # «${» и «$$» — буквально
+  case "${bad#* }" in
+    name) why="не похожа на ИМЯ=значение (возможно, значение перенеслось на новую строку)" ;;
+    quote) why="открытая кавычка не закрыта" ;;
+    dollar*)
+      name=${bad#* dollar}
+      why="в значении${name% } знак \$: docker compose подставит вместо него переменную, и значение исказится. Запишите \$\$ вместо каждого \$ или возьмите всё значение в одинарные кавычки"
+      ;;
+    *) why='после «${» нет имени и «}»; сам знак $ в значении пишется как $$' ;;
+  esac
+  die "в $VARS строка ${bad%% *}: $why. Исправьте её: sudo nano +${bad%% *} $VARS. Содержимое не печатаем: в нём может быть часть секрета"
+}
+
+# need_vars — первая строка каждой команды, которая работает со стендом: режим каталога (MODE), файлы compose и переменные.
 need_vars() {
   [ -f "$VARS" ] || die "нет $VARS: сначала senim install и senim init <домен>"
-  [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  check_vars_format
+  adopt_old_dir
+  MODE=$(mode_of_dir) || exit 1
+  for f in compose.yaml "compose.$MODE.yaml"; do
+    [ -f "$SENIM_DIR/$f" ] || die "нет $SENIM_DIR/$f (режим каталога — $MODE): сначала senim install"
+  done
   # Обязательные переменные compose (${X:?…}): stand.vars пишет init один раз, а комплект новой версии может требовать
   # новую — тогда понятный отказ до compose, а не его общий текст.
   missing=""
   # Имена — словами (только A-Z0-9_); шаблон — буквально «${ИМЯ:?».
   # shellcheck disable=SC2013,SC2016
-  for key in $(grep -o '\${[A-Z0-9_]*:?' "$SENIM_DIR/compose.yaml" | sed 's/^\${//; s/:?$//' | sort -u); do
+  for key in $(cat "$SENIM_DIR/compose.yaml" "$SENIM_DIR/compose.$MODE.yaml" | grep -o '\${[A-Z0-9_]*:?' | sed 's/^\${//; s/:?$//' | sort -u); do
     [ -n "$(var "$key")" ] || missing="$missing $key"
   done
   [ -z "$missing" ] ||
     die "в $VARS нет:$missing — комплект новее stand.vars: допишите их (docs/deploy/vps.md, раздел 9)"
 }
 
+# compose — docker compose с парой файлов по режиму каталога (MODE ставит need_vars).
 compose() {
-  docker compose -p "$PROJECT" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" --env-file "$VARS" "$@"
+  docker compose -p "$PROJECT" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" \
+    -f "$SENIM_DIR/compose.$MODE.yaml" --env-file "$VARS" "$@"
+}
+
+# Сид, пересев и памятка — только у стенда.
+need_stand() {
+  [ "$MODE" = stand ] || die "в боевом режиме сида нет: senim $1 — только для стенда"
 }
 
 # -T у разовых запусков, когда вывод не в терминал (скрипт, CI).
@@ -136,29 +387,143 @@ cmd_install() {
 }
 
 cmd_init() {
+  init_mode=stand
+  if [ "${1:-}" = --prod ]; then
+    init_mode=prod
+    shift
+  fi
   [ $# -eq 1 ] || usage
-  [ -f "$SENIM_DIR/compose.yaml" ] || die "нет $SENIM_DIR/compose.yaml: сначала senim install"
+  case "$1" in -*) usage ;; esac
+  for f in compose.yaml "compose.$init_mode.yaml"; do
+    [ -f "$SENIM_DIR/$f" ] || die "нет $SENIM_DIR/$f: сначала senim install"
+  done
+  if [ "$init_mode" = prod ]; then
+    # Боевой режим — только в новом каталоге и на новых томах: в событиях NATS и файлах web прежнего стенда — его люди.
+    for f in stand.vars mode; do
+      [ -e "$SENIM_DIR/$f" ] || continue
+      if init_unfinished; then die_unfinished; fi
+      die "$SENIM_DIR/$f уже есть: init --prod — только в новом каталоге (стенд в боевой режим не переводится)"
+    done
+    for volume in $DATA_VOLUMES; do
+      if docker volume inspect "${PROJECT}_$volume" >/dev/null 2>&1; then
+        die "том ${PROJECT}_$volume от прежнего стенда: боевой режим начинается с пустых томов pg-data, nats-data и storage. Если данные не нужны — senim down и docker volume rm, затем снова init --prod"
+      fi
+    done
+  fi
   # Том базы от прежнего стенда: пароли ролей в нём старые (init-скрипты на существующих данных не выполняются).
   if docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1; then
     die "том ${PROJECT}_pg-data от прежнего стенда (пароли баз в нём старые): если данные не нужны — docker volume rm ${PROJECT}_pg-data ${PROJECT}_nats-data ${PROJECT}_storage (после senim down), затем снова init"
   fi
-  tools init "$1"
+  if [ "$init_mode" = prod ]; then
+    tools init --prod "$1"
+  else
+    tools init "$1"
+  fi
   mkdir -p "$SENIM_DIR/tls" "$SENIM_DIR/backups"
   chmod 0700 "$SENIM_DIR/backups"
-  say "стенд $1 инициализирован. Сохраните stand.vars и certs/ca-key.pem вне VPS."
+  if [ "$init_mode" = prod ]; then
+    say "боевой каталог $1 инициализирован. Сохраните stand.vars и certs/ca-key.pem вне VPS."
+    say "заполните пустые строки в конце $VARS; положите в $SENIM_DIR/secrets/sigex/ client-cert.crt и client-key.pem (SIGEX)"
+  else
+    say "стенд $1 инициализирован. Сохраните stand.vars и certs/ca-key.pem вне VPS."
+  fi
   say "положите в $SENIM_DIR/tls/ origin.pem и origin-key.pem (Cloudflare Origin CA) и origin-pull-ca.pem, затем senim up"
 }
 
-# Сертификаты Cloudflare: три файла на месте; ключ — root:101, 0640 (Envoy читает группой).
-check_tls() {
-  for f in origin.pem origin-key.pem origin-pull-ca.pem; do
-    [ -s "$SENIM_DIR/tls/$f" ] || die "нет $SENIM_DIR/tls/$f: origin.pem и origin-key.pem — сертификат Cloudflare Origin CA, origin-pull-ca.pem — CA Authenticated Origin Pulls (инструкция)"
+# give_group <gid> <каталог> <файл …> — каталог root:<gid> 0750 и файлы в нём 0640: процесс контейнера читает группой.
+give_group() {
+  [ "$WINDOWS" = 0 ] || return 0
+  gid=$1 dir=$2
+  shift 2
+  chown "root:$gid" "$dir"
+  chmod 0750 "$dir"
+  for f in "$@"; do
+    chown "root:$gid" "$dir/$f"
+    chmod 0640 "$dir/$f"
   done
-  if [ "$WINDOWS" = 0 ]; then
-    chown "root:$ENVOY_GID" "$SENIM_DIR/tls" "$SENIM_DIR/tls/origin.pem" "$SENIM_DIR/tls/origin-key.pem" "$SENIM_DIR/tls/origin-pull-ca.pem"
-    chmod 0750 "$SENIM_DIR/tls"
-    chmod 0640 "$SENIM_DIR/tls/origin.pem" "$SENIM_DIR/tls/origin-key.pem" "$SENIM_DIR/tls/origin-pull-ca.pem"
-  fi
+}
+
+# sigex_link — первая символическая ссылка на пути к файлам SIGEX (secrets, secrets/sigex, сами файлы); нет — пусто. chown
+# и chmod от root по ссылке сменили бы права чужого файла, а в контейнер попала бы ссылка, которую там не открыть.
+sigex_link() {
+  # shellcheck disable=SC2086 # имена файлов — словами
+  for f in "" /sigex $(printf '/sigex/%s ' $SIGEX_FILES); do
+    if [ -L "$SENIM_DIR/secrets$f" ]; then
+      echo "$SENIM_DIR/secrets$f"
+      return 0
+    fi
+  done
+}
+
+# give_files — права файлов, которые читают контейнеры: tls/, а в prod и secrets/sigex. Последним перед up: пока шёл pull
+# или restore, файл могли подменить ссылкой.
+give_files() {
+  check_tls
+  [ "$MODE" = prod ] || return 0
+  link=$(sigex_link)
+  [ -z "$link" ] || die "$(is_link "$link")"
+  # shellcheck disable=SC2086 # имена файлов — словами
+  give_group "$WEB_GID" "$SENIM_DIR/secrets/sigex" $SIGEX_FILES
+}
+
+is_link() {
+  echo "$1 — символическая ссылка: файлы SIGEX и их каталог должны лежать в $SENIM_DIR/secrets/sigex сами — замените ссылку файлом или каталогом"
+}
+
+no_tls() {
+  echo "нет $SENIM_DIR/tls/$1: origin.pem и origin-key.pem — сертификат Cloudflare Origin CA, origin-pull-ca.pem — CA Authenticated Origin Pulls (инструкция)"
+}
+
+# Сертификаты Cloudflare: три файла на месте; ключ — root:101, 0640.
+check_tls() {
+  for f in $TLS_FILES; do
+    [ -s "$SENIM_DIR/tls/$f" ] || die "$(no_tls "$f")"
+  done
+  # shellcheck disable=SC2086 # имена файлов — словами
+  give_group "$ENVOY_GID" "$SENIM_DIR/tls" $TLS_FILES
+}
+
+# owner_value KEY — непустой вывод, если у KEY есть значение для docker compose: переменная окружения (и пустая) важнее
+# stand.vars, пробелы, пустые кавычки и комментарий вместо значения — пусто. Вывод — только для проверки на пустоту.
+owner_value() {
+  if eval "[ -n \"\${$1+set}\" ]"; then
+    eval "printf '%s' \"\$$1\""
+  else
+    file_var "$1"
+  fi | sed 's/^[[:space:]]*#.*//; s/[[:space:]]#.*//' | tr -d " \t\r\"'"
+}
+
+problem() {
+  echo "senim: $*" >&2
+  problems=1
+}
+
+# check_prod — всё, чего не хватает для запуска в prod (спека 2026-12-17-prod-launch-design.md, 4.6): строка на каждую
+# проблему, до первого вызова docker. Значения не печатаются. Моки, слабые секреты и адрес проверяют сами сервисы.
+check_prod() {
+  problems=0
+  while IFS='|' read -r key what; do
+    [ -n "$(owner_value "$key")" ] || problem "в stand.vars пусто: $key — $what"
+  done <<'EOF'
+SMS_HTTP_URL|данные SMS-провайдера
+SMS_HTTP_TOKEN|данные SMS-провайдера
+SMS_SENDER|данные SMS-провайдера (имя отправителя)
+IDENTITY_OTP_PROVIDER|провайдер кода входа в identity
+IDENTITY_EMAIL_PROVIDER|провайдер кода почты в identity
+FEATURE_REVIEWS|отзывы: true или false
+FEATURE_DEAL_PORTFOLIO|портфолио сделок: true или false
+EOF
+  link=$(sigex_link)
+  [ -z "$link" ] || problem "$(is_link "$link")"
+  for f in $SIGEX_FILES; do
+    if [ ! -f "$SENIM_DIR/secrets/sigex/$f" ] || [ ! -s "$SENIM_DIR/secrets/sigex/$f" ]; then
+      problem "нет или пуст $SENIM_DIR/secrets/sigex/$f: client-cert.crt и client-key.pem — клиентский сертификат и ключ SIGEX (инструкция)"
+    fi
+  done
+  for f in $TLS_FILES; do
+    [ -s "$SENIM_DIR/tls/$f" ] || problem "$(no_tls "$f")"
+  done
+  [ "$problems" = 0 ] || exit 1
 }
 
 # Ревизия образа: метка org.opencontainers.image.revision (CI ставит полный SHA коммита) → sha-<7>; иная метка — как есть.
@@ -235,9 +600,10 @@ cmd_backup() {
   [ $# -eq 0 ] || usage
   need_vars
   mkdir -p "$SENIM_DIR/backups"
-  # Строки манифеста: тег стенда и для каждого образа — ревизия и Id того образа, с которым работает стенд (откат —
-  # SENIM_TAG=<ревизия> и restore этого набора). Образ с ревизией sha-* получает её тег: он хранится, пока хранится набор.
-  set -- "tag=$(stand_tag)"
+  # Строки манифеста: тег стенда, режим каталога (restore не берёт набор другого режима) и для каждого образа — ревизия и
+  # Id того образа, с которым работает стенд (откат — SENIM_TAG=<ревизия> и restore этого набора). Образ с ревизией sha-*
+  # получает её тег: он хранится, пока хранится набор.
+  set -- "tag=$(stand_tag)" "mode=$MODE"
   for name in $IMAGES; do
     id=$(stand_image "$name")
     if [ "$id" = - ]; then
@@ -258,8 +624,10 @@ cmd_backup() {
 cmd_up() {
   [ $# -eq 0 ] || usage
   need_vars
+  need_nats
   domain=$(var SENIM_DOMAIN)
   [ -n "$domain" ] || die "SENIM_DOMAIN пуст в $VARS"
+  if [ "$MODE" = prod ]; then check_prod; fi
   mkdir -p "$SENIM_DIR/backups"
   chmod 0700 "$SENIM_DIR/backups"
 
@@ -274,15 +642,17 @@ cmd_up() {
   fi
 
   if [ "$SENIM_PULL" = 1 ]; then
-    compose --profile seed pull
+    if [ "$MODE" = prod ]; then compose pull; else compose --profile seed pull; fi
   fi
-  check_tls
+  give_files
   compose up -d --wait --remove-orphans
-  # Сид — только в пустую базу web: повторный up данные не трогает. Сбой сида посередине (например, нехватка памяти)
-  # оставляет базу непустой, и следующий up сид пропустит — поэтому подсказка.
-  # shellcheck disable=SC2046 # -T или ничего
-  compose --profile seed run --rm --no-deps $(tty_flag) stand ||
-    die "сид не завершился — senim reseed (база могла засеяться частично; повторный up сид пропустит)"
+  if [ "$MODE" = stand ]; then
+    # Сид — только в пустую базу web: повторный up данные не трогает. Сбой сида посередине (например, нехватка памяти)
+    # оставляет базу непустой, и следующий up сид пропустит — поэтому подсказка.
+    # shellcheck disable=SC2046 # -T или ничего
+    compose --profile seed run --rm --no-deps $(tty_flag) stand ||
+      die "сид не завершился — senim reseed (база могла засеяться частично; повторный up сид пропустит)"
+  fi
 
   for svc in web edge; do
     id=$(compose ps -q "$svc")
@@ -296,8 +666,56 @@ cmd_up() {
   else
     say "предупреждение: https://$domain/api/v2/healthz не ответил — DNS и Cloudflare ещё не настроены? (стенд внутри здоров)"
   fi
-  say "стенд: https://$domain"
+  if [ "$MODE" = prod ]; then
+    say "сайт: https://$domain; первый администратор — senim admin, первый оператор — senim operator"
+  else
+    say "стенд: https://$domain"
+  fi
   cleanup_images
+}
+
+# Телефон — только со стандартного ввода: аргумент senim остался бы в истории оболочки. В вывод senim он не попадает, и
+# identity его не пишет.
+# Ввод с терминала — отдельной функцией: тест подменяет её.
+is_terminal() { [ -t 0 ]; }
+
+# read_phone — строка стандартного ввода без пробелов, скобок и дефисов — в phone.
+read_phone() {
+  phone=""
+  IFS= read -r phone || true
+  phone=$(printf '%s' "$phone" | tr -d ' ()\r-')
+}
+
+# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator. С терминала номер
+# спрашивается дважды: снять роль, выданную не тому человеку, команды нет.
+grant_staff() {
+  need_vars
+  if is_terminal; then printf 'Телефон %s (+77001234567): ' "$3"; fi
+  read_phone
+  # Формат полностью проверяет identity (мобильный номер РК); здесь — чтобы лишнее не ушло в аргументы docker.
+  case "${phone#+}" in
+    '' | *[!0-9]*) die "нужен мобильный номер РК вида +77001234567 — введённое не похоже на номер" ;;
+  esac
+  if is_terminal; then
+    typed=$phone
+    printf 'Тот же номер ещё раз: '
+    read_phone
+    [ "$phone" = "$typed" ] || die "номера не совпали, роль не выдана — повторите команду"
+  fi
+  [ -n "$(compose ps -q identity)" ] || die "identity не запущен: сначала senim up"
+  compose run --rm --no-deps -T identity "$1" --phone "$phone" </dev/null ||
+    die "роль не выдана (причина — в строке identity выше)"
+  say "готово: этот человек — $2; второй фактор (2FA) он настроит при первом входе"
+}
+
+cmd_admin() {
+  [ $# -eq 0 ] || usage
+  grant_staff grant-admin администратор администратора
+}
+
+cmd_operator() {
+  [ $# -eq 0 ] || usage
+  grant_staff grant-operator оператор оператора
 }
 
 # Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифестов хранимых наборов копий
@@ -323,6 +741,8 @@ cleanup_images() {
 cmd_reseed() {
   [ $# -eq 0 ] || usage
   need_vars
+  need_stand reseed
+  need_roles
   domain=$(var SENIM_DOMAIN)
   confirm=${SENIM_CONFIRM:-}
   if [ -z "$confirm" ] && [ -t 0 ]; then
@@ -335,27 +755,42 @@ cmd_reseed() {
   compose up -d --wait postgres
   cmd_backup
   safety=$(last_set)
-  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  back="вернуть как было — $(senim_hint "restore ${safety##*/}" "SENIM_TAG=$(set_revision "$safety")")"
   # Команда сида — CMD образа web-stand (sh scripts/stand-seed.sh --if-empty), без --if-empty.
   # shellcheck disable=SC2046 # -T или ничего
   compose --profile seed run --rm --no-deps $(tty_flag) stand sh scripts/stand-seed.sh ||
-    die "пересев не завершился (вывод сида выше): повторите senim reseed; $back"
+    die "пересев не завершился (вывод сида выше): повторите $(senim_hint reseed); $back"
   say "стенд пересеян; $back"
 }
 
 cmd_memo() {
   [ $# -eq 0 ] || usage
   need_vars
+  need_stand memo
   # shellcheck disable=SC2046 # -T или ничего
   compose --profile seed run --rm --no-deps $(tty_flag) stand npm run --silent stand:memo
+}
+
+# way_back <код> — выход из restore до его конца: команда возврата к страховочному набору.
+way_back() {
+  [ "$1" = 0 ] ||
+    echo "senim: restore из набора $set_name не завершено, данные уже могли смениться, сервисы могут быть остановлены: $back, или поднять как есть — $(senim_hint up) (причина — выше)" >&2
 }
 
 cmd_restore() {
   [ $# -eq 1 ] || usage
   need_vars
+  need_nats
   set_name=${1%/}
   set_name=${set_name##*/}
   [ -f "$SENIM_DIR/backups/$set_name/manifest" ] || die "нет набора $SENIM_DIR/backups/$set_name"
+  # Набор без строки mode= сделан до режимов или ночным заданием стенда; боевой каталог пишет mode=prod и ночью.
+  set_mode=$(sed -n 's/^mode=//p' "$SENIM_DIR/backups/$set_name/manifest" | tail -n 1)
+  set_mode=${set_mode:-stand}
+  [ "$set_mode" = "$MODE" ] ||
+    die "набор $set_name — режима $set_mode, каталог — $MODE: восстанавливать можно только набор своего режима"
+  # После замены баз web должен подняться: всё, что проверяет up, — до неё и до первого вызова docker.
+  if [ "$MODE" = prod ]; then check_prod; fi
   # База нужна и для страховочного набора, и для restore (в том числе после senim down).
   compose up -d --wait postgres
   # Страховочный набор текущего состояния: восстановление не того набора обратимо. Восстанавливаемый набор счёт
@@ -364,13 +799,18 @@ cmd_restore() {
   cmd_backup
   KEEP_SET=
   safety=$(last_set)
-  back="вернуть как было — SENIM_TAG=$(set_revision "$safety") senim restore ${safety##*/}"
+  back="вернуть как было — $(senim_hint "restore ${safety##*/}" "SENIM_TAG=$(set_revision "$safety")")"
+  # Дальше данные меняются: чем бы ни кончилось (отказ, сбой docker, Ctrl+C), последней строкой — как вернуться.
+  trap 'way_back $?' EXIT
+  trap 'exit 130' INT TERM
   # Кроме web, identity и cron — и зависящие от них edge и mesh: иначе их healthcheck за время restore уходит в
   # unhealthy, и up --wait отказывает («dependency failed to start»), не дождавшись их снова.
   compose stop edge cron web mesh identity
   compose run --rm --no-deps -T backup restore "$set_name" ||
-    die "восстановление из набора $set_name не прошло (вывод выше); стенд остановлен — $back, или поднять как есть: senim up"
+    die "восстановление из набора $set_name не прошло (вывод выше)"
+  if [ "$MODE" = prod ]; then give_files; fi
   compose up -d --wait --remove-orphans
+  trap - EXIT INT TERM
   say "восстановлено из набора $set_name; $back"
 }
 
@@ -392,6 +832,8 @@ case "$cmd" in
   install) cmd_install "$@" ;;
   init) cmd_init "$@" ;;
   up) cmd_up "$@" ;;
+  admin) cmd_admin "$@" ;;
+  operator) cmd_operator "$@" ;;
   reseed) cmd_reseed "$@" ;;
   memo) cmd_memo "$@" ;;
   backup) cmd_backup "$@" ;;

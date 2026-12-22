@@ -18,6 +18,8 @@ const production = {
   SMS_HTTP_URL: "https://sms.example",
   SMS_HTTP_TOKEN: "t",
   SIGNATURE_PROVIDER: "sigex",
+  SIGEX_TLS_CERT_FILE: "/s/c",
+  SIGEX_TLS_KEY_FILE: "/s/k",
   TRUST_PROXY: "true",
 };
 
@@ -81,6 +83,16 @@ describe("env: production", () => {
 
   it("при APP_ENV=prod запрещает мок SMS — с именем переменной", () => {
     expect(problems({ ...production, SMS_PROVIDER: "mock" })).toMatch(/SMS_PROVIDER: mock запрещён при APP_ENV=prod/);
+  });
+
+  it("при APP_ENV=prod адрес SMS-шлюза — только https://: по нему идут токен и телефоны", () => {
+    for (const url of ["http://sms.example", "HTTP://sms.example", "sms.example", "https:sms.example", "ftp://sms.example"]) {
+      const message = problems({ ...production, SMS_HTTP_URL: url });
+      expect(message).toMatch(/SMS_HTTP_URL: должен начинаться с https:\/\/ при APP_ENV=prod/);
+      expect(message).not.toContain(url);
+    }
+    expect(problems({ ...production, SMS_HTTP_URL: "http://sms.example", APP_ENV: "staging", PAYMENT_PROVIDER: "manual" })).not.toMatch(/SMS_HTTP_URL/);
+    expect(problems({ ...production, SMS_HTTP_URL: "" })).toMatch(/SMS_HTTP_URL: обязательна/);
   });
 
   it("при APP_ENV=prod запрещает мок подписи — с именем переменной", () => {
@@ -198,11 +210,50 @@ describe("env: APP_URL при APP_ENV=prod (robots.txt, sitemap.xml, ссылк�
 
 describe("env: APP_ENV=prod без NODE_ENV=production", () => {
   it("секреты обязательны и при контуре prod", () => {
-    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" };
+    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
     for (const key of ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"]) {
       expect(problems(source)).toContain(`${key}: обязательна, когда APP_ENV=prod`);
     }
     expect(problems({ ...source, PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "c" })).toBe("");
+  });
+});
+
+describe("env: SIGEX", () => {
+  const sigex = { DATABASE_URL: "postgresql://x", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
+
+  it("sigex requires cert and key paths", () => {
+    expect(problems(sigex)).toBe("");
+    expect(problems({ ...sigex, SIGEX_TLS_CERT_FILE: "" })).toContain("SIGEX_TLS_CERT_FILE: обязательна, когда SIGNATURE_PROVIDER=sigex");
+    expect(problems({ ...sigex, SIGEX_TLS_KEY_FILE: "" })).toContain("SIGEX_TLS_KEY_FILE: обязательна, когда SIGNATURE_PROVIDER=sigex");
+  });
+
+  it("mock не требует файлов", () => {
+    expect(problems({ DATABASE_URL: "postgresql://x" })).toBe("");
+  });
+
+  it("sigex base url must be https", () => {
+    expect(problems({ ...sigex, SIGEX_BASE_URL: "http://sigex.kz:10443" })).toContain("SIGEX_BASE_URL");
+  });
+
+  it("defaults", () => {
+    const e = parseEnv(sigex);
+    expect(e.SIGEX_BASE_URL).toBe("https://sigex.kz:10443");
+    expect(e.SIGEX_TEMP_STORAGE_DAYS).toBe(14);
+    expect(e.SIGEX_MAX_REGISTRATIONS_PER_DEAL).toBe(4);
+  });
+
+  it("ranges", () => {
+    expect(problems({ ...sigex, SIGEX_TEMP_STORAGE_DAYS: "1" })).toContain("SIGEX_TEMP_STORAGE_DAYS");
+    expect(problems({ ...sigex, SIGEX_TEMP_STORAGE_DAYS: "61" })).toContain("SIGEX_TEMP_STORAGE_DAYS");
+    expect(problems({ ...sigex, SIGEX_MAX_REGISTRATIONS_PER_DEAL: "1" })).toContain("SIGEX_MAX_REGISTRATIONS_PER_DEAL");
+    expect(problems({ ...sigex, SIGEX_MAX_REGISTRATIONS_PER_DEAL: "21" })).toContain("SIGEX_MAX_REGISTRATIONS_PER_DEAL");
+    expect(problems({ ...sigex, SIGEX_TEMP_STORAGE_DAYS: "2", SIGEX_MAX_REGISTRATIONS_PER_DEAL: "20" })).toBe("");
+  });
+
+  it("prod with sigex needs processors.signature", () => {
+    const prod = { ...production, SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
+    expect(problems(prod, () => ["processors.signature"])).toContain("processors.signature");
+    expect(problems(prod)).toBe("");
   });
 });
 
@@ -289,7 +340,7 @@ describe("env: обязательные переменные выбранных 
   });
 
   it("production без секретов — по строке на каждый, в прежнем порядке", () => {
-    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "u", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex" })).toEqual(
+    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" })).toEqual(
       ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"].map((k) => `${k}: обязательна, когда NODE_ENV=production`),
     );
   });

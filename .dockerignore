@@ -11,6 +11,7 @@ deploy/compose/certs
 deploy/vps/stand.vars
 deploy/vps/*.vars
 deploy/vps/tls
+deploy/vps/secrets
 deploy/vps/certs
 deploy/vps/backups
 docs

@@ -10,6 +10,10 @@ import type { SignatureProvider } from "../signature";
 const MOCK_KEY = "senim-mock-signature-not-a-secret";
 const IIN_CONTEXT = "documents.mock-signature.iin";
 const c = ru.documents.signatureCheck;
+const rejected = (why: string) => ({ valid: false as const, reason: ru.documents.errors.rejected(why) });
+/** sessionId мока: base64url данных и HMAC (seal). */
+const SESSION = /^[A-Za-z0-9_-]+\.[0-9a-f]{64}$/;
+export const isMockSession = (s: string): boolean => SESSION.test(s);
 
 type SessionData = { sha256: string; method: SignMethod; subject: string; iinEnc?: string; exp: number };
 type MockCms = { v: 2; sha256: string; subject: string; serial: string; iinEnc?: string; ts: string; mac: string };
@@ -45,7 +49,8 @@ export const mockSignatureProvider: SignatureProvider = {
 
   async getResult(sessionId) {
     const s = unseal<SessionData>(sessionId);
-    if (!s || s.exp < Date.now()) return { status: "failed", error: c.sessionExpired };
+    if (!s) return { status: "failed", reason: "error" };
+    if (s.exp < Date.now()) return { status: "failed", reason: "expired" };
     const body = {
       v: 2 as const,
       sha256: s.sha256,
@@ -60,11 +65,11 @@ export const mockSignatureProvider: SignatureProvider = {
   async verify({ cms, sha256 }) {
     try {
       const { mac, ...body } = JSON.parse(Buffer.from(cms, "base64").toString("utf8")) as MockCms;
-      if (!safeEqual(mac, cmsMac(body))) return { valid: false, reason: c.damaged };
-      if (body.sha256 !== sha256) return { valid: false, reason: c.otherDocument };
+      if (!safeEqual(mac, cmsMac(body))) return rejected(c.damaged);
+      if (body.sha256 !== sha256) return rejected(c.otherDocument);
       return { valid: true, certSubject: body.subject, certSerial: body.serial, certIin: body.iinEnc ? openValue(body.iinEnc, IIN_CONTEXT) : undefined, signedAt: new Date(body.ts) };
     } catch {
-      return { valid: false, reason: c.unreadable };
+      return rejected(c.unreadable);
     }
   },
 };

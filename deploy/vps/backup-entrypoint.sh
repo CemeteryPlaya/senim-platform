@@ -6,13 +6,15 @@
 #
 #   cron                  — пароли — в PGPASSFILE, crontab (0600) — с тегом и часовым поясом (у заданий crond нет окружения
 #                           контейнера): в 03:00 по Алматы — now; затем crond -f. Вывод заданий — в stdout контейнера.
+#                           SENIM_MODE контейнера (режим каталога; задан только в prod) — тоже в crontab.
 #   now [строка …]        — набор backups/<ГГГГ-ММ-ДД-ЧЧММ>/ (0700, файлы 0600): web.dump, identity.dump (pg_dump -Fc),
 #                           storage.tar.gz, manifest (время, tag= и строки-аргументы: тег и образы, с которыми работает
-#                           стенд, пишет senim backup; без строки tag= — SENIM_TAG контейнера). Имя набора занимается
-#                           атомарно (mkdir каталога .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7
-#                           последних наборов; брошенные .tmp-* старше 2 часов удаляются.
-#   restore <набор>       — pg_restore --clean --if-exists обеих баз и файлы целиком (edge, cron, web, mesh и identity
-#                           остановлены — это делает senim restore).
+#                           стенд, пишет senim backup; без строки tag= — SENIM_TAG контейнера, без mode= — SENIM_MODE,
+#                           если он задан: набор без mode= — стенда). Имя набора занимается атомарно (mkdir каталога
+#                           .tmp-<имя>): два набора в одну минуту не сливаются. Хранятся 7 последних наборов; брошенные
+#                           .tmp-* старше 2 часов удаляются.
+#   restore <набор>       — обе базы и файлы целиком (edge, cron, web, mesh и identity остановлены — это делает senim
+#                           restore). В базах остаётся ровно то, что в наборе: таблицы миграций новее набора удаляются.
 set -eu
 
 BACKUPS=/backups
@@ -54,6 +56,14 @@ check_tag() {
   esac
 }
 
+# Режим каталога: пусто (стенд) или prod. Подставляется в crontab без кавычек; неизвестный — отказ, а не набор без метки.
+check_mode() {
+  case "${SENIM_MODE:-}" in
+    '' | stand | prod) ;;
+    *) die "SENIM_MODE: нужно stand или prod" ;;
+  esac
+}
+
 # Пароли из окружения контейнера (старт контейнера, senim backup и restore) — в PGPASSFILE. Задание crond окружения
 # контейнера не получает и берёт файл, записанный при старте.
 setup_auth() {
@@ -79,12 +89,14 @@ set_tz() {
 cmd_cron() {
   [ $# -eq 0 ] || usage
   check_tag
+  check_mode
   setup_auth
   set_tz
   mkdir -p "${CRONTAB%/*}"
   (
     umask 077
-    printf '%s TZ=%s SENIM_TAG=%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" "$SELF" >"$CRONTAB"
+    printf '%s TZ=%s SENIM_TAG=%s%s /bin/sh %s now >/proc/1/fd/1 2>&1\n' "$SCHEDULE" "${TZ:-UTC}" "$SENIM_TAG" \
+      "${SENIM_MODE:+ SENIM_MODE=$SENIM_MODE}" "$SELF" >"$CRONTAB"
   )
   chmod 0600 "$CRONTAB"
   echo "backup: cron — расписание «$SCHEDULE» ($(date '+%Z %z')), копии в $BACKUPS, хранится $KEEP"
@@ -130,6 +142,7 @@ prune() {
 
 cmd_now() {
   check_tag
+  check_mode
   setup_auth
   set_tz
   umask 077
@@ -141,12 +154,17 @@ cmd_now() {
   trap 'rm -rf "$tmp"' EXIT
   pg_dump -Fc -U web -d web -f "$tmp/web.dump"
   pg_dump -Fc -U identity_owner -d identity -f "$tmp/identity.dump"
-  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" .
+  # .restore-* — распаковка restore (идущего или убитого), не файлы web.
+  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" --exclude='./.restore-*' .
   {
     echo "time=$(date '+%Y-%m-%dT%H:%M:%S%z')"
     case " $* " in
       *" tag="*) ;;
       *) echo "tag=$SENIM_TAG" ;;
+    esac
+    case " $* " in
+      *" mode="*) ;;
+      *) [ -z "${SENIM_MODE:-}" ] || echo "mode=$SENIM_MODE" ;;
     esac
     for line in "$@"; do
       echo "$line"
@@ -157,6 +175,60 @@ cmd_now() {
   trap - EXIT
   echo "backup: $(date '+%Y-%m-%d %H:%M:%S %z') набор $name готов"
   prune
+}
+
+# Очистка базы перед восстановлением. pg_restore --clean удаляет только то, что есть в наборе: таблица более новой миграции
+# пережила бы откат (и следующее обновление упало бы на её CREATE TABLE), а её внешний ключ сорвал бы сам откат. Поэтому
+# удаляется всё содержимое схем, что бы там ни было. Остаются схема public с владельцем и правами (их ставит
+# postgres/init) и расширения с их объектами.
+clean_sql() {
+  cat <<'EOF'
+SET client_min_messages = warning;
+DO $clean$
+DECLARE
+  obj record;
+BEGIN
+  FOR obj IN
+    SELECT n.nspname FROM pg_namespace n
+    WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname !~ '^pg_'
+      AND NOT EXISTS (SELECT FROM pg_depend e WHERE e.classid = 'pg_namespace'::regclass AND e.objid = n.oid AND e.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP SCHEMA %I CASCADE', obj.nspname);
+  END LOOP;
+  -- Права по умолчанию (ALTER DEFAULT PRIVILEGES IN SCHEMA public) команды DROP не имеют: отзываются у каждого получателя.
+  FOR obj IN
+    SELECT DISTINCT
+      CASE a.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' ELSE 'TYPES' END AS kind,
+      CASE g.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(g.grantee)) END AS grantee
+    FROM pg_default_acl a, aclexplode(a.defaclacl) g
+    WHERE a.defaclnamespace = 'public'::regnamespace AND pg_get_userbyid(a.defaclrole) = current_user
+  LOOP
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON %s FROM %s', obj.kind, obj.grantee);
+  END LOOP;
+  -- По одному: CASCADE уносит и другие объекты списка. e — часть расширения, i — часть другого объекта (последовательность
+  -- столбца IDENTITY), удаляется вместе с ним; секционированная таблица так зависит от самой себя.
+  LOOP
+    SELECT i.type, i.identity INTO obj
+    FROM pg_depend d, pg_identify_object(d.classid, d.objid, d.objsubid) i
+    WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = 'public'::regnamespace
+      AND d.classid NOT IN ('pg_extension'::regclass, 'pg_default_acl'::regclass)
+      AND NOT EXISTS (
+        SELECT FROM pg_depend e
+        WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype IN ('e', 'i')
+          AND (e.refclassid, e.refobjid) <> (d.classid, d.objid)
+      )
+    LIMIT 1;
+    EXIT WHEN NOT FOUND;
+    EXECUTE format('DROP %s %s CASCADE', obj.type, obj.identity);
+  END LOOP;
+END
+$clean$;
+EOF
+}
+
+# restore_db <роль> <база> — очистка и SQL набора одной транзакцией: сбой посередине оставляет прежние данные.
+restore_db() {
+  psql -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -U "$1" -d "$2" -f "$work/clean.sql" -f "$work/$2.sql"
 }
 
 cmd_restore() {
@@ -170,13 +242,34 @@ cmd_restore() {
   for f in web.dump identity.dump storage.tar.gz manifest; do
     [ -f "$dir/$f" ] || die "в наборе $1 нет $f"
   done
-  # Одна транзакция на базу: сбой посередине не оставляет полубазу.
-  pg_restore --clean --if-exists --single-transaction --exit-on-error -U web -d web "$dir/web.dump"
+  # Один restore за раз. Замок — на самом каталоге тома (виден из любого контейнера), снимается вместе с процессами restore.
+  exec 9<"$STORAGE"
+  flock -n 9 || die "другой restore ещё идёт, данные не тронуты"
+  # SQL обоих дампов — сначала целиком в файлы (каталог 0700 во временном контейнере), а не конвейером в psql: в sh нет pipefail, и
+  # оборванное чтение дампа выглядело бы концом SQL. Повреждённый набор — отказ, пока обе базы нетронуты.
+  work=$(mktemp -d)
+  new=""
+  trap 'rm -rf "$work" ${new:+"$new"}' EXIT
+  trap 'exit 130' INT TERM
+  clean_sql >"$work/clean.sql"
+  for db in web identity; do
+    pg_restore -f "$work/$db.sql" "$dir/$db.dump" || die "набор $1: $db.dump не читается, данные не тронуты"
+  done
+  # Файлы — тоже до замены баз: распаковка в том же томе ловит и повреждённый архив, и нехватку места, а потом остаётся
+  # переименование. Остаток убитого restore (замок свободен — живых нет) удаляется до распаковки: он занимает место.
+  tar -tzf "$dir/storage.tar.gz" >/dev/null || die "набор $1: storage.tar.gz не читается, данные не тронуты"
+  find "$STORAGE" -mindepth 1 -maxdepth 1 -name '.restore-*' -exec rm -rf {} +
+  new=$(mktemp -d "$STORAGE/.restore-XXXXXX")
+  tar -xzf "$dir/storage.tar.gz" -C "$new" || die "набор $1: storage.tar.gz не распакован (нет места?), данные не тронуты"
+  restore_db web web
   echo "backup: база web восстановлена из $1"
-  pg_restore --clean --if-exists --single-transaction --exit-on-error -U identity_owner -d identity "$dir/identity.dump"
+  restore_db identity_owner identity
   echo "backup: база identity восстановлена из $1"
-  find "$STORAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-  tar -xzf "$dir/storage.tar.gz" -C "$STORAGE"
+  find "$STORAGE" -mindepth 1 -maxdepth 1 ! -path "$new" -exec rm -rf {} +
+  find "$new" -mindepth 1 -maxdepth 1 -exec mv -t "$STORAGE" {} +
+  # Владелец и права корня тома — из набора: новый том принадлежит root, а web пишет от node.
+  chown "$(stat -c %u:%g "$new")" "$STORAGE"
+  chmod "$(stat -c %a "$new")" "$STORAGE"
   echo "backup: файлы восстановлены из $1"
 }
 

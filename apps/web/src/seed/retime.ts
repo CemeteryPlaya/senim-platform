@@ -27,7 +27,7 @@ export type SeedWindow = { from: number; target: number };
 export type SeedReview = ReviewSpec & { dealId: string };
 
 /** Таблицы, где время — не история (сессии, коды, задачи, лимиты, настройки), и столбцы «будущего» — не переносятся. */
-const SKIP_TABLES = new Set(["_prisma_migrations", "Session", "OtpCode", "Job", "RateLimitBucket", "PlatformSetting", "PushSubscription", "AiUsage", "Visualization"]);
+const SKIP_TABLES = new Set(["_prisma_migrations", "Session", "OtpCode", "Job", "RateLimitBucket", "PlatformSetting", "PushSubscription", "AiUsage", "Visualization", "DeploymentMode"]);
 const SKIP_COLUMN = /expire|desiredDate|scheduledAt/i;
 
 const TRIGGERS = [

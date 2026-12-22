@@ -331,6 +331,15 @@ jobs:
           tags: senim/tools:local
           labels: org.opencontainers.image.revision=local
           cache-from: type=gha,scope=tools
+      # Боевая пара compose с переменными настоящего standinit (в задаче нет Go). stand.vars пишет root с правами 0600.
+      # Стендовую пару проверяет smoke.sh — он на ней работает.
+      - name: Compose боевого режима — docker compose config
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          docker run --rm --entrypoint standinit -v "$tmp:/out" senim/tools:local vars -prod -domain smoke.test -out /out
+          sudo docker compose -f deploy/vps/compose.yaml -f deploy/vps/compose.prod.yaml --env-file "$tmp/stand.vars" config -q
+          sudo rm -rf "$tmp"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24

@@ -32,6 +32,9 @@ import (
 	"github.com/CemeteryPlaya/senim-platform/pkg/outbox"
 )
 
+// testMaxAge — срок хранения потоков в тестах.
+const testMaxAge = 720 * time.Hour
+
 const (
 	service   = "deal"
 	eventType = "google.protobuf.StringValue"
@@ -105,7 +108,7 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(nc.Close)
 	f := &fixture{pool: pool, owner: owner, nc: nc, js: js, source: fmt.Sprintf("src%d", srcSeq.Add(1))}
-	if f.stream, err = outbox.EnsureStream(ctx, js, f.source); err != nil {
+	if f.stream, err = outbox.EnsureStream(ctx, js, f.source, testMaxAge); err != nil {
 		t.Fatalf("EnsureStream: %v", err)
 	}
 	sub, err := nc.Subscribe("senim."+f.source+".>", func(*nats.Msg) { f.seen.Add(1) })
@@ -671,5 +674,54 @@ func TestAddRejectsForeignSource(t *testing.T) {
 	}
 	if n := f.count(t, "true"); n != 0 {
 		t.Fatalf("записей outbox %d", n)
+	}
+}
+
+// Срок хранения попадает в поток; повторный вызов на существующем потоке без срока
+// обновляет его, не трогая остальных настроек.
+func TestEnsureStreamSetsMaxAge(t *testing.T) {
+	_, js, err := natsEnv.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	source := fmt.Sprintf("age%d", srcSeq.Add(1))
+	// Поток, как на живом стенде: без MaxAge.
+	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:       outbox.StreamName(source),
+		Subjects:   []string{"senim." + source + ".>"},
+		Storage:    jetstream.FileStorage,
+		Duplicates: outbox.DuplicateWindow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.Publish(ctx, "senim."+source+".created", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := outbox.EnsureStream(ctx, js, source, testMaxAge)
+	if err != nil {
+		t.Fatalf("EnsureStream: %v", err)
+	}
+	info, err := s.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Config.MaxAge != testMaxAge {
+		t.Errorf("MaxAge = %s, want %s", info.Config.MaxAge, testMaxAge)
+	}
+	if info.Config.Duplicates != outbox.DuplicateWindow || info.Config.Storage != jetstream.FileStorage {
+		t.Errorf("прочие настройки изменились: %+v", info.Config)
+	}
+	if info.State.Msgs != 1 {
+		t.Errorf("сообщений %d, want 1: обновление не должно стирать данные", info.State.Msgs)
+	}
+}
+
+func TestEnsureStreamRejectsZeroMaxAge(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Hour} {
+		if _, err := outbox.EnsureStream(context.Background(), nil, "deal", d); err == nil {
+			t.Errorf("maxAge %s принят", d)
+		}
 	}
 }

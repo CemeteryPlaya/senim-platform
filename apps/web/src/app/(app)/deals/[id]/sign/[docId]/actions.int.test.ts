@@ -1,16 +1,25 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { db } from "@/platform/db";
 import { makeClient } from "../../../../../../../test/factories";
 import { ADDRESS, dealAt, dealOf, makeDeal, makePhoto, signContract } from "../../../../../../../test/factories/deal";
 import { latestDocument, signaturePng, signEcp, signTyped, useDocuments } from "../../../../../../../test/factories/documents";
-import { freshBrowser } from "../../../../../../../test/factories/identity";
+import { freshBrowser, setEnv } from "../../../../../../../test/factories/identity";
 import { signInAs } from "../../../../../../../test/factories/session";
 import { openDispute, submitReady } from "@/modules/deal-core";
 import { createContract, withdrawContract } from "@/modules/documents";
+import { storage } from "@/modules/files";
+import { sha256Hex } from "@/platform/crypto";
 import { transaction } from "@/platform/db";
+import { logger } from "@/platform/logger";
 import { ConsentKind } from "@/gen/senim/identity/v1/identity_pb";
 import { identityFake } from "../../../../../../../test/stubs/identity";
+import { fakeSigex, sigexItem, SIGEX_MOBILE_LINK } from "../../../../../../../test/stubs/sigex";
+// Прямые импорты: подмена клиента SIGEX и его ошибка — внутренности модуля documents, наружу он их не отдаёт.
+/* eslint-disable no-restricted-imports */
+import { setSigexClientForTests } from "@/modules/documents/providers";
+import { SigexError } from "@/modules/documents/providers/sigex-client";
+/* eslint-enable no-restricted-imports */
 import { completeSigningAction, giveBankConsentAction, signByHandAction, startSigningAction } from "./actions";
 
 vi.mock("next/headers", async () => (await import("../../../../../../../test/factories/identity")).nextHeadersMock);
@@ -97,7 +106,10 @@ describe("подпись ЭЦП (startSigningAction → completeSigningAction, �
     if (!started.ok) throw new Error(started.error);
     expect(started.data.qrImage).toMatch(/^data:image\/png;base64,/);
     expect(started.data.expiresAt.getTime()).toBeGreaterThan(Date.now());
-    expect(Object.keys(started.data).sort()).toEqual(["expiresAt", "method", "provider", "qrImage", "sessionId"]);
+    // Остаток срока считает сервер: часы телефона могут врать.
+    expect(started.data.expiresInMs).toBeGreaterThan(4 * 60_000);
+    expect(started.data.expiresInMs).toBeLessThanOrEqual(5 * 60_000);
+    expect(Object.keys(started.data).sort()).toEqual(["expiresAt", "expiresInMs", "method", "mobileLink", "provider", "qrImage", "ready", "sessionId"]);
     const results = await Promise.all([
       completeSigningAction({ dealId, documentId, sessionId: started.data.sessionId }),
       completeSigningAction({ dealId, documentId, sessionId: started.data.sessionId }),
@@ -114,8 +126,132 @@ describe("подпись ЭЦП (startSigningAction → completeSigningAction, �
 
   it("испорченная сессия — подпись не принята (VALIDATION), подписи нет", async () => {
     const { dealId, documentId } = await contractOf();
-    expect(await completeSigningAction({ dealId, documentId, sessionId: "broken.session" })).toMatchObject({ ok: false, code: "VALIDATION", error: t.rejected });
+    expect(await completeSigningAction({ dealId, documentId, sessionId: `YnJva2Vu.${"0".repeat(64)}` })).toMatchObject({ ok: false, code: "VALIDATION", error: t.checkFailed });
     expect(await ecpOf(documentId, "CLIENT")).toHaveLength(0);
+  });
+
+  it("сессия не по грамматике мока и SIGEX — отказ схемы до модуля", async () => {
+    const { dealId, documentId } = await contractOf();
+    for (const sessionId of ["", "broken.session", "sx1.a b.op.x", "sx1.AbC123.sign.x", `sx1.AbC123.op.${"o".repeat(129)}`]) {
+      const refused = await completeSigningAction({ dealId, documentId, sessionId });
+      expect(refused).toMatchObject({ ok: false, code: "VALIDATION", error: ru.common.errors.invalid, fieldErrors: { sessionId: [t.sessionStale] } });
+    }
+  });
+});
+
+describe("подпись через SIGEX: каждый отказ — свой текст экрана", () => {
+  let sigex: ReturnType<typeof fakeSigex>;
+  beforeEach(() => {
+    sigex = fakeSigex();
+    setSigexClientForTests(sigex.client);
+    setEnv({ SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "нет", SIGEX_TLS_KEY_FILE: "нет" });
+  });
+  afterEach(() => {
+    setSigexClientForTests(null);
+    setEnv({ SIGNATURE_PROVIDER: "mock", SIGEX_TLS_CERT_FILE: undefined, SIGEX_TLS_KEY_FILE: undefined });
+  });
+
+  async function started() {
+    const c = await contractOf();
+    const input = { dealId: c.dealId, documentId: c.documentId };
+    const start = () => startSigningAction({ ...input, method: "EGOV_QR" });
+    const s = await start();
+    if (!s.ok) throw new Error(s.error);
+    return { ...c, start, session: s.data, complete: (sessionId = s.data.sessionId) => completeSigningAction({ ...input, sessionId }) };
+  }
+  const iinOfClient = (c: Awaited<ReturnType<typeof contractOf>>) => identityFake.personIinOf(c.f.client.id);
+
+  it("старт — QR и ссылка eGov Mobile; готовая подпись — ready; «Я подписал» — подпись принята", async () => {
+    const c = await started();
+    expect(c.session).toMatchObject({ provider: "sigex", mobileLink: SIGEX_MOBILE_LINK, qrImage: expect.stringMatching(/^data:image\/png/) });
+    expect(c.session.ready).toBeUndefined();
+    sigex.sign(sigexItem(7, iinOfClient(c)));
+    const again = await c.start();
+    expect(again).toMatchObject({ ok: true, data: { ready: true } });
+    expect(await c.complete(again.ok ? again.data.sessionId : "")).toEqual({ ok: true, data: { fullySigned: false } });
+    expect(await ecpOf(c.documentId, "CLIENT")).toHaveLength(1);
+  });
+
+  it("ссылка не https — предупреждение в журнале: схема без самой ссылки; с https и у готовой подписи его нет", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const linkWarnings = () => warn.mock.calls.filter(([message]) => message === "app.sign: mobile link refused");
+    const c = await started();
+    expect(linkWarnings()).toEqual([]);
+    sigex.client.startEgovQr.mockResolvedValueOnce({ operationId: "op9", expiresAt: new Date(Date.now() + 60_000), qrPng: "iVBORw0KGgo=", mobileLink: "egov://sign?token=private" });
+    await c.start();
+    expect(linkWarnings()).toEqual([["app.sign: mobile link refused", { documentId: c.documentId, scheme: "egov:" }]]);
+    sigex.sign(sigexItem(7, iinOfClient(c)));
+    expect(await c.start()).toMatchObject({ ok: true, data: { ready: true } });
+    expect(linkWarnings()).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["отменено", { status: "failed", reason: "canceled" }, "canceled"],
+    ["срок истёк", { status: "failed", reason: "expired" }, "expired"],
+    ["сбой операции", { status: "failed", reason: "error" }, "checkFailed"],
+  ] as const)("%s", async (_name, operation, key) => {
+    const c = await started();
+    sigex.state.operation = operation;
+    expect(await c.complete()).toEqual({ ok: false, code: "VALIDATION", error: t[key] });
+  });
+
+  it("сессия устарела", async () => {
+    const c = await started();
+    expect(await c.complete("sx1.other.op.op1")).toEqual({ ok: false, code: "VALIDATION", error: t.sessionStale });
+  });
+
+  it.each([
+    ["сертификат недействителен", { ocsp: { certStatus: "revoked" } }, "certInvalid"],
+    ["нет метки времени", { tsp: undefined }, "noTimestamp"],
+    ["ключ организации", { businessId: "BIN123456789012" }, "organizationCert"],
+    ["другой человек", { userId: "IIN850505400321" }, "otherSigner"],
+  ] as const)("%s", async (_name, over, key) => {
+    const c = await started();
+    sigex.sign(sigexItem(7, iinOfClient(c), over));
+    expect(await c.complete()).toEqual({ ok: false, code: "VALIDATION", error: t[key] });
+    expect(await ecpOf(c.documentId, "CLIENT")).toHaveLength(0);
+  });
+
+  it.each([
+    ["SIGEX недоступен", "unavailable", "sigexUnavailable", "UNAVAILABLE"],
+    ["SIGEX не ответил вовремя", "timeout", "sigexUnavailable", "UNAVAILABLE"],
+    // В «Я подписал» отказ заканчивает сессию: на VALIDATION экран предлагает начать заново.
+    ["SIGEX отклонил", "rejected", "sigexRejected", "VALIDATION"],
+  ] as const)("%s: в ответе нет requestID и текста SIGEX", async (_name, kind, key, completeCode) => {
+    const c = await started();
+    const failure = () => Promise.reject(new SigexError(kind, "Bad signer 850505400321", "req-42"));
+    sigex.client.startEgovQr.mockImplementationOnce(failure);
+    sigex.client.operation.mockImplementationOnce(failure);
+    for (const [refused, code] of [[await c.start(), "UNAVAILABLE"], [await c.complete(), completeCode]]) {
+      expect(refused).toEqual({ ok: false, code, error: t[key] });
+      expect(JSON.stringify(refused)).not.toMatch(/req-42|requestID|Bad signer|850505400321/);
+    }
+  });
+
+  // Код не CONFLICT: на CONFLICT экран уходит на карточку сделки, а здесь человек нажимает ещё раз на этом же экране.
+  it("документ готовится; подпись ещё не получена — человек остаётся на экране", async () => {
+    const c = await started();
+    expect(await c.complete()).toEqual({ ok: false, code: "UNAVAILABLE", error: t.pending });
+    await db.document.update({ where: { id: c.documentId }, data: { sigexRegisteredAt: null, sigexClaimAt: new Date() } });
+    expect(await c.start()).toEqual({ ok: false, code: "UNAVAILABLE", error: t.sigexPreparing });
+  });
+
+  it("предел регистраций сделки", async () => {
+    const { dealId, documentId } = await contractOf();
+    await db.auditEvent.createMany({ data: Array.from({ length: 4 }, () => ({ actorRole: "SYSTEM", action: "document.sigex.registered", entityType: "document", entityId: documentId })) });
+    expect(await startSigningAction({ dealId, documentId, method: "EGOV_QR" })).toEqual({ ok: false, code: "UNAVAILABLE", error: t.sigexLimit });
+    expect(sigex.client.register).not.toHaveBeenCalled();
+  });
+
+  it("документ слишком большой", async () => {
+    const { dealId, documentId } = await contractOf();
+    const { file } = await db.document.findUniqueOrThrow({ where: { id: documentId }, include: { file: true } });
+    const big = new Uint8Array(5 * 1024 * 1024 + 1);
+    await (await storage()).put(file.storageKey, big, "application/pdf");
+    await db.document.update({ where: { id: documentId }, data: { sha256: sha256Hex(big) } });
+    expect(await startSigningAction({ dealId, documentId, method: "EGOV_QR" })).toEqual({ ok: false, code: "VALIDATION", error: t.sigexTooLarge });
+    expect(sigex.client.register).not.toHaveBeenCalled();
   });
 });
 

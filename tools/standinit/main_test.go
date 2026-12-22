@@ -60,10 +60,27 @@ func readVars(t *testing.T, path string) (map[string]string, []string) {
 	return vars, order
 }
 
-func genVars(t *testing.T) (dir string, vars map[string]string) {
+// modes — режимы каталога: у каждого свой набор переменных, образец и файл compose.
+var modes = []string{"stand", "prod"}
+
+// ownerKeys — данные владельца: init --prod пишет их пустыми строками (спека 2026-12-17-prod-launch-design.md, 4.4).
+var ownerKeys = []string{
+	"SMS_HTTP_URL", "SMS_HTTP_TOKEN", "SMS_SENDER", "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER",
+	"FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO",
+}
+
+func varsArgs(mode, domain, dir string) []string {
+	args := []string{"vars"}
+	if mode == "prod" {
+		args = append(args, "-prod")
+	}
+	return append(args, "-domain", domain, "-out", dir)
+}
+
+func genVars(t *testing.T, mode string) (dir string, vars map[string]string) {
 	t.Helper()
 	dir = t.TempDir()
-	if err := run([]string{"vars", "-domain", "stand.example.kz", "-out", dir}); err != nil {
+	if err := run(varsArgs(mode, "stand.example.kz", dir)); err != nil {
 		t.Fatal(err)
 	}
 	vars, _ = readVars(t, filepath.Join(dir, varsFile))
@@ -90,9 +107,16 @@ var (
 )
 
 // Каждый ключ stand.vars — по таблице спеки 5.2.1; секреты попарно различны (по байтам,
-// как pkg/config Distinct); набор ключей — dev.vars без MINIO_* плюс ключи стенда.
+// как pkg/config Distinct); набор ключей — dev.vars без MINIO_* плюс ключи стенда. В prod — без секретов 2FA сида и лимитов
+// кодов, с пустыми ключами владельца.
 func TestVarsFormats(t *testing.T) {
-	_, vars := genVars(t)
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) { testVarsFormats(t, mode) })
+	}
+}
+
+func testVarsFormats(t *testing.T, mode string) {
+	_, vars := genVars(t, mode)
 	dev, _ := readVars(t, filepath.Join(root, "deploy", "compose", "dev.vars"))
 
 	dbPasswords := []string{"POSTGRES_PASSWORD", "WEB_DB_PASSWORD"}
@@ -107,7 +131,10 @@ func TestVarsFormats(t *testing.T) {
 		"IDENTITY_OTP_HMAC_KEY", "IDENTITY_PII_INDEX_KEY",
 	}
 	hexSecrets := []string{"WEB_FILE_URL_SECRET", "WEB_CRON_SECRET"}
-	totp := []string{"STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"}
+	var totp []string
+	if mode == "stand" {
+		totp = []string{"STAND_OPERATOR_TOTP_SECRET", "STAND_ADMIN_TOTP_SECRET"}
+	}
 
 	secrets := map[string][]byte{}
 	for _, k := range dbPasswords {
@@ -170,19 +197,29 @@ func TestVarsFormats(t *testing.T) {
 	}
 
 	fixed := map[string]string{
+		"SENIM_MODE":                  mode,
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "",
 		"SENIM_DOMAIN":                "stand.example.kz",
 		"SENIM_TAG":                   "main",
 		"SENIM_IMAGE_PREFIX":          "ghcr.io/cemeteryplaya/senim-platform",
 		"CRON_SCHEDULE":               "*/10 * * * *",
 	}
+	limits := 0
 	for k, v := range dev {
 		if limitRe.MatchString(k) {
-			fixed[k] = v
+			limits++
+			if mode == "stand" {
+				fixed[k] = v
+			}
 		}
 	}
-	if len(fixed) != 5+12 {
-		t.Fatalf("лимитов identity в dev.vars: %d, ожидалось 12", len(fixed)-5)
+	if limits != 12 {
+		t.Fatalf("лимитов identity в dev.vars: %d, ожидалось 12", limits)
+	}
+	if mode == "prod" {
+		for _, k := range ownerKeys {
+			fixed[k] = ""
+		}
 	}
 	for k, want := range fixed {
 		if got, ok := vars[k]; !ok || got != want {
@@ -191,9 +228,12 @@ func TestVarsFormats(t *testing.T) {
 	}
 
 	// Набор ключей: dev.vars без MINIO_* плюс ключи стенда — ни больше ни меньше.
-	want := []string{"SENIM_DOMAIN", "SENIM_TAG", "SENIM_IMAGE_PREFIX", "CRON_SCHEDULE", totp[0], totp[1]}
+	want := append([]string{"SENIM_MODE", "SENIM_DOMAIN", "SENIM_TAG", "SENIM_IMAGE_PREFIX", "CRON_SCHEDULE"}, totp...)
+	if mode == "prod" {
+		want = append(want, ownerKeys...)
+	}
 	for k := range dev {
-		if !strings.HasPrefix(k, "MINIO_") {
+		if !strings.HasPrefix(k, "MINIO_") && (mode == "stand" || !limitRe.MatchString(k)) {
 			want = append(want, k)
 		}
 	}
@@ -222,11 +262,57 @@ func TestVarsFormats(t *testing.T) {
 	}
 }
 
-// Сгенерированный stand.vars проходит строгие проверки APP_ENV=staging теми же загрузчиками,
+// Боевой набор без секретов сида и щедрых лимитов: с ними web и identity при APP_ENV=prod не стартуют.
+func TestProdVarsOmitStandSecrets(t *testing.T) {
+	dir, vars := genVars(t, "prod")
+	for k := range vars {
+		if strings.HasPrefix(k, "STAND_") || limitRe.MatchString(k) {
+			t.Errorf("%s: в боевом stand.vars не нужен", k)
+		}
+	}
+	if got := readFile(t, filepath.Join(dir, varsFile)); strings.Contains(got, "STAND_") {
+		t.Error("в боевом stand.vars упомянуты STAND_*")
+	}
+}
+
+// Пусты ровно семь ключей владельца — и адрес телеметрии, который пуст в обоих режимах. Рядом с флагами сказано, что
+// выключенный флаг — явный false.
+func TestProdVarsEmptyOwnerKeys(t *testing.T) {
+	dir, vars := genVars(t, "prod")
+	var got []string
+	for k, v := range vars {
+		if v == "" && k != "OTEL_EXPORTER_OTLP_ENDPOINT" {
+			got = append(got, k)
+		}
+	}
+	want := slices.Clone(ownerKeys)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("пустые ключи:\n%v\nожидались:\n%v", got, want)
+	}
+	flagNote := regexp.MustCompile(`(?m)^#.*false.*\n(#.*\n)*FEATURE_REVIEWS=\nFEATURE_DEAL_PORTFOLIO=$`)
+	for name, text := range map[string]string{
+		varsFile:                  readFile(t, filepath.Join(dir, varsFile)),
+		"stand.vars.prod.example": readFile(t, filepath.Join(root, "deploy", "vps", "stand.vars.prod.example")),
+	} {
+		if !flagNote.MatchString(text) {
+			t.Errorf("%s: перед флагами нет комментария о явном false", name)
+		}
+	}
+}
+
+// Сгенерированный stand.vars проходит строгие проверки APP_ENV режима (staging или prod) теми же загрузчиками,
 // что у сервисов (pkg/config, pkg/natsx, pkg/pii): DSN с verify-full и паролем из файла, пароли
 // NATS, ключи identity и их попарное различие. Переменные названы так, как их передаёт compose.
 func TestVarsPassStrictLoaders(t *testing.T) {
-	dir, vars := genVars(t)
+	for mode, appEnv := range map[string]config.AppEnv{"stand": config.Staging, "prod": config.Prod} {
+		t.Run(mode, func(t *testing.T) { testVarsPassStrictLoaders(t, mode, appEnv) })
+	}
+}
+
+func testVarsPassStrictLoaders(t *testing.T, mode string, appEnv config.AppEnv) {
+	dir, vars := genVars(t, mode)
 	caCert, _, err := tlsx.NewCA("senim-stand-ca", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +322,7 @@ func TestVarsPassStrictLoaders(t *testing.T) {
 	for _, svc := range services.Go {
 		u := strings.ToUpper(svc)
 		env := map[string]string{
-			"APP_ENV":                     "staging",
+			"APP_ENV":                     string(appEnv),
 			"OTEL_EXPORTER_OTLP_ENDPOINT": vars["OTEL_EXPORTER_OTLP_ENDPOINT"],
 			"NATS_URL":                    "tls://nats:4222",
 			"NATS_USER":                   svc,
@@ -255,8 +341,8 @@ func TestVarsPassStrictLoaders(t *testing.T) {
 			}
 		}
 		l := config.NewLoader(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
-		if l.Env() != config.Staging {
-			t.Fatal("APP_ENV не staging")
+		if l.Env() != appEnv {
+			t.Fatalf("APP_ENV не %s", appEnv)
 		}
 		l.PostgresDSN(u + "_OWNER_DSN")
 		l.PostgresDSN(u + "_APP_DSN")
@@ -278,37 +364,43 @@ func TestVarsPassStrictLoaders(t *testing.T) {
 			}
 		}
 		if err := l.Err(); err != nil {
-			t.Errorf("%s: строгий staging отверг stand.vars: %v", svc, err)
+			t.Errorf("%s: APP_ENV=%s отверг stand.vars: %v", svc, appEnv, err)
 		}
 	}
 }
 
-// Ключи stand.vars совпадают с deploy/vps/stand.vars.example, в образце значений нет.
+// Ключи stand.vars каждого режима совпадают со своим образцом deploy/vps; в образце значений нет.
 func TestVarsMatchExample(t *testing.T) {
-	_, vars := genVars(t)
-	example, _ := readVars(t, filepath.Join(root, "deploy", "vps", "stand.vars.example"))
-	for k, v := range example {
-		if v != "" {
-			t.Errorf("stand.vars.example: у %s есть значение", k)
-		}
-		if _, ok := vars[k]; !ok {
-			t.Errorf("stand.vars.example: лишний ключ %s", k)
-		}
-	}
-	for k := range vars {
-		if _, ok := example[k]; !ok {
-			t.Errorf("stand.vars.example: нет ключа %s", k)
-		}
+	for mode, name := range map[string]string{"stand": "stand.vars.example", "prod": "stand.vars.prod.example"} {
+		t.Run(mode, func(t *testing.T) {
+			_, vars := genVars(t, mode)
+			example, _ := readVars(t, filepath.Join(root, "deploy", "vps", name))
+			for k, v := range example {
+				if v != "" {
+					t.Errorf("%s: у %s есть значение", name, k)
+				}
+				if _, ok := vars[k]; !ok {
+					t.Errorf("%s: лишний ключ %s", name, k)
+				}
+			}
+			for k := range vars {
+				if _, ok := example[k]; !ok {
+					t.Errorf("%s: нет ключа %s", name, k)
+				}
+			}
+		})
 	}
 }
 
 // Два запуска — разные секреты.
 func TestVarsRandom(t *testing.T) {
-	_, a := genVars(t)
-	_, b := genVars(t)
-	for _, k := range []string{"POSTGRES_PASSWORD", "IDENTITY_NATS_PASSWORD", "IDENTITY_TOKEN_SIGNING_KEY", "WEB_CRON_SECRET", "STAND_OPERATOR_TOTP_SECRET", "IDENTITY_PII_KEKS", "IDENTITY_TOKEN_KID"} {
-		if a[k] == b[k] {
-			t.Errorf("%s: одинаковое значение в двух запусках", k)
+	for mode, own := range map[string][]string{"stand": {"STAND_OPERATOR_TOTP_SECRET"}, "prod": nil} {
+		_, a := genVars(t, mode)
+		_, b := genVars(t, mode)
+		for _, k := range append(own, "POSTGRES_PASSWORD", "IDENTITY_NATS_PASSWORD", "IDENTITY_TOKEN_SIGNING_KEY", "WEB_CRON_SECRET", "IDENTITY_PII_KEKS", "IDENTITY_TOKEN_KID") {
+			if a[k] == "" || a[k] == b[k] {
+				t.Errorf("%s, %s: пустое или одинаковое значение в двух запусках", mode, k)
+			}
 		}
 	}
 }
@@ -413,8 +505,11 @@ func TestRefusesExistingVars(t *testing.T) {
 			dir := t.TempDir()
 			prepare(t, dir)
 			before := listFiles(t, dir)
-			if err := run([]string{"vars", "-domain", "other.example.kz", "-out", dir}); err == nil {
-				t.Fatal("ожидался отказ")
+			for _, mode := range modes {
+				// В stand.vars — ключи к данным: удалить каталог отказ не советует.
+				if err := run(varsArgs(mode, "other.example.kz", dir)); err == nil || strings.Contains(err.Error(), "удалите") || !strings.Contains(err.Error(), "переименуйте каталог") {
+					t.Fatalf("%s: ожидался отказ с советом переименовать каталог, получено: %v", mode, err)
+				}
 			}
 			after := listFiles(t, dir)
 			if len(before) != len(after) {
@@ -431,7 +526,7 @@ func TestRefusesExistingVars(t *testing.T) {
 
 // 01-web.sql создаёт роль web с паролем WEB_DB_PASSWORD (как dev-проверка в tools/dbinit).
 func TestWebInitPasswordMatches(t *testing.T) {
-	dir, vars := genVars(t)
+	dir, vars := genVars(t, "prod")
 	pw := vars["WEB_DB_PASSWORD"]
 	if pw == "" {
 		t.Fatal("нет WEB_DB_PASSWORD")
@@ -562,6 +657,15 @@ func TestUnknownCommand(t *testing.T) {
 			t.Errorf("%v: ожидалась ошибка", args)
 		}
 	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func writeFile(t *testing.T, path string, data []byte) {

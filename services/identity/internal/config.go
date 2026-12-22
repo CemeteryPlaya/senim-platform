@@ -85,6 +85,9 @@ type ServeConfig struct {
 	ProbeAddr string
 	// Retention — сроки хранения временных данных и период очистки.
 	Retention RetentionConfig
+	// StreamMaxAge — срок хранения сообщений потока SENIM_IDENTITY (IDENTITY_STREAM_MAX_AGE,
+	// по умолчанию 720h, не меньше 168h).
+	StreamMaxAge time.Duration
 	// PoolMaxConns — размер пула соединений с базой (POOL_MAX_CONNS, по умолчанию 4).
 	PoolMaxConns int32
 	// PII — ключи конвертного шифрования ПДн (PII_KEKS, PII_KEK_CURRENT).
@@ -140,6 +143,8 @@ func LoadServe(src config.Source) (ServeConfig, error) {
 	c.EmailVerifyDailyLimit = l.Int("IDENTITY_EMAIL_VERIFY_DAILY_LIMIT", emailVerifyDaily, 1, 1_000_000)
 	requireNotWeaker(l, c)
 	c.Retention = loadRetention(l)
+	// Нижняя граница — неделя: за это время получатель успевает оправиться от простоя.
+	c.StreamMaxAge = l.Duration("IDENTITY_STREAM_MAX_AGE", 720*time.Hour, 168*time.Hour, 365*24*time.Hour)
 	l.Distinct("IDENTITY_OTP_HMAC_KEY", "IDENTITY_TOKEN_SIGNING_KEY")
 	// Ключи ПДн отличаются друг от друга и от прочих секретов identity (вне dev).
 	c.PII = pii.LoadKeyring(l, "IDENTITY_OTP_HMAC_KEY", "IDENTITY_TOKEN_SIGNING_KEY")
@@ -251,13 +256,13 @@ func LoadHealthcheck(src config.Source) (HealthcheckConfig, error) {
 	return c, nil
 }
 
-// MfaResetConfig — настройки подкоманд mfa-reset и grant-admin: рабочая роль базы.
+// MfaResetConfig — настройки подкоманд mfa-reset, grant-admin и grant-operator: рабочая роль базы.
 type MfaResetConfig struct {
 	Env    config.AppEnv
 	AppDSN string
 }
 
-// LoadMfaReset читает переменные mfa-reset и grant-admin.
+// LoadMfaReset читает переменные mfa-reset, grant-admin и grant-operator.
 func LoadMfaReset(src config.Source) (MfaResetConfig, error) {
 	l := config.NewLoader(src)
 	c := MfaResetConfig{Env: l.Env(), AppDSN: l.PostgresDSN("IDENTITY_APP_DSN")}

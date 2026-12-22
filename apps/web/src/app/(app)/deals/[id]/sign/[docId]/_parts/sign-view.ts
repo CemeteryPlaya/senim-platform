@@ -2,7 +2,7 @@ import { formatDate, formatDays, formatMonths } from "@/features/format/format";
 import type { SignMethodChoice, SignStep } from "@/features/signing/state";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterSteps } from "@/i18n/ru/app/master-steps";
-import type { SigningDocumentView } from "@/modules/documents/client";
+import type { SigningDocumentView, StartedSigning } from "@/modules/documents/client";
 import type { Device } from "@/platform/device";
 import type { DealSide } from "../../../../../_shell/side";
 
@@ -116,5 +116,25 @@ export function farWarning(kind: SignKind, ready: ReadyGps | null, side: DealSid
 /** Заголовок экрана по стороне: покупателю акт — «Примите мебель: подпишите акт», мастеру — «Подпишите акт приёмки». */
 export const signTitle = (kind: SignKind, side: DealSide): string => (side === "EXECUTOR" ? tm.title[kind] : t.title[kind]);
 
-/** Ключ ЭЦП (NCALayer) — программа на компьютере: на телефоне его не предлагаем. */
-export const methodsFor = (device: Device): readonly SignMethodChoice[] => (device === "desktop" ? ["EGOV_QR", "NCALAYER"] : ["EGOV_QR"]);
+/**
+ * Способы ЭЦП. Ключ (NCALayer) — программа на компьютере: на телефоне его не предлагаем; SIGEX подписывает только через
+ * eGov Mobile, поэтому при нём ключа нет и на компьютере.
+ */
+export const methodsFor = (device: Device, provider: StartedSigning["provider"]): readonly SignMethodChoice[] =>
+  device === "desktop" && provider === "mock" ? ["EGOV_QR", "NCALAYER"] : ["EGOV_QR"];
+
+/**
+ * Ссылка в eGov Mobile из ответа SIGEX — внешние данные: пускаем только https (универсальная ссылка открывает приложение).
+ * Другая схема (`javascript:` и подобное) или не адрес — `null`: ссылки на экране нет, остаётся QR.
+ */
+export function appLinkOf(link: string | undefined): string | null {
+  return link && appLinkProblem(link) === null ? new URL(link).href : null;
+}
+
+/** Почему ссылку не показали — для журнала сервера: только схема, сама ссылка туда не попадает. `null` — ссылка годится. */
+export function appLinkProblem(link: string | undefined): string | null {
+  if (!link) return "missing";
+  if (!URL.canParse(link)) return "not-a-url";
+  const { protocol } = new URL(link);
+  return protocol === "https:" ? null : protocol.slice(0, 32);
+}

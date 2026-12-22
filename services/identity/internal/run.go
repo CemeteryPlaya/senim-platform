@@ -25,20 +25,20 @@ import (
 	"github.com/CemeteryPlaya/senim-platform/services/identity"
 )
 
-const usage = "использование: identity serve | identity migrate | identity healthcheck | identity mfa-reset --phone <E.164> | identity grant-admin --phone <E.164> | identity rewrap-pii [--batch 500]"
+const usage = "использование: identity serve | identity migrate | identity healthcheck | identity mfa-reset --phone <E.164> | identity grant-admin --phone <E.164> | identity grant-operator --phone <E.164> | identity rewrap-pii [--batch 500]"
 
 // healthcheckTimeout — сколько ждать ответа пробы; docker compose сам ограничивает проверку сверху.
 const healthcheckTimeout = 3 * time.Second
 
-// mfaResetTimeout — предел подключения к базе и транзакции identity mfa-reset и
-// identity grant-admin: ни одного вызова без дедлайна.
+// mfaResetTimeout — предел подключения к базе и транзакции identity mfa-reset,
+// grant-admin и grant-operator: ни одного вызова без дедлайна.
 const mfaResetTimeout = 30 * time.Second
 
 // Main выполняет команду и возвращает код выхода процесса. Ошибки пишутся в stderr
 // через логгер; значения секретов в них не попадают.
 func Main(ctx context.Context, args []string, src config.Source, stderr io.Writer) int {
 	log := logging.New(stderr, ServiceID, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "mfa-reset" && args[0] != "grant-admin" && args[0] != "rewrap-pii" && len(args) != 1) {
+	if len(args) == 0 || (args[0] != "mfa-reset" && args[0] != "grant-admin" && args[0] != "grant-operator" && args[0] != "rewrap-pii" && len(args) != 1) {
 		log.Error(usage)
 		return 2
 	}
@@ -54,6 +54,8 @@ func Main(ctx context.Context, args []string, src config.Source, stderr io.Write
 		err = MfaReset(ctx, src, log, args[1:])
 	case "grant-admin":
 		err = GrantAdmin(ctx, src, log, args[1:])
+	case "grant-operator":
+		err = GrantOperator(ctx, src, log, args[1:])
 	case "rewrap-pii":
 		err = RewrapPII(ctx, src, log, args[1:])
 	default:
@@ -123,24 +125,35 @@ func MfaReset(ctx context.Context, src config.Source, log *slog.Logger, args []s
 }
 
 // GrantAdmin — подкоманда «identity grant-admin --phone <E.164>»: владелец делает номер
-// администратором площадки (роль ADMIN — единственная у человека, второй фактор обязателен).
-// Других способов выдать роль нет: ни переменной, ни экрана (на стенде — сид). Нового
-// человека создаёт; уже администратор — без изменений; номер с другими ролями или
-// заблокированный — ошибка. RoleGranted и аудит (actor_kind "cli") — в одной транзакции.
-// Работает рабочей ролью (IDENTITY_APP_DSN); телефон в лог не пишется.
+// администратором площадки (правила — grantStaffCommand).
 func GrantAdmin(ctx context.Context, src config.Source, log *slog.Logger, args []string) error {
-	fs := flag.NewFlagSet("grant-admin", flag.ContinueOnError)
+	return grantStaffCommand(ctx, src, log, adminGrant, args)
+}
+
+// GrantOperator — подкоманда «identity grant-operator --phone <E.164>»: владелец делает
+// номер оператором площадки (правила — grantStaffCommand).
+func GrantOperator(ctx context.Context, src config.Source, log *slog.Logger, args []string) error {
+	return grantStaffCommand(ctx, src, log, operatorGrant, args)
+}
+
+// grantStaffCommand — общее тело grant-admin и grant-operator: роль g — единственная у
+// человека, второй фактор обязателен. Других способов выдать эти роли нет: ни переменной, ни
+// экрана (на стенде — сид). Нового человека создаёт; роль уже есть — без изменений; номер с
+// другими ролями или заблокированный — ошибка. RoleGranted и аудит (actor_kind "cli") — в
+// одной транзакции. Работает рабочей ролью (IDENTITY_APP_DSN); телефон в лог не пишется.
+func grantStaffCommand(ctx context.Context, src config.Source, log *slog.Logger, g staffGrant, args []string) error {
+	fs := flag.NewFlagSet(g.command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	rawPhone := fs.String("phone", "", "телефон администратора в E.164")
+	rawPhone := fs.String("phone", "", "телефон "+g.whose+" в E.164")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("grant-admin: %w", err)
+		return fmt.Errorf("%s: %w", g.command, err)
 	}
 	if fs.NArg() != 0 {
-		return errors.New("grant-admin: лишние аргументы")
+		return errors.New(g.command + ": лишние аргументы")
 	}
 	phone, ok := parsePhone(*rawPhone)
 	if !ok {
-		return errors.New("grant-admin: --phone: нужен мобильный номер РК (+77001234567)")
+		return errors.New(g.command + ": --phone: нужен мобильный номер РК (+77001234567)")
 	}
 	cfg, err := LoadMfaReset(src)
 	if err != nil {
@@ -153,14 +166,14 @@ func GrantAdmin(ctx context.Context, src config.Source, log *slog.Logger, args [
 		return err
 	}
 	defer pool.Close()
-	userID, granted, err := grantAdmin(ctx, pool, phone, time.Now())
+	userID, granted, err := grantStaff(ctx, pool, g, phone, time.Now())
 	if err != nil {
 		return err
 	}
 	if granted {
-		log.Info("роль администратора выдана", "user_id", userID.String())
+		log.Info("роль "+g.whose+" выдана", "user_id", userID.String())
 	} else {
-		log.Info("уже администратор, без изменений", "user_id", userID.String())
+		log.Info("уже "+g.who+", без изменений", "user_id", userID.String())
 	}
 	return nil
 }
@@ -255,7 +268,7 @@ func Serve(ctx context.Context, src config.Source, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("nats: jetstream: %w", err)
 	}
-	if _, err := outbox.EnsureStream(ctx, js, ServiceID); err != nil {
+	if _, err := outbox.EnsureStream(ctx, js, ServiceID, cfg.StreamMaxAge); err != nil {
 		return err
 	}
 

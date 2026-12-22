@@ -161,11 +161,11 @@ func TestServicePublishesOwnEvents(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := outbox.EnsureStream(ctx, js, "identity"); err != nil {
+	if _, err := outbox.EnsureStream(ctx, js, "identity", 720*time.Hour); err != nil {
 		t.Fatalf("EnsureStream identity: %v", err)
 	}
 	// Второй раз — путь UPDATE.
-	if _, err := outbox.EnsureStream(ctx, js, "identity"); err != nil {
+	if _, err := outbox.EnsureStream(ctx, js, "identity", 720*time.Hour); err != nil {
 		t.Fatalf("EnsureStream identity (update): %v", err)
 	}
 	if _, err := js.Publish(ctx, "senim.identity.user_created", []byte("x")); err != nil {
@@ -182,7 +182,7 @@ func TestServiceCannotActForOthers(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if _, err := outbox.EnsureStream(ctx, js, "deal"); err == nil {
+	if _, err := outbox.EnsureStream(ctx, js, "deal", 720*time.Hour); err == nil {
 		t.Fatal("identity создал поток deal")
 	}
 	if err := nc.Publish("senim.deal.offer_concluded", []byte("forged")); err != nil {

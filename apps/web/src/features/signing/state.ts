@@ -3,17 +3,22 @@ import type { SigningDocumentView, StartedSigning } from "@/modules/documents/cl
 
 /** Способы, которые выбирает пользователь (MOCK — только внутри мок-провайдера). */
 export type SignMethodChoice = "EGOV_QR" | "NCALAYER";
-export type SigningSessionView = Pick<StartedSigning, "sessionId" | "method" | "qrImage" | "expiresAt" | "provider">;
+export type SigningSessionView = Pick<StartedSigning, "sessionId" | "method" | "qrImage" | "mobileLink" | "ready" | "expiresAt" | "provider"> & {
+  /** Когда сессия истечёт по часам этого устройства (мс): остаток срока от сервера, отложенный от получения ответа. */
+  deadline: number;
+};
 
 /**
  * Шаги подписи на экране: выбрать способ → сервер начал сессию (QR или NCALayer) →
  * пользователь подписал в приложении → сервер проверил подпись.
+ * `ended` — попытка закончена (отмена, срок, отказ в подписи): сессии и её QR больше нет, можно только начать заново.
  */
 export type SigningState =
   | { step: "choose"; method: SignMethodChoice; error?: string }
   | { step: "starting"; method: SignMethodChoice }
   | { step: "awaiting"; method: SignMethodChoice; session: SigningSessionView; error?: string }
   | { step: "completing"; method: SignMethodChoice; session: SigningSessionView }
+  | { step: "ended"; method: SignMethodChoice; error: string }
   | { step: "done"; fullySigned: boolean };
 
 export type SigningAction =
@@ -23,6 +28,7 @@ export type SigningAction =
   | { type: "complete" }
   | { type: "completed"; fullySigned: boolean }
   | { type: "failed"; error: string }
+  | { type: "ended"; error: string }
   | { type: "reset" };
 
 export type SignStep = "hand" | "ecp" | "youSigned" | "notSignable" | "operator" | "notRequired" | "closed";
@@ -51,7 +57,7 @@ export function signingReducer(state: SigningState, action: SigningAction): Sign
     case "method":
       return from(state, "choose", () => ({ step: "choose", method: action.method }));
     case "start":
-      return from(state, "choose", (s) => ({ step: "starting", method: s.method }));
+      return state.step === "choose" || state.step === "ended" ? { step: "starting", method: state.method } : state;
     case "started":
       return from(state, "starting", (s) => ({ step: "awaiting", method: s.method, session: action.session }));
     case "complete":
@@ -60,6 +66,8 @@ export function signingReducer(state: SigningState, action: SigningAction): Sign
       return from(state, "completing", () => ({ step: "done", fullySigned: action.fullySigned }));
     case "failed":
       return failed(state, action.error);
+    case "ended":
+      return state.step === "awaiting" || state.step === "completing" ? { step: "ended", method: state.method, error: action.error } : state;
     case "reset":
       return reset(state);
   }
@@ -80,19 +88,19 @@ function failed(state: SigningState, error: string): SigningState {
   return state;
 }
 
-/** «Выбрать другой способ»: из ожидания подписи или из выбора (сбросить ошибку). */
+/** «Выбрать другой способ»: из ожидания подписи, из законченной попытки или из выбора (сбросить ошибку). */
 function reset(state: SigningState): SigningState {
-  return state.step === "awaiting" || state.step === "choose" ? { step: "choose", method: state.method } : state;
+  return state.step === "awaiting" || state.step === "ended" || state.step === "choose" ? { step: "choose", method: state.method } : state;
 }
 
 /**
  * Куда перевести фокус после смены шага внутри ЭЦП: кнопка, на которой он стоял, исчезает. Возврат к выбору
- * из ожидания — на выбранный способ. Итог подписи («done») — не сюда: следом router.refresh() заменяет шаг ЭЦП
+ * из ожидания или законченной попытки — на выбранный способ. Итог подписи («done») — не сюда: следом router.refresh() заменяет шаг ЭЦП
  * плашкой «Вы поставили все свои подписи», поэтому фокус и объявление ставит панель документа (signedAnnouncement).
  */
 export function focusTargetAfter(was: SigningState["step"], now: SigningState["step"]): "method" | null {
   if (was === now) return null;
-  return now === "choose" && (was === "awaiting" || was === "completing") ? "method" : null;
+  return now === "choose" && (was === "awaiting" || was === "completing" || was === "ended") ? "method" : null;
 }
 
 /**

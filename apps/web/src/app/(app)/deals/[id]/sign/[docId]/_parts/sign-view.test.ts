@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatDays, formatMonths } from "@/features/format/format";
 import { signStep } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
-import { farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows } from "./sign-view";
+import { appLinkOf, appLinkProblem, farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows } from "./sign-view";
 
 const t = ru.app.deal.sign;
 const tm = ru.app.masterSteps.sign;
@@ -150,9 +150,34 @@ describe("тексты подписи и оплаты", () => {
   });
 });
 
-describe("способы ЭЦП по устройству", () => {
-  it("компьютер — eGov Mobile (по умолчанию) и ключ NCALayer; телефон — только eGov Mobile", () => {
-    expect(methodsFor("desktop")).toEqual(["EGOV_QR", "NCALAYER"]);
-    expect(methodsFor("mobile")).toEqual(["EGOV_QR"]);
+describe("способы ЭЦП по устройству и провайдеру", () => {
+  it("мок: компьютер — eGov Mobile (по умолчанию) и ключ NCALayer; телефон — только eGov Mobile", () => {
+    expect(methodsFor("desktop", "mock")).toEqual(["EGOV_QR", "NCALAYER"]);
+    expect(methodsFor("mobile", "mock")).toEqual(["EGOV_QR"]);
+  });
+
+  it("SIGEX: только eGov Mobile на обоих устройствах", () => {
+    expect(methodsFor("desktop", "sigex")).toEqual(["EGOV_QR"]);
+    expect(methodsFor("mobile", "sigex")).toEqual(["EGOV_QR"]);
+  });
+});
+
+describe("ссылка в eGov Mobile из ответа SIGEX", () => {
+  it("https — как есть", () => {
+    expect(appLinkOf("https://m.egov.kz/mobileSign/?link=x")).toBe("https://m.egov.kz/mobileSign/?link=x");
+  });
+
+  it("другая схема, не адрес или пусто — ссылки нет", () => {
+    for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "http://m.egov.kz/x", "intent://x", "//m.egov.kz/x", "/deals/1", "", undefined]) {
+      expect(appLinkOf(bad)).toBeNull();
+    }
+  });
+
+  it("для журнала сервера — только схема, без самой ссылки; с https говорить не о чем", () => {
+    expect(appLinkProblem("https://m.egov.kz/mobileSign/?link=x")).toBeNull();
+    expect(appLinkProblem("egov://sign?token=850505400321")).toBe("egov:");
+    expect(appLinkProblem("850505400321")).toBe("not-a-url");
+    expect(appLinkProblem("")).toBe("missing");
+    expect(appLinkProblem(undefined)).toBe("missing");
   });
 });

@@ -8,13 +8,14 @@ import { bankConsentState, type BankConsentState, type DealView } from "@/module
 import { readDealDocuments } from "@/modules/documents";
 import { consentDocument, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
+import { env } from "@/platform/env";
 import { logger } from "@/platform/logger";
 import { pageHref, partyDeal, requireV2User } from "../../../../_shell/auth";
 import { dealHrefs } from "../../_parts/deal-card";
 import { ActCopyNote } from "./_parts/ActCopyNote";
 import { ConsentStep } from "./_parts/ConsentStep";
 import { SignArea } from "./_parts/SignArea";
-import { farWarning, isSignKind, signTitle, stepView, whatRows, type WhatRow } from "./_parts/sign-view";
+import { farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows, type WhatRow } from "./_parts/sign-view";
 
 const t = ru.app.deal.sign;
 const tm = ru.app.masterSteps.sign;
@@ -159,6 +160,7 @@ export default async function SignPage({ params, searchParams }: Props) {
       step={step}
       dealHref={card}
       device={device}
+      ecpMethods={methodsFor(device, env().SIGNATURE_PROVIDER)}
       fullName={user.fullName ?? ""}
       consent={bank && !bank.mine ? { document: consentDocument("BANK_TRANSFER") } : null}
     />

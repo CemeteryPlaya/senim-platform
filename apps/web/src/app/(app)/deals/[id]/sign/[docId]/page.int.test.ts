@@ -9,7 +9,7 @@ import { db, transaction } from "@/platform/db";
 import { makeClient, makeOperator } from "../../../../../../../test/factories";
 import { dealAt, makeDeal, makePhoto, PRICE } from "../../../../../../../test/factories/deal";
 import { latestDocument, signEcp, signTyped, useDocuments } from "../../../../../../../test/factories/documents";
-import { freshBrowser } from "../../../../../../../test/factories/identity";
+import { freshBrowser, setEnv } from "../../../../../../../test/factories/identity";
 import { signInAs } from "../../../../../../../test/factories/session";
 import SignPage from "./page";
 
@@ -30,6 +30,7 @@ afterAll(() => cleanup());
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
   h.device = "mobile";
+  setEnv({ SIGNATURE_PROVIDER: "mock", SIGEX_TLS_CERT_FILE: undefined, SIGEX_TLS_KEY_FILE: undefined });
 });
 
 /** Покупатель, прошедший первые шаги (почта подтверждена). */
@@ -104,6 +105,17 @@ describe("экран подписи оферты", () => {
     expect(out).toMatch(/value="EGOV_QR"[^>]*checked|checked[^>]*value="EGOV_QR"/);
     expect(primaries(out)).toHaveLength(1);
     expect(primaries(out)[0]).not.toMatch(/\sdisabled=""/);
+  });
+
+  it("SIGEX: и на компьютере только eGov Mobile, выбора способа нет", async () => {
+    const { f, docId } = await contractFixture();
+    await signTyped(f.client, docId);
+    setEnv({ SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "нет", SIGEX_TLS_KEY_FILE: "нет" });
+    h.device = "desktop";
+    const out = await render(f.dealId, docId);
+    expect(plain(out)).toContain(t.ecp.computerMethod);
+    expect(out).not.toContain('type="radio"');
+    expect(primaries(out)).toHaveLength(1);
   });
 
   it("на телефоне ключ ЭЦП на компьютере (NCALayer) не предлагается: только eGov Mobile", async () => {

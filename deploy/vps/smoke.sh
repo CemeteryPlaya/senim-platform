@@ -73,9 +73,10 @@ export SENIM_DIR="$SCRATCH/senim" SENIM_PULL=0 SENIM_HTTPS_BIND="127.0.0.1:$PORT
 export COMPOSE_PROJECT_NAME=senim-vps-smoke
 unset SENIM_CONFIRM CRON_SCHEDULE SENIM_DOMAIN 2>/dev/null || true
 
+# Та же пара файлов, что у senim в режиме stand.
 compose() {
   docker compose -p "$COMPOSE_PROJECT_NAME" --project-directory "$SENIM_DIR" -f "$SENIM_DIR/compose.yaml" \
-    --env-file "$SENIM_DIR/stand.vars" "$@"
+    -f "$SENIM_DIR/compose.stand.yaml" --env-file "$SENIM_DIR/stand.vars" "$@"
 }
 
 # senim из каталога стенда — та копия, что разложил install (комплект образа tools); на Windows бит исполнения не переносится.
@@ -85,6 +86,15 @@ senim() {
 
 psql_web() {
   compose exec -T postgres psql -U postgres -d web -tA -c "$1"
+}
+
+# later_migration <начало> <конец> — изменения схемы, как у миграции новее набора копий, в обеих базах от их владельцев:
+# новый тип и таблица с внешним ключом на таблицу из набора. BEGIN и ROLLBACK — только проверить, что проходит.
+later_migration() {
+  psql_web "$1; SET LOCAL ROLE web; CREATE TYPE \"SmokeLaterKind\" AS ENUM ('A');
+    CREATE TABLE \"SmokeLater\" (\"userId\" TEXT NOT NULL REFERENCES \"User\"(\"id\"), \"kind\" \"SmokeLaterKind\" NOT NULL); $2" >/dev/null &&
+    compose exec -T postgres psql -U postgres -d identity -tA -c "$1; SET LOCAL ROLE identity_owner;
+      CREATE TABLE smoke_later (id bigint GENERATED ALWAYS AS IDENTITY, user_id uuid NOT NULL REFERENCES users(id)); $2" >/dev/null
 }
 
 stand_ready() {
@@ -236,10 +246,10 @@ ok "в $PKI"
 # ── install, init, up ──────────────────────────────────────────────────────────
 step "senim install"
 if [ "$WINDOWS" = 1 ]; then sh "$REPO/deploy/vps/senim" install; else "$REPO/deploy/vps/senim" install; fi
-for f in senim compose.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
+for f in senim compose.yaml compose.stand.yaml compose.prod.yaml envoy/edge.yaml envoy/edge-entrypoint.sh envoy/mesh.yaml envoy/healthcheck.sh backup-entrypoint.sh postgres-entrypoint.sh; do
   [ -f "$SENIM_DIR/$f" ] || fail "install не положил $f"
 done
-for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example; do
+for f in tools.Dockerfile tools-entrypoint.sh smoke.sh stand.vars stand.vars.example stand.vars.prod.example; do
   [ ! -e "$SENIM_DIR/$f" ] || fail "install положил лишний $f"
 done
 if [ "$WINDOWS" = 0 ]; then
@@ -251,6 +261,8 @@ ok "комплект в $SENIM_DIR"
 step "senim init $DOMAIN"
 senim init "$DOMAIN"
 [ -f "$SENIM_DIR/stand.vars" ] || fail "нет stand.vars"
+[ "$(cat "$SENIM_DIR/mode")" = stand ] || fail "init не записал режим stand в файл mode"
+[ ! -e "$SENIM_DIR/secrets" ] || fail "init стенда создал secrets/"
 if [ "$WINDOWS" = 0 ]; then
   [ "$(file_mode "$SENIM_DIR/stand.vars")" = 600 ] || fail "stand.vars — $(file_mode "$SENIM_DIR/stand.vars"), ожидалось 600"
 fi
@@ -267,7 +279,10 @@ senim up
 if [ "$WINDOWS" = 0 ]; then
   [ "$(file_mode "$SENIM_DIR/tls/origin-key.pem")" = 640 ] || fail "tls/origin-key.pem — $(file_mode "$SENIM_DIR/tls/origin-key.pem"), ожидалось 640"
   [ "$(stat -c %g "$SENIM_DIR/tls/origin-key.pem")" = 101 ] || fail "группа tls/origin-key.pem — не 101 (Envoy)"
+  [ "$(file_mode "$SENIM_DIR/mode")" = 444 ] || fail "mode — $(file_mode "$SENIM_DIR/mode"), ожидалось 444"
 fi
+[ "$(cat "$SENIM_DIR/mode")" = stand ] || fail "режим каталога (файл mode) — «$(cat "$SENIM_DIR/mode")», ожидался stand"
+[ "$(grep -c '^SENIM_MODE=stand$' "$SENIM_DIR/stand.vars")" = 1 ] || fail "в stand.vars нет одной строки SENIM_MODE=stand"
 ok "стенд поднят"
 
 step "память стенда (docker stats)"
@@ -440,6 +455,7 @@ for name in $IMAGES; do
   grep -q "^image $name revision=local id=sha256:[0-9a-f]\{64\}$" "$SET_DIR/manifest" || fail "manifest: нет ревизии local образа $name"
 done
 grep -q '^tag=local$' "$SET_DIR/manifest" || fail "manifest: нет tag=local"
+grep -q '^mode=stand$' "$SET_DIR/manifest" || fail "manifest: нет mode=stand"
 # Id — образа работающего контейнера, а не тега: при откате тег и данные расходятся.
 for pair in web:web tools:cron identity:identity; do
   running=$(docker inspect -f '{{.Image}}' "$(compose ps -q "${pair#*:}")")
@@ -461,6 +477,10 @@ SECOND_ID=$(id_of second)
 request_exists "$SECOND_ID" || fail "черновика $SECOND_ID нет в базе"
 ok "черновик $SECOND_ID"
 
+step "обе базы: миграция новее набора"
+later_migration BEGIN COMMIT || fail "миграция не прошла"
+ok "таблицы SmokeLater и smoke_later ссылаются на людей"
+
 step "senim restore $SET — вторая заявка исчезла, первая на месте, сайт отвечает"
 senim restore "$SET" >"$LOG.restore" 2>&1 || { cat "$LOG.restore"; fail "restore"; }
 if request_exists "$SECOND_ID"; then fail "черновик $SECOND_ID остался после restore"; fi
@@ -469,8 +489,12 @@ https_get / >"$LOG" || fail "$(head -n 1 "$LOG")"
 [ "$(head -n 1 "$LOG")" = 200 ] || fail "после restore код $(head -n 1 "$LOG")"
 ok "в базе — $CF_ID, без $SECOND_ID; / — 200"
 
+step "после отката та же миграция проходит снова: в базах только то, что в наборе"
+later_migration BEGIN ROLLBACK || fail "миграция новее набора пережила restore — следующее обновление упало бы на ней"
+ok "обе базы принимают миграцию"
+
 step "senim restore — страховочный набор до восстановления"
-SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — SENIM_TAG=local senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
+SAFE=$(sed -n 's/^senim: восстановлено из набора .*; вернуть как было — .*SENIM_TAG=local .*senim restore \([0-9-]*\)$/\1/p' "$LOG.restore")
 [ -n "$SAFE" ] && [ "$SAFE" != "$SET" ] && [ -s "$SENIM_DIR/backups/$SAFE/web.dump" ] || { cat "$LOG.restore"; fail "нет страховочного набора"; }
 ok "набор $SAFE"
 
@@ -488,7 +512,7 @@ ok "$(cat "$LOG")"
 
 step "senim reseed с подтверждением доменом — черновики стёрты, сид заново"
 SENIM_CONFIRM=$DOMAIN senim reseed </dev/null >"$LOG" 2>&1 || { cat "$LOG"; fail "reseed"; }
-grep -q "стенд пересеян; вернуть как было — SENIM_TAG=local senim restore [0-9-]*$" "$LOG" ||
+grep -q "стенд пересеян; вернуть как было — .*SENIM_TAG=local .*senim restore [0-9-]*$" "$LOG" ||
   { cat "$LOG"; fail "нет строки «стенд пересеян» со страховочным набором"; }
 if request_exists "$CF_ID"; then fail "черновик $CF_ID остался после пересева"; fi
 [ "$(psql_web 'SELECT count(*) FROM "Request"')" = 34 ] || fail "заявок после пересева — $(psql_web 'SELECT count(*) FROM "Request"'), нужно 34"

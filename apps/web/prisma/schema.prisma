@@ -893,6 +893,12 @@ model Document {
   createdAt DateTime       @default(now())
   signedAt  DateTime?
 
+  /// Регистрация у SIGEX (спека запуска в prod, §3.3); пишет только documents/sigex-registration.ts.
+  sigexDocumentId      String? // id у SIGEX; записан — регистрация потрачена из квоты
+  sigexRegisteredAt    DateTime? // время регистрации; задан — PDF загружен и sha256 сверен, документ можно подписывать
+  sigexClaimAt         DateTime? // захват на 30 с: кто-то сейчас регистрирует или загружает
+  sigexRejectedSignIds Int[]     @default([]) // подписи этой регистрации, которые ARNA отвергла
+
   signatures     Signature[]
   handSignatures HandSignature[]
   transactions   MoneyTransaction[]
@@ -1125,6 +1131,14 @@ model GuideMark {
   createdAt DateTime @default(now())
 
   @@id([userId, key])
+}
+
+/// Режим базы — `stand` или `prod` (спека 2026-12-17-prod-launch, §4.3): одна строка с id 1. Пишет её первый старт web или
+/// сид (platform/deployment-mode.ts); пересев не трогает. Стенд не стартует на боевой базе, prod — на базе стенда.
+model DeploymentMode {
+  id        Int      @id @default(1)
+  mode      String
+  createdAt DateTime @default(now())
 }
 
 model RateLimitBucket {

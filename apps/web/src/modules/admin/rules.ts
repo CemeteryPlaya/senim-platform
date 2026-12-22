@@ -60,6 +60,7 @@ const READONLY_MODELS: ReadonlySet<string> = new Set([
   "OtpCode",
   "Job",
   "RateLimitBucket",
+  "DeploymentMode", // метка режима базы: правка пустила бы стенд на боевую базу
   "AiUsage",
   "PushSubscription",
   // Решение исполнителя плана: записи процесса заявки и сделки — предложения сторон, условия оферты, отметки,

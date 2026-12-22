@@ -180,6 +180,15 @@ func TestProdRejectsMockEmail(t *testing.T) {
 	mustFailNaming(t, v, "IDENTITY_EMAIL_PROVIDER")
 }
 
+// Пустые провайдеры в prod: compose.prod.yaml передаёт пустую строку, пока владелец не заполнил stand.vars, — сервис не
+// стартует и называет обе переменные.
+func TestProdRejectsEmptyProviders(t *testing.T) {
+	v := prodVars()
+	v["IDENTITY_OTP_PROVIDER"] = ""
+	v["IDENTITY_EMAIL_PROVIDER"] = ""
+	mustFailNaming(t, v, "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER")
+}
+
 // Вне prod (staging со строгими секретами) моки SMS и почты допустимы: стенд стартует и
 // показывает код на экране (shown_code).
 func TestStagingAllowsMocks(t *testing.T) {
@@ -386,5 +395,26 @@ func TestProdAcceptsStricterCodeLimits(t *testing.T) {
 				t.Fatalf("prod отверг %s: %v", key, err)
 			}
 		}
+	}
+}
+
+// Срок хранения потока JetStream: 720 ч по умолчанию, меньше 168 ч — ошибка с именем переменной.
+func TestStreamMaxAge(t *testing.T) {
+	c, err := load(t, serveVars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.StreamMaxAge != 720*time.Hour {
+		t.Errorf("умолчание: %s, want 720h", c.StreamMaxAge)
+	}
+	ok := serveVars()
+	ok["IDENTITY_STREAM_MAX_AGE"] = "200h"
+	if c, err = load(t, ok); err != nil || c.StreamMaxAge != 200*time.Hour {
+		t.Fatalf("200h: %v, %s", err, c.StreamMaxAge)
+	}
+	for _, bad := range []string{"100h", "167h59m", "soon"} {
+		v := serveVars()
+		v["IDENTITY_STREAM_MAX_AGE"] = bad
+		mustFailNaming(t, v, "IDENTITY_STREAM_MAX_AGE")
 	}
 }

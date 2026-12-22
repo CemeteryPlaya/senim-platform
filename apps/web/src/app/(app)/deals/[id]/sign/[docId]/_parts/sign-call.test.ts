@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialSigningState, signingReducer } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
 import type { ActionResult } from "@/platform/action";
-import { attempt, type Handled } from "./sign-call";
+import { attempt, attemptOver, type Handled } from "./sign-call";
 
 const handle = <T>(result: ActionResult<T>): Handled<T> =>
   result.ok ? { kind: "ok", data: result.data } : { kind: "error", error: result.error };
@@ -50,12 +50,19 @@ describe("attempt: вызов действия подписи при обрыв�
     expect(gate.current).toBe(true);
   });
 
+  it("попытка закончена при любом отказе сервера, кроме UNAVAILABLE; обрыв сети (кода нет) — повтор в той же сессии", () => {
+    expect(attemptOver({ code: "VALIDATION" })).toBe(true);
+    expect(attemptOver({ code: "INTERNAL" })).toBe(true);
+    expect(attemptOver({ code: "UNAVAILABLE" })).toBe(false);
+    expect(attemptOver({})).toBe(false);
+  });
+
   it("ЭЦП: сбой начала возвращает к выбору способа с текстом, сбой проверки — к ожиданию в той же сессии", async () => {
     const out = await attempt({ current: false }, offline, handle, false);
     const error = out?.kind === "error" ? out.error : "";
     const starting = signingReducer(initialSigningState, { type: "start" });
     expect(signingReducer(starting, { type: "failed", error })).toEqual({ step: "choose", method: "EGOV_QR", error });
-    const session = { sessionId: "s1", method: "EGOV_QR" as const, expiresAt: new Date("2026-11-16T10:00:00Z"), provider: "mock" as const };
+    const session = { sessionId: "s1", method: "EGOV_QR" as const, expiresAt: new Date("2026-11-16T10:00:00Z"), provider: "mock" as const, deadline: 0 };
     const completing = signingReducer(signingReducer(starting, { type: "started", session }), { type: "complete" });
     expect(signingReducer(completing, { type: "failed", error })).toEqual({ step: "awaiting", method: "EGOV_QR", session, error });
   });

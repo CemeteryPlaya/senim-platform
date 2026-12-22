@@ -50,14 +50,15 @@ func run(varsPath, outPath string) error {
 func parseVars(r io.Reader) (map[string]string, error) {
 	res := map[string]string{}
 	sc := bufio.NewScanner(r)
-	for sc.Scan() {
+	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok {
-			return nil, fmt.Errorf("строка без '=': %q", line)
+			// Содержимое не печатается: в строке может быть кусок секрета.
+			return nil, fmt.Errorf("файл переменных: строка %d без '='", n)
 		}
 		res[strings.TrimSpace(k)] = strings.TrimSpace(v)
 	}

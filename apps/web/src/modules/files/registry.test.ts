@@ -20,6 +20,8 @@ const PROD = {
   SMS_HTTP_URL: "https://sms.example",
   SMS_HTTP_TOKEN: "t",
   SIGNATURE_PROVIDER: "sigex",
+  SIGEX_TLS_CERT_FILE: "/s/c",
+  SIGEX_TLS_KEY_FILE: "/s/k",
   TRUST_PROXY: "true",
 } as const;
 

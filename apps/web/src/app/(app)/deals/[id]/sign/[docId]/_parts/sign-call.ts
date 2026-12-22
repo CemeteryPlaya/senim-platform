@@ -1,9 +1,19 @@
 import { handleActionError } from "@/kit";
 import type { ActionResult } from "@/platform/action";
+import type { ErrorCode } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 
-/** Что сделать с ответом действия: успех — данные; уход (вход, согласие, карточка) — уже начат; отказ — текст (и поле). */
-export type Handled<T> = { kind: "ok"; data: T } | { kind: "leaving" } | { kind: "error"; error: string; field?: string };
+/**
+ * Что сделать с ответом действия: успех — данные; уход (вход, согласие, карточка) — уже начат; отказ — текст (и поле).
+ * `code` — код отказа сервера; при обрыве сети ответа не было, и кода нет.
+ */
+export type Handled<T> = { kind: "ok"; data: T } | { kind: "leaving" } | { kind: "error"; error: string; field?: string; code?: ErrorCode | "INTERNAL" };
+
+/**
+ * Попытка подписи закончена: сервер ответил отказом на «Я подписал», и эта сессия больше не годится — только начать заново.
+ * UNAVAILABLE («подпись ещё не пришла», сервис подписи недоступен) и обрыв сети — сессия прежняя, проверку можно повторить.
+ */
+export const attemptOver = ({ code }: { code?: ErrorCode | "INTERNAL" }): boolean => code !== undefined && code !== "UNAVAILABLE";
 
 /** Занятость шага подписи: пока вызов идёт, повторное нажатие не уходит. */
 export type Gate = { current: boolean };

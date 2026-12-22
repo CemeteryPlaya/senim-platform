@@ -16,33 +16,44 @@ import (
 	"github.com/CemeteryPlaya/senim-platform/services/identity/internal/store"
 )
 
-// grantAdminActor — действующее лицо аудита identity grant-admin (actor_kind "cli").
-var grantAdminActor = auditActor{kind: "cli", id: "identity.grant-admin"}
+// staffGrant — подкоманда выдачи роли сотрудника: grant-admin или grant-operator. Правила у них одни, различаются роль и
+// тексты.
+type staffGrant struct {
+	command string // имя подкоманды: префикс ошибок, действующее лицо аудита (actor_kind "cli") — "identity.<command>"
+	role    string
+	who     string // кто это, в именительном падеже
+	whose   string // чья роль и чей телефон, в родительном
+}
 
-// grantAdmin — тело identity grant-admin: в одной транзакции делает номер phone
-// администратором. Номера нет — создаёт пользователя с единственной ролью ADMIN (она же
+var (
+	adminGrant    = staffGrant{command: "grant-admin", role: adminRole, who: "администратор", whose: "администратора"}
+	operatorGrant = staffGrant{command: "grant-operator", role: mfaRole, who: "оператор", whose: "оператора"}
+)
+
+// grantStaff — тело grant-admin и grant-operator: в одной транзакции делает номер phone
+// сотрудником g. Номера нет — создаёт пользователя с единственной ролью g.role (она же
 // роль по умолчанию), пишет RoleGranted и аудит user.role_granted (actor_kind "cli").
-// Уже администратор — без изменений и без событий (granted=false). Заблокированный
-// пользователь или номер с другими ролями — ошибка без изменений: администратор не
+// Роль уже есть — без изменений и без событий (granted=false). Заблокированный
+// пользователь или номер с другими ролями — ошибка без изменений: сотрудник не
 // совмещает роли, блокировку команда не снимает. Ошибки не содержат телефона.
-func grantAdmin(ctx context.Context, pool *pgxpool.Pool, phone string, now time.Time) (userID uuid.UUID, granted bool, err error) {
+func grantStaff(ctx context.Context, pool *pgxpool.Pool, g staffGrant, phone string, now time.Time) (userID uuid.UUID, granted bool, err error) {
 	err = dbx.InTx(ctx, pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		user, err := q.GetUserByPhone(ctx, phone)
 		if errors.Is(err, pgx.ErrNoRows) {
-			user, err = q.CreateUser(ctx, store.CreateUserParams{Phone: phone, Roles: []string{adminRole}, DefaultRole: adminRole})
+			user, err = q.CreateUser(ctx, store.CreateUserParams{Phone: phone, Roles: []string{g.role}, DefaultRole: g.role})
 			if isUniqueViolation(err, usersPhoneConstraint) {
-				return errors.New("grant-admin: номер добавлен параллельно — повторите команду")
+				return errors.New(g.command + ": номер добавлен параллельно — повторите команду")
 			}
 			if err != nil {
 				return err
 			}
 			userID, granted = user.ID, true
 			if _, err := outbox.Add(ctx, tx, ServiceID, subjectRoleGranted, "senim.events.v1.RoleGranted",
-				&eventsv1.RoleGranted{UserId: user.ID.String(), Role: roleProto(adminRole)}); err != nil {
+				&eventsv1.RoleGranted{UserId: user.ID.String(), Role: roleProto(g.role)}); err != nil {
 				return err
 			}
-			return writeAudit(ctx, tx, grantAdminActor, user.ID.String(), "user.role_granted", nil, map[string]string{"role": adminRole}, now)
+			return writeAudit(ctx, tx, auditActor{kind: "cli", id: "identity." + g.command}, user.ID.String(), "user.role_granted", nil, map[string]string{"role": g.role}, now)
 		}
 		if err != nil {
 			return err
@@ -52,10 +63,10 @@ func grantAdmin(ctx context.Context, pool *pgxpool.Pool, phone string, now time.
 		}
 		userID = user.ID
 		if user.BlockedAt.Valid {
-			return errors.New("grant-admin: пользователь заблокирован")
+			return errors.New(g.command + ": пользователь заблокирован")
 		}
-		if !slices.Equal(user.Roles, []string{adminRole}) {
-			return errors.New("grant-admin: у номера уже есть роли — администратор не совмещает роли")
+		if !slices.Equal(user.Roles, []string{g.role}) {
+			return errors.New(g.command + ": у номера уже есть роли — " + g.who + " не совмещает роли")
 		}
 		return nil
 	})
