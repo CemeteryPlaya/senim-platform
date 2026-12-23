@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { astanaDate, astanaMonthStart } from "./astana";
+import { addDays, astanaDate, astanaMonthStart, todayAstana } from "./astana";
 
 describe("astanaDate: календарная дата по Астане", () => {
   it("до полуночи по Астане — тот же день, после — следующий", () => {
     expect(astanaDate(new Date("2026-11-17T18:59:59Z"))).toBe("2026-11-17");
     expect(astanaDate(new Date("2026-11-17T19:00:00Z"))).toBe("2026-11-18");
+  });
+});
+
+describe("todayAstana и addDays: даты экранов", () => {
+  it("сегодня — по Астане, не по UTC", () => {
+    expect(todayAstana(Date.UTC(2026, 10, 16, 20, 30))).toBe("2026-11-17");
+    expect(todayAstana(Date.UTC(2026, 10, 16, 5, 0))).toBe("2026-11-16");
+  });
+
+  it("addDays переходит через границу месяца и года", () => {
+    expect(addDays("2026-11-16", 30)).toBe("2026-12-16");
+    expect(addDays("2026-12-20", 30)).toBe("2027-01-19");
+    expect(addDays("2026-11-16", 0)).toBe("2026-11-16");
   });
 });
 

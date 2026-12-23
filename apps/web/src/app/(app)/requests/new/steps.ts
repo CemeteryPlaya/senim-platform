@@ -13,6 +13,7 @@ import {
   type StepFormInput,
   type WizardScreen,
 } from "@/modules/requests/client";
+import { todayAstana } from "@/platform/astana";
 import { COUNTERTOPS, FACADES, HARDWARE, POPULAR_FURNITURE_TYPES, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
 
@@ -185,20 +186,6 @@ export function selfMeasureErrors(screen: WizardScreen, fd: Fields): Record<stri
 /** Размеры и материалы в онлайн-замере: блок открыт, размеры «знаю» — их нужно указать. */
 export function selfMeasureAdvanced(state: AdvancedState): AdvancedState {
   return { ...state, open: true, sizeKnown: true };
-}
-
-/** Часовой пояс Казахстана (Астана и Алматы) — UTC+5 без перехода на летнее время. */
-const ASTANA_OFFSET_MS = 5 * 3_600_000;
-
-/** Сегодняшняя дата в Астане («2026-11-16»): нижняя граница желаемой даты заявки. */
-export function todayAstana(now: number = Date.now()): string {
-  return new Date(now + ASTANA_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-/** Дата через `days` дней от `from` («2026-11-16» → «2026-12-16»): быстрые сроки заявки. */
-export function addDays(from: string, days: number): string {
-  const [y, m, d] = from.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days)).toISOString().slice(0, 10);
 }
 
 // ─── начальные значения ────────────────────────────────────────────────────────────────────────────────────────────
