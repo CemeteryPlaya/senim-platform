@@ -299,8 +299,9 @@ func Forget(ctx context.Context, tx pgx.Tx, method, key string) error
 
 **Files:** Modify `apps/web/src/modules/notifications/{sms.ts,index.ts}` и тесты, `src/platform/env.ts` и `env.test.ts`, `src/platform/jobs/index.ts` и тест,
 `src/platform/errors.ts` (если класс ошибки там), `src/modules/identity/{remote-errors.ts,remote-errors.test.ts}`, `src/i18n/ru/{identity,notifications}.ts`,
-`src/app/(app)/login/{actions.ts,LoginFlow.tsx}` — только если отказ не ложится у поля, `test/stubs/identity.ts`, `apps/web/README.md`, `apps/web/docs/OWNER_TODO.md`,
-`apps/web/docs/bank/{01-overview,04-security-and-data}.md`.
+`src/app/(app)/login/{actions.ts,LoginFlow.tsx}` — только если отказ не ложится у поля, `test/stubs/identity.ts`, `apps/web/docs/OWNER_TODO.md`,
+`apps/web/docs/bank/04-security-and-data.md`, `src/modules/requests/drafts.ts` и `executors/[publicNumber]/actions.ts` (пределы). `apps/web/README.md` и
+`docs/bank/01-overview.md` — Task 17: их правит один исполнитель.
 
 **Interfaces (Produces):**
 ```ts
@@ -321,7 +322,7 @@ export class PermanentJobError extends Error {}   // повтор не помо�
 - [ ] `env.ts`: `smsc` требует ключ; в prod `SMSC_BASE_URL` — только `https://`; `SMS_HTTP_*`, `SMS_SENDER` удалены; остальные проверки стенда — как были.
 - [ ] `remote-errors`: `otp_undeliverable` → `fail.validation(…)`, `otp_send_failed` → UNAVAILABLE с текстом §4.3; таблица — 58 кодов; int- или DOM-тест входа:
   первый текст — под полем номера, второй — общей ошибкой, на шаге кода оба — у «Отправить ещё раз».
-- [ ] Документы web: без упоминаний `http`-каркаса; файл-пример переменных агенту недоступен — строки для владельца в отчёт.
+- [ ] Документы web (кроме `README.md` и `01-overview.md` — Task 17): без упоминаний `http`-каркаса; файл-пример переменных агенту недоступен — строки для владельца в отчёт.
 - [ ] **Часть E в тех же файлах:** `productionChecks` — `FILE_URL_SECRET` и `CRON_SECRET` не короче 32 знаков, четыре секрета различны, только при
   `APP_ENV=prod` (ожидания в `env.test.ts` получают настоящие длинные значения); `claim()` не берёт зависшую задачу, у которой попытки
   кончились, а переводит её в `FAILED`; `errorFields` пишет код и сообщение `error.cause` через ту же маску.
@@ -349,7 +350,7 @@ export class PermanentJobError extends Error {}   // повтор не помо�
   `senim sms-check` не печатает номер и ключ; `go test ./tools/...`.
 - [ ] ADR-020 — решение, варианты, последствия, исключение «текст SMS в identity»; `prod-readiness.md` — SMS больше не блокер кода, остались ключ, имя
   отправителя и провайдер почты, и пункт «Кто и как узнаёт о падении» — условие запуска (внешняя проверка `/api/v2/healthz`, возраст копии,
-  место на диске); `vps.md` — раздел «SMS через SMSC.kz»: ключ, имя, список IP, «Режим тестирования», `sms-check`, стенд с настоящими SMS,
+  место на диске), и строка о журнале действий `identity`: записи `senim.identity.audit` хранятся до получателя (план 6); `vps.md` — раздел «SMS через SMSC.kz»: ключ, имя, список IP, «Режим тестирования», `sms-check`, стенд с настоящими SMS,
   небольшой остаток на счёте на время проверки; в разделе о сервере — вход по ключу (`PasswordAuthentication no`, `PermitRootLogin
   prohibit-password`, `sshd -t`, проверка вторым окном до закрытия первого) и `unattended-upgrades`.
 - [ ] `deploy/vps/backup-entrypoint.sh`: `uploads/` не попадает в архив файлов (`--exclude='./uploads'`); тест комплекта.
@@ -428,7 +429,7 @@ export class PermanentJobError extends Error {}   // повтор не помо�
 ### Task 14: журнал ИИН, лимит номера, сброс 2FA (§5а), после Task 5
 
 **Files:** Modify `services/identity/queries/retention.sql` (и `sqlc generate`), `internal/{verify.go,mfa.go,otp.go}` (комментарий о лимитах), тесты `retention_test.go`,
-`otp_verify_test.go`, `mfa_test.go`, `docs/prod-readiness.md` (одна строка — после Task 7).
+`otp_verify_test.go`, `mfa_test.go`. Строку в `docs/prod-readiness.md` пишет Task 7.
 
 - [ ] `DeleteOldPublishedOutbox` не удаляет `senim.identity.audit`; тест: старая запись аудита остаётся, прочие уходят.
 - [ ] Счётчик номера — после найденного живого кода (рядом с `CountOtpAttempt`); счётчик адреса — первым, как сейчас. Тесты: 20 попыток без кода —
@@ -472,7 +473,9 @@ Create `e2e-v2/upload-size.spec.ts`.
 - [ ] Сторож: в `docs/bank`, `README.md`, `GLOSSARY.md` нет «2%», «X + 2», «X − 4», «1 530 000», «1 440 000» рядом с деньгами сделки.
 - [ ] README корня и web: нет `git subtree pull` из демо, несуществующего `check.yml`, раздела о Vercel; есть ссылки на `docs/deploy/vps.md` и
   `docs/prod-readiness.md`; порядок запуска web поднимает identity.
-- [ ] Файл `04-security-and-data.md` не трогать — его правит Task 6.
+- [ ] SMS в `README.md` web и `01-overview.md`: провайдер — SMSC.kz (`SMS_PROVIDER=mock|smsc`, `SMSC_API_KEY`, `SMSC_SENDER`, §4.4), `http`-каркаса и
+  `SMS_HTTP_*` больше нет.
+- [ ] Файлы `04-security-and-data.md` и `OWNER_TODO.md` не трогать — их правит Task 6.
 
 ### Task 13: выпуск (основная сессия)
 
