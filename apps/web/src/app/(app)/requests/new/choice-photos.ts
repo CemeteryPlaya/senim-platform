@@ -2,16 +2,16 @@ import "server-only";
 import { standPhoto, type StandPhotoKey } from "@/platform/stand-photos";
 
 /**
- * Фото плиток первого шага мастера заявки: тип мебели (slug справочника) → снимок стенда. Лучшие кадры по правке V3:
- * кухня — шалфейная с островом, шкаф-купе — белый до потолка, гардеробная, прихожая, ванная. Типов без хорошего снимка
+ * Фото плиток первого шага мастера заявки: тип мебели (slug справочника) → снимок стенда. Мебель — главный предмет кадра,
+ * дневной свет, гладкие фасады: угловая кухня, шкаф-купе до потолка, гардеробная, прихожая, ванная. Типов без хорошего снимка
  * здесь нет — плитка рисуется нейтральной заливкой со значком, без подделки. Только сервер: манифест стенда не уходит
  * в клиентский пакет, страница передаёт шагу готовые адреса.
  */
 const CHOICE_PHOTO_KEYS: Readonly<Record<string, StandPhotoKey>> = {
-  kitchen: "kitchen-sage",
-  wardrobe: "wardrobe-white",
-  "walk-in-closet": "report-closet-1",
-  hallway: "hallway-sonoma",
+  kitchen: "kitchen-corner-oak",
+  wardrobe: "wardrobe-white-sliding",
+  "walk-in-closet": "closet-bedroom-oak",
+  hallway: "hallway-niche-white",
   bathroom: "bathroom-walnut",
 };
 

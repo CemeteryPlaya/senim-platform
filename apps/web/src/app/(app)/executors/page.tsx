@@ -4,7 +4,7 @@ import { Columns, EmptyState, PageTitle, Pagination, Stack, WorkCard } from "@/k
 import { listExecutors } from "@/modules/companies";
 import { getDevice } from "@/platform/device";
 import { pageHref, userPastOnboarding } from "../_shell/auth";
-import { cardMedia } from "../_parts/work-card";
+import { cardMedia, onFirstScreen } from "../_parts/work-card";
 import { executorsListView, parseExecutorsSearch } from "./_parts/list-view";
 import { inviteContext } from "./_parts/load";
 
@@ -43,7 +43,7 @@ export default async function ExecutorsPage({ searchParams }: Props) {
               byline={card.byline}
               media={cardMedia(view.media, card, device)}
               headingLevel={2}
-              priority={index < (device === "desktop" ? 3 : 1)}
+              eager={onFirstScreen(index, device)}
               {...(card.photo ? { photo: card.photo } : {})}
             />
           ))}

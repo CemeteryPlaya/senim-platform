@@ -1,5 +1,6 @@
 import "server-only";
 import screensJson from "../../../../public/app-screens/manifest.json";
+import type { Device } from "@/platform/device";
 import { standPhoto, type StandPhotoKey } from "@/platform/stand-photos";
 import { DEFAULT_FURNITURE_TYPES } from "@/verticals/furniture";
 import { to } from "../_shell/paths";
@@ -16,18 +17,19 @@ export type LandingImage = { src: string; width: number; height: number; alt: st
 /** Плитка ленты работ: фото, тип мебели и ссылка в каталог с этим типом. */
 export type WorkTile = { key: string; image: LandingImage; title: string; href: string };
 
-const HERO_KEY: StandPhotoKey = "hero-kitchen-oak";
+/** Один кадр в двух размерах: на компьютере фото во всю ширину окна, на телефоне — в рамке 4 : 5. */
+const HERO_KEYS: Readonly<Record<Device, StandPhotoKey>> = { desktop: "hero-kitchen-oak", mobile: "hero-kitchen-oak-phone" };
 
 /** Лента работ: лучшие кадры по разным типам мебели (отчёт V3, «Лучшие кадры»). */
 const WORK_KEYS: readonly StandPhotoKey[] = [
-  "kitchen-island-oak",
-  "bedroom-beige",
-  "kids-bunk",
+  "kitchen-island-light-oak",
+  "bedroom-headboard",
+  "kids-window-sofa",
   "office-white",
   "bathroom-walnut",
-  "tv-zone-scandi",
-  "shelving-loft",
-  "kitchen-neoclassic",
+  "tv-zone-plywood",
+  "shelving-oak",
+  "kitchen-neoclassic-beige",
 ];
 
 const TYPE_NAMES = new Map<string, string>(DEFAULT_FURNITURE_TYPES.map((t) => [t.slug, t.name]));
@@ -36,8 +38,8 @@ const TYPE_NAMES = new Map<string, string>(DEFAULT_FURNITURE_TYPES.map((t) => [t
  * Фото первого экрана — без подписи: стоковое фото не выдаём за работу конкретного мастера в конкретном городе, а пометка
  * «для примера» — заглушка, которой на рабочем сайте нет (требования банка, п. 7).
  */
-export function heroPhoto(): LandingImage {
-  const p = standPhoto(HERO_KEY);
+export function heroPhoto(device: Device): LandingImage {
+  const p = standPhoto(HERO_KEYS[device]);
   return { src: p.src, width: p.width, height: p.height, alt: p.alt };
 }
 

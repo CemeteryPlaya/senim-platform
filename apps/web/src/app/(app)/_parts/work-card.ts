@@ -50,6 +50,12 @@ export function cardMedia(list: "none" | "slot", card: Pick<WorkCardView, "photo
   return card.photo ? list : "none";
 }
 
+/**
+ * Карточка с фото стоит на первом экране списка — её фото грузится сразу: на компьютере видны два ряда по три, на телефоне
+ * целиком — одна карточка.
+ */
+export const onFirstScreen = (index: number, device: Device): boolean => index < (device === "desktop" ? 6 : 1);
+
 /** Снимок работы для галереи на весь экран: подпись — название работы. */
 export type WorkPhoto = { src: string; alt: string; caption: string };
 

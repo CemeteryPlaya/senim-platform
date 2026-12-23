@@ -18,7 +18,7 @@ const t = ru.app.guest.home;
  * На странице один `h1` и одно главное действие (`data-primary-action`).
  */
 export function GuestHome({ device }: { device: Device }) {
-  const photo = heroPhoto();
+  const photo = heroPhoto(device);
   const screens = stepScreens(t.stepShots);
   const tiles = workTiles();
 

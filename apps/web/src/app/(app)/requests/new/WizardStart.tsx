@@ -137,9 +137,10 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
     // «Как это работает» — в строке заголовка первого шага (на телефоне; на компьютере кнопка в шапке оболочки).
     <WizardFrame base={base} title={t.title} form={form} footer={assist} action={<HowItWorksButton variant="compact" />} {...(selfMeasure ? { lead: sm.lead } : {})}>
       <PhotoChoiceGroup legend={t.typeLegend} error={type.main === OTHER ? undefined : typeError}>
-        {popular.map((item) => (
+        {popular.map((item, index) => (
           <PhotoChoice
             key={item.id}
+            eager={index < 2}
             label={item.name}
             name="furnitureType"
             value={item.id}

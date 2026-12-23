@@ -248,7 +248,7 @@ function OffPlatform({ view }: { view: ExecutorViewModel }) {
   return (
     <Section title={t.offPlatformTitle}>
       <Stack>
-        {gallery.length > 0 && <PhotoGallery photos={gallery} layout="mosaic" label={t.offPlatformTitle} />}
+        {gallery.length > 0 && <PhotoGallery photos={gallery} layout="mosaic" label={t.offPlatformTitle} eager={view.deals.length === 0} />}
         <Columns count={2}>
           {works.map((work) => (
             <WorkCard key={work.id} title={work.title} meta={work.meta} priceFrom={work.priceFrom} />

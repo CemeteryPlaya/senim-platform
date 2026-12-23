@@ -34,7 +34,7 @@ export function DealCoverCaption({ caption }: { caption: string }) {
  */
 export function DealCoverPhoto({ cover, caption, sizes, className }: DealCoverPhotoProps) {
   return (
-    <PhotoSlot src={cover.src} alt={cover.alt} ratio="16/9" radius="none" sizes={sizes} priority {...(className ? { className } : {})}>
+    <PhotoSlot src={cover.src} alt={cover.alt} ratio="16/9" radius="none" sizes={sizes} eager="main" {...(className ? { className } : {})}>
       {caption && <DealCoverCaption caption={caption} />}
     </PhotoSlot>
   );

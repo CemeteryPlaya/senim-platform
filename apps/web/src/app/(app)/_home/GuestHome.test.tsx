@@ -33,8 +33,9 @@ describe("главная гостя (лендинг)", () => {
 
       it("фото первого экрана — next/image из манифеста стенда, загружается заранее только оно; подписи под фото нет", () => {
         expect(count(out, 'rel="preload"')).toBe(1);
-        expect(out).toMatch(/<link rel="preload" as="image" imageSrcSet="[^"]*hero-kitchen-oak\.webp/);
-        expect(out).toMatch(/<img [^>]*sizes="100vw"[^>]*srcSet="[^"]*hero-kitchen-oak\.webp/);
+        const hero = device === "desktop" ? "hero-kitchen-oak" : "hero-kitchen-oak-phone";
+        expect(out).toMatch(new RegExp(`<link rel="preload" as="image" imageSrcSet="[^"]*%2F${hero}\\.webp`));
+        expect(out).toMatch(new RegExp(`<img [^>]*sizes="100vw"[^>]*srcSet="[^"]*%2F${hero}\\.webp`));
         // Остальные картинки — ленивые.
         const lazy = out.match(/<img [^>]*loading="lazy"/g) ?? [];
         expect(lazy.length).toBe(count(out, "<img") - 1);

@@ -9,8 +9,11 @@ export type PhotoImageProps = {
   alt: string;
   /** Ширина картинки на экране для `next/image` (`sizes`): браузер берёт подходящий размер, а не оригинал. */
   sizes: string;
-  /** Первый экран: грузить сразу, без ленивой загрузки. */
-  priority?: boolean;
+  /**
+   * Фото первого экрана: грузится сразу и видно ещё до гидратации (без проявления). `"main"` — главный снимок экрана, один
+   * на страницу: браузер берёт его первым в очереди.
+   */
+  eager?: boolean | "main";
   className?: string;
 };
 
@@ -26,9 +29,10 @@ export function bypassOptimizer(src: string): boolean {
  * Фото, заполняющее родителя (`photo-frame`, `relative` с заданным соотношением сторон — сдвига раскладки нет):
  * `next/image` с `fill`, `sizes` и проявлением `opacity` за 200 мс, когда картинка загрузилась. До этого — заливка
  * `photo-fallback` обёртки. Уже загруженную до гидратации картинку подхватывает проверка `complete`. Без скриптов и при
- * `prefers-reduced-motion` картинка видна сразу (`photo-reveal`).
+ * `prefers-reduced-motion` картинка видна сразу (`photo-reveal`). Фото первого экрана (`eager`) не проявляется: прозрачное
+ * до гидратации фото свело бы раннюю загрузку на нет.
  */
-export function PhotoImage({ src, alt, sizes, priority = false, className }: PhotoImageProps) {
+export function PhotoImage({ src, alt, sizes, eager = false, className }: PhotoImageProps) {
   const ref = useRef<HTMLImageElement>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,12 +49,13 @@ export function PhotoImage({ src, alt, sizes, priority = false, className }: Pho
       alt={alt}
       fill
       sizes={sizes}
-      priority={priority}
+      loading={eager ? "eager" : "lazy"}
+      {...(eager === "main" ? { fetchPriority: "high" as const } : {})}
       unoptimized={bypassOptimizer(src)}
       onLoad={() => setReady(true)}
       onError={() => setFailed(true)}
       data-ready={ready ? "" : undefined}
-      className={cn("photo-reveal object-cover", className)}
+      className={cn(!eager && "photo-reveal", "object-cover", className)}
     />
   );
 }

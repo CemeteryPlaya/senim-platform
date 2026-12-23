@@ -73,6 +73,14 @@ describe("static (public/)", () => {
     expect(await s.get("stand-photos/none.svg")).toBeNull();
   });
 
+  it("снимок стенда под прежним именем отдаёт нынешний файл", async () => {
+    await mkdir(path.join(dir, "public", "stand-photos"), { recursive: true });
+    await writeFile(path.join(dir, "public", "stand-photos", "kitchen-corner-oak.webp"), "новый");
+    const s = createStaticStorage(path.join(dir, "public"));
+    expect(await s.downloadUrl("stand-photos/kitchen-sage.webp", { expiresInSec: 60 })).toBe("/stand-photos/kitchen-corner-oak.webp");
+    expect(new TextDecoder().decode((await s.get("stand-photos/kitchen-sage.webp"))!)).toBe("новый");
+  });
+
   it("только чтение: запись и удаление запрещены, загрузки нет", async () => {
     const s = storage();
     const put = await s.put("stand-photos/x.svg", bytes("x"), "image/svg+xml").catch((e: unknown) => e);

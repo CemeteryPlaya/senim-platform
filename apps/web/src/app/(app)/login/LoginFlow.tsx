@@ -150,6 +150,7 @@ export function RoleStep({ role, next, photos }: { role: LoginRole; next: string
               value="client"
               label={t.role.client}
               photo={photos ? { src: photos.client } : undefined}
+              eager
               icon={<Sofa aria-hidden className="size-10 text-muted" />}
               defaultChecked={role === "client"}
             />
@@ -158,6 +159,7 @@ export function RoleStep({ role, next, photos }: { role: LoginRole; next: string
               value="executor"
               label={t.role.executor}
               photo={photos ? { src: photos.executor } : undefined}
+              eager
               icon={<Hammer aria-hidden className="size-10 text-muted" />}
               defaultChecked={role === "executor"}
             />

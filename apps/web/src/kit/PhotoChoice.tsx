@@ -15,6 +15,8 @@ export type PhotoChoiceProps = Omit<ComponentProps<"input">, "name" | "type"> & 
   icon?: ReactNode;
   /** Ширина плитки на экране (`sizes` у фото); по умолчанию — половина экрана на телефоне, колонка 560 px пополам на компьютере. */
   sizes?: string;
+  /** Плитка первого ряда: фото грузится сразу (первый экран). */
+  eager?: boolean;
 };
 
 const DEFAULT_SIZES = "(min-width: 64rem) 272px, 50vw";
@@ -26,7 +28,7 @@ const DEFAULT_SIZES = "(min-width: 64rem) 272px, 50vw";
  * `input type=radio` (`sr-only`): стрелки внутри группы, Tab, Пробел работают как у любого радио. Высота плитки с
  * подписью заведомо больше 48 px. Ошибка — у `PhotoChoiceGroup`. Серверный компонент (фото — клиентский `PhotoImage`).
  */
-export function PhotoChoice({ label, description, photo, icon, sizes = DEFAULT_SIZES, id: explicitId, className, ...rest }: PhotoChoiceProps) {
+export function PhotoChoice({ label, description, photo, icon, sizes = DEFAULT_SIZES, eager = false, id: explicitId, className, ...rest }: PhotoChoiceProps) {
   const auto = useId();
   const id = explicitId ?? auto;
   const descriptionId = description ? `${id}-description` : undefined;
@@ -49,7 +51,7 @@ export function PhotoChoice({ label, description, photo, icon, sizes = DEFAULT_S
           "group-has-focus-visible:outline-4 group-has-focus-visible:outline-offset-2 group-has-focus-visible:outline-focus",
         )}
       >
-        {photo ? <PhotoImage src={photo.src} alt="" sizes={sizes} /> : icon}
+        {photo ? <PhotoImage src={photo.src} alt="" sizes={sizes} eager={eager} /> : icon}
         <span className="absolute top-3 right-3 flex size-8 items-center justify-center rounded-full bg-action text-on-action shadow-float ring-1 ring-scrim/40 opacity-0 group-has-checked:opacity-100">
           <Check className="size-5" />
         </span>
@@ -75,19 +77,22 @@ export type PhotoChoiceGroupProps = {
   children: ReactNode;
 };
 
-/** Сетка плиток выбора в две колонки: `fieldset` с `legend` и одной общей ошибкой. */
+/**
+ * Сетка плиток выбора в две колонки: `fieldset` с `legend` и одной общей ошибкой. Ошибка — над плитками: под ними на
+ * телефоне она ниже видимой части экрана, и кажется, что кнопка не работает.
+ */
 export function PhotoChoiceGroup({ legend, error, children }: PhotoChoiceGroupProps) {
   const id = useId();
   const errorId = error ? `${id}-error` : undefined;
   return (
     <fieldset aria-describedby={errorId} className="flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="sr-only">{legend}</legend>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-5">{children}</div>
       {error && (
         <p id={errorId} role="alert" className="text-sub text-danger">
           {error}
         </p>
       )}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-5">{children}</div>
     </fieldset>
   );
 }
