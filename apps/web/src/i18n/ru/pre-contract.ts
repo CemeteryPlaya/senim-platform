@@ -178,15 +178,15 @@ export const preContract = {
   },
 
   notify: {
-    projectSubmitted: { title: "Проект готов", body: (title: string) => `Исполнитель отправил проект по заявке «${title}». Утвердите его или попросите изменить.` },
-    projectApproved: { title: "Проект утверждён", body: (title: string) => `Заказчик утвердил проект по заявке «${title}».` },
-    projectChanges: { title: "Нужны изменения в проекте", body: (title: string) => `Заказчик просит изменить проект по заявке «${title}».` },
-    depositMarked: { title: "Заказчик внёс залог", body: (title: string) => `По заявке «${title}» заказчик отметил залог за выезд. Подтвердите получение.` },
-    depositConfirmed: { title: "Залог подтверждён", body: (title: string) => `Исполнитель подтвердил залог по заявке «${title}» и назначит замер.` },
+    projectSubmitted: { title: "Проект готов", body: (title: string) => `Мастер отправил проект по заявке «${title}». Утвердите его или попросите изменить.` },
+    projectApproved: { title: "Проект утверждён", body: (title: string) => `Покупатель утвердил проект по заявке «${title}».` },
+    projectChanges: { title: "Нужны изменения в проекте", body: (title: string) => `Покупатель просит изменить проект по заявке «${title}».` },
+    depositMarked: { title: "Покупатель внёс залог", body: (title: string) => `По заявке «${title}» покупатель отметил залог за выезд. Подтвердите получение.` },
+    depositConfirmed: { title: "Залог подтверждён", body: (title: string) => `Мастер подтвердил залог по заявке «${title}» и назначит замер.` },
     siteNeeded: { title: "Нужен замерщик площадки", body: (title: string) => `Заявка «${title}» ждёт замерщика площадки. Назначьте его в разделе «Заявки».` },
     siteAssigned: { title: "Новый замер", body: (title: string) => `Вас назначили на замер по заявке «${title}».` },
     siteAssignedClient: { title: "Замерщик назначен", body: (title: string) => `По заявке «${title}» назначен замерщик площадки.` },
-    siteDone: { title: "Замер площадки выполнен", body: (title: string) => `Размеры по заявке «${title}» сняты, заявка открыта исполнителям.` },
-    retryAllowed: { title: "Можно откликнуться снова", body: (title: string) => `Оператор разрешил вам новый отклик на заявку «${title}».` },
+    siteDone: { title: "Замер площадки выполнен", body: (title: string) => `Размеры по заявке «${title}» сняты, заявка открыта мастерам.` },
+    retryAllowed: { title: "Можно предложить цену снова", body: (title: string) => `Оператор разрешил вам новое предложение по заявке «${title}».` },
   },
 } as const;
