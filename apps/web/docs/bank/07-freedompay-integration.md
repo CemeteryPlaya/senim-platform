@@ -118,13 +118,14 @@ createFreedomPayProvider({
   merchantId: env().FREEDOMPAY_MERCHANT_ID!,
   secretKey: env().FREEDOMPAY_SECRET_KEY!,
   payoutSecretKey: env().FREEDOMPAY_PAYOUT_SECRET_KEY,
-  resultUrl: `${env().APP_URL}/api/webhooks/freedompay/result`,
-  payoutNotifyUrl: `${env().APP_URL}/api/webhooks/freedompay/payout`,
+  // Один маршрут на оба уведомления: вид (оплата или выплата) адаптер узнаёт по полям тела.
+  resultUrl: `${env().APP_URL}/api/webhooks/payments/freedompay`,
+  payoutNotifyUrl: `${env().APP_URL}/api/webhooks/payments/freedompay`,
   payoutBackUrl: `${env().APP_URL}/deals`,
 })
 ```
 
-Маршруты `/api/webhooks/freedompay/result` и `/payout` должны передать в `handleWebhook` сырое тело (`readTextLimited`). Ответ маршрута — ровно `response` из результата; при `rejected` — 4xx.
+Маршрут `/api/webhooks/payments/[provider]` передаёт в `handleWebhook` сырое тело (`readTextLimited`, до 64 КБ). Ответ маршрута — ровно `response` из результата; при `rejected` — 4xx.
 
 ## 6. Ограничения
 
