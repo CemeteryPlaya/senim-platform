@@ -576,6 +576,17 @@ describe("Остальное", () => {
     }
   });
 
+  it("ListRow: длинное значение не шире строки и переносится по словам — страница не ездит вбок", () => {
+    const out = html(
+      <List>
+        <ListRow label="Не знает" value="Покупатель не знает — подскажите" />
+      </List>,
+    );
+    const side = out.match(/<span class="ml-auto[^>]*>/)?.[0] ?? "";
+    expect(hasClass(side, "max-w-full")).toBe(true);
+    expect(out).toMatch(/<span class="min-w-0 text-right wrap-break-word">Покупатель не знает/);
+  });
+
   it("ListRow с action: в <li> форма с кнопкой отправки и скрытыми полями; вид и разделитель как у строки-ссылки", () => {
     const out = html(
       <List>
@@ -600,7 +611,7 @@ describe("Остальное", () => {
     );
     const [withValue, onlyChevron] = out.match(/<a [^>]*>/g) ?? [];
     for (const cls of ["px-card", "flex-wrap", "gap-y-1"]) expect(hasClass(withValue ?? "", cls), cls).toBe(true);
-    expect(out).toMatch(/<span class="ml-auto flex shrink-0 items-center gap-1 text-ink"><span>\+7 700 000 02 01<\/span>/);
+    expect(out).toMatch(/<span class="ml-auto flex max-w-full shrink-0 items-center gap-1 text-ink"><span[^>]*>\+7 700 000 02 01<\/span>/);
     expect(hasClass(onlyChevron ?? "", "flex-wrap")).toBe(false);
     expect(hasClass(onlyChevron ?? "", "px-card")).toBe(true);
   });

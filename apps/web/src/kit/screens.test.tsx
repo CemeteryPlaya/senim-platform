@@ -484,7 +484,7 @@ describe("ListRow: цвета и stacked", () => {
   it("обычная строка: подпись muted слева, значение ink справа", () => {
     const out = row({ label: "Срок", value: "до 28 ноября" });
     expect(out).toMatch(/<span class="[^"]*text-muted[^"]*">Срок<\/span>/);
-    expect(out).toMatch(/<span class="[^"]*text-ink[^"]*"><span>до 28 ноября<\/span>/);
+    expect(out).toMatch(/<span class="[^"]*text-ink[^"]*"><span[^>]*>до 28 ноября<\/span>/);
   });
 
   it("строка без значения (ссылка): подпись ink", () => {

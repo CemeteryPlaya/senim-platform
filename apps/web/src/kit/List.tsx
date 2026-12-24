@@ -109,8 +109,9 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
         </span>
       );
     valuePart = (value !== undefined || arrow) && (
-      <span className="ml-auto flex shrink-0 items-center gap-1 text-ink">
-        {value !== undefined && <span>{value}</span>}
+      // Значение длиннее самой строки (узкий экран, крупный шрифт) переносится по словам, а не выезжает за карточку.
+      <span className="ml-auto flex max-w-full shrink-0 items-center gap-1 text-ink">
+        {value !== undefined && <span className="min-w-0 text-right wrap-break-word">{value}</span>}
         {arrow}
       </span>
     );
@@ -133,8 +134,8 @@ export function ListRow({ label, value, href, chevron = true, stacked = false, a
   const inset = leading === undefined ? "text" : "none";
   // С leading: строка 56 px, зазор миниатюра — текст 12 px; без неё — зазор подпись — значение 16 px. Строка со значением
   // без leading переносится: если подпись и значение не помещаются в строку (шрифт 200 %, длинный телефон), значение
-  // целиком уходит на следующую строку вправо, а не за край экрана — подпись не рвётся (разбор 2, 3.4 и 3.7). Строку с
-  // одним шевроном не переносим: шеврон остаётся справа от подписи.
+  // целиком уходит на следующую строку вправо, а не за край экрана — подпись не рвётся (разбор 2, 3.4 и 3.7); не влезло и
+  // туда — переносится по словам. Строку с одним шевроном не переносим: шеврон остаётся справа от подписи.
   const wraps = leading === undefined && !stacked && value !== undefined;
   const rowClass = cn(ROW, leading !== undefined ? "min-h-14 gap-3 py-2" : wraps ? "flex-wrap gap-x-4 gap-y-1 py-3" : "gap-4 py-3");
   if (onSelect) {
