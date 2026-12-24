@@ -137,7 +137,7 @@ describe("заявка мастера: состояния", () => {
     expect(count(out, "<h1")).toBe(1);
     expect(primaries(out)).toEqual([t.actions.accept(formatMoney(m.priceTiyn))]);
     const plain = text(out);
-    for (const s of [t.now.buyerPrice.title(formatMoney(m.priceTiyn)), t.actions.propose, t.money.guarantee, t.money.youGet, t.history.title, "Фурнитура Blum."]) {
+    for (const s of [t.now.buyerPrice.title(formatMoney(m.priceTiyn)), t.actions.propose, t.money.guarantee, t.money.youGet, t.money.note, t.history.title, "Фурнитура Blum."]) {
       expect(plain).toContain(s);
     }
     // «Вы получите» — крупная сумма: число и «₸» в разных элементах, поэтому сравнение без разницы в пробелах.
