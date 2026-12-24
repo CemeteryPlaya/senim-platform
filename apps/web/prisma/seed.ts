@@ -8,13 +8,14 @@ import "dotenv/config";
 import { reseedStand, seedStand } from "../src/seed/seed";
 import { markLocalStorageIfNew, pruneLocalStorage, pruneRefusalHint } from "../src/modules/files";
 import { seedPlan } from "../src/seed/plan";
-import { db } from "../src/platform/db";
+import { connectWithoutLimits, db } from "../src/platform/db";
 import { assertDeploymentMode, isDatabaseEmpty } from "../src/platform/deployment-mode";
 import { env } from "../src/platform/env";
 import { logger } from "../src/platform/logger";
 import { createDefaultFurnitureTypes } from "../src/verticals/furniture/default-types";
 
 async function main() {
+  connectWithoutLimits(); // до первого запроса (db.ts)
   const plan = seedPlan({ appEnv: process.env.APP_ENV, empty: await isDatabaseEmpty(db), ifEmpty: process.argv.includes("--if-empty") });
   // Сид идёт мимо instrumentation.ts, поэтому сам сверяет режим базы — до записей и вызовов identity: на боевой базе ошибка, с
   // --if-empty тоже. Проверка ставит метку, поэтому идёт после отказов seedPlan (он только читает): отказ базу не меняет.

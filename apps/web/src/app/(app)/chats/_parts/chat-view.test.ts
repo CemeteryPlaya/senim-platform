@@ -106,17 +106,17 @@ describe("вложения в ленте", () => {
     const model = chatRoomModel(
       view({
         attachments: [
-          { id: "f1", messageId: "m1", url: "/api/files/a" },
-          { id: "f2", messageId: "m1", url: "/api/files/b" },
-          { id: "f3", messageId: "m2", url: "/api/files/c" },
+          { id: "f1", messageId: "m1", url: "/api/files/a", previewUrl: "/api/files/a.preview" },
+          { id: "f2", messageId: "m1", url: "/api/files/b", previewUrl: "/api/files/b.preview" },
+          { id: "f3", messageId: "m2", url: "/api/files/c", previewUrl: "/api/files/c.preview" },
         ],
       }),
       NOW,
     );
     const [first, second] = model.messages.filter((m) => m.kind !== "day");
     expect(first.attachments?.map((a) => [a.id, a.name, a.url, a.previewUrl])).toEqual([
-      ["f1", t.room.photo(1), "/api/files/a", "/api/files/a"],
-      ["f2", t.room.photo(2), "/api/files/b", "/api/files/b"],
+      ["f1", t.room.photo(1), "/api/files/a", "/api/files/a.preview"],
+      ["f2", t.room.photo(2), "/api/files/b", "/api/files/b.preview"],
     ]);
     expect(second.attachments?.map((a) => a.name)).toEqual([t.room.photo(1)]);
   });

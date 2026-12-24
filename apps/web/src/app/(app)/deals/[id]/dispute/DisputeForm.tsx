@@ -9,6 +9,7 @@ import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { LeaveGuard } from "../../../_shell/LeaveGuard";
+import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
 import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { openDisputeAction } from "./actions";
 import type { DealSide } from "../../../_shell/side";
@@ -34,6 +35,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(false);
   const uploads = usePhotoUploads("DISPUTE", [], t.photoName);
+  const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
   const form = useActionForm(openDisputeAction, {
     // Значения держит состояние формы; схема действия на сервере проверяет причину и тексты.
     // Причина выбрана: «Открыть спор» сперва проверяет поля. Запасное значение не достигается; схему на сервере это не обходит.
@@ -48,10 +50,11 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploads.busy) {
+    if (uploads.blocked === "uploading") {
       toast(t.uploading);
       return;
     }
+    if (uploads.blocked === "failed") return refusePhotos();
     const next = { ...(reason ? {} : { reason: t.errors.reason }), ...(textValid(description) ? {} : { description: t.errors.description }) };
     setErrors(next);
     if (Object.keys(next).length === 0) setConfirm(true);
@@ -84,7 +87,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
                 rows={5}
                 {...(fieldErrors.description ? { error: fieldErrors.description } : {})}
               />
-              <Stack>
+              <div ref={photoSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
                 <p className="text-sub font-medium text-ink">{t.photosTitle}</p>
                 <Uploader
                   items={uploads.items}
@@ -97,7 +100,8 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
                   onRetry={uploads.retry}
                   onReject={(_files, why) => toast.error(why === "type" ? t.rejectType : t.rejectLimit(MAX_PHOTOS))}
                 />
-              </Stack>
+                <PhotoError>{photoError}</PhotoError>
+              </div>
               <FormError error={form.error} />
             </Stack>
           </form>
@@ -116,7 +120,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
             {t.submit}
           </Button>
         </ActionDock>
-        <LeaveGuard dirty={!done && (reason !== null || description.trim() !== "" || uploads.fileIds.length > 0)} device={device} />
+        <LeaveGuard dirty={!done && (reason !== null || description.trim() !== "" || uploads.items.length > 0)} device={device} />
         <ConfirmDialog
           device={device}
           tone="danger"

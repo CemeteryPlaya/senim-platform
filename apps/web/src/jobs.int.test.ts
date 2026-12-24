@@ -29,11 +29,11 @@ describe("разбор очереди за один вызов cron", () => {
     expect(await db.job.count({ where: { status: "RUNNING" } })).toBe(0);
   });
 
-  it("опрос ждущих денежных операций — не чаще раза в 10 минут", async () => {
+  it.each(["payments.pollPending", "files.cleanupOrphans"])("%s — раз в 10 минут: чаще не ставится, в новом окне ставится снова", async (kind) => {
     await enqueueDailyJobs(new Date("2026-10-31T10:00:00Z"));
     await enqueueDailyJobs(new Date("2026-10-31T10:09:00Z"));
-    expect(await db.job.count({ where: { kind: "payments.pollPending" } })).toBe(1);
+    expect(await db.job.count({ where: { kind } })).toBe(1);
     await enqueueDailyJobs(new Date("2026-10-31T10:11:00Z"));
-    expect(await db.job.count({ where: { kind: "payments.pollPending" } })).toBe(2);
+    expect(await db.job.count({ where: { kind } })).toBe(2);
   });
 });

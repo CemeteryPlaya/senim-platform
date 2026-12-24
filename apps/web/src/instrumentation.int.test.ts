@@ -92,19 +92,30 @@ describe("instrumentation.register", () => {
     });
   });
 
-  it("база принимает соединение и молчит: через 10 секунд процесс завершается с причиной", async () => {
+  it.each([
+    { base: "принимает соединение и молчит", greeting: null, seconds: 5, reason: "Connection terminated due to connection timeout" },
+    // Ответ PostgreSQL на вход: AuthenticationOk и ReadyForQuery.
+    { base: "впускает и не отвечает на запрос", greeting: Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]), seconds: 10, reason: "база не ответила за 10 с" },
+  ])("база $base: через $seconds секунд процесс завершается с причиной", async ({ greeting, seconds, reason }) => {
     process.env.NEXT_RUNTIME = "nodejs";
     const sockets: Socket[] = [];
-    const silent = createServer((socket) => void sockets.push(socket));
-    const connected = once(silent, "connection");
+    const silent = createServer((socket) => {
+      sockets.push(socket);
+      socket.once("data", () => {
+        if (!greeting) return silent.emit("unanswered");
+        socket.once("data", () => silent.emit("unanswered"));
+        socket.write(greeting);
+      });
+    });
+    const unanswered = once(silent, "unanswered");
     await once(silent.listen(0, "127.0.0.1"), "listening");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await withDatabaseAt((silent.address() as AddressInfo).port, async () => {
         const refused = refusedStart();
-        await connected;
-        await vi.advanceTimersByTimeAsync(10_000);
-        expect(await refused).toContain("не удалось проверить режим базы (база не ответила за 10 с)");
+        await unanswered;
+        await vi.advanceTimersByTimeAsync(seconds * 1000);
+        expect(await refused).toContain(`не удалось проверить режим базы (${reason})`);
         sockets.forEach((socket) => socket.destroy());
       });
     } finally {

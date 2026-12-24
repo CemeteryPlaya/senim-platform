@@ -25,5 +25,8 @@ export const config = {
   // и снимки экранов лендинга (app-screens/) тоже публичны: оптимизатор /_next/image запрашивает их у сервера без
   // basic-auth, и за паролем стенда ни одно фото не грузилось. Приватные фото (отчёты, сдача) идут через /api/files
   // по подписанной ссылке и остаются за паролем.
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|img/|stand-photos/|app-screens/).*)"],
+  // Приём файла (/api/files/upload) — тоже мимо: тело запроса Next копирует только для адресов из matcher и хранит первые
+  // proxyClientMaxBodySize байт, остальное молча теряется. Пароль стенда маршруту не нужен: он первой строкой требует
+  // сессию (requireUser), затем подписанный токен. Адрес ровно один («$»): префикс открыл бы и будущие маршруты под ним.
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|img/|stand-photos/|app-screens/|api/files/upload$).*)"],
 };

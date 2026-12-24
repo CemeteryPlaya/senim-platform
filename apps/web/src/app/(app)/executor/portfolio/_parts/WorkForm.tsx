@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
 import { masterPortfolio } from "@/i18n/ru/app/master-portfolio";
 import { ActionDock, Button, Card, Checkbox, Explain, MoneyField, Notice, RadioCard, RadioGroup, Select, Stack, TextArea, TextField, toast, Uploader } from "@/kit";
@@ -12,6 +12,7 @@ import { useClientKey } from "../../../_shell/client-key";
 import { useActionForm } from "../../../_shell/form";
 import { LeaveGuard } from "../../../_shell/LeaveGuard";
 import { to } from "../../../_shell/paths";
+import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
 import { usePhotoUploads, type SavedPhoto } from "../../../_upload/usePhotoUploads";
 import { createWorkAction, updateWorkAction } from "../actions";
 import { DESCRIPTION_MAX, PLACE_MAX, TITLE_MAX, type WorkInput } from "./work-schema";
@@ -37,16 +38,6 @@ function priceTiyn(raw: string): bigint | null {
   return n === null || !Number.isInteger(n) || n < 0 ? null : kztToTiyn(n);
 }
 
-/** Ошибка раздела фото: тот же вид, что у полей kit. */
-function SectionError({ children }: { children: string | undefined }) {
-  if (!children) return null;
-  return (
-    <p role="alert" className="text-sub text-danger">
-      {children}
-    </p>
-  );
-}
-
 /**
  * Форма работы: фото, тип, стиль, название, описание, место, цена «от» и (у новой) «Показывать в каталоге». «Добавить
  * работу» / «Сохранить» — главное действие экрана (док на телефоне): пока фото грузятся, отправка ждёт; после успеха
@@ -56,6 +47,7 @@ function SectionError({ children }: { children: string | undefined }) {
 export function WorkForm({ device, types, initial, itemId, photos, maxPhotos }: Props) {
   const router = useRouter();
   const uploads = usePhotoUploads("PORTFOLIO", photos, t.photoName);
+  const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
   const [typeId, setTypeId] = useState(initial.furnitureTypeId);
   const [style, setStyle] = useState(initial.style);
   const [title, setTitle] = useState(initial.title);
@@ -110,23 +102,26 @@ export function WorkForm({ device, types, initial, itemId, photos, maxPhotos }: 
       router.refresh();
     },
   });
-  // Добавление, удаление и порядок фото — тоже правка (у сохранённой работы сравниваем с тем, что было).
-  const photosChanged = uploads.busy || uploads.fileIds.join(",") !== photos.map((p) => p.id).join(",");
+  // Добавление (и незагруженное фото), удаление и порядок фото — тоже правка (у сохранённой работы сравниваем с тем, что было).
+  const photosChanged = uploads.blocked !== null || uploads.fileIds.join(",") !== photos.map((p) => p.id).join(",");
   const form = itemId ? update : create;
   const err = form.fieldErrors;
   const atField = Object.keys(err).length > 0;
-  const photoSection = useRef<HTMLDivElement>(null);
 
   // Ошибка фото — фокус на раздел фото (у него нет поля с aria-invalid); к полям с ошибкой ведёт сам useActionForm.
   useEffect(() => {
     if (err.fileIds) photoSection.current?.focus();
-  }, [err]);
+  }, [err, photoSection]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (uploads.busy) {
+    if (uploads.blocked === "uploading") {
       event.preventDefault();
       toast(t.uploading);
       return;
+    }
+    if (uploads.blocked === "failed") {
+      event.preventDefault();
+      return refusePhotos();
     }
     if (done) {
       event.preventDefault();
@@ -154,7 +149,7 @@ export function WorkForm({ device, types, initial, itemId, photos, maxPhotos }: 
                 onReject={(_files, reason) => toast.error(reason === "type" ? t.rejectType : t.rejectLimit(maxPhotos))}
               />
               <p className="text-sub text-muted">{t.photosHint}</p>
-              <SectionError>{err.fileIds}</SectionError>
+              <PhotoError>{photoError ?? err.fileIds}</PhotoError>
             </div>
 
             <Select

@@ -1,7 +1,7 @@
 import "server-only";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
-import { attachFiles, fileUrl } from "@/modules/files";
+import { attachFiles, fileUrl, previewUrl } from "@/modules/files";
 import { actorOf, formatPhone, type CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { db, isUniqueViolation, transaction, type Db, type Prisma } from "@/platform/db";
@@ -45,8 +45,8 @@ export type ChatMessageView = {
   attachments: { id: string }[];
 };
 
-/** Фото-вложение сообщения: адрес для <img> и ссылки (подписанная ссылка хранилища, срок — у files). */
-export type ChatAttachmentView = { id: string; messageId: string; url: string };
+/** Фото-вложение сообщения: `url` — сам файл, `previewUrl` — уменьшенная копия для ленты (подписанные ссылки, срок — у files). */
+export type ChatAttachmentView = { id: string; messageId: string; url: string; previewUrl: string };
 
 export type ChatView = {
   offerId: string;
@@ -210,9 +210,14 @@ async function loadAttachments(offerId: string): Promise<ChatAttachmentView[]> {
   const files = await db.storedFile.findMany({
     where: { message: { offerId } },
     orderBy: [{ message: { createdAt: "asc" } }, { sortOrder: "asc" }],
-    select: { id: true, messageId: true, provider: true, storageKey: true },
+    select: { id: true, messageId: true, provider: true, storageKey: true, previewKey: true },
   });
-  return Promise.all(files.flatMap((f) => (f.messageId ? [fileUrl(f).then((url) => ({ id: f.id, messageId: f.messageId as string, url }))] : [])));
+  return Promise.all(
+    files.flatMap((f) => {
+      const { id, messageId } = f;
+      return messageId ? [Promise.all([fileUrl(f), previewUrl(f)]).then(([url, preview]) => ({ id, messageId, url, previewUrl: preview }))] : [];
+    }),
+  );
 }
 
 /**

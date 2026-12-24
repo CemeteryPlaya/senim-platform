@@ -76,7 +76,7 @@ export function chatRoomModel(view: ChatView, now: Date = new Date(), side: Deal
       author: message.kind === "own" ? message.author : counterpartOf(message.author, side),
       attachments: attachments
         .filter((file) => file.messageId === message.id)
-        .map((file, index) => ({ id: file.id, url: file.url, previewUrl: file.url, name: t.room.photo(index + 1) })),
+        .map((file, index) => ({ id: file.id, url: file.url, previewUrl: file.previewUrl, name: t.room.photo(index + 1) })),
     });
   }
   return {

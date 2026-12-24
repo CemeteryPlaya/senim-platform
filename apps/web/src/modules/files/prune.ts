@@ -80,8 +80,17 @@ async function removeEmptyDir(full: string): Promise<boolean> {
 
 export type PruneResult = { removed: number; removedBytes: number; kept: number };
 
-/** Удаляет из `root` файлы, ключей которых нет в `referenced` и которые старше PRUNE_GRACE_MS; затем пустые папки (не корень). */
-export async function pruneLocalFiles(input: { root: string; referenced: ReadonlySet<string>; now?: number; graceMs?: number }): Promise<PruneResult> {
+/**
+ * Удаляет из `root` файлы, ключей которых нет в `referenced` и которые старше PRUNE_GRACE_MS; затем пустые папки (не корень).
+ * С `onError` файл, который не удалился, остаётся, а обход идёт дальше; без него сбой прерывает чистку.
+ */
+export async function pruneLocalFiles(input: {
+  root: string;
+  referenced: ReadonlySet<string>;
+  now?: number;
+  graceMs?: number;
+  onError?: (key: string, error: unknown) => void;
+}): Promise<PruneResult> {
   const before = (input.now ?? Date.now()) - (input.graceMs ?? PRUNE_GRACE_MS);
   const result: PruneResult = { removed: 0, removedBytes: 0, kept: 0 };
 
@@ -102,13 +111,28 @@ export async function pruneLocalFiles(input: { root: string; referenced: Readonl
         continue;
       }
       // lstat: висячая ссылка не прерывает обход; ссылка удаляется сама, не её цель.
-      const info = await lstat(full);
+      let info;
+      try {
+        info = await lstat(full);
+      } catch (e) {
+        // На живом сервере finalizeUpload забирает файл между readdir и lstat.
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw e;
+      }
       if (key === STORAGE_DB_MARK || input.referenced.has(key) || info.mtimeMs > before) {
         result.kept++;
         empty = false;
         continue;
       }
-      await rm(full, { force: true });
+      try {
+        await rm(full, { force: true });
+      } catch (e) {
+        if (!input.onError) throw e;
+        input.onError(key, e);
+        result.kept++;
+        empty = false;
+        continue;
+      }
       result.removed++;
       result.removedBytes += info.size;
     }

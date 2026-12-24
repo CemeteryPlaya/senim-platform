@@ -64,6 +64,8 @@ const claimsSchema = z.object({
   stagingKey: z.string().min(1),
   contentType: z.string().min(1),
   maxBytes: z.number().int().positive(),
+  /** Заявленный размер. Необязателен: токены, выданные до появления поля, живут ещё час и должны открываться. */
+  size: z.number().int().positive().optional(),
   issuedAt: z.number().int(),
   exp: z.number().int(),
 });

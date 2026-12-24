@@ -2,9 +2,10 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
-import { mount, type Mounted } from "@/kit/test-utils";
+import { files as filesTexts } from "@/i18n/ru/files";
+import { mount, submit, type Mounted } from "@/kit/test-utils";
 
-// Загрузка не завершается: проверяется только отметка, а не путь файла в хранилище.
+// Загрузка по умолчанию не завершается: путь файла в хранилище здесь не проверяется.
 vi.mock("./actions", () => ({ saveStepAction: vi.fn() }));
 vi.mock("../../_upload/actions", () => ({
   createUploadAction: vi.fn(() => new Promise(() => undefined)),
@@ -13,6 +14,8 @@ vi.mock("../../_upload/actions", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
+import { createUploadAction } from "../../_upload/actions";
+import { saveStepAction } from "./actions";
 import { WizardRoom } from "./WizardRoom";
 
 const d = ru.app.requests.wizard.room.design;
@@ -71,5 +74,31 @@ describe("шаг «Помещение»: отметка о контактах в
     pick(new File(["%PDF"], "план.pdf", { type: "application/pdf" }));
     await act(async () => void (await Promise.resolve()));
     expect(checkbox()?.checked).toBe(false);
+  });
+});
+
+describe("шаг «Помещение»: файл не загрузился", () => {
+  const refusals = () => [...container().querySelectorAll('[role="alert"]')].filter((node) => node.textContent === filesTexts.uploader.unfinished);
+
+  it("«Дальше» нажимается и объясняет у своего загрузчика, шаг не сохраняется; «Назад» — тоже", async () => {
+    vi.mocked(createUploadAction).mockResolvedValueOnce({ ok: false, code: "VALIDATION", error: "Файл повреждён" });
+    mounted = mount(<WizardRoom base={base} photos={[]} description="Кухня у окна" design={saved} designConfirmed />);
+    pick(new File(["%PDF"], "план.pdf", { type: "application/pdf" }));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+    const next = container().querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(next?.getAttribute("aria-busy")).not.toBe("true");
+    expect(refusals()).toHaveLength(0);
+
+    submit(container().querySelector("form") as HTMLFormElement);
+    expect(refusals()).toHaveLength(1);
+    const section = document.activeElement;
+    expect(section?.querySelector('input[type="file"][accept*="application/pdf"]')).toBeTruthy();
+    expect(section?.contains(refusals()[0] ?? null)).toBe(true);
+
+    act(() => (section as HTMLElement).blur());
+    act(() => [...container().querySelectorAll("a")].find((a) => a.getAttribute("href") === base.back.href)?.click());
+    expect(document.activeElement).toBe(section);
+    expect(saveStepAction).not.toHaveBeenCalled();
+    expect(container().querySelector("textarea")?.value).toBe("Кухня у окна");
   });
 });

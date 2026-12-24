@@ -1,7 +1,7 @@
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, open, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isAppError } from "@/platform/errors";
 import { verifyDownload } from "../signing";
 import { createBlobStorage, type BlobSdk } from "./blob";
@@ -55,6 +55,104 @@ describe("local", () => {
   it("цель загрузки — наш маршрут с токеном", async () => {
     const target = await storage().uploadTarget!("uploads/x", { contentType: "image/jpeg", maxBytes: 10, expiresInSec: 60, token: "t.k" });
     expect(target).toEqual({ kind: "http", url: "/api/files/upload?token=t.k", method: "PUT", headers: { "content-type": "image/jpeg" } });
+  });
+});
+
+describe("local: приём потока с пределом", () => {
+  const KEY = "uploads/x";
+  /** Своя папка на тест: что осталось на диске, видно целиком. */
+  async function scene() {
+    const root = await mkdtemp(path.join(dir, "stream-"));
+    const s = createLocalStorage(root, () => SIGN);
+    return { s, left: () => readdir(path.join(root, "uploads")), text: async () => new TextDecoder().decode((await s.get(KEY)) ?? undefined) };
+  }
+  /** Куски по одному; дальше — конец, обрыв связи (ошибка чтения) или бесконечное тело. */
+  function body(chunks: string[], end: "close" | "cut" | "endless") {
+    const cancel = vi.fn();
+    let next = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (next < chunks.length || end === "endless") controller.enqueue(bytes(chunks[next++ % chunks.length]!));
+        else if (end === "close") controller.close();
+        else controller.error(Object.assign(new Error("aborted"), { code: "ECONNRESET" }));
+      },
+      cancel,
+    });
+    return { stream, cancel };
+  }
+
+  it("куски пишутся по порядку под ключ, лишних файлов нет", async () => {
+    const { s, left, text } = await scene();
+    expect(await s.putStream!(KEY, body(["фо", "то", "!"], "close").stream, 100)).toBe("stored");
+    expect(await text()).toBe("фото!");
+    expect(await left()).toEqual(["x"]);
+  });
+
+  it("ровно предел проходит; байт сверх него — отказ: чтение отменено, на диске пусто", async () => {
+    const { s, left } = await scene();
+    expect(await s.putStream!(KEY, body(["12345", "67890"], "close").stream, 10)).toBe("stored");
+    await s.delete(KEY);
+
+    const { stream, cancel } = body(["12345", "678901"], "endless");
+    expect(await s.putStream!(KEY, stream, 10)).toBe("tooLarge");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(await left()).toEqual([]);
+  });
+
+  it("обрыв связи и пустое тело — на диске пусто", async () => {
+    const { s, left } = await scene();
+    expect(await s.putStream!(KEY, body(["полови"], "cut").stream, 100)).toBe("interrupted");
+    expect(await s.putStream!(KEY, body([], "close").stream, 100)).toBe("empty");
+    expect(await left()).toEqual([]);
+  });
+
+  it("оборванный повтор не портит уже принятый файл", async () => {
+    const { s, left, text } = await scene();
+    await s.putStream!(KEY, body(["целый"], "close").stream, 100);
+    expect(await s.putStream!(KEY, body(["обре"], "cut").stream, 100)).toBe("interrupted");
+    expect(await text()).toBe("целый");
+    expect(await left()).toEqual(["x"]);
+  });
+
+  it("пока идёт приём, второй под тот же ключ отклоняется и первому не мешает; после — снова можно", async () => {
+    const { s, left, text } = await scene();
+    let first!: ReadableStreamDefaultController<Uint8Array>;
+    const slow = new ReadableStream<Uint8Array>({ start: (controller) => void (first = controller) });
+    const receiving = s.putStream!(KEY, slow, 100);
+    first.enqueue(bytes("це"));
+    await vi.waitFor(async () => expect(await left()).toHaveLength(1));
+
+    const second = body(["чужой"], "endless");
+    expect(await s.putStream!(KEY, second.stream, 100)).toBe("interrupted");
+    expect(second.cancel).toHaveBeenCalledOnce();
+    expect(await left()).toHaveLength(1);
+
+    first.enqueue(bytes("лый"));
+    first.close();
+    expect(await receiving).toBe("stored");
+    expect(await text()).toBe("целый");
+    expect(await left()).toEqual(["x"]);
+    expect(await s.putStream!(KEY, body(["новый"], "close").stream, 100)).toBe("stored");
+    expect(await text()).toBe("новый");
+  });
+
+  it("сбой записи на диск — сама ошибка, а не «обрыв связи»; временный файл убран", async () => {
+    const { s, left } = await scene();
+    const probe = await open(path.join(dir, "probe"), "w");
+    await probe.close();
+    const write = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, "appendFile").mockRejectedValueOnce(Object.assign(new Error("нет места"), { code: "ENOSPC" }));
+    const { stream, cancel } = body(["фото"], "endless");
+
+    await expect(s.putStream!(KEY, stream, 100)).rejects.toMatchObject({ code: "ENOSPC" });
+
+    write.mockRestore();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(await left()).toEqual([]);
+  });
+
+  it("не выходит за пределы своей папки", async () => {
+    const { s } = await scene();
+    await expect(s.putStream!("../../x", body(["x"], "close").stream, 100)).rejects.toThrow();
   });
 });
 

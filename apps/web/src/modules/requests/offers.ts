@@ -159,7 +159,6 @@ export async function listOffers(user: CurrentUser, input: { requestId: string; 
   const withExecutors = await Promise.all(
     offers.map(async (o) => {
       const executor = views.get(o.executorId) ?? (await publicExecutorView(o.executorId));
-      const portfolio = await executorPortfolio(o.executorId, 4);
       return {
         id: o.id,
         status: o.status,
@@ -171,7 +170,6 @@ export async function listOffers(user: CurrentUser, input: { requestId: string; 
         comment: o.comment,
         createdAt: o.createdAt,
         executor,
-        preview: portfolio.flatMap((i) => i.photos.slice(0, 1)),
       };
     }),
   );

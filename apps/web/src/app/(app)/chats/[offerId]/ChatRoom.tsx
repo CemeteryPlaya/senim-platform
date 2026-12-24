@@ -1,14 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { UploadBlock } from "@/features/upload/state";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
 import { chat as chatTexts } from "@/i18n/ru/app/chat";
 import { masterDeal } from "@/i18n/ru/app/master-deal";
+import { files as filesTexts } from "@/i18n/ru/files";
 import { Chat, ChatComposer, handleActionError, isStaleAction, Notice, StaleNotice, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { randomKey } from "../../_shell/client-key";
 import { outcomeOf } from "../../_shell/form";
 import type { DealSide } from "../../_shell/side";
+import { scrollToRefusal } from "../../_upload/usePhotoRefusal";
 import { usePhotoUploads } from "../../_upload/usePhotoUploads";
 import { loadChatAction, sendMessageAction } from "../actions";
 import type { ChatRoomModel } from "../_parts/chat-view";
@@ -38,7 +42,8 @@ export type ChatRoomProps = {
   maxAttachments: number;
 };
 
-type Attached = { fileIds: string[]; busy: boolean };
+type Attached = { fileIds: string[]; blocked: UploadBlock };
+const NOTHING_ATTACHED: Attached = { fileIds: [], blocked: null };
 
 /**
  * Фото к сообщению: загрузка общим автоматом `v2/_upload` с назначением MESSAGE (то же, что у модуля files для чата),
@@ -48,8 +53,8 @@ function AttachPanel({ max, onChange }: { max: number; onChange: (state: Attache
   const uploads = usePhotoUploads("MESSAGE", [], t.photo);
   const ids = uploads.fileIds.join(",");
   useEffect(() => {
-    onChange({ fileIds: ids ? ids.split(",") : [], busy: uploads.busy });
-  }, [ids, uploads.busy, onChange]);
+    onChange({ fileIds: ids ? ids.split(",") : [], blocked: uploads.blocked });
+  }, [ids, uploads.blocked, onChange]);
   return (
     <Uploader
       label={t.attach.title}
@@ -74,7 +79,8 @@ function AttachPanel({ max, onChange }: { max: number; onChange: (state: Attache
  * обновился» с кнопкой «Обновить». Плашка стоит там, где взгляд: на телефоне лента прокручивает страницу и стоит
  * у последнего сообщения, плашку над лентой не было бы видно. Сам опрос страницу не перезагружает, набранное не теряется.
  * Отправка, как любое действие человека, перезагружает страницу (`handleActionError`), а если перезагрузка была только
- * что — та же плашка. Прочие ошибки отправки (связь, фото ещё грузятся) показываются под ней, а не вместо неё.
+ * что — та же плашка. Прочие ошибки отправки (связь, фото ещё грузятся или не загрузились) показываются под ней, а не вместо неё:
+ * прямо над полем ввода, под панелью фото. Над панелью текст уходил бы за верхний край — незагруженные фото высокие.
  */
 export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachments }: ChatRoomProps) {
   const words = side === "EXECUTOR" ? tm : t;
@@ -86,7 +92,12 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
   /** Вкладка устарела (выяснил опрос или отправка): опрос стоит, у поля ввода — «Сайт обновился». */
   const [stale, setStale] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
-  const [attached, setAttached] = useState<Attached>({ fileIds: [], busy: false });
+  const [attached, setAttached] = useState<Attached>(NOTHING_ATTACHED);
+  /** Отправку отклонили из-за фото; текст об этом стоит, пока фото мешают, и уходит сам. */
+  const [photosRefused, setPhotosRefused] = useState(false);
+  if (photosRefused && attached.blocked === null) setPhotosRefused(false);
+  const photosError = photosRefused && attached.blocked ? (attached.blocked === "failed" ? filesTexts.uploader.unfinished : t.attach.wait) : null;
+  const errorBox = useRef<HTMLDivElement>(null);
   /** Растёт после отправки: панель фото перемонтируется пустой. */
   const [panelKey, setPanelKey] = useState(0);
   /** Поколение ленты: ответ опроса, начатого до отправки, устарел и не применяется. */
@@ -135,12 +146,14 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
   const send = async (text: string): Promise<boolean> => {
     const gate = gates.current.send;
     if (!gate.enter()) return false;
-    if (attached.busy) {
+    setError(null);
+    if (attached.blocked) {
       gate.leave();
-      setError(t.attach.wait);
+      // Поле ввода прилипает к низу и видно всегда, а текст над ним при прокрученной вверх странице — нет. Фокус не трогаем.
+      flushSync(() => setPhotosRefused(true));
+      scrollToRefusal(errorBox.current);
       return false;
     }
-    setError(null);
     epoch.current += 1;
     // Ключ повтора: та же отправка (тот же текст и те же фото после сбоя) — тот же ключ, и записанное до обрыва сообщение
     // не задвоится; изменённый текст или фото — новое сообщение, новый ключ.
@@ -154,7 +167,7 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
         pending.current = null;
         setRoom((prev) => mergeRoom(prev, outcome.data, Date.now()));
         setAttachOpen(false);
-        setAttached({ fileIds: [], busy: false });
+        setAttached(NOTHING_ATTACHED);
         setPanelKey((key) => key + 1);
         return true;
       }
@@ -192,17 +205,20 @@ export function ChatRoom({ offerId, initial, side, device, maxLength, maxAttachm
     <>
       {phone}
       {staleNotice}
-      {error && (
-        <Notice tone="danger" live>
-          {error}
-        </Notice>
-      )}
       {attachOpen && !model.beforeOffer && <AttachPanel key={panelKey} max={maxAttachments} onChange={setAttached} />}
+      {(photosError ?? error) && (
+        <div ref={errorBox}>
+          <Notice tone="danger" live>
+            {photosError ?? error}
+          </Notice>
+        </div>
+      )}
       <ChatComposer
         device={device}
         onSend={send}
         onAttach={model.beforeOffer ? undefined : () => setAttachOpen(true)}
-        allowEmpty={attached.fileIds.length > 0}
+        // Незагруженное фото без текста тоже нажимается: иначе не сказать, что мешает отправке.
+        allowEmpty={attached.fileIds.length > 0 || attached.blocked !== null}
         maxLength={maxLength}
         label={words.composerLabel}
         placeholder={words.composerPlaceholder}

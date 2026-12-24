@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doneFileIds, initialState, isUploading, toPhotoItems, uploaderReducer as reduce, type UploaderState } from "./state";
+import { blockedBy, doneFileIds, initialState, toPhotoItems, uploaderReducer as reduce, type UploaderState } from "./state";
 
 const add = (s: UploaderState, ...ids: string[]) => reduce(s, { type: "added", items: ids.map((localId) => ({ localId, src: `blob:${localId}` })) });
 
@@ -27,15 +27,19 @@ describe("состояние загрузчика", () => {
     expect(toPhotoItems(s)[0]).toEqual({ id: "l1", src: "/f9.jpg", status: "done" });
   });
 
-  it("«идёт загрузка», пока хоть одно фото не готово; ошибка загрузку не держит", () => {
+  it("отправку держит и загрузка, и ошибка; загрузка важнее: пока она идёт, решать про ошибку рано", () => {
+    expect(blockedBy(initialState([]))).toBeNull();
     let s = add(initialState([{ id: "f1", url: "/a.jpg" }]), "l1", "l2");
-    expect(isUploading(s)).toBe(true);
-    s = reduce(s, { type: "done", localId: "l1", fileId: "f2", url: "/f2.jpg" });
-    expect(isUploading(s)).toBe(true);
+    expect(blockedBy(s)).toBe("uploading");
     s = reduce(s, { type: "failed", localId: "l2", error: "Сбой сети" });
-    expect(isUploading(s)).toBe(false);
+    expect(blockedBy(s)).toBe("uploading");
+    s = reduce(s, { type: "done", localId: "l1", fileId: "f2", url: "/f2.jpg" });
+    expect(blockedBy(s)).toBe("failed");
+    expect(blockedBy(reduce(s, { type: "removed", localId: "l2" }))).toBeNull();
     s = reduce(s, { type: "retrying", localId: "l2" });
-    expect(isUploading(s)).toBe(true);
+    expect(blockedBy(s)).toBe("uploading");
+    s = reduce(s, { type: "done", localId: "l2", fileId: "f3", url: "/f3.jpg" });
+    expect(blockedBy(s)).toBeNull();
   });
 
   it("ошибка показывается у фото, повтор снова запускает загрузку", () => {
@@ -53,6 +57,16 @@ describe("состояние загрузчика", () => {
     s = reduce(s, { type: "removed", localId: "l1" });
     expect(doneFileIds(s)).toEqual(["f0", "f2"]);
     expect(toPhotoItems(s).map((p) => p.id)).toEqual(["f0", "l2"]);
+  });
+
+  it("восстановленные файлы встают после сохранённых, без повторов по id; убранные сохранённые исчезают", () => {
+    const s = initialState([{ id: "f1", url: "/fresh.jpg" }, { id: "f2", url: "/2.jpg" }]);
+    const restored = reduce(s, { type: "restored", items: [{ id: "f1", url: "/old.jpg" }, { id: "f3", url: "/3.jpg" }, { id: "f3", url: "/3.jpg" }], removed: ["f2"] });
+    expect(toPhotoItems(restored).map((p) => [p.id, p.src, p.status])).toEqual([
+      ["f1", "/fresh.jpg", "done"],
+      ["f3", "/3.jpg", "done"],
+    ]);
+    expect(doneFileIds(restored)).toEqual(["f1", "f3"]);
   });
 
   it("событие для уже удалённого фото ничего не ломает", () => {

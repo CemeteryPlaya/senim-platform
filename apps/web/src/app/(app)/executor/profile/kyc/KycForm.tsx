@@ -9,6 +9,7 @@ import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { to } from "../../../_shell/paths";
+import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
 import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { submitKycAction } from "./actions";
 import { documentItems, KYC_MAX } from "./kyc-view";
@@ -18,25 +19,17 @@ const FORM = "kyc-form";
 /** Фото и PDF: свидетельство ИП и справка ТОО с eGov приходят PDF. */
 const ACCEPT = `${PHOTO_ACCEPT},application/pdf,.pdf`;
 
-/** Ошибка раздела загрузки: тот же вид, что у полей kit. */
-function SectionError({ children }: { children: string | undefined }) {
-  if (!children) return null;
-  return (
-    <p role="alert" className="text-sub text-danger">
-      {children}
-    </p>
-  );
-}
-
 /**
  * Загрузка удостоверения и документа о регистрации (фото или PDF, до 4 в каждом разделе; на телефоне — ещё «Снять на
  * камеру»). «Отправить на проверку» — главное действие экрана (док на телефоне): пока файлы грузятся, отправка ждёт.
- * Ошибки — у раздела; после отправки — тост и возврат на экран без формы (документы на проверке).
+ * Ошибки — у раздела (и когда файл не загрузился); после отправки — тост и возврат на экран без формы (документы на проверке).
  */
 export function KycForm({ device }: { device: Device }) {
   const router = useRouter();
   const ids = usePhotoUploads("KYC_ID", [], t.photoName);
   const registration = usePhotoUploads("KYC_REGISTRATION", [], t.photoName);
+  const { section: idSection, error: idUnfinished, refuse: refuseIds } = usePhotoRefusal(ids.blocked);
+  const { section: registrationSection, error: registrationUnfinished, refuse: refuseRegistration } = usePhotoRefusal(registration.blocked);
   const [errors, setErrors] = useState<{ idFileIds?: string; registrationFileIds?: string }>({});
   const [done, setDone] = useState(false);
   const form = useActionForm(submitKycAction, {
@@ -52,8 +45,14 @@ export function KycForm({ device }: { device: Device }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ids.busy || registration.busy) {
+    if (ids.blocked === "uploading" || registration.blocked === "uploading") {
       toast(t.uploading);
+      return;
+    }
+    if (ids.blocked || registration.blocked) {
+      // Ошибка у обоих разделов — фокус остаётся на первом.
+      if (registration.blocked) refuseRegistration();
+      if (ids.blocked) refuseIds();
       return;
     }
     const next = {
@@ -71,7 +70,7 @@ export function KycForm({ device }: { device: Device }) {
       <Card>
         <form id={FORM} method="post" onSubmit={submit} noValidate>
           <Stack gap="section">
-            <Stack>
+            <div ref={idSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
               <p className="text-sub font-medium text-ink">{t.id}</p>
               <Uploader
                 items={documentItems(ids.items)}
@@ -84,9 +83,9 @@ export function KycForm({ device }: { device: Device }) {
                 onRetry={ids.retry}
                 onReject={reject}
               />
-              <SectionError>{shown.idFileIds}</SectionError>
-            </Stack>
-            <Stack>
+              <PhotoError>{idUnfinished ?? shown.idFileIds}</PhotoError>
+            </div>
+            <div ref={registrationSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
               <p className="text-sub font-medium text-ink">{t.registration}</p>
               <Uploader
                 items={documentItems(registration.items)}
@@ -99,8 +98,8 @@ export function KycForm({ device }: { device: Device }) {
                 onRetry={registration.retry}
                 onReject={reject}
               />
-              <SectionError>{shown.registrationFileIds}</SectionError>
-            </Stack>
+              <PhotoError>{registrationUnfinished ?? shown.registrationFileIds}</PhotoError>
+            </div>
             <div>
               <Explain label={t.explain.label} title={t.explain.title} device={device}>
                 {t.explain.points.map((point) => (

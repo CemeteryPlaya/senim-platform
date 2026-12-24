@@ -90,6 +90,9 @@ const nextConfig: NextConfig = {
     // Сборка мусора файлового кэша Turbopack (<distDir>/dev/cache/turbopack и cache/turbopack): без неё кэш `next dev` рос
     // без предела — до 15–50 ГБ. Недостижимое удаляется, корни живут 3 дня (по умолчанию). Next ≥ 16.4.
     turbopackGc: true,
+    // Копия тела запроса для proxy.ts (по умолчанию 10 МБ на каждый запрос). Это не отказ, а молчаливая обрезка: маршрут
+    // получит начало тела. Поэтому предел больше serverActions.bodySizeLimit; файлы идут мимо proxy.ts (его matcher).
+    proxyClientMaxBodySize: "5mb",
     serverActions: {
       // фото этапов приходят как сжатые data URL
       bodySizeLimit: "4mb",

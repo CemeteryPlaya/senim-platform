@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
 import { resetEnvCache } from "@/platform/env";
 import { isAppError } from "@/platform/errors";
 import { makeClient } from "../../../test/factories";
@@ -47,6 +48,29 @@ describe("приём загрузки на local (PUT /api/files/upload)", () =>
     expect(await code(receiveLocalUpload(await makeClient(), { token, body: stream(new Uint8Array([1])) }))).toBe("FORBIDDEN");
     expect(await code(receiveLocalUpload(client, { token: `${token}x`, body: stream(new Uint8Array([1])) }))).toBe("VALIDATION");
     expect(await code(receiveLocalUpload(client, { token, body: null }))).toBe("VALIDATION");
+  });
+});
+
+describe("отказ в приёме не оставляет байтов на диске", () => {
+  const MB = 1024 * 1024;
+  const chunks = (count: number, end: (c: ReadableStreamDefaultController<Uint8Array>) => void) => {
+    let sent = 0;
+    return new ReadableStream<Uint8Array>({ pull: (c) => (sent++ < count ? c.enqueue(new Uint8Array(MB)) : end(c)) });
+  };
+
+  it.each([
+    ["больше предела назначения", () => chunks(26, (c) => c.close()), ru.files.errors.tooLarge(25)],
+    ["связь оборвалась", () => chunks(2, (c) => c.error(Object.assign(new Error("aborted"), { code: "ECONNRESET" }))), ru.files.errors.incomplete],
+    ["пустое тело", () => stream(new Uint8Array()), ru.files.errors.notUploaded],
+  ])("%s", async (_name, body, message) => {
+    await rm(path.join(dir, "uploads"), { recursive: true, force: true });
+    const client = await makeClient();
+    const { token } = await createUpload(client, { purpose: "REQUEST_ROOM", contentType: "image/jpeg", size: 25 * MB });
+
+    const error = await receiveLocalUpload(client, { token, body: body() }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && { code: error.code, message: error.message }).toEqual({ code: "VALIDATION", message });
+    expect(await readdir(path.join(dir, "uploads"))).toEqual([]);
   });
 });
 

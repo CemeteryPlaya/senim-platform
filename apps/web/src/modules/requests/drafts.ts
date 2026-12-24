@@ -11,6 +11,7 @@ import { expectOneUpdated, fail } from "@/platform/errors";
 import { suggestSegment } from "@/verticals/furniture";
 import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, type RequestWithType } from "./access";
 import { roomPhotos } from "./adapters";
+import { coverPhoto, coversOf } from "./covers";
 import { designWithHidden } from "./design-files";
 import { announceToExecutors, executorRecipients } from "./announce";
 import { newRequestPath } from "./flow-setting";
@@ -381,18 +382,12 @@ export async function listMyRequests(user: CurrentUser) {
     include: {
       furnitureType: { select: { name: true } },
       _count: { select: { offers: { where: { status: { not: "WITHDRAWN" } } } } },
-      photos: {
-        where: { purpose: "REQUEST_ROOM" },
-        orderBy: { sortOrder: "asc" },
-        take: 1,
-        select: { id: true, provider: true, storageKey: true },
-      },
+      photos: coverPhoto,
     },
   });
-  const covers = await roomPhotos(rows.flatMap((r) => r.photos));
-  const coverOf = new Map(covers.map((c) => [c.id, c]));
+  const cover = await coversOf(rows);
   return rows.map((r) => ({
-    cover: r.photos[0] ? (coverOf.get(r.photos[0].id) ?? null) : null,
+    cover: cover(r),
     id: r.id,
     number: r.number,
     title: requestTitle(r),

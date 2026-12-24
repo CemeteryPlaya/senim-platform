@@ -9,6 +9,7 @@ import { completeSiteMeasurementSchema, LIMITS } from "@/modules/requests/client
 import type { Device } from "@/platform/device";
 import { useActionForm } from "../../../_shell/form";
 import { useSettle } from "../../../_shell/settle";
+import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
 import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { firstErrors, visitInput, type VisitInput } from "../../_parts/visit-input";
 import { completeSiteMeasurementAction } from "../actions";
@@ -17,20 +18,10 @@ const t = measurer.visit;
 const FORM = "site-measurement";
 const NOTES_MAX = 1000;
 
-/** Ошибка раздела фото: тот же вид, что у полей kit. */
-function SectionError({ children }: { children: string | undefined }) {
-  if (!children) return null;
-  return (
-    <p role="alert" className="text-sub text-danger">
-      {children}
-    </p>
-  );
-}
-
 /**
  * Форма результата замера (как в v1): ширина, высота, глубина, заметки и фото помещения. «Отправить замер» — главное
  * действие экрана (док на телефоне). Ввод проверяет схема модуля сразу (ошибки — у полей), затем подтверждение: отправка
- * необратима — заявку увидят мастера. Пока фото грузятся, отправить нельзя. После успеха экран обновляется и показывает
+ * необратима — заявку увидят мастера. Пока фото грузятся или не загрузились, отправить нельзя. После успеха экран обновляется и показывает
  * итог замера; повтор нажатия не даёт второго эффекта (модуль отвечает отказом, кнопка занята).
  */
 export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: string; device: Device }) {
@@ -39,6 +30,7 @@ export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: st
   const formRef = useRef<HTMLFormElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const uploads = usePhotoUploads("REQUEST_ROOM", [], t.photoName);
+  const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
   // Форма нужна ради ошибок у полей (`reject`: фокус на первое, правка снимает); отправляет подтверждение окна.
   const form = useActionForm(completeSiteMeasurementAction, { formRef });
   const [size, setSize] = useState({ width: "", height: "", depth: "" });
@@ -50,10 +42,11 @@ export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: st
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sent) return;
-    if (uploads.busy) {
+    if (uploads.blocked === "uploading") {
       toast(t.uploading);
       return;
     }
+    if (uploads.blocked === "failed") return refusePhotos();
     const parsed = completeSiteMeasurementSchema.safeParse(visitInput(siteMeasurementId, new FormData(event.currentTarget), uploads.fileIds));
     if (!parsed.success) {
       form.reject(firstErrors(parsed.error));
@@ -84,7 +77,7 @@ export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: st
                 <LengthField label={t.depth} name="depthCm" value={size.depth} onChange={(depth) => setSize({ ...size, depth })} error={err.depthCm} />
               </Stack>
               <TextArea label={t.notes} name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} error={err.notes} />
-              <div className="flex flex-col gap-stack-group">
+              <div ref={photoSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
                 <p className="text-sub font-medium text-ink">{t.photos}</p>
                 <Uploader
                   items={uploads.items}
@@ -97,7 +90,7 @@ export function VisitForm({ siteMeasurementId, device }: { siteMeasurementId: st
                   onRetry={uploads.retry}
                   onReject={(_files, reason) => toast.error(reason === "type" ? t.rejectType : t.rejectLimit(LIMITS.photos))}
                 />
-                <SectionError>{err.photoFileIds}</SectionError>
+                <PhotoError>{photoError ?? err.photoFileIds}</PhotoError>
               </div>
             </Stack>
           </form>

@@ -33,15 +33,17 @@ export const jobHandlers: JobHandlers = {
   ...requests,
 };
 
-/** Обслуживающие задачи раз в сутки. Ставятся перед каждым проходом; повтор за те же сутки отсекает dedupeKey. */
-const DAILY = ["files.cleanupOrphans"] as const;
-/** Опрос ждущих операций провайдеров — раз в 10 минут (вебхук мог не дойти). */
-const POLL_BUCKET_MS = 10 * 60_000;
+const JOB_CLEANUP_ORPHANS = "files.cleanupOrphans";
+/** Окно обслуживающих задач. */
+const BUCKET_MS = 10 * 60_000;
 
+/**
+ * Обслуживающие задачи раз в 10 минут: чистка брошенных загрузок и опрос ждущих операций провайдеров (вебхук мог не
+ * дойти). Ставятся перед каждым проходом; повтор в том же окне отсекает dedupeKey.
+ */
 export async function enqueueDailyJobs(now = new Date()): Promise<void> {
-  const day = now.toISOString().slice(0, 10);
-  for (const kind of DAILY) await enqueueJob(db, { kind, dedupeKey: `${kind}:${day}` });
-  const bucket = Math.floor(now.getTime() / POLL_BUCKET_MS);
+  const bucket = Math.floor(now.getTime() / BUCKET_MS);
+  await enqueueJob(db, { kind: JOB_CLEANUP_ORPHANS, dedupeKey: `${JOB_CLEANUP_ORPHANS}:${bucket}` });
   await enqueueJob(db, { kind: JOB_POLL_PENDING, dedupeKey: `${JOB_POLL_PENDING}:${bucket}`, maxAttempts: 1 });
 }
 

@@ -31,6 +31,23 @@ describe("вложения чата: адреса по id", () => {
     expect(view.messages[0].attachments.map((a) => a.id).sort()).toEqual([first.id, second.id].sort());
   });
 
+  it("в ленте — уменьшенная копия, по нажатию — сам файл; копии нет (фото загружено раньше) — файл и там и там", async () => {
+    const t = await makeOfferThread();
+    const message = await db.message.create({ data: { offerId: t.offerId, senderId: t.executor.id, body: "Вот образцы" } });
+    const old = await photo(t, message.id, 0);
+    const fresh = await photo(t, message.id, 1);
+    const previewKey = fresh.storageKey.replace(".jpg", ".preview.jpg");
+    await db.storedFile.update({ where: { id: fresh.id }, data: { previewKey } });
+
+    const list = await chatAttachments(t.client, t.offerId);
+
+    const pathOf = (url: string) => new URL(url, "http://x").pathname;
+    expect(list.map((a) => [pathOf(a.url), pathOf(a.previewUrl)])).toEqual([
+      [`/api/files/${old.storageKey}`, `/api/files/${old.storageKey}`],
+      [`/api/files/${fresh.storageKey}`, `/api/files/${previewKey}`],
+    ]);
+  });
+
   it("чужой диалог — NOT_FOUND, адреса не раскрываются", async () => {
     const t = await makeOfferThread();
     const message = await db.message.create({ data: { offerId: t.offerId, senderId: t.executor.id, body: "Образцы" } });
