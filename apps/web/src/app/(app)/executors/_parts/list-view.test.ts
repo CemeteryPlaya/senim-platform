@@ -18,7 +18,7 @@ const item = (over: Partial<ExecutorListItem> = {}): ExecutorListItem => ({
 });
 
 const search = (over: Partial<ExecutorsSearch> = {}): ExecutorsSearch => ({ page: 1, requestId: null, offerId: null, ...over });
-const forRequest: InviteContext = { requestId: "r1", number: 42, segment: "COMFORT" };
+const forRequest: InviteContext = { requestId: "r1", number: 42, segment: "COMFORT", city: "Астана" };
 
 describe("адрес списка мастеров", () => {
   it.each([
@@ -97,6 +97,16 @@ describe("вид списка мастеров", () => {
     expect(view.lead).toBe("Для заявки №42");
     expect(view.back).toEqual({ href: "/requests/r1", label: t.backToRequest });
     expect(view.invite).toEqual(forRequest);
+  });
+
+  it("с заявкой: из её города мастеров нет — строка над списком; есть или городом не спрашивали — строки нет", () => {
+    const list = { items: [item()], total: 1 };
+    const at = { ...forRequest, city: "Караганда" };
+    expect(executorsListView({ ...list, fromCity: false }, search({ requestId: "r1" }), at).note).toBe(t.nobodyFromCity("Караганда"));
+    expect(executorsListView({ ...list, fromCity: true }, search({ requestId: "r1" }), at).note).toBeNull();
+    expect(executorsListView(list, search(), null).note).toBeNull();
+    expect(executorsListView({ items: [], total: 0, fromCity: false }, search({ requestId: "r1" }), at).note).toBeNull();
+    expect(t.nobodyFromCity("Караганда")).toBe("Караганда: мастеров из этого города пока нет. Ниже — мастера из других городов, они могут отказаться.");
   });
 
   it("заявка в адресе, но не подошла (чужая, не открыта) — обычный список; ссылки страниц без неё", () => {

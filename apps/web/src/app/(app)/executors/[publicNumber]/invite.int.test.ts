@@ -56,6 +56,20 @@ describe("страница мастера: приглашение к заказ�
     expect(out).toContain(`href="/executors?request=${id}"`);
   });
 
+  it.each(["mobile", "desktop"] as const)("%s: мастер из другого города — предупреждение один раз, кнопка приглашения на месте; из того же — без него", async (device) => {
+    h.device = device;
+    const client = await buyer();
+    const master = await makeExecutor({ segment: "COMFORT" });
+    const { id, number } = await request(client);
+    await signInAs(client);
+    const doubt = ru.app.requests.wizard.place.toAll;
+    expect(await render(master.executor.publicNumber, { request: id })).not.toContain(doubt.advice);
+    await db.request.update({ where: { id }, data: { city: "Караганда" } });
+    const out = await render(master.executor.publicNumber, { request: id });
+    expect(count(out, `${doubt.otherCity("Астана")} ${doubt.advice}`)).toBe(1);
+    expect(primaries(out)).toEqual([i.action(number)]);
+  });
+
   it("приглашение уже отправлено — «Приглашение отправлено», кнопки приглашения нет, главное — «К заявке», а не новая заявка", async () => {
     const client = await buyer();
     const master = await makeExecutor({ segment: "COMFORT" });

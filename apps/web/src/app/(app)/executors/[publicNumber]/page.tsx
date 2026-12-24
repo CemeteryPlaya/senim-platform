@@ -12,6 +12,7 @@ import {
   ListRow,
   Money,
   Monogram,
+  Notice,
   PageTitle,
   PhotoGallery,
   Section,
@@ -91,6 +92,7 @@ function PrimaryActions({ view, invite, device, publicNumber }: { view: Executor
 
 /** Состояние приглашения без кнопки («Приглашение отправлено», «Делает мебель уровня „Эконом“, а в заявке — „Комфорт“»). */
 function InviteNote({ invite }: { invite: InviteView }) {
+  if (invite.kind === "context" && invite.doubt) return <Notice tone="warn">{invite.doubt}</Notice>;
   if (invite.kind !== "note") return null;
   return <p className="text-body text-muted">{invite.text}</p>;
 }
@@ -282,7 +284,11 @@ export default async function ExecutorPage({ params, searchParams }: Props) {
   if (!page) notFound();
   const device = await getDevice();
   const { requestId, offerId } = parseExecutorsSearch(search);
-  const invite = await loadInvite(user, { publicNumber: page.view.publicNumber, segment: page.view.segment }, { requestId, offerId });
+  const invite = await loadInvite(
+    user,
+    { publicNumber: page.view.publicNumber, segment: page.view.segment, city: page.view.address, specializations: page.view.specializations.map((s) => s.slug) },
+    { requestId, offerId },
+  );
   const view = executorView(page, {
     requestId,
     offerHref: invite.kind === "offer" && invite.offerId === offerId ? invite.href : null,

@@ -1,9 +1,8 @@
 import "server-only";
-import type { Segment } from "@/generated/prisma/enums";
 import type { CurrentUser } from "@/modules/identity";
 import { invitationsOfExecutor, listMyRequests, myOfferStates } from "@/modules/requests";
 import { invitable } from "../../_parts/list-view";
-import { inviteView, masterOffer, offerStands, type InviteView, type OwnInvitable } from "./invite";
+import { inviteView, masterOffer, offerStands, type InviteInput, type InviteView, type OwnInvitable } from "./invite";
 
 /** Не больше стольких своих заказов разбираем для выбора в шторке (открытых тендеров у покупателя бывает несколько). */
 const OWN_LIMIT = 20;
@@ -16,7 +15,7 @@ const OWN_LIMIT = 20;
  */
 export async function loadInvite(
   user: CurrentUser | null,
-  executor: { publicNumber: number; segment: Segment | null },
+  executor: InviteInput["executor"],
   { requestId, offerId }: { requestId: string | null; offerId: string | null },
 ): Promise<InviteView> {
   if (!user || user.role !== "CLIENT") return { kind: "none" };
@@ -28,6 +27,6 @@ export async function loadInvite(
   const answered = new Set(offers.filter((o) => o.publicNumber === executor.publicNumber && offerStands(o)).map((o) => o.requestId));
   const shown = context ? [context] : open.filter((r) => !answered.has(r.id)).slice(0, OWN_LIMIT);
   const invited = await invitationsOfExecutor(user, executor.publicNumber, shown.map((r) => r.id));
-  const own = shown.map((r): OwnInvitable => ({ id: r.id, number: r.number, title: r.title, segment: r.segment, invitation: invited.get(r.id) ?? null }));
+  const own = shown.map((r): OwnInvitable => ({ id: r.id, number: r.number, title: r.title, segment: r.segment, city: r.city, furniture: r.furniture, invitation: invited.get(r.id) ?? null }));
   return inviteView({ executor, buyer: true, context: context ? own[0] : null, own: context ? [] : own });
 }

@@ -1,13 +1,25 @@
 import type { InvitationStatus, Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { OfferPriceState } from "@/modules/requests";
+import { otherCity } from "@/platform/city-key";
 import { to } from "../../../_shell/paths";
 
 const t = ru.app.guest.executor.invite;
 const segments = ru.app.guest.executor.segments;
+/** Те же слова, что на шаге «Где и когда?» заявки одному мастеру. */
+const doubts = ru.app.requests.wizard.place.toAll;
 
 /** Свой заказ покупателя, к которому можно приглашать (открыт, на всех мастеров, путь ТЗ), и что с приглашением этого мастера. */
-export type OwnInvitable = { id: string; number: number; title: string; segment: Segment | null; invitation: InvitationStatus | null };
+export type OwnInvitable = {
+  id: string;
+  number: number;
+  title: string;
+  segment: Segment | null;
+  city: string;
+  /** Ключ вида мебели; `null` — «свой вариант». */
+  furniture: string | null;
+  invitation: InvitationStatus | null;
+};
 
 /** Предложение этого мастера по заявке из адреса. */
 type OfferRef = { requestId: string; offerId: string };
@@ -20,11 +32,13 @@ export type InviteView =
   | { kind: "none" }
   | { kind: "note"; text: string; requestId?: string }
   | { kind: "offer"; label: string; href: string; offerId: string }
-  | { kind: "context"; label: string; requestId: string }
-  | { kind: "pick"; label: string; options: { requestId: string; label: string }[] };
+  /** `doubt` — почему мастер может отказаться (другой город, не делает такую мебель); приглашать это не мешает. */
+  | { kind: "context"; label: string; requestId: string; doubt?: string }
+  | { kind: "pick"; label: string; options: { requestId: string; label: string; doubt?: string }[] };
 
-type Input = {
-  executor: { publicNumber: number; segment: Segment | null };
+export type InviteInput = {
+  /** `specializations` — ключи видов мебели, которые указал мастер. */
+  executor: { publicNumber: number; segment: Segment | null; city: string; specializations: readonly string[] };
   /** Вошёл покупатель; гость и мастер приглашать не могут. */
   buyer: boolean;
   /** Свой подходящий заказ из `?request=`; нет — выбор из `own`. */
@@ -54,15 +68,22 @@ function otherSegment(master: Segment | null, wanted: Segment | null | undefined
   return master && wanted ? t.otherSegment(segments[master], segments[wanted]) : t.otherSegmentAny;
 }
 
+/** Почему мастер может отказаться от заказа; причин нет — пустой объект. Мастер не указал ни одного вида мебели — сравнивать не с чем. */
+function doubtOf(master: InviteInput["executor"], r: OwnInvitable): { doubt?: string } {
+  const otherType = r.furniture !== null && master.specializations.length > 0 && !master.specializations.includes(r.furniture);
+  const reasons = [otherCity(r.city, master.city) && doubts.otherCity(master.city), otherType && doubts.otherType].filter((x): x is string => x !== false);
+  return reasons.length > 0 ? { doubt: [...reasons, doubts.advice].join(" ") } : {};
+}
+
 /** Чистая функция: правила показа приглашения. Решает только вид; права проверяет модуль requests при отправке. */
-export function inviteView({ executor, buyer, context, own, offer }: Input): InviteView {
+export function inviteView({ executor, buyer, context, own, offer }: InviteInput): InviteView {
   if (!buyer) return { kind: "none" };
   if (offer) return { kind: "offer", label: t.toOffer, href: to(`/requests/${encodeURIComponent(offer.requestId)}/offers/${encodeURIComponent(offer.offerId)}`), offerId: offer.offerId };
   const same = (r: OwnInvitable) => executor.segment !== null && r.segment === executor.segment;
   if (context) {
     if (!same(context)) return { kind: "note", text: otherSegment(executor.segment, context.segment), requestId: context.id };
     const state = stateOf(context);
-    return state ? { kind: "note", text: state.text, requestId: context.id } : { kind: "context", label: t.action(context.number), requestId: context.id };
+    return state ? { kind: "note", text: state.text, requestId: context.id } : { kind: "context", label: t.action(context.number), requestId: context.id, ...doubtOf(executor, context) };
   }
   const fit = own.filter(same);
   if (fit.length === 0) {
@@ -71,7 +92,7 @@ export function inviteView({ executor, buyer, context, own, offer }: Input): Inv
   }
   const free = fit.filter((r) => r.invitation === null);
   if (free.length > 0) {
-    return { kind: "pick", label: t.pick, options: free.map((r) => ({ requestId: r.id, label: t.sheet.option(r.number, r.title) })) };
+    return { kind: "pick", label: t.pick, options: free.map((r) => ({ requestId: r.id, label: t.sheet.option(r.number, r.title), ...doubtOf(executor, r) })) };
   }
   return stateOf(fit.find((r) => r.invitation !== "DECLINED") ?? fit[0]!) ?? { kind: "none" };
 }

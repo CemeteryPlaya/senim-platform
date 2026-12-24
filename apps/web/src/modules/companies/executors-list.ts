@@ -1,6 +1,7 @@
 import "server-only";
 import type { Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
+import { otherCity } from "@/platform/city-key";
 import { db, type Prisma } from "@/platform/db";
 import { EXECUTOR_DISPLAY_SELECT } from "./anonymity";
 import { VISIBLE_EXECUTOR, VISIBLE_ITEM } from "./catalog";
@@ -74,14 +75,15 @@ async function latestWorkCovers(executorIds: readonly string[], maskOf: (executo
 
 /**
  * Общий список мастеров (открыт гостю): только видимые мастера (`VISIBLE_EXECUTOR`), порядок — `byRank`, страница —
- * после сортировки, `total` — все видимые. `segment` — только мастера этого уровня (список для заявки).
+ * после сортировки, `total` — все видимые. `segment` — только мастера этого уровня (список для заявки); `city` — город
+ * заявки: порядок не меняет, а `fromCity` отвечает, есть ли на всех страницах мастер из него.
  *
  * Сортировка в памяти по всем видимым мастерам: ключ «успешные сделки» считает `executorStats` (сделки с офертой) — то
  * же правило, что на странице мастера; повторять его в SQL значило бы держать два правила. На масштабе MVP (сотни
  * мастеров) это два лёгких запроса; при росте — перенести ранжирование в SQL (LEFT JOIN подсчёта успешных сделок).
  * Обложки — только для мастеров страницы, пакетно (без запроса на каждого).
  */
-export async function listExecutors(opts: { page: number; perPage?: number; segment?: Segment | null }): Promise<{ items: ExecutorListItem[]; total: number }> {
+export async function listExecutors(opts: { page: number; perPage?: number; segment?: Segment | null; city?: string }): Promise<{ items: ExecutorListItem[]; total: number; fromCity?: boolean }> {
   const page = Number.isInteger(opts.page) && opts.page >= 1 ? opts.page : 1;
   const perPage = Math.min(Math.max(Math.trunc(opts.perPage ?? EXECUTORS_PAGE_SIZE), 1), PER_PAGE_MAX);
   const [rows, mode] = await Promise.all([db.executorProfile.findMany({ where: { ...VISIBLE_EXECUTOR, ...(opts.segment ? { segment: opts.segment } : {}) }, select: LIST_SELECT }), getExecutorIdentityMode()]);
@@ -116,5 +118,6 @@ export async function listExecutors(opts: { page: number; perPage?: number; segm
       cover: highlighted.get(row.id) ?? fallback.get(row.id) ?? null,
     };
   });
-  return { items, total: rows.length };
+  const { city } = opts;
+  return { items, total: rows.length, ...(city ? { fromCity: rows.some((row) => !otherCity(city, executorDisplay(row, mode).address)) } : {}) };
 }

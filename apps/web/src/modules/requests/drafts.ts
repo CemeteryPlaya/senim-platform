@@ -444,7 +444,7 @@ export async function listMyRequests(user: CurrentUser) {
     where: { clientId: user.id, NOT: DELETED_DRAFT },
     orderBy: { updatedAt: "desc" },
     include: {
-      furnitureType: { select: { name: true } },
+      furnitureType: { select: { name: true, slug: true } },
       _count: { select: { offers: { where: { status: { not: "WITHDRAWN" } } } } },
       photos: coverPhoto,
     },
@@ -459,6 +459,9 @@ export async function listMyRequests(user: CurrentUser) {
     mode: r.mode,
     path: pathOf(r),
     segment: r.segment,
+    city: r.city,
+    /** Ключ вида мебели; `null` — не выбран или «свой вариант». */
+    furniture: r.furnitureType?.slug ?? null,
     wizardStep: r.wizardStep,
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,

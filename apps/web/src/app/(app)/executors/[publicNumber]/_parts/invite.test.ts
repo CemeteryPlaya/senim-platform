@@ -4,8 +4,8 @@ import { inviteView, masterOffer, type OwnInvitable } from "./invite";
 
 const t = ru.app.guest.executor.invite;
 
-const own = (over: Partial<OwnInvitable> & { id: string; number: number }): OwnInvitable => ({ title: "Кухня", segment: "COMFORT", invitation: null, ...over });
-const master = { publicNumber: 9, segment: "COMFORT" as const };
+const own = (over: Partial<OwnInvitable> & { id: string; number: number }): OwnInvitable => ({ title: "Кухня", segment: "COMFORT", city: "Астана", furniture: "kitchen", invitation: null, ...over });
+const master = { publicNumber: 9, segment: "COMFORT" as const, city: "Астана", specializations: ["kitchen", "wardrobe"] };
 
 describe("inviteView: что показать покупателю на странице мастера", () => {
   it("не покупатель (гость, мастер) — ничего", () => {
@@ -31,7 +31,7 @@ describe("inviteView: что показать покупателю на стра
     expect(inviteView({ executor: master, buyer: true, context, own: [context] })).toEqual({ kind: "note", text: t.otherSegment("Комфорт", "Премиум"), requestId: "a" });
     expect(t.otherSegment("Эконом", "Комфорт")).toBe("Делает мебель уровня «Эконом», а в заявке — «Комфорт»");
     const c2 = own({ id: "a", number: 7 });
-    expect(inviteView({ executor: { publicNumber: 9, segment: null }, buyer: true, context: c2, own: [c2] })).toEqual({ kind: "note", text: t.otherSegmentAny, requestId: "a" });
+    expect(inviteView({ executor: { ...master, segment: null }, buyer: true, context: c2, own: [c2] })).toEqual({ kind: "note", text: t.otherSegmentAny, requestId: "a" });
   });
 
   it("без заказа в адресе: нет подходящих заказов — ничего; только другого уровня — строка; свободные — выбор в шторке", () => {
@@ -52,6 +52,26 @@ describe("inviteView: что показать покупателю на стра
       options: [
         { requestId: "a", label: t.sheet.option(7, "Кухня") },
         { requestId: "b", label: t.sheet.option(8, "Шкаф") },
+      ],
+    });
+  });
+
+  it("другой город или нет такой мебели — предупреждение у кнопки, приглашать не мешает; в выборе — у заказа", () => {
+    const far = own({ id: "a", number: 7, city: "Караганда", furniture: "office" });
+    expect(inviteView({ executor: master, buyer: true, context: far, own: [far] })).toEqual({
+      kind: "context",
+      label: t.action(7),
+      requestId: "a",
+      doubt: "Мастер работает в другом городе: Астана. Среди работ, которые указал мастер, нет такой мебели. Он может отказаться.",
+    });
+    const near = own({ id: "b", number: 8, city: "г. Астана", furniture: null });
+    const view = inviteView({ executor: master, buyer: true, context: null, own: [{ ...far, furniture: "kitchen" }, near] });
+    expect(view).toEqual({
+      kind: "pick",
+      label: t.pick,
+      options: [
+        { requestId: "a", label: t.sheet.option(7, "Кухня"), doubt: "Мастер работает в другом городе: Астана. Он может отказаться." },
+        { requestId: "b", label: t.sheet.option(8, "Кухня") },
       ],
     });
   });

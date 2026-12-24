@@ -93,6 +93,7 @@ function InvitePick({ view, publicNumber, device }: { view: PickView; publicNumb
                 name="requestId"
                 value={option.requestId}
                 label={option.label}
+                {...(option.doubt ? { description: option.doubt } : {})}
                 checked={chosen === option.requestId}
                 onChange={() => {
                   setChosen(option.requestId);

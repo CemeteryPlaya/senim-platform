@@ -75,6 +75,14 @@ describe("общий список мастеров", () => {
     expect((await listExecutors({ page: 1, segment: null })).total).toBe(4);
   });
 
+  it("город заявки: порядок и страница те же, а fromCity — есть ли мастер оттуда на всех страницах; без города ответа нет", async () => {
+    await makeExecutor();
+    const [first, second] = [await listExecutors({ page: 1, perPage: 1, city: "г. Астана" }), await listExecutors({ page: 9, perPage: 1, city: "Астана" })];
+    expect([first.fromCity, second.fromCity]).toEqual([true, true]);
+    expect(await listExecutors({ page: 1, city: "Караганда" })).toMatchObject({ fromCity: false, total: 1 });
+    expect(await listExecutors({ page: 1 })).not.toHaveProperty("fromCity");
+  });
+
   it("карточка: метка по режиму показа имени, город, уровень, рейтинг, число сделок и доля успешных", async () => {
     const executor = await rated(await makeExecutor({ segment: "PREMIUM", legalName: "ИП Секретный" }), 4.7, 3);
     await dealOf(executor, "SPLIT_PAYOUT");

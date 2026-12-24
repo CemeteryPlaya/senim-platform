@@ -20,6 +20,7 @@ export type InviteContext = {
   number: number;
   /** Уровень заявки: в списке для неё — только мастера этого уровня (других не пригласить). */
   segment: Segment | null;
+  city: string;
 };
 
 export type ExecutorCardView = {
@@ -42,6 +43,8 @@ export type ExecutorsListView = {
   state: "results" | "empty" | "beyond";
   /** Подзаголовок — только когда список открыт для заявки («Для заявки №7»); иначе null. */
   lead: string | null;
+  /** Строка над списком: мастеров из города заявки нет; иначе null. */
+  note: string | null;
   /** «Назад» к заявке, с которой пришли; без заявки — нет (список — экран верхнего уровня, как каталог). */
   back: { href: string; label: string } | null;
   cards: ExecutorCardView[];
@@ -96,7 +99,7 @@ function cardView(item: ExecutorListItem, invite: InviteContext | null): Executo
  * Мастер — ровно то, что отдал модуль (`listExecutors`: метка по ADR-006, без контактов и id).
  */
 export function executorsListView(
-  result: { items: ExecutorListItem[]; total: number },
+  result: { items: ExecutorListItem[]; total: number; fromCity?: boolean },
   search: ExecutorsSearch,
   invite: InviteContext | null,
   perPage = EXECUTORS_PAGE_SIZE,
@@ -118,6 +121,7 @@ export function executorsListView(
   return {
     state,
     lead: invite ? t.forRequest(invite.number) : null,
+    note: invite && state === "results" && result.fromCity === false ? t.nobodyFromCity(invite.city) : null,
     back,
     cards,
     media: cardsMedia(cards),

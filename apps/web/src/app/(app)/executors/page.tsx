@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
-import { Columns, EmptyState, PageTitle, Pagination, Stack, WorkCard } from "@/kit";
+import { Columns, EmptyState, Notice, PageTitle, Pagination, Stack, WorkCard } from "@/kit";
 import { listExecutors } from "@/modules/companies";
 import { getDevice } from "@/platform/device";
 import { pageHref, userPastOnboarding } from "../_shell/auth";
@@ -26,12 +26,13 @@ export default async function ExecutorsPage({ searchParams }: Props) {
   const user = await userPastOnboarding(pageHref("/executors", params));
   const search = parseExecutorsSearch(params);
   const [invite, device] = await Promise.all([inviteContext(user, search.requestId), getDevice()]);
-  const result = await listExecutors({ page: search.page, segment: invite?.segment });
+  const result = await listExecutors({ page: search.page, segment: invite?.segment, city: invite?.city });
   const view = executorsListView(result, search, invite);
 
   return (
     <Stack gap="section">
       <PageTitle title={t.title} {...(view.lead ? { lead: view.lead } : {})} {...(view.back ? { back: view.back } : {})} />
+      {view.note && <Notice tone="info">{view.note}</Notice>}
       {view.empty && <EmptyState title={view.empty.title} body={view.empty.body} action={view.empty.action} />}
       {view.cards.length > 0 && (
         <Columns count={3}>
