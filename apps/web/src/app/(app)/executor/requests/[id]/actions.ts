@@ -113,7 +113,7 @@ export const withdrawOfferAction = action("app.masterOffer.withdrawOffer", withd
 
 /**
  * «Предложить свою цену» (встречная на цену покупателя или новая после отзыва). Своё открытое предложение сначала
- * отзывают (FORBIDDEN), та же цена, что у покупателя, — не встречная (VALIDATION с текстом sameAmount модуля, у поля),
+ * отзывают (FORBIDDEN), та же цена, что у покупателя, — не встречная (VALIDATION с признаком `sameAmount`, у поля),
  * торг закрыт или гонка двух встречных — CONFLICT.
  */
 export const proposePriceAction = action("app.masterOffer.proposePrice", proposeSchema, async ({ offerId, amount }) => {
@@ -121,8 +121,8 @@ export const proposePriceAction = action("app.masterOffer.proposePrice", propose
   try {
     return await proposePrice(user, { offerId, amountKzt: amount });
   } catch (e) {
-    // «Та же цена» модуль отличает только текстом отказа (ru.requests.errors.sameAmount); прочие отказы проверки — общий текст.
-    const same = isAppError(e) && e.code === "VALIDATION" && e.message === ru.requests.errors.sameAmount;
+    // «Та же цена» — по признаку отказа, а не по тексту; прочие отказы проверки — общий текст.
+    const same = isAppError(e) && e.details?.reason === "sameAmount";
     throw retext(
       e,
       { VALIDATION: same ? t.sameAmount : t.proposeFailed, FORBIDDEN: t.waitAnswer, CONFLICT: t.changed, NOT_FOUND: t.notFound },
