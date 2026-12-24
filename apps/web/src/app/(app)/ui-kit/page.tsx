@@ -673,10 +673,10 @@ export default async function UiKit({ searchParams }: { searchParams: Promise<Re
           <Narrow>
             <Stack>
               <Specimen label={s.filters.middle}>
-                <Pagination page={2} pageCount={5} hrefFor={pageHref} label={s.filters.pagesLabel} />
+                <Pagination page={2} pageCount={5} hrefFor={pageHref} label={s.filters.middle} />
               </Specimen>
               <Specimen label={s.filters.first}>
-                <Pagination page={1} pageCount={3} hrefFor={pageHref} label={s.filters.pagesLabel} />
+                <Pagination page={1} pageCount={3} hrefFor={pageHref} label={s.filters.first} />
               </Specimen>
             </Stack>
           </Narrow>
