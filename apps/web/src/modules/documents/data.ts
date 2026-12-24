@@ -113,7 +113,7 @@ export async function actData(client: Db, dealId: string, meta: Meta & { executo
     money: d.money,
     readyAt: ready.at,
     photos: await Promise.all(ready.photos.map(async (p) => ({ image: await pdfPhoto(p), sha256: shaOf.get(p.id) ?? "" }))),
-    gps: ready.distanceM === null ? null : { distanceM: ready.distanceM, withinRadius: ready.withinRadius, radiusM: ready.radiusM, accuracyM: ready.accuracyM },
+    gps: ready.lat === null ? null : { distanceM: ready.distanceM, withinRadius: ready.withinRadius, radiusM: ready.radiusM, accuracyM: ready.accuracyM },
   };
 }
 

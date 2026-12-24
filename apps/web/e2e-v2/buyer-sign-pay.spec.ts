@@ -90,6 +90,7 @@ test("оферта: что подписываю, PDF в новой вкладк�
   const what = page.getByRole("heading", { level: 2, name: sign.what.section });
   await expect(what).toBeVisible();
   await expect(page.locator("main")).toContainText(sign.what.priceTotal);
+  await expect(page.getByRole("heading", { level: 2, name: t.ordered.section })).toBeVisible();
   const pdf = page.getByRole("link", { name: new RegExp(`^${ru.app.deal.openDocument.CONTRACT}`) });
   await expect(pdf).toHaveAttribute("target", "_blank");
   await expect(pdf).toHaveAttribute("href", /^\/api\/documents\/[^/]+\/pdf$/);
@@ -109,6 +110,10 @@ test("оферта: что подписываю, PDF в новой вкладк�
   await page.getByLabel(ru.app.kit.signature.nameLabel).fill("Сапарова Айгерим");
   await expect(submit).toBeEnabled();
   await expect(page.getByText(sign.hand.empty)).toHaveCount(0);
+  // Опечатка в ФИО: просьба проверить, кнопка не блокируется (проверка — до подписи, данные стенда не меняются).
+  await page.getByLabel(ru.app.kit.signature.nameLabel).fill("Сапарова Айгери");
+  await expect(page.getByText(sign.hand.otherName("Сапарова Айгерим"))).toBeVisible();
+  await expect(submit).toBeEnabled();
   await page.context().close();
 });
 
@@ -119,6 +124,8 @@ test("акт приёмки: «Примите мебель», что значи�
   await expect(page.getByText(sign.act.farTitle)).toHaveCount(0);
   await expect(page.locator("main")).toContainText(sign.act.meaning);
   await expect(page.locator("main")).toContainText(sign.act.notLiked);
+  // Последнее место, откуда можно открыть спор: после подписи акта — нельзя.
+  await expect(page.getByRole("link", { name: t.card.now.accept.remarks })).toHaveAttribute("href", /^\/deals\/[^/]+\/dispute$/);
   await expect(page.locator("main")).not.toContainText(sign.what.priceTotal);
   await expect(page.locator("[data-primary-action]")).toHaveCount(1);
   await page.context().close();

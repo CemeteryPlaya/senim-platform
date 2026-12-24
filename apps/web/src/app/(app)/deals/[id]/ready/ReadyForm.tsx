@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GeoFix } from "@/features/delivery/request-location";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
 import { masterSteps } from "@/i18n/ru/app/master-steps";
-import { ActionDock, Button, Card, Explain, Section, Stack, toast, Uploader } from "@/kit";
+import { ActionDock, Button, Card, ConfirmDialog, Explain, Section, Stack, toast, Uploader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
@@ -18,6 +18,8 @@ import { doneToast, MAX_PHOTOS, placeView, readyInput } from "./_parts/ready-vie
 
 const t = masterSteps.ready;
 const FORM = "ready-form";
+/** Второе касание двойного нажатия «Сдать работу» приходится на окно, которое встаёт на место кнопки: столько оно не в счёт. */
+const DOUBLE_TAP_MS = 500;
 
 type Props = { dealId: string; dealHref: string; device: Device };
 
@@ -26,7 +28,8 @@ type Props = { dealId: string; dealHref: string; device: Device };
  * сдачи» (все состояния честные: не отмечено, определяем, отмечено, отказ, таймаут, не определилось, недоступно) и
  * пояснение «Зачем геолокация?». «Сдать работу» — одно главное действие: без фото или с незагруженным — ошибка у
  * фото; место ещё определяется — сдача дожидается ответа и берёт фото, какие есть к этому времени; без места сдача идёт
- * тоже (проверку расстояния решает модуль). Двойное нажатие — одна отправка, модуль даёт один переход. После — тост (сдано далеко — с расстоянием) и карточка сделки.
+ * тоже (проверку расстояния решает модуль). Перед отправкой — окно: сколько фото, отмечено ли место и что сдачу не отменить.
+ * Модуль даёт один переход. После — тост (сдано далеко — с расстоянием) и карточка сделки; отказ — окно закрыто, ошибка у фото.
  */
 export function ReadyForm({ dealId, dealHref, device }: Props) {
   const router = useRouter();
@@ -42,11 +45,18 @@ export function ReadyForm({ dealId, dealHref, device }: Props) {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [confirming, setConfirming] = useState<{ photos: number; located: boolean } | null>(null);
+  const openedAt = useRef(0);
+  const tooSoon = () => performance.now() - openedAt.current < DOUBLE_TAP_MS;
+  const submitButton = useRef<HTMLButtonElement>(null);
+  // Куда вернётся фокус после окна: отказались — к кнопке, сервер отказал — к фото с ошибкой.
+  const returnTo = useRef<HTMLElement | null>(null);
   // Место, с которым уходит сдача: ответ геолокации, дождавшийся перед отправкой (состояние хука обновится позже).
   const fix = useRef<GeoFix | null>(null);
   const form = useActionForm(submitReadyAction, {
     toInput: () => readyInput(dealId, latest.current.fileIds, fix.current ? { status: "located", fix: fix.current } : geo.state),
     onSuccess: (result: ReadyOutcome) => {
+      returnTo.current = submitButton.current;
       setDone(true);
       // Сдано далеко — тост называет расстояние (предупреждение, не запрет: так решил модуль).
       toast(doneToast(result).text);
@@ -87,7 +97,16 @@ export function ReadyForm({ dealId, dealHref, device }: Props) {
       setWaiting(false);
       if (!photosReady()) return;
     }
+    openedAt.current = performance.now();
+    returnTo.current = submitButton.current;
+    setConfirming({ photos: latest.current.fileIds.length, located: fix.current !== null || geo.state.status === "located" });
+  }
+
+  async function handOver(): Promise<boolean> {
+    if (tooSoon()) return false;
+    returnTo.current = photos.current;
     await form.submit(new FormData());
+    return true;
   }
 
   return (
@@ -144,10 +163,23 @@ export function ReadyForm({ dealId, dealHref, device }: Props) {
       </Section>
       <LeaveGuard dirty={!done && uploads.items.length > 0} device={device} />
       <ActionDock>
-        <Button type="submit" form={FORM} pending={form.pending || waiting || done}>
+        <Button ref={submitButton} type="submit" form={FORM} pending={form.pending || waiting || done}>
           {t.submit}
         </Button>
       </ActionDock>
+      <ConfirmDialog
+        device={device}
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open && !tooSoon()) setConfirming(null);
+        }}
+        title={t.confirm.title}
+        description={confirming ? t.confirm.body(confirming.photos, confirming.located) : ""}
+        confirmLabel={t.confirm.confirm}
+        cancelLabel={t.confirm.cancel}
+        onConfirm={handOver}
+        returnFocusTo={returnTo}
+      />
     </>
   );
 }

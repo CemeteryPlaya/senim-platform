@@ -16,7 +16,8 @@ export type MoneyHistoryModel = {
   dealTitle: string;
   backHref: string;
   number: number;
-  money: MoneyView;
+  /** `null` — сделку отменили до оплаты: платить уже нечего. */
+  money: MoneyView | null;
   operations: OperationRow[];
   /** Выписка и акт; `shareable` («Поделиться») — только у покупателя. */
   documents: MoneyDocument[];
@@ -34,7 +35,7 @@ export function MoneyHistoryView({ model, device }: { model: MoneyHistoryModel; 
   const tx = master ? ru.app.masterMoney : t;
   // Пояснение «Что это?» — по факту состояния из вида денег (до приёмки — деньги в банке, после — оплата мастеру).
   const label = master ? ru.app.masterDeal.card.money.explain.label : ru.app.deal.card.money.explain.label;
-  const explain = m.explain && { label, title: m.explain.title, body: <p>{m.explain.body}</p> };
+  const explain = m?.explain && { label, title: m.explain.title, body: <p>{m.explain.body}</p> };
   const items: TimelineItem[] = model.operations.map((row) => ({
     title: row.title,
     time: row.time,
@@ -46,17 +47,19 @@ export function MoneyHistoryView({ model, device }: { model: MoneyHistoryModel; 
   const title = <PageTitle title={tx.title} back={{ href: model.backHref, label: model.dealTitle }} lead={tx.lead(model.number)} />;
   const money = (
     <Stack gap="section">
-      <Stack gap="tight">
-        <MoneyPanel
-          tone={m.tone}
-          title={m.title}
-          amount={m.amount}
-          rows={m.rows.map(({ explain: here, ...row }) => (here && explain ? { ...row, explain } : row))}
-          {...(m.note ? { note: m.note } : {})}
-          device={device}
-        />
-        {m.proof && <p className="text-sub text-muted">{m.proof}</p>}
-      </Stack>
+      {m && (
+        <Stack gap="tight">
+          <MoneyPanel
+            tone={m.tone}
+            title={m.title}
+            amount={m.amount}
+            rows={m.rows.map(({ explain: here, ...row }) => (here && explain ? { ...row, explain } : row))}
+            {...(m.note ? { note: m.note } : {})}
+            device={device}
+          />
+          {m.proof && <p className="text-sub text-muted">{m.proof}</p>}
+        </Stack>
+      )}
       <Section title={tx.operations}>
         <Card>{items.length === 0 ? <p className="text-body text-muted">{tx.empty}</p> : <Timeline label={tx.operationsLabel} items={items} />}</Card>
       </Section>

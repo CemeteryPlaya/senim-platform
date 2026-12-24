@@ -5,13 +5,15 @@ import { signStep } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, Money, Narrow, Notice, NowNext, PageTitle, Section, Split, Stack, TextLink } from "@/kit";
 import { bankConsentState, type BankConsentState, type DealView } from "@/modules/deal-core";
-import { readDealDocuments } from "@/modules/documents";
+import { readDealDocuments, readDealSubject } from "@/modules/documents";
 import { consentDocument, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { env } from "@/platform/env";
 import { logger } from "@/platform/logger";
 import { pageHref, partyDeal, requireV2User } from "../../../../_shell/auth";
+import { to } from "../../../../_shell/paths";
 import { dealHrefs } from "../../_parts/deal-card";
+import { OrderedItems } from "../../_parts/OrderedItems";
 import { ActCopyNote } from "./_parts/ActCopyNote";
 import { ConsentStep } from "./_parts/ConsentStep";
 import { SignArea } from "./_parts/SignArea";
@@ -55,6 +57,8 @@ async function masterBank(user: CurrentUser, deal: DealView, kind: string): Prom
  * (текст с прокруткой и отметка над подписью; без отметки подпись закрыта с объяснением); акт — ЭЦП, а при флаге
  * `executorHandSignsAct` (требования подписей — из модуля, `parties[].required`) — сначала от руки, затем ЭЦП. Оферта мастером уже
  * подписана, а согласия нет (Ruling 7) — экран согласия с единственным действием «Дать согласие».
+ * Под «Что вы подписываете» у оферты — «Что заказано» (вид, размеры, материалы): сверить мебель, не открывая PDF. У акта
+ * покупателю — «Есть замечания»: спор после подписи акта открыть нельзя.
  * «Что вы подписываете» — по стороне: мастеру — его суммы из сметы модуля («Вы получите»), без сумм покупателя.
  * Компьютер — `Split`: слева подпись и кнопка, справа «Что вы подписываете» со ссылкой на документ. Кнопка видна без
  * прокрутки, кроме оферты мастера без согласия для банка: над подписью стоят текст согласия и отметка — их нужно пройти.
@@ -66,7 +70,7 @@ export default async function SignPage({ params, searchParams }: Props) {
   const user = await requireV2User(here);
   const { deal, side } = await partyDeal(user, id, { here });
   const [documents, device] = await Promise.all([readDealDocuments(user, deal.id), getDevice()]);
-  const card = dealHrefs(deal.id).card;
+  const { card, dispute } = dealHrefs(deal.id);
   const doc = documents.find((d) => d.id === docId);
   // Своя сделка, а документа среди действующих нет: заменённая редакция или старая ссылка. Ответ один и тот же для любого
   // id — о чужих документах он ничего не говорит; карточка ведёт к действующей редакции.
@@ -105,21 +109,25 @@ export default async function SignPage({ params, searchParams }: Props) {
     readyAt: deal.dates.readyAt,
   });
   const far = farWarning(kind, deal.ready, side);
+  const subject = kind === "CONTRACT" ? await readDealSubject(user, deal.id) : null;
 
   const what: ReactNode = (
-    <Section title={t.what.section}>
-      <Card padded={false}>
-        <List>
-          {rows.map((row) => (
-            <Row key={row.label} row={row} />
-          ))}
-        </List>
-      </Card>
-      {/* PDF — обработчик маршрута, а не экран: обычная ссылка в новой вкладке (`external`). */}
-      <TextLink href={doc.pdfUrl} external>
-        {ru.app.deal.openDocument[kind]}
-      </TextLink>
-    </Section>
+    <>
+      <Section title={t.what.section}>
+        <Card padded={false}>
+          <List>
+            {rows.map((row) => (
+              <Row key={row.label} row={row} />
+            ))}
+          </List>
+        </Card>
+        {/* PDF — обработчик маршрута, а не экран: обычная ссылка в новой вкладке (`external`). */}
+        <TextLink href={doc.pdfUrl} external>
+          {ru.app.deal.openDocument[kind]}
+        </TextLink>
+      </Section>
+      {subject && <OrderedItems subject={subject} chatHref={to(`/chats/${encodeURIComponent(deal.offerId)}`)} />}
+    </>
   );
   const farNotice = far && (
     <Notice tone="warn" title={master ? tm.act.farTitle : t.act.farTitle}>
@@ -135,6 +143,7 @@ export default async function SignPage({ params, searchParams }: Props) {
           <Stack gap="tight">
             <p className="text-body text-ink">{t.act.meaning}</p>
             <p className="text-body text-muted">{t.act.notLiked}</p>
+            {deal.can.openDispute && <TextLink href={dispute}>{ru.app.deal.card.now.accept.remarks}</TextLink>}
           </Stack>
         )}
       </Card>

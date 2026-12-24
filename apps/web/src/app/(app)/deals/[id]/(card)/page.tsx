@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { needsPosition } from "@/features/deal-view/facts";
 import { ru } from "@/i18n/ru";
 import { dealContacts, getDealPortfolioPanel, type DealPortfolioPanel } from "@/modules/companies";
 import { bankConsentState, getDealShowcase, isEndedSigned, type DealView } from "@/modules/deal-core";
-import { readDealDocuments } from "@/modules/documents";
+import { needsPosition } from "@/modules/deal-core/client";
+import { readDealDocuments, readDealSubject, type DealSubject } from "@/modules/documents";
 import type { CurrentUser } from "@/modules/identity";
 import { getDealAddress, getFlowProgress, getIncomingRequest, type FlowProgress } from "@/modules/requests";
+import { todayAstana } from "@/platform/astana";
 import { getDevice, type Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
@@ -15,9 +16,9 @@ import { guideProps } from "../../../_guides/screen";
 import { pageHref, requireV2User } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
-import { coverOf } from "../../../_parts/deal-cover";
+import { cardCover } from "../../../_parts/deal-cover";
 import { designView } from "../../../_parts/design-files";
-import { dealChip, dealStepsView, masterConsentMissing, payWaitsMaster } from "../../../_parts/deal-summary";
+import { dealChip, dealStepsView, masterConsentMissing, neverPaid, payWaitsMaster } from "../../../_parts/deal-summary";
 import {
   cancelText,
   dealEnded,
@@ -121,8 +122,9 @@ export default async function DealPage({ params, searchParams }: Props) {
   // Сделку уже прочитали ворота (layout.tsx) — то же чтение из `cache`, второго запроса нет.
   const { deal, side } = await partyDealOnce(user, id);
   const device = await getDevice();
-  const [documents, contacts, bank, place, showcase, flow, portfolio, guides] = await Promise.all([
+  const [documents, subject, contacts, bank, place, showcase, flow, portfolio, guides] = await Promise.all([
     readDealDocuments(user, deal.id),
+    readDealSubject(user, deal.id),
     dealContacts(user, deal.id),
     // Отметки «Передача данных банку» есть только до оплаты. Сбой чтения не роняет карточку: кнопка оплаты остаётся
     // (модуль сам откажет, если отметки нет).
@@ -151,7 +153,7 @@ export default async function DealPage({ params, searchParams }: Props) {
       milestones: (state) => pendingMilestones(user, state, { role: side, dealId: deal.id }),
     }),
   ]);
-  const view = cardView({ deal, side, documents, contacts, bank, place, showcase, all: sp.history === "all", device });
+  const view = cardView({ deal, side, documents, subject, contacts, bank, place, showcase, all: sp.history === "all", device });
   // «Фото в портфолио»: мастеру — по ответу модуля (`portfolioOf`), покупателю — пока он не выбирал, что показать.
   const buyerAsk = side === "CLIENT" && isEnabled("dealPortfolio") && deal.status === "SPLIT_PAYOUT" ? buyerPortfolioStep(deal.id, showcase) : null;
   const step = side === "EXECUTOR" ? portfolioStep(deal.id, portfolio) : buyerAsk;
@@ -185,6 +187,7 @@ type CardInput = {
   deal: DealView;
   side: DealSide;
   documents: Awaited<ReturnType<typeof readDealDocuments>>;
+  subject: DealSubject;
   contacts: Awaited<ReturnType<typeof dealContacts>>;
   bank: Awaited<ReturnType<typeof bankConsentState>> | null;
   place: Place;
@@ -203,15 +206,18 @@ function actNeedsHand(documents: CardInput["documents"], actId: string | null): 
 }
 
 /** Вид карточки по стороне: таблица «что сейчас», блок денег, другая сторона, ход работ и история — свои у каждой стороны. */
-function cardView({ deal, side, documents, contacts, bank, place, showcase, all, device }: CardInput): CardView {
+function cardView({ deal, side, documents, subject, contacts, bank, place, showcase, all, device }: CardInput): CardView {
   const master = side === "EXECUTOR";
   const hrefs = dealHrefs(deal.id);
+  const chatHref = to(`/chats/${encodeURIComponent(deal.offerId)}`);
   const openDispute = deal.dispute?.status === "OPEN";
   const outcome = deal.dispute?.status === "RESOLVED" ? deal.dispute.outcome : null;
+  const ended = dealEnded(deal.status);
+  const papers = documentRows(documents, outcome);
   const manual = deal.paymentProvider === "MANUAL";
   // Мастеру — его смета (`deal.estimate` модуля по стороне: цена − гарантия 6%) и журнал; сумм покупателя нет.
   const money = master
-    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate }, "card")
+    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate, manual }, "card")
     : moneyView({ block: deal.moneyBlock, estimate: deal.estimate, snapshot: deal.money, manual }, "card");
   const now = nowView({
     id: deal.id,
@@ -225,8 +231,13 @@ function cardView({ deal, side, documents, contacts, bank, place, showcase, all,
     bank,
     plannedReadyAt: deal.dates.plannedReadyAt,
     needsPosition: deal.dispute !== null && needsPosition(deal.viewer, deal.dispute),
+    cancelled: deal.status === "CANCELLED",
     refundAll: deal.moneyBlock.kind === "refunded",
     disputeOutcome: outcome,
+    today: todayAstana(),
+    paidAt: deal.dates.paidAt,
+    chatHref,
+    canDispute: deal.can.openDispute,
   });
   return {
     id: deal.id,
@@ -235,7 +246,7 @@ function cardView({ deal, side, documents, contacts, bank, place, showcase, all,
     lead: master ? tm.lead(deal.number) : t.lead(deal.number, deal.executorLabel),
     number: deal.number,
     // Плашка — только у оконченной сделки: у идущей шаг называют «Сейчас» и капсула на фото (в списке и на главной остаются плашки действия и ожидания — `quietChip`).
-    chip: dealEnded(deal.status)
+    chip: ended
       ? dealChip({
           side,
           status: deal.status,
@@ -247,27 +258,31 @@ function cardView({ deal, side, documents, contacts, bank, place, showcase, all,
           paymentProvider: deal.paymentProvider,
         })
       : null,
+    accepted: deal.dates.acceptedAt !== null,
     now,
     steps: dealStepsView(deal.status, openDispute, outcome, side),
-    // Обложка — только фото отчёта хода работ (Ruling 6); отчётов с фото нет — без обложки.
-    cover: coverOf(deal.progressReports),
-    money: { ...money, historyHref: money.operations ? hrefs.money : null },
+    cover: cardCover(deal),
+    money: neverPaid(deal.status, deal.moneyBlock) ? null : { ...money, historyHref: money.operations ? hrefs.money : null },
     order: orderRows({
       city: deal.subject.city,
       place: master
         ? { side: "EXECUTOR", signed: deal.dates.signedAt !== null, ...place }
-        : { side: "CLIENT", ...place, addressHref: dealEnded(deal.status) ? null : hrefs.address },
+        : { side: "CLIENT", ...place, addressHref: ended ? null : hrefs.address },
       plannedReadyAt: deal.dates.plannedReadyAt,
       durationDays: deal.durationDays,
       warrantyMonths: deal.warrantyMonths,
+      warrantyUntil: deal.dates.warrantyUntil,
       // Плановую дату называет «Сейчас»: покупателю — «Мастер изготавливает мебель», мастеру — «Изготовьте мебель и сдайте работу».
       readyShownInNow: (now.kind === "wait-ready" || now.kind === "ready") && deal.dates.plannedReadyAt !== null,
     }),
+    ordered: subject,
     design: designView(deal.design, t.design),
-    documents: documentRows(documents, outcome),
+    documents: ended && papers.length === 0 ? null : papers,
     party: {
       contacts,
-      chatHref: to(`/chats/${encodeURIComponent(deal.offerId)}`),
+      ended,
+      chatHref,
+      buyerName: deal.buyerName,
     },
     delivery: deliveryView(deal.ready),
     reports: master ? reportsBlock(deal, now.kind === "ready" ? null : hrefs.progress) : buyerReports(deal),

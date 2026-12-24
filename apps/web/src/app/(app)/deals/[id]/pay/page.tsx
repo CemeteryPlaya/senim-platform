@@ -28,7 +28,7 @@ function Money({ money, device }: { money: PayMoney; device: Device }) {
       title={t.money.title}
       amount={money.amount}
       rows={money.rows.map(({ explain, ...row }) => (explain ? { ...row, explain: { label: e.label, title: e.title, body: <p>{e.body}</p> } } : row))}
-      {...(money.failed ? { note: t.money.failed } : {})}
+      {...(money.note ? { note: money.note } : {})}
       device={device}
     />
   );
@@ -53,8 +53,8 @@ function Where() {
  * подписана, оплата уже идёт или прошла, сделка отменена, открыт спор — `deal.next` модуля) — карточка сделки без ошибки.
  * Порядок: «Назад: <сделка>», «Оплата», при несогласии мастера — чего ждём (и ссылка на переписку с ним); деньги
  * (`MoneyPanel` «К оплате», суммы — смета модуля, тот же источник, что у карточки сделки); «Где будут деньги»; согласие
- * для банка и главное действие: «Оплатить N ₸», при ручном провайдере — «Оплатить переводом N ₸» с подсказкой про
- * реквизиты оферты (PDF — из `readDealDocuments`, только чтение); пока мастер не дал согласие — «Дать согласие заранее».
+ * для банка и главное действие: «Оплатить N ₸», при ручном провайдере — «Запросить, как перевести» с подсказкой выше
+ * согласия (PDF оферты — из `readDealDocuments`, только чтение); пока мастер не дал согласие — «Дать согласие заранее».
  * Компьютер — `Split`: слева деньги, согласие и действие, справа «Где будут деньги».
  */
 export default async function PayPage({ params, searchParams }: Props) {
@@ -75,7 +75,7 @@ export default async function PayPage({ params, searchParams }: Props) {
   ]);
   if (!bank) redirect(card);
 
-  const money = payMoney(deal.estimate, deal.moneyBlock);
+  const money = payMoney(deal.estimate, deal.moneyBlock, manual);
   const offer = documents.find((d) => d.kind === "CONTRACT");
   const title = <PageTitle title={t.title} back={{ href: card, label: deal.title }} />;
   // Ссылка на переписку — как на карточке сделки: диалог привязан к отклику сделки.

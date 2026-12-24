@@ -29,8 +29,13 @@ const nowBase: NowInput = {
   bank: null,
   plannedReadyAt: null,
   needsPosition: false,
+  cancelled: false,
   refundAll: false,
   disputeOutcome: null,
+  today: "2026-12-07",
+  paidAt: null,
+  chatHref: "/chats/o1",
+  canDispute: false,
 };
 
 function view(over: Partial<CardView> = {}, block: MoneyBlock = awaiting, now: Partial<NowInput> = {}): CardView {
@@ -87,8 +92,28 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     const one = view({ history: { items: [{ title: t.history.created, time: "1 ноября 2026, 10:00" }], more: false, allHref: "/deals/d1?history=all#history" } });
     expect(html(<DealCardView view={one} device={device} />)).not.toContain(`>${t.history.section}<`);
     expect(html(<DealCardView view={view()} device={device} />)).toContain(`>${t.history.section}<`);
-    const noOps = view({ money: { ...view().money, historyHref: null } });
+    const base = view();
+    if (!base.money) throw new Error("ожидался блок денег");
+    const noOps = view({ money: { ...base.money, historyHref: null } });
     expect(html(<DealCardView view={noOps} device={device} />)).not.toContain(t.money.history);
+  });
+
+  it("отменена до оплаты: блока денег нет, «Заказать мебель снова» — на новую заявку", () => {
+    const out = html(<DealCardView view={view({ money: null, steps: dealStepsView("CANCELLED", false, null, "CLIENT") }, awaiting, { next: { action: "cancelled", mine: false } })} device={device} />);
+    expect(out).not.toContain('id="deal-money"');
+    expect(out).not.toMatch(/К оплате|₸/);
+    expect(out).toMatch(/<a [^>]*href="\/requests\/new"[^>]*>Заказать мебель снова/);
+  });
+
+  it("«Что заказано» — строками под «Заказом»; размеров и материалов нет — так и сказано, со ссылкой на чат", () => {
+    const o = ru.app.deal.ordered;
+    const full = html(<DealCardView view={view({ ordered: { rows: [{ label: "Тип мебели", value: "Кухня" }, { label: "Ширина", value: "320 см" }], hasParams: true } })} device={device} />);
+    expect(full.indexOf(`>${t.order.section}<`)).toBeLessThan(full.indexOf(`>${o.section}<`));
+    expect(full).toContain("320 см");
+    expect(full).not.toContain(o.noParams);
+    const bare = html(<DealCardView view={view({ ordered: { rows: [{ label: "Тип мебели", value: "Кухня" }], hasParams: false } })} device={device} />);
+    expect(bare).toContain(o.noParams);
+    expect(bare).toMatch(new RegExp(`href="/chats/o1"[^>]*>${o.ask}`));
   });
 
   it("«Заказ» — все строки сразу, без «Показать всё»; документы — значок ↗, «Открыть оферту» только для диктора", () => {
@@ -154,6 +179,21 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(out).toContain('href="/chats/o1"');
   });
 
+  it("отменена до подписи: нет ни «Документы появятся здесь», ни «Контакты откроются»; написать другой стороне можно", () => {
+    const over = { documents: null, party: { contacts: null, ended: true, chatHref: "/chats/o1" } };
+    for (const [side, words] of [["CLIENT", t.master], ["EXECUTOR", ru.app.masterDeal.card.buyer]] as const) {
+      const out = html(<DealCardView view={view({ ...over, side }, awaiting, { side, next: { action: "cancelled", mine: false } })} device={device} />);
+      expect(out).not.toContain(`>${t.documents.section}<`);
+      expect(out).not.toContain(words.hidden);
+      expect(out).toMatch(new RegExp(`href="/chats/o1"[^>]*>${words.write}`));
+    }
+  });
+
+  it("спор ждёт моей позиции — одно главное действие «Изложить свою позицию»", () => {
+    const out = html(<DealCardView view={view({ steps: dealStepsView("IN_PROGRESS", true, null, "CLIENT") }, held, { next: { action: "waitDispute", mine: false }, needsPosition: true })} device={device} />);
+    expect(primaries(out)).toEqual([{ href: "/deals/d1/dispute", label: t.now.dispute.position }]);
+  });
+
   it("мастер после оферты: телефон ссылкой tel:, Instagram ссылкой", () => {
     const contacts = { of: "executor" as const, phone: "+77000000204", phoneDisplay: "+7 700 000 02 04", instagram: "master.kz" };
     const out = html(<DealCardView view={view({ party: { contacts, chatHref: "/chats/o1" } })} device={device} />);
@@ -208,6 +248,16 @@ it("обложка — фото отчёта: по нажатию на весь 
   const done = html(<DealCardView view={view({ ...over, steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device="mobile" />);
   expect(done).not.toContain("photo-capsule");
   expect(done).not.toContain(ru.app.deal.allStepsDone);
+});
+
+it("после сдачи обложка — фото сдачи: по нажатию на весь экран, в «Сдаче работы» второй раз не показано; фото отчёта остаются в «Ходе работ»", () => {
+  const items = reportsView([{ id: "r1", title: "Корпус готов", text: "", createdAt: new Date("2026-11-12T10:00:00Z"), photos: [{ id: "p1", src: "/f/p1.jpg" }] }]);
+  const delivery = deliveryView({ at: new Date("2026-11-20T10:00:00Z"), photos: [{ id: "p8", src: "/f/p8.jpg" }, { id: "p9", src: "/f/p9.jpg" }], marked: false, distanceM: null, withinRadius: null, radiusM: 500 });
+  const over = { steps: dealStepsView("READY", false, null, "CLIENT"), cover: { src: "/f/p8.jpg", alt: t.delivery.photoAlt(1) }, reports: { items, addHref: null }, delivery };
+  const out = html(<DealCardView view={view(over, held, { next: { action: "signAct", mine: true }, actId: "a1" })} device="mobile" />);
+  for (const src of ["/f/p8.jpg", "/f/p9.jpg", "/f/p1.jpg"]) expect(count(out, `src="${src}"`)).toBe(1);
+  expect(out.slice(0, out.indexOf("photo-capsule"))).toContain('aria-haspopup="dialog"');
+  expect(out).toContain(t.delivery.noGps);
 });
 
 it("фото-герой: обложка сразу под заголовком с шагом на стекле, сумма сразу под обложкой, «Ход работ» выше хода и «Заказа»", () => {
@@ -265,6 +315,9 @@ it("«Помощь» ведёт в разделы помощи: где день�
   const out = html(<DealCardView view={view()} device="mobile" />);
   expect(out).toContain('href="/help#money"');
   expect(out).toContain('href="/help#not-fit"');
+  const accepted = html(<DealCardView view={view({ accepted: true })} device="mobile" />);
+  expect(accepted).toContain('href="/help#broken"');
+  expect(accepted).not.toContain('href="/help#not-fit"');
 });
 
 it("при переводе под «Сейчас» — ссылка на почту поддержки (реквизитов в оферте нет)", () => {
@@ -326,6 +379,12 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки м�
     expect(out).not.toContain('href="/help#not-fit"');
   });
 
+  it("имя покупателя — строкой в разделе «Покупатель», когда модуль его отдал", () => {
+    const named = html(<DealCardView view={masterView(held, { next: { action: "startWork", mine: true } }, { party: { contacts: null, chatHref: "/chats/o1", buyerName: "Айгерим" } })} device={device} />);
+    expect(named).toContain("Айгерим");
+    expect(html(<DealCardView view={masterView(held, { next: { action: "startWork", mine: true } })} device={device} />)).not.toContain(`>${tm.buyer.name}<`);
+  });
+
   it("ход работ: отчёты свежими сверху с фото, ссылка «Добавить отчёт» — когда передана", () => {
     const items = reportsView([
       { id: "r1", title: "", text: "Начали сборку", createdAt: new Date("2026-11-10T10:00:00Z"), photos: [] },
@@ -355,7 +414,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки м�
 });
 
 describe("«Сдача работы» — фото результата и место сдачи", () => {
-  const ready = { at: new Date("2026-11-20T10:00:00Z"), photos: [{ id: "p9", src: "/f/p9.jpg" }], distanceM: 36, withinRadius: true, radiusM: 500 };
+  const ready = { at: new Date("2026-11-20T10:00:00Z"), photos: [{ id: "p9", src: "/f/p9.jpg" }], marked: true, distanceM: 36, withinRadius: true, radiusM: 500 };
 
   for (const device of ["mobile", "desktop"] as const) {
     it(`${device}: покупатель видит фото сдачи и «в пределах радиуса»`, () => {

@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { coverOf, mayHaveReports } from "./deal-cover";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ru } from "@/i18n/ru";
+import { firstReadyPhoto, latestReportPhoto } from "@/modules/deal-core";
+import type { CurrentUser } from "@/modules/identity";
+import { cardCover, coverOf, dealCover, mayHaveReports } from "./deal-cover";
+
+vi.mock("@/modules/deal-core", () => ({ firstReadyPhoto: vi.fn(), latestReportPhoto: vi.fn() }));
 
 const report = (id: string, createdAt: string, photos: string[]) => ({
   id,
@@ -20,5 +25,33 @@ describe("обложка героя сделки", () => {
     expect(coverOf(reports)).toMatchObject({ src: "/b1.webp" });
     expect(coverOf([report("c", "2026-11-07T10:00:00Z", [])])).toBeNull();
     expect(coverOf([])).toBeNull();
+  });
+
+  it("работа сдана — первое фото сдачи до конца сделки; фото сдачи нет или работа ещё идёт — фото отчёта", () => {
+    const progressReports = [report("a", "2026-11-01T10:00:00Z", ["/workshop.webp"])];
+    const ready = { photos: [{ src: "/ready-1.webp" }, { src: "/ready-2.webp" }] };
+    for (const status of ["READY", "ACCEPTED", "SPLIT_PAYOUT"] as const) {
+      expect(cardCover({ status, ready, progressReports })).toEqual({ src: "/ready-1.webp", alt: "Фото сдачи 1" });
+      expect(cardCover({ status, ready: { photos: [] }, progressReports })).toMatchObject({ src: "/workshop.webp" });
+    }
+    expect(cardCover({ status: "IN_PROGRESS", ready: null, progressReports })).toMatchObject({ src: "/workshop.webp" });
+    expect(cardCover({ status: "REFUNDED", ready, progressReports })).toMatchObject({ src: "/workshop.webp" });
+  });
+});
+
+describe("dealCover: обложка на главной — по тому же правилу", () => {
+  const user = { id: "u1" } as CurrentUser;
+  beforeEach(() => {
+    vi.mocked(firstReadyPhoto).mockReset().mockResolvedValue({ id: "p1", src: "/ready.webp" });
+    vi.mocked(latestReportPhoto).mockReset().mockResolvedValue({ id: "p2", src: "/workshop.webp", reportTitle: "Корпус" });
+  });
+
+  it("сдана — фото сдачи; фото сдачи нет — отчёт; идёт работа — фото сдачи не читаем", async () => {
+    expect(await dealCover(user, { id: "d1", status: "ACCEPTED" })).toEqual({ src: "/ready.webp", alt: ru.app.deal.card.delivery.photoAlt(1) });
+    vi.mocked(firstReadyPhoto).mockClear().mockResolvedValue(null);
+    expect(await dealCover(user, { id: "d1", status: "READY" })).toEqual({ src: "/workshop.webp", alt: ru.app.deal.card.reports.photoAlt("Корпус", 1) });
+    vi.mocked(firstReadyPhoto).mockClear();
+    expect(await dealCover(user, { id: "d1", status: "IN_PROGRESS" })).toMatchObject({ src: "/workshop.webp" });
+    expect(firstReadyPhoto).not.toHaveBeenCalled();
   });
 });

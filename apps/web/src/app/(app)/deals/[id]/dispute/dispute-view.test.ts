@@ -3,7 +3,7 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { disputeScreen, disputeTexts, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
@@ -82,6 +82,27 @@ describe("спор мастера", () => {
     const d = { clientPosition: "покупатель", executorPosition: "мастер" };
     expect(positionsOf("CLIENT", d)).toEqual({ mine: "покупатель", other: "мастер" });
     expect(positionsOf("EXECUTOR", d)).toEqual({ mine: "мастер", other: "покупатель" });
+  });
+
+  it("открывшему позицию «не отправлена» не пишем: он описал её при открытии; второй стороне — «Описана выше»", () => {
+    const d = { openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
+    const [client, master] = [disputeTexts("CLIENT").open, disputeTexts("EXECUTOR").open];
+    expect(positionRows("CLIENT", d)).toEqual({ mine: client.describedByYou, other: client.noPosition });
+    expect(positionRows("EXECUTOR", d)).toEqual({ mine: master.noPosition, other: master.describedByOther });
+    expect(positionRows("CLIENT", { ...d, clientPosition: "Дополнение", executorPosition: "Ответ" })).toEqual({ mine: "Дополнение", other: "Ответ" });
+  });
+
+  it("«Дополнить» — только открывшему и пока он ничего не дописал", () => {
+    const d = { openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
+    expect(canSupplement("EXECUTOR", d)).toBe(true);
+    expect(canSupplement("CLIENT", d)).toBe(false);
+    expect(canSupplement("EXECUTOR", { ...d, executorPosition: "Дополнение" })).toBe(false);
+  });
+
+  it("причины мастера — его словами: «Качество работы» он бы выбрал против себя", () => {
+    const buyer = ru.app.deal.dispute.reasons;
+    const master = ru.app.masterDispute.reasons;
+    for (const reason of ["QUALITY", "DEADLINE", "SCOPE"] as const) expect(master[reason], reason).not.toBe(buyer[reason]);
   });
 
   it("resolvedShare: часть мастера только при разделе; возврат целиком и деньги в банке — нет", () => {

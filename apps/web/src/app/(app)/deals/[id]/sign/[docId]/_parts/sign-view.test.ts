@@ -2,11 +2,24 @@ import { describe, expect, it } from "vitest";
 import { formatDays, formatMonths } from "@/features/format/format";
 import { signStep } from "@/features/signing/state";
 import { ru } from "@/i18n/ru";
-import { appLinkOf, appLinkProblem, farWarning, isSignKind, methodsFor, signTitle, stepView, whatRows } from "./sign-view";
+import { appLinkOf, appLinkProblem, farWarning, isSignKind, methodsFor, otherName, signTitle, stepView, whatRows } from "./sign-view";
 
 const t = ru.app.deal.sign;
 const tm = ru.app.masterSteps.sign;
 type Party = "CLIENT" | "EXECUTOR";
+
+describe("введённое ФИО против ФИО в документе", () => {
+  it.each([
+    ["то же", "Сапаров Ерлан", false],
+    ["регистр, лишние пробелы", "  сапаров   ерлан ", false],
+    ["опечатка", "Сапаров Ерла", true],
+    ["другой человек", "Нурланов Айдос", true],
+  ])("%s", (_name, typed, expected) => expect(otherName(typed, "Сапаров Ерлан")).toBe(expected));
+  it("«ё» и «е» — одна буква; ФИО в профиле нет — молчим", () => {
+    expect(otherName("Семенов Петр", "Семёнов Пётр")).toBe(false);
+    expect(otherName("Семенов Петр", " ")).toBe(false);
+  });
+});
 const NOW = new Date("2026-11-14T10:00:00Z");
 
 /** Документ так, как его отдаёт `listDealDocuments` покупателю: что требуется и что уже поставлено. */

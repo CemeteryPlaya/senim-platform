@@ -69,7 +69,9 @@ describe("экран «Адрес сделки»", () => {
     const f = await buyerDeal();
     const out = await addressPage(f.dealId);
     const text = plain(out);
-    for (const s of [t.address.title, t.address.field, t.address.pointLegend, t.address.findPoint, t.address.submit]) expect(text).toContain(s);
+    for (const s of [t.address.title, t.address.field, t.address.pointLegend, t.address.locate, t.address.submit]) expect(text).toContain(s);
+    // Мок-геокодер дома не находит — кнопки поиска по адресу нет.
+    expect(text).not.toContain(t.address.findPoint);
     expect(out).toContain(`href="/deals/${f.dealId}"`);
     expect(out.match(/type="submit"/g)).toHaveLength(1);
   });

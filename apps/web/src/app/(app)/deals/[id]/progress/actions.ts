@@ -16,13 +16,21 @@ const e = ru.app.masterSteps.progress.errors;
 const d = ru.deal.errors;
 const ref = z.string().trim().min(1).max(64);
 
-const reportSchema = z.object({
-  dealId: ref,
-  title: z.string().trim().max(120, e.title).default(""),
-  text: z.string().trim().min(2, e.text).max(2000, e.text),
-  photoIds: z.array(ref).max(12, ru.app.masterSteps.progress.photos.rejectLimit(12)).default([]),
-  clientKey: z.uuid().optional(),
-});
+// Отчёт — фото или текст: в цеху проще снять, чем печатать (правило модуля, `progressReportSchema`).
+const reportSchema = z
+  .object({
+    dealId: ref,
+    title: z.string().trim().max(120, e.title).default(""),
+    text: z
+      .string()
+      .trim()
+      .max(2000, e.text)
+      .refine((text) => text === "" || text.length >= 2, e.text)
+      .default(""),
+    photoIds: z.array(ref).max(12, ru.app.masterSteps.progress.photos.rejectLimit(12)).default([]),
+    clientKey: z.uuid().optional(),
+  })
+  .refine((report) => report.text !== "" || report.photoIds.length > 0, { message: e.empty, path: ["text"] });
 
 function retext(err: unknown): unknown {
   if (!isAppError(err)) return err;
@@ -31,7 +39,7 @@ function retext(err: unknown): unknown {
   return err;
 }
 
-/** Отчёт: заголовок (по желанию), текст, фото — в ленте сделки; покупатель получает уведомление. */
+/** Отчёт: заголовок (по желанию), текст или фото — в ленте сделки; покупатель получает уведомление. */
 export const progressReportAction = action("deals.progress", reportSchema, async (input) => {
   const user = await requireUser("EXECUTOR");
   try {

@@ -85,7 +85,10 @@ describe("operationRows: движение денег покупателя", () =
       const [row] = operationRows([item({ type: "HOLD", status: "PENDING", amountTiyn: 102_000_00n })]);
       expect([row?.title, row?.amount]).toEqual([t.hold.PENDING, 102_000_00n]);
     });
-    it("ждёт банка при переводе по реквизитам: «Ждём ваш перевод»", () => {
+    it("ручной провайдер: «Запрос отправлен», снят оператором — «Запрос на перевод снят» без суммы", () => {
+      const [withdrawn] = operationRows([item({ type: "HOLD", status: "FAILED" })], { manual: true });
+      expect(withdrawn?.title).toBe("Запрос на перевод снят");
+      expect(withdrawn).not.toHaveProperty("amount");
       const [row] = operationRows([item({ type: "HOLD", status: "PENDING" })], { manual: true });
       expect(row?.title).toBe(t.hold.WAITING);
     });
@@ -173,6 +176,7 @@ describe("masterOperationRows: движение денег мастера", () =
   it("оплата ждёт банка / перевод по реквизитам / не прошла — без сумм", () => {
     expect(masterOperationRows([item({ type: "HOLD", status: "PENDING" })])[0]?.title).toBe(tm.hold.PENDING);
     expect(masterOperationRows([item({ type: "HOLD", status: "PENDING" })], { manual: true })[0]?.title).toBe(tm.hold.WAITING);
+    expect(masterOperationRows([item({ type: "HOLD", status: "FAILED" })], { manual: true })[0]?.title).toBe("Запрос покупателя на перевод снят");
     const failed = masterOperationRows([item({ type: "HOLD", status: "FAILED" })])[0];
     expect(failed?.title).toBe(tm.hold.FAILED);
     expect(failed).not.toHaveProperty("amount");
@@ -208,7 +212,7 @@ describe("masterOperationRows: движение денег мастера", () =
     expect([...(retried[0]?.covers ?? [])].sort()).toEqual(["m1", "m2", "p1"]);
   });
 
-  it("возврат покупателю — одна строка без суммы; при разделе по спору — «часть оплаты» и «остаток вернулся»", () => {
+  it("возврат целиком — без суммы; раздел по спору — «часть оплаты» и «остаток вернулся» с суммами", () => {
     const refund = masterOperationRows([item({ type: "HOLD" }), item({ type: "REFUND", amountTiyn: BUYER_AMOUNT })]);
     expect(refund[0]?.title).toBe(tm.refund.DONE);
     expect(refund[0]).not.toHaveProperty("amount");
@@ -216,7 +220,12 @@ describe("masterOperationRows: движение денег мастера", () =
     expect(masterOperationRows([item({ type: "REFUND", status: "FAILED" })])[0]?.title).toBe(tm.refund.FAILED);
     const split = masterOperationRows([...journal(), item({ id: "r", type: "REFUND", amountTiyn: 40_800_00n })]);
     expect(split.map((r) => r.title)).toEqual(expect.arrayContaining([tm.refund.DONE_REST, tm.payout.DONE_PART]));
-    expect(split.find((r) => r.kind === "refund")).not.toHaveProperty("amount");
+    expect(split.find((r) => r.kind === "refund")?.amount).toBe(40_800_00n);
+    // Со сбором покупателя (до ADR-015) части не складываются в цену; отказ банка — сумма никуда не ушла.
+    const refundOf = (status: MoneyHistoryItem["status"], buyerFee: boolean) =>
+      masterOperationRows([...journal(), item({ type: "REFUND", status, amountTiyn: 40_800_00n })], { buyerFee }).find((r) => r.kind === "refund");
+    expect(refundOf("SUCCEEDED", true)).not.toHaveProperty("amount");
+    expect(refundOf("FAILED", false)).not.toHaveProperty("amount");
   });
 
   it("каждая запись журнала показана или свёрнута ровно в одной строке; суммы покупателя и «2%» не выводятся", () => {

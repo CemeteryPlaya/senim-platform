@@ -13,7 +13,7 @@ import { latestDocument, signaturePng, signEcp, signTyped, storedPhoto, useDocum
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
-import { contractData, receiptData, receiptParties } from "./data";
+import { actData, contractData, receiptData, receiptParties } from "./data";
 import { createEmailSignedActHandler, EMAIL_ACT_JOB, partyEmail } from "./email";
 import {
   createContract,
@@ -312,6 +312,14 @@ describe("акт приёмки", () => {
     expect(journal.map((e) => [e.type, e.status])).toEqual(expect.arrayContaining([["RELEASE", "SUCCEEDED"], ["SPLIT_MASTER", "SUCCEEDED"], ["SPLIT_PLATFORM", "SUCCEEDED"]]));
     const jobs = await db.job.findMany({ where: { kind: EMAIL_ACT_JOB } });
     expect(jobs).toHaveLength(1);
+  });
+
+  it("место отмечено, а точки у адреса нет — отметка в акте есть, расстояния нет; место не отмечено — отметки нет", async () => {
+    const gpsOf = async (dealId: string) => (await actData(db, dealId, { ...META, executorHandSigns: false })).gps;
+    expect(await gpsOf((await dealAt("READY", { address: null })).dealId)).toMatchObject({ distanceM: null, withinRadius: null, accuracyM: 10 });
+    const blind = await dealAt("IN_PROGRESS");
+    await submitReady(blind.executor, { dealId: blind.dealId, photoIds: [await storedPhoto(blind.executor)] });
+    expect(await gpsOf(blind.dealId)).toBeNull();
   });
 
   it("обратный порядок: покупатель подписал всё — READY и «ждём подпись мастера»; ЭЦП мастера → ACCEPTED", async () => {

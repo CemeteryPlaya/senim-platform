@@ -21,6 +21,8 @@ type Props = {
   backHref: string;
   /** Город сделки (из заявки): по нему «Найти по адресу» ищет точку. */
   city: string;
+  /** Есть ли геокодер, который находит дом: нет — кнопки «Найти по адресу» нет. */
+  canFind: boolean;
   initial: { address: string; location: GeoPoint | null };
   device: Device;
 };
@@ -29,7 +31,7 @@ type Props = {
  * Адрес сделки: строка адреса и необязательная точка на карте. «Сохранить адрес» — главное действие; после успеха — тост и
  * карточка сделки. Повтор с тем же адресом модуль не записывает второй раз.
  */
-export function AddressForm({ dealId, dealTitle, backHref, city, initial, device }: Props) {
+export function AddressForm({ dealId, dealTitle, backHref, city, canFind, initial, device }: Props) {
   const router = useRouter();
   const [address, setAddress] = useState(initial.address);
   const [location, setLocation] = useState<GeoPoint | null>(initial.location);
@@ -67,7 +69,7 @@ export function AddressForm({ dealId, dealTitle, backHref, city, initial, device
                 onChange={(ev) => setAddress(ev.target.value)}
                 {...(e.address ? { error: e.address } : {})}
               />
-              <PointField value={location} onChange={setLocation} city={city} address={address} device={device} />
+              <PointField value={location} onChange={setLocation} city={city} address={address} canFind={canFind} device={device} />
               {e.location && (
                 <p role="alert" className="text-sub text-danger">
                   {e.location}

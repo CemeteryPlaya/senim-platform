@@ -85,7 +85,10 @@ export type DealListItem = {
   hasOpenDispute: boolean;
   /** Открытый спор ждёт позиции смотрящего: открыла его другая сторона, а своей позиции ещё нет. */
   needsPosition: boolean;
-  /** Провайдер оплаты сделки: `MANUAL` — перевод по реквизитам (плашка «Ждём ваш перевод»). */
+  /** Когда оплачено и плановая готовность (от начала работ) — по ним видно, что мастер опаздывает (`startLate`, `readyOverdue`). */
+  paidAt?: Date | null;
+  plannedReadyAt?: Date | null;
+  /** Провайдер оплаты сделки: `MANUAL` — ручной перевод (плашка «Запрос отправлен»). */
   paymentProvider: DealView["paymentProvider"];
   executorLabel: string;
   updatedAt: Date;
@@ -117,6 +120,8 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
       money: projectMoney(d.transactions.map(toLedgerEntry), d),
       hasOpenDispute: lastDisputeOpen(d.disputes),
       needsPosition: dispute !== undefined && needsPosition(myRole ?? "OPERATOR", { ...dispute, openedBy: openedBy(dispute, d) }),
+      paidAt: d.paidAt,
+      plannedReadyAt: plannedReadyAt(d),
       paymentProvider: d.paymentProvider,
       executorLabel: shown.get(d.executorId)?.label ?? ru.common.executorLabel(d.executor.publicNumber),
       updatedAt: d.updatedAt,
@@ -335,6 +340,8 @@ export async function getDealView(user: CurrentUser, dealId: string) {
     ready: deal.readyAt && {
       at: deal.readyAt,
       photos: await photoUrls(deal.deliveryPhotos),
+      /** Мастер отметил место сдачи; `distanceM` при этом null, если у адреса сделки нет точки на карте. */
+      marked: deal.readyLat !== null,
       distanceM: deal.readyDistanceM,
       withinRadius: deal.readyWithinRadius,
       accuracyM: deal.readyAccuracyM,

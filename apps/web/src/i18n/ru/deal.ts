@@ -4,7 +4,6 @@
 export const deal = {
   listTitle: "Сделки",
   number: (n: number) => `Сделка №${n}`,
-  clientLabel: "Покупатель",
   createdAt: "Создана",
 
   status: {
@@ -69,18 +68,6 @@ export const deal = {
     events: "История событий",
   },
 
-  /** «Подробнее о заказе» — раскрывающийся блок под блоком денег. */
-  view: {
-    executor: "Мастер",
-    client: "Покупатель",
-    city: "Город",
-    plannedReady: "Плановая готовность",
-    duration: "Срок изготовления",
-    warranty: "Гарантия",
-    signedAt: "Оферта заключена",
-    daysLeft: (days: string) => `Осталось ${days}`,
-  },
-
   pay: {
     redirecting: "Открываем страницу оплаты…",
   },
@@ -105,32 +92,6 @@ export const deal = {
     photosLabel: "Фото",
     photoAlt: (title: string, n: number) => `${title}: фото ${n}`,
     untitled: "Отчёт",
-  },
-
-  dispute: {
-    reason: {
-      QUALITY: "Качество работы",
-      DEADLINE: "Сроки",
-      SCOPE: "Не соответствует оферте",
-      PAYMENT: "Оплата",
-      OTHER: "Другое",
-    },
-    outcome: {
-      CONTINUE: "Продолжить работу",
-      FULL_REFUND: "Полный возврат покупателю",
-      PARTIAL_SPLIT: "Частичный раздел",
-    },
-    open: "Спор открыт",
-    resolved: "Спор решён",
-    openedAt: "Открыт",
-    clientPosition: "Позиция покупателя",
-    executorPosition: "Позиция мастера",
-    noPosition: "Позиция ещё не отправлена",
-    masterShare: "Мастеру из цены заказа",
-    rationale: "Обоснование решения",
-    reasonLabel: "Причина спора",
-    descriptionLabel: "Опишите ситуацию",
-    hint: "Оператор прочитает позиции обеих сторон. Пишите по фактам: что, когда, сколько.",
   },
 
   review: {

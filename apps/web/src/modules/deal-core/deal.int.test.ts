@@ -4,7 +4,7 @@ import { makeClient, makeExecutor } from "../../../test/factories";
 import { computeDealMoney, moneyView } from "@/modules/payments";
 import { cityCenter } from "@/platform/city";
 import { db, transaction } from "@/platform/db";
-import { createDeal, getDealView, onMoneySettled, payForDeal, processDealMoney, startWork, submitReady } from "./index";
+import { createDeal, getDealView, listDeals, onMoneySettled, payForDeal, processDealMoney, startWork, submitReady } from "./index";
 
 const money = computeDealMoney(PRICE);
 
@@ -142,9 +142,12 @@ describe("сдача: фото обязательно, GPS — мягкая пр
     const blind = await dealAt("IN_PROGRESS");
     expect(await submitReady(blind.executor, { dealId: blind.dealId, photoIds: [await makePhoto(blind.executor)] })).toEqual({ distanceM: null, withinRadius: null, radiusM: 500 });
     expect(await dealOf(blind.dealId)).toMatchObject({ status: "READY", readyLat: null, readyDistanceM: null });
+    expect((await getDealView(blind.client, blind.dealId)).ready).toMatchObject({ marked: false, distanceM: null });
 
     const noAddress = await dealAt("IN_PROGRESS", { address: null });
     expect(await submitReady(noAddress.executor, { dealId: noAddress.dealId, photoIds: [await makePhoto(noAddress.executor)], ...ADDRESS })).toMatchObject({ distanceM: null });
+    // Место отмечено, хотя сравнить его не с чем: экран не скажет «не отметил».
+    expect((await getDealView(noAddress.client, noAddress.dealId)).ready).toMatchObject({ marked: true, distanceM: null });
   });
 
   it("вместо дома записан центр города (старые сделки) — точки нет: сдача далеко от него в акт «дальше 500 м» не попадает", async () => {
@@ -176,6 +179,9 @@ describe("экран сделки", () => {
     expect(await dates()).toMatchObject({ paidAt: expect.any(Date), plannedReadyAt: null, warrantyUntil: null });
     await startWork(f.executor, { dealId: f.dealId });
     expect((await dates()).plannedReadyAt).toBeInstanceOf(Date);
+    // Список отдаёт те же даты: Главная скажет «мастер опаздывает» по тому же правилу, что и карточка.
+    const { paidAt, plannedReadyAt } = await dates();
+    expect((await listDeals(f.client)).find((d) => d.id === f.dealId)).toMatchObject({ paidAt, plannedReadyAt });
     await submitReady(f.executor, { dealId: f.dealId, photoIds: [await makePhoto(f.executor)] });
     expect((await dates()).warrantyUntil).toBeNull();
     await signAct(f.dealId);

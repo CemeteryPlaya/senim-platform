@@ -17,6 +17,19 @@ export function positionsOf(side: DealSide, dispute: { clientPosition: string | 
   return side === "CLIENT" ? { mine: dispute.clientPosition, other: dispute.executorPosition } : { mine: dispute.executorPosition, other: dispute.clientPosition };
 }
 
+type Positions = { openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
+
+/** Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». */
+export function positionRows(side: DealSide, dispute: Positions): { mine: string; other: string } {
+  const o = disputeTexts(side).open;
+  const { mine, other } = positionsOf(side, dispute);
+  const opener = dispute.openedBy === side;
+  return { mine: mine ?? (opener ? o.describedByYou : o.noPosition), other: other ?? (opener ? o.noPosition : o.describedByOther) };
+}
+
+/** Открывшему, пока он ничего не дописал, — «Дополнить». */
+export const canSupplement = (side: DealSide, dispute: Positions): boolean => dispute.openedBy === side && positionsOf(side, dispute).mine === null;
+
 /** Границы текста спора и позиции — те же, что у модуля deal-core (сверяет `dispute-view.test.ts`). */
 export const TEXT_MIN = 10;
 export const TEXT_MAX = 2000;

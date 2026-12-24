@@ -11,12 +11,12 @@ import { locateDevice } from "./locate";
 
 const t = dealApp.address;
 
-/** Что сейчас с точкой: найдена (как и с какой точностью), ищется, не найдена. */
+/** Что сейчас с точкой: найдена (как), ищется, не найдена. */
 type PointState =
   | { kind: "idle" }
   | { kind: "busy" }
   | { kind: "gps"; accuracyM: number }
-  | { kind: "geocoded"; precision: "address" | "city" }
+  | { kind: "geocoded" }
   | { kind: "error"; message: string };
 
 function pointStatus(point: GeoPoint | null, state: PointState): string | null {
@@ -26,19 +26,21 @@ function pointStatus(point: GeoPoint | null, state: PointState): string | null {
     case "gps":
       return t.pointAccuracy(state.accuracyM);
     case "geocoded":
-      return state.precision === "city" ? t.pointCity : t.pointSet;
+      return t.pointSet;
     case "idle":
     case "busy":
       return point ? t.pointSet : null;
   }
 }
 
+type Props = { value: GeoPoint | null; onChange: (p: GeoPoint | null) => void; city: string; address: string; canFind: boolean; device: Device };
+
 /**
  * Точка адреса сделки (необязательна; перенесена из прежнего шага адреса заявки, ADR-016): «Найти по адресу» — геокодер
- * модуля requests (сейчас мок: только центр города), «Моё местоположение» — геолокация браузера с точностью в метрах.
- * Карты нет. Отказ — понятная строка; адрес сохраняется и без точки.
+ * модуля requests (кнопка — только когда он находит дом, `canFind`), «Моё местоположение» — геолокация браузера с точностью в
+ * метрах. Центр города вместо дома точкой не считаем: по ней мастер отмечает сдачу, расстояние было бы неверным. Карты нет. Отказ — понятная строка; адрес сохраняется и без точки.
  */
-export function PointField({ value, onChange, city, address, device }: { value: GeoPoint | null; onChange: (p: GeoPoint | null) => void; city: string; address: string; device: Device }) {
+export function PointField({ value, onChange, city, address, canFind, device }: Props) {
   const [state, setState] = useState<PointState>({ kind: "idle" });
   const [, startTransition] = useTransition();
 
@@ -67,9 +69,9 @@ export function PointField({ value, onChange, city, address, device }: { value: 
       const outcome = outcomeOf(result, window.location);
       if (outcome.kind === "leave") return window.location.assign(outcome.href);
       if (outcome.kind === "error") return setState({ kind: "error", message: outcome.error });
-      if (!outcome.data) return setState({ kind: "error", message: t.pointNotFound });
+      if (outcome.data?.precision !== "address") return setState({ kind: "error", message: t.pointNotFound });
       onChange({ lat: outcome.data.lat, lng: outcome.data.lng });
-      setState({ kind: "geocoded", precision: outcome.data.precision });
+      setState({ kind: "geocoded" });
     });
   };
 
@@ -83,10 +85,12 @@ export function PointField({ value, onChange, city, address, device }: { value: 
         </Explain>
       </div>
       <div className="flex flex-wrap gap-3">
-        <Button variant="secondary" size="sm" pending={busy} onClick={geocode}>
-          {t.findPoint}
-        </Button>
-        <Button variant="quiet" size="sm" disabled={busy} onClick={locate}>
+        {canFind && (
+          <Button variant="secondary" size="sm" pending={busy} onClick={geocode}>
+            {t.findPoint}
+          </Button>
+        )}
+        <Button variant={canFind ? "quiet" : "secondary"} size="sm" {...(canFind ? { disabled: busy } : { pending: busy })} onClick={locate}>
           {t.locate}
         </Button>
         {value && (

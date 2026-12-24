@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatDate } from "@/features/format/format";
-import { addMonths, daysSince, plannedReadyAt, warrantyUntil } from "./schedule";
+import { addMonths, daysSince, plannedReadyAt, readyOverdue, startLate, warrantyUntil } from "./schedule";
 
 describe("плановая готовность", () => {
   it("даты нет, пока мастер не начал: оплата срок не запускает", () => {
@@ -20,6 +20,18 @@ describe("сколько дней прошло — по датам Астаны,
     ["через Новый год", "2026-12-30T05:00:00Z", "2027-01-03", 4],
   ])("%s", (_, from, today, days) => {
     expect(daysSince(new Date(from), today)).toBe(days);
+  });
+});
+
+describe("мастер опаздывает", () => {
+  it("с началом — с 4-го дня после оплаты", () => {
+    const paidAt = new Date("2026-12-07T18:30:00Z");
+    expect([startLate(paidAt, "2026-12-10"), startLate(paidAt, "2026-12-11")]).toEqual([false, true]);
+  });
+
+  it("со сдачей — со следующего дня после срока", () => {
+    const planned = new Date("2026-12-21T06:00:00Z");
+    expect([readyOverdue(planned, "2026-12-21"), readyOverdue(planned, "2026-12-22")]).toEqual([false, true]);
   });
 });
 

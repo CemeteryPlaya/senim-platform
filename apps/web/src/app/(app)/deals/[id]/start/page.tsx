@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { formatDays } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { Card, Narrow, NowNext, PageTitle, Section, Stack } from "@/kit";
-import { getDevice } from "@/platform/device";
 import { pageHref, partyDeal, requireV2User } from "../../../_shell/auth";
 import { dealHrefs } from "../_parts/deal-card";
 import { StartButton } from "./StartButton";
@@ -18,7 +17,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<str
  * «Начать работу» мастером. Ворота — `partyDeal` (сторона в активной роли; в другой своей роли — переключение с возвратом
  * сюда; оператор — v1; чужая — 404). Сейчас не шаг мастера «Начать работу» (покупатель, оплата ещё не в банке, работа уже
  * идёт, спор) — карточка сделки без ошибки. Порядок: «Назад: <сделка>», «Сейчас», что изменится (срок по оферте и
- * последствия), одно главное действие с подтверждением. Компьютер — `Narrow`.
+ * последствия), одно главное действие. Компьютер — `Narrow`.
  */
 export default async function StartPage({ params, searchParams }: Props) {
   const { id } = await params;
@@ -28,7 +27,6 @@ export default async function StartPage({ params, searchParams }: Props) {
   const { deal, side } = await partyDeal(user, id, { here });
   const card = dealHrefs(deal.id).card;
   if (side !== "EXECUTOR" || deal.next.action !== "startWork" || !deal.next.mine) redirect(card);
-  const device = await getDevice();
   const days = formatDays(deal.durationDays);
 
   return (
@@ -45,7 +43,7 @@ export default async function StartPage({ params, searchParams }: Props) {
             </ul>
           </Card>
         </Section>
-        <StartButton dealId={deal.id} dealHref={card} days={days} device={device} />
+        <StartButton dealId={deal.id} dealHref={card} />
       </Stack>
     </Narrow>
   );

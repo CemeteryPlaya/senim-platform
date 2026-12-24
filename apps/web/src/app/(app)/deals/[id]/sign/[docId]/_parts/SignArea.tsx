@@ -17,7 +17,7 @@ import type { DealSide } from "../../../../../_shell/side";
 import { BankConsentText } from "../../../_parts/BankConsentText";
 import { completeSigningAction, signByHandAction, startSigningAction } from "../actions";
 import { attempt, attemptOver, type Handled } from "./sign-call";
-import { appLinkOf, type SignKind, type StepView } from "./sign-view";
+import { appLinkOf, otherName, type SignKind, type StepView } from "./sign-view";
 
 const t = dealApp.sign;
 const tc = masterSteps.sign.consent;
@@ -205,6 +205,7 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, device, full
   const busy = useRef(false);
   const lock = useConsentGate(consent);
   const ready = value !== null && !lock.locked;
+  const mistyped = value !== null && typeof value !== "string" && otherName(value.typedName, fullName);
   const reason = lock.locked ? (value === null ? tc.lockedHand : tc.locked) : t.hand.empty;
 
   async function submit() {
@@ -239,6 +240,9 @@ function HandStep({ dealId, documentId, kind, side, step, dealHref, device, full
         <Stack gap="tight">
           <StepTitle step={step} />
           <SignaturePad label={side === "EXECUTOR" ? masterSteps.sign.padLabel : t.hand.padLabel} defaultTypedName={fullName} onChange={setValue} />
+          <p role="status" className="text-body text-ink empty:hidden">
+            {mistyped && t.hand.otherName(fullName)}
+          </p>
           <p className="text-sub text-muted">{t.hand.consent}</p>
           {/* Почему кнопка отключена — рядом с ней, видимым текстом (на телефоне кнопка в доке у нижнего края). */}
           {!ready && (

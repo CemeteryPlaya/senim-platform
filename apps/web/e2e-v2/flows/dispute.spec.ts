@@ -49,15 +49,20 @@ test("покупатель открывает спор по сделке в ра
   await confirm.getByRole("button", { name: dispute.form.confirm.confirm }).dblclick();
   await page.waitForURL(new RegExp(`${kitchen}$`), { timeout: 30_000 });
   await expect(page.getByRole("heading", { level: 2, name: card.now.dispute.title })).toBeVisible();
+  await expect(page.getByRole("link", { name: card.now.dispute.open })).toHaveAttribute("href", `${kitchen}/dispute`);
   await expect(page.locator("main")).toContainText(card.money.frozen.title);
 
-  // ── 2. Экран спора: состояние, форма позиции; повторно открыть спор нельзя ──
+  // ── 2. Экран спора: состояние; открывшему — «Дополнить», а не форма позиции; повторно открыть спор нельзя ──
   await open(page, `${kitchen}/dispute`);
   await expect(page.locator("h1")).toHaveText(dispute.open.title);
   await expect(page.getByRole("heading", { level: 2, name: dispute.open.now.title })).toBeVisible();
   await expect(page.locator("main")).toContainText(dispute.open.now.body);
   await expect(page.locator("main")).toContainText(dispute.reasons.QUALITY);
-  await expect(page.getByLabel(dispute.open.positionForm.label)).toBeVisible();
+  await expect(page.locator("main")).toContainText(dispute.open.describedByYou);
+  await expect(page.getByLabel(dispute.open.positionForm.label)).toHaveCount(0);
+  await page.getByRole("button", { name: dispute.open.supplement }).click();
+  await expect(page.getByLabel(dispute.open.supplementForm.label)).toBeFocused();
+  await expect(page.locator("[data-primary-action]")).toHaveCount(0);
 
   // ── 3. История денег «Кухни»: оплата и приостановка выплаты ──
   await open(page, `${kitchen}/money`);

@@ -21,6 +21,15 @@ export function daysSince(from: Date, today: string): number {
   return (Date.parse(today) - Date.parse(astanaDate(from))) / DAY_MS;
 }
 
+/** С какого дня после оплаты молчание мастера — уже не «скоро начнёт». */
+const LATE_START_DAYS = 4;
+
+/** Мастер опаздывает с началом: оплачено `LATE_START_DAYS` дней назад или раньше, а работа не начата. Одно правило для карточки и Главной. */
+export const startLate = (paidAt: Date, today: string): boolean => daysSince(paidAt, today) >= LATE_START_DAYS;
+
+/** Срок готовности прошёл (сам день срока — ещё в срок). */
+export const readyOverdue = (plannedReadyAt: Date, today: string): boolean => daysSince(plannedReadyAt, today) > 0;
+
 /** Дата Астаны через `months` месяцев (00:00 +05:00). Такого числа в месяце нет — последний день: 31 августа + 6 → 28 февраля. */
 export function addMonths(at: Date, months: number): Date {
   const [year = 1970, month = 1, day = 1] = astanaDate(at).split("-").map(Number);

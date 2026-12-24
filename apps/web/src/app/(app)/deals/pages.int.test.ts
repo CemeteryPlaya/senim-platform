@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { formatMoney } from "@/kit";
 import { ru } from "@/i18n/ru";
-import { cancelDeal, leaveReview, openDispute, payForDeal, processDealMoney, resolveDispute } from "@/modules/deal-core";
+import { cancelDeal, leaveReview, onMoneySettled, openDispute, payForDeal, processDealMoney, resolveDispute } from "@/modules/deal-core";
+import { failManualOperation } from "@/modules/payments";
 import { db } from "@/platform/db";
 import { resetEnvCache } from "@/platform/env";
 import { makeClient, makeExecutor, makeOperator } from "../../../../test/factories";
@@ -13,6 +14,7 @@ import { freshBrowser } from "../../../../test/factories/identity";
 import { signInAs } from "../../../../test/factories/session";
 import { GuideMount } from "../_guides/GuideMount";
 import DealPage from "./[id]/(card)/page";
+import MoneyPage from "./[id]/money/page";
 import DealsPage from "./(list)/page";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
@@ -99,14 +101,14 @@ describe("карточка сделки покупателя: «что сейч�
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 
-  it("ручной провайдер после «Оплатить»: «Переведите 100 000 ₸ через платёжного партнёра сервиса», как — подскажет поддержка (ссылка на почту); оферта — в документах; кнопки нет", async () => {
+  it("ручной провайдер: «Запрос отправлен. Поддержка подскажет, как перевести 100 000 ₸» (ссылка на почту); оферта — в документах; кнопки нет", async () => {
     const client = await buyer();
     const f = await dealAt("SIGNED", { client, provider: "manual" });
     await payForDeal(client, { dealId: f.dealId });
     const contract = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "CONTRACT" } });
     await signInAs(client);
     const out = await card(f.dealId);
-    expect(plain(out)).toContain(`Переведите ${money(100_000_00n)} через платёжного партнёра сервиса`);
+    expect(plain(out)).toContain(`Запрос отправлен. Поддержка подскажет, как перевести ${money(100_000_00n)}`);
     expect(plain(out)).toContain(now.payTransfer.body);
     expect(out).toContain(`href="mailto:${brand.support.email}"`);
     expect(plain(out)).not.toContain("реквизитам из оферты");
@@ -180,19 +182,31 @@ describe("карточка сделки покупателя: «что сейч�
     expect(primaries(out)).toEqual([{ href: `/deals/${f.dealId}/sign/${act.id}`, label: now.accept.action }]);
   });
 
-  it("открыт спор: «Спор рассматривает оператор», выплата приостановлена, кнопки нет, ссылка на позицию; ход остановлен", async () => {
+  it("спор открыл мастер: «Мастер открыл спор», главное действие — изложить позицию; в списке — «Напишите свою позицию»; ход остановлен", async () => {
     const client = await buyer();
     const f = await dealAt("IN_PROGRESS", { client });
     await openDispute(f.executor, { dealId: f.dealId, reason: "OTHER", description: "Покупатель не пускает на объект" });
     await signInAs(client);
     const out = await card(f.dealId);
-    expect(h2s(out)).toContain(now.dispute.title);
-    expect(primaries(out)).toEqual([]);
+    expect(h2s(out)).toContain(now.disputeMine.title);
+    expect(primaries(out)).toEqual([{ href: `/deals/${f.dealId}/dispute`, label: now.dispute.position }]);
+    expect(plain(await list())).toContain(t.status.disputeMine);
     expect(plain(out)).toContain(t.card.money.frozen.title);
     // Остановленная сделка — без «Хода сделки»; плашки на карточке идущей сделки нет (спор назван в «Сейчас»).
     expect(h2s(out)).not.toContain(t.card.steps.section);
-    expect(out).toContain(`href="/deals/${f.dealId}/dispute"`);
     expect(out).not.toContain("data-status-chip");
+  });
+
+  it("спор открыл сам покупатель: решает оператор, кнопки нет, ссылка «Посмотреть спор»", async () => {
+    const client = await buyer();
+    const f = await dealAt("IN_PROGRESS", { client });
+    await openDispute(client, { dealId: f.dealId, reason: "OTHER", description: "Мастер не выходит на связь" });
+    await signInAs(client);
+    const out = await card(f.dealId);
+    expect(h2s(out)).toContain(now.dispute.title);
+    expect(primaries(out)).toEqual([]);
+    expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute"[^>]*>${now.dispute.open}`));
+    expect(plain(await list())).toContain(t.status.dispute);
   });
 
   it("отменена до оплаты: «Сделка отменена. Деньги не списывались», меню нет", async () => {
@@ -205,6 +219,50 @@ describe("карточка сделки покупателя: «что сейч�
     expect(plain(out)).toContain(now.cancelled.body);
     expect(primaries(out)).toEqual([]);
     expect(out).not.toContain(`aria-label="${t.card.actions.menu}"`);
+
+    // С отзывами модуль предлагает отзыв и здесь: сначала человеку — что сделки больше нет, а отзыв — кнопкой.
+    process.env.FEATURE_REVIEWS = "true";
+    resetEnvCache();
+    const asked = await card(f.dealId);
+    expect(h2s(asked)).toContain(now.cancelled.title);
+    expect(plain(asked)).toContain(now.cancelled.body);
+    expect(asked).toContain('href="/requests/new"');
+    expect(primaries(asked)).toEqual([{ href: `/deals/${f.dealId}/review`, label: now.review.action }]);
+  });
+
+  it("отменена до подписи оферты: «появятся» и «откроются» не обещаем — ни документов, ни контактов уже не будет", async () => {
+    const client = await buyer();
+    const f = await makeDeal({ client });
+    await cancelDeal(client, { dealId: f.dealId });
+    await db.document.deleteMany({ where: { dealId: f.dealId } });
+    await verified(f.executor.id);
+    for (const [user, hidden] of [[client, t.card.master.hidden], [f.executor, ru.app.masterDeal.card.buyer.hidden]] as const) {
+      await signInAs(user);
+      const out = await card(f.dealId);
+      expect(plain(out)).not.toContain(hidden);
+      expect(plain(out)).not.toContain(t.card.documents.empty);
+      expect(out).toContain(`href="/chats/${f.offerId}"`);
+    }
+  });
+
+  it("запрос на перевод сняли, сделку отменили: ни сумм, ни «к оплате», ни «вы получите» — на карточке, в истории денег и в списке обеих сторон", async () => {
+    const client = await buyer();
+    const f = await dealAt("SIGNED", { client, provider: "manual" });
+    await verified(f.executor.id);
+    await payForDeal(client, { dealId: f.dealId });
+    await signInAs(f.executor);
+    // Запрос покупателя — ещё не деньги у банка: мастеру «после оплаты деньги будут…», а не «банк подтверждает».
+    expect(plain(await card(f.dealId))).toContain(ru.app.masterDeal.card.money.awaiting);
+    const hold = await db.moneyTransaction.findFirstOrThrow({ where: { dealId: f.dealId, type: "HOLD", status: "PENDING" } });
+    await failManualOperation(await makeOperator(), { transactionId: hold.id, reason: "Покупатель передумал" }, onMoneySettled);
+    await cancelDeal(client, { dealId: f.dealId });
+    for (const user of [client, f.executor]) {
+      await signInAs(user);
+      const history = renderToStaticMarkup(await MoneyPage({ params: Promise.resolve({ id: f.dealId }), searchParams: Promise.resolve({}) }));
+      const listed = plain(await list({ group: "done" }));
+      expect(listed).toContain(t.line.neverPaid);
+      for (const text of [plain(await card(f.dealId)), plain(history), listed]) expect(text).not.toMatch(/₸|к оплате|вы получите/i);
+    }
   });
 
   it("отменена после оплаты: деньги вернулись на карту целиком", async () => {
@@ -276,6 +334,14 @@ describe("карточка сделки покупателя: «что сейч�
     const out = await card(f.dealId);
     expect(h2s(out)).toContain(now.disputeRefund.done);
     expect(plain(out)).toContain(t.card.money.refunded.done);
+    expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute"[^>]*>${now.dispute.decision}`));
+
+    // Предложение отзыва не прячет, чем кончился спор.
+    process.env.FEATURE_REVIEWS = "true";
+    resetEnvCache();
+    const asked = await card(f.dealId);
+    expect(h2s(asked)).toContain(now.disputeRefund.done);
+    expect(primaries(asked)).toEqual([{ href: `/deals/${f.dealId}/review`, label: now.review.action }]);
   });
 
   it("спор решён «продолжить»: обычный ход сделки", async () => {
@@ -530,17 +596,17 @@ describe("карточка сделки мастера: «что сейчас» 
     expect(primaries(out)).toEqual([{ href: `/deals/${f.dealId}/sign/${act.id}`, label: mn.signAct.action }]);
   });
 
-  it("спор: оплата вам приостановлена, кнопки нет, ссылка на позицию; ход остановлен словами мастера", async () => {
+  it("спор открыл покупатель: главное действие — изложить позицию; оплата вам приостановлена; в списке — «Напишите свою позицию»", async () => {
     const executor = await master();
     const f = await dealAt("IN_PROGRESS", { executor });
     await openDispute(f.client, { dealId: f.dealId, reason: "OTHER", description: "Сроки сорваны, мебели нет" });
     await signInAs(executor);
     const out = await card(f.dealId);
-    expect(h2s(out)).toContain(mn.dispute.title);
-    expect(primaries(out)).toEqual([]);
+    expect(h2s(out)).toContain(mn.disputeMine.title);
+    expect(primaries(out)).toEqual([{ href: `/deals/${f.dealId}/dispute`, label: mn.dispute.position }]);
+    expect(plain(await list())).toContain(m.status.disputeMine);
     expect(plain(out)).toContain(md.money.frozen.title);
     expect(h2s(out)).not.toContain(t.card.steps.section);
-    expect(out).toContain(`href="/deals/${f.dealId}/dispute"`);
     expect(buyerMoney(out)).toEqual([]);
   });
 

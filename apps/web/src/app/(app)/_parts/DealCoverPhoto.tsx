@@ -29,7 +29,7 @@ export function DealCoverCaption({ caption }: { caption: string }) {
 }
 
 /**
- * Обложка сделки — последнее фото отчёта хода работ (Ruling 6: только фото отчёта), 16 : 9, с шагом сделки капсулой
+ * Обложка сделки — фото сдачи, а до неё — последнего отчёта (`deal-cover.ts`), 16 : 9, с шагом сделки капсулой
  * (`DealCoverCaption`). Карточка-герой главной.
  */
 export function DealCoverPhoto({ cover, caption, sizes, className }: DealCoverPhotoProps) {

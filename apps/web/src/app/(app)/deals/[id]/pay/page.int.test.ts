@@ -103,12 +103,15 @@ describe("экран оплаты", () => {
     expect(plain(out)).not.toContain(ru.app.deal.openDocument.CONTRACT);
   });
 
-  it("ручной провайдер: «Оплатить переводом N ₸», рядом — через платёжного партнёра, как перевести — подскажет поддержка (ссылка на почту), PDF оферты и когда деньги будут под защитой", async () => {
+  it("ручной провайдер: «Запросить, как перевести», до согласия — через платёжного партнёра, как перевести — подскажет поддержка (ссылка на почту), PDF оферты и когда деньги будут под защитой", async () => {
     const f = await signed(["CLIENT", "EXECUTOR"], "manual");
     const out = await render(f.dealId);
     const amount = formatMoney(computeDealMoney(PRICE).buyerTotalTiyn);
     expect(primaries(out)).toHaveLength(1);
-    expect(primaries(out)[0]?.text).toBe(t.manual.submit(amount));
+    expect(primaries(out)[0]?.text).toBe(t.manual.submit);
+    // Что даст нажатие и как передумать — до текста согласия, а не после него.
+    expect(plain(out).indexOf(t.manual.changedMind)).toBeGreaterThan(0);
+    expect(plain(out).indexOf(t.manual.changedMind)).toBeLessThan(plain(out).indexOf(t.consent.section));
     expect(plain(out)).toContain(money(computeDealMoney(PRICE).buyerTotalTiyn));
     expect(plain(out)).toContain(t.manual.hint(amount).replace(/[  ]/g, " "));
     expect(out).toContain(`href="mailto:${brand.support.email}"`);

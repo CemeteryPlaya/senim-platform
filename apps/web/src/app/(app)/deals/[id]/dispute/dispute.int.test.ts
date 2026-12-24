@@ -135,7 +135,7 @@ describe("openDisputeAction", () => {
 });
 
 describe("спор открыт", () => {
-  it("состояние: выплата приостановлена, деньги в банке, причина, описание; форма позиции — пока своей нет", async () => {
+  it("состояние: выплата приостановлена, деньги в банке, причина, описание; открывшему — «Дополнить», не форма позиции", async () => {
     const client = await buyer();
     const f = await dealAt("PAID_HOLD", { client });
     await signInAs(client);
@@ -148,9 +148,26 @@ describe("спор открыт", () => {
     expect(plain(out)).toContain(DESCRIPTION);
     expect(plain(out)).toContain(money(100_000_00n));
     expect(plain(out)).not.toContain(money(94_000_00n));
+    expect(plain(out)).toContain(`${t.open.yourPosition} ${t.open.describedByYou}`);
+    expect(out).not.toContain('name="position"');
+    expect(plain(out)).toContain(t.open.supplement);
+    expect(primaries(out)).toBe(0);
+    expect(plain(out)).not.toMatch(FORBIDDEN);
+  });
+
+  it("спор открыл мастер: покупателю — форма позиции главным действием, позиция мастера «Описана выше»", async () => {
+    const client = await buyer();
+    const f = await dealAt("IN_PROGRESS", { client });
+    await signInAs(f.executor);
+    expect((await openDisputeAction({ dealId: f.dealId, reason: "OTHER", description: DESCRIPTION, photoIds: [] })).ok).toBe(true);
+    await signInAs(client);
+    const out = await page(f.dealId);
+    expect(plain(out)).toContain("Мастер открыл спор Напишите свою позицию");
+    expect(plain(out)).not.toContain(t.open.now.title);
     expect(out).toContain('name="position"');
     expect(primaries(out)).toBe(1);
-    expect(plain(out)).not.toMatch(FORBIDDEN);
+    expect(plain(out)).toContain(`${t.open.otherPosition} ${t.open.describedByOther}`);
+    expect(plain(out)).not.toContain(t.open.supplement);
   });
 
   it("фото к спору показаны превью-ссылками с alt «Фото к спору N из M»", async () => {
@@ -220,9 +237,9 @@ describe("спор открыт", () => {
 });
 
 describe("спор решён", () => {
-  async function resolved(outcomeKind: "FULL_REFUND" | "PARTIAL_SPLIT" | "CONTINUE", extra: { masterShareTiyn?: bigint } = {}) {
+  async function resolved(outcomeKind: "FULL_REFUND" | "PARTIAL_SPLIT" | "CONTINUE", { provider = "mock", ...extra }: { masterShareTiyn?: bigint; provider?: "mock" | "manual" } = {}) {
     const client = await buyer();
-    const f = await dealAt("READY", { client });
+    const f = await dealAt("READY", { client, provider });
     await signInAs(client);
     await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [] });
     const dispute = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
@@ -242,6 +259,17 @@ describe("спор решён", () => {
     expect(plain(out)).toContain("Решение принято по материалам спора");
     expect(primaries(out)).toBe(0);
     expect(plain(out)).not.toMatch(FORBIDDEN);
+  });
+
+  it("банк ещё возвращает: «Вернётся вам», а не «Возвращено вам»", async () => {
+    for (const [kind, share] of [["FULL_REFUND", undefined], ["PARTIAL_SPLIT", 60_000_00n]] as const) {
+      const f = await resolved(kind, { ...(share ? { masterShareTiyn: share } : {}), provider: "manual" });
+      const refund = (await journalOf(f.dealId)).find((e) => e.type === "REFUND");
+      expect(refund?.status).toBe("PENDING");
+      const text = plain(await page(f.dealId));
+      expect(text).toContain(`Вернётся вам ${money(refund?.amountTiyn ?? 0n)}`);
+      expect(text).not.toContain(t.resolved.refundedToYou);
+    }
   });
 
   it("раздел: мастеру и возврат — суммы из журнала", async () => {

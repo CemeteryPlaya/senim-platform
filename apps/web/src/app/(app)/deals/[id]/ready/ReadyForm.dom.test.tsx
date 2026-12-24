@@ -55,6 +55,17 @@ async function send() {
   submit(container().querySelector("form") as HTMLFormElement);
   await flush();
 }
+const dialog = () => document.querySelector('[role="dialog"], [role="alertdialog"]');
+/** Нажать кнопку в окне подтверждения; `later` — сколько прошло с его открытия. */
+async function answerDialog(label: string, later = 1000) {
+  const now = performance.now();
+  const clock = vi.spyOn(performance, "now").mockReturnValue(now + later);
+  const button = [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label);
+  act(() => button?.click());
+  await flush();
+  clock.mockRestore();
+}
+const confirm = (later?: number) => answerDialog(t.confirm.confirm, later);
 
 describe("сдача работы: фото, которое не загрузилось", () => {
   it("сдача не уходит, отказ — у фото с фокусом на разделе (и при повторном нажатии)", async () => {
@@ -92,6 +103,7 @@ describe("сдача работы: фото, которое не загрузи�
     answer({ ok: true, data: { target: {}, token: "9" } });
     await flush();
     await send();
+    await confirm();
     expect(ready).toHaveBeenCalledWith({ dealId: "d1", photoIds: ["f9"] });
   });
 
@@ -111,6 +123,7 @@ describe("сдача работы: фото, которое не загрузи�
     await press("Убрать: b.gif");
     expect(alerts()).toEqual([]);
     await send();
+    await confirm();
     expect(ready).toHaveBeenCalledWith({ dealId: "d1", photoIds: ["f1"] });
   });
 
@@ -124,6 +137,38 @@ describe("сдача работы: фото, которое не загрузи�
     create.mockResolvedValueOnce(refusal);
     await pick("b.gif");
     expect(alerts()).toEqual([refusal.error]);
+  });
+});
+
+describe("сдача необратима — сначала окно", () => {
+  it("в окне число фото и место; без подтверждения ничего не уходит, «Вернуться» — форма как была", async () => {
+    await pick("a.gif");
+    await send();
+    expect(dialog()?.textContent).toContain(t.confirm.body(1, false));
+    await answerDialog(t.confirm.cancel);
+    expect(ready).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  it("двойное нажатие «Сдать работу»: второе касание попало в окно — сдача не уходит, окно остаётся", async () => {
+    await pick("a.gif");
+    await send();
+    await confirm(0);
+    expect(ready).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+    await confirm();
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("отказ сервера: окно закрыто, ошибка и фокус — у фото", async () => {
+    ready.mockResolvedValue({ ok: false, code: "VALIDATION", error: "Проверьте поля", fieldErrors: { photoIds: [t.errors.photos] } });
+    await pick("a.gif");
+    await send();
+    await confirm();
+    expect(dialog()).toBeNull();
+    expect(alerts()).toContain(t.errors.photos);
+    expect(document.activeElement?.contains(container().querySelector('input[type="file"]'))).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 
@@ -146,6 +191,8 @@ describe("сдача ждёт место", () => {
     const located = await sendWhileLocating();
     await pick("b.gif");
     await located();
+    expect(dialog()?.textContent).toContain(t.confirm.body(2, true));
+    await confirm();
     expect(ready).toHaveBeenCalledWith({ dealId: "d1", photoIds: ["f1", "f2"], lat: 43.2, lng: 76.9, accuracyM: 10 });
   });
 

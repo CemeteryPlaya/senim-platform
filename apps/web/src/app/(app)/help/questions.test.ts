@@ -14,6 +14,10 @@ describe("вопросы блоков помощи — дословно заго
     ]);
   });
 
+  it("мебель принята — вместо «не подошла» (спор уже не открыть) «Мебель сломалась после приёмки»", () => {
+    expect(dealHelpItems("CLIENT", true)[1]).toEqual({ question: h.broken.title, href: "/help#broken" });
+  });
+
   it("экраны сделок мастера: вопросы — заголовки разделов «Помощи» мастера, ссылки на те же якоря", () => {
     const m = ru.app.masterProfile.help;
     expect(dealHelpItems("EXECUTOR")).toEqual([

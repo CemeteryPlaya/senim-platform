@@ -1,11 +1,13 @@
 import { companyMailto } from "@/config/company";
 import type { DealStatus, DocumentKind, DocumentStatus } from "@/generated/prisma/enums";
-import { formatDate, formatDateTime, formatDays, formatMonths } from "@/features/format/format";
+import { formatDate, formatDateTime, formatDayMonth, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney, type MoneyRow, type MoneyTone } from "@/kit";
 import type { DealPortfolioPanel } from "@/modules/companies";
 import type { BankConsentState, NextStep } from "@/modules/deal-core";
+import { readyOverdue, startLate } from "@/modules/deal-core/client";
 import type { MoneyBlock } from "@/modules/payments";
+import { mapQuery } from "@/platform/city";
 import type { DisputeOutcome } from "../../../_parts/deal-summary";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
@@ -90,12 +92,20 @@ export type NowInput = {
   plannedReadyAt: Date | null;
   /** Своей позиции по открытому спору ещё нет (`needsPosition`). */
   needsPosition: boolean;
+  /** Сделка отменена до оплаты (`CANCELLED`): модуль и тогда предлагает отзыв, но сначала человеку — что сделки больше нет. */
+  cancelled: boolean;
   /** Деньги уходят из банка целиком покупателю (журнал: `moneyBlock.kind === "refunded"`), а не частями. */
   refundAll: boolean;
   /** Исход решённого спора (последний спор); открыт или не было — `null`. */
   disputeOutcome: DisputeOutcome | null;
   /** Мастер подписывает акт ещё и от руки (флаг executorHandSignsAct: так требует модуль для этого акта). */
   actByHand?: boolean;
+  /** Сегодня по Астане (`YYYY-MM-DD`): от неё — «мастер ещё не начал» и «срок был». */
+  today: string;
+  paidAt: Date | null;
+  chatHref: string;
+  /** Спор можно открыть (`deal.can.openDispute`): иначе ссылка вела бы в отказ. */
+  canDispute: boolean;
 };
 
 export type NowView = {
@@ -106,8 +116,8 @@ export type NowView = {
   /** Единственное главное действие экрана; `null` — от смотрящего сейчас ничего не нужно. */
   primary: { label: string; href: string } | null;
   /**
-   * Второстепенная ссылка под «Сейчас»: позиция по спору, согласие заранее (экран оплаты), PDF оферты (`external` — файл в
-   * новой вкладке) или отчёт о ходе работ (мастер).
+   * Второстепенная ссылка под «Сейчас»: спор и решение по нему, согласие заранее (экран оплаты), замечания и спор, чат, новая заявка
+   * или отчёт о ходе работ (мастер). `external` — файл в новой вкладке.
    */
   link: { label: string; href: string; external?: boolean } | null;
 };
@@ -121,19 +131,29 @@ const row = (kind: NowKind, text: { title: string; body?: string; next?: string 
   link,
 });
 
-/** Строка решённого спора, если исход меняет картину: раздел и полный возврат. `CONTINUE` — сделка идёт как обычно. */
+/**
+ * Строка решённого спора, если исход меняет картину: раздел и полный возврат; ссылка — на решение оператора с объяснением.
+ * `CONTINUE` — сделка идёт как обычно.
+ */
 function resolvedDispute(i: NowInput, review: NowView["primary"]): NowView | null {
   const n = t.now;
   const { action } = i.next;
+  const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
   if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done" || action === "leaveReview")) {
-    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, review);
+    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, review, decision);
   }
-  if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded")) {
-    const done = action === "refunded";
-    return row("dispute-refund", { title: done ? n.disputeRefund.done : n.disputeRefund.pending, body: done ? n.disputeRefund.bodyDone : n.disputeRefund.body });
+  if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded" || action === "leaveReview")) {
+    const done = action !== "waitRefund";
+    return row("dispute-refund", { title: done ? n.disputeRefund.done : n.disputeRefund.pending, body: done ? n.disputeRefund.bodyDone : n.disputeRefund.body }, review, decision);
   }
   return null;
+}
+
+/** Открытый спор: ждут мою позицию — это мой шаг, главной кнопкой; иначе — ссылка посмотреть спор. */
+function openDispute(i: NowInput, n: typeof t.now | typeof tm.now): NowView {
+  const { dispute: href } = dealHrefs(i.id);
+  return i.needsPosition ? row("dispute", n.disputeMine, { label: n.dispute.position, href }) : row("dispute", n.dispute, null, { label: n.dispute.open, href });
 }
 
 /**
@@ -145,7 +165,7 @@ function resolvedDispute(i: NowInput, review: NowView["primary"]): NowView | nul
  *
  * Оплата и отметки банку (`bankLocked` из features): без своей отметки покупатель всё равно идёт на экран оплаты — отметка
  * ставится там; без отметки мастера оплата закрыта — экран говорит, чего ждём, вместо кнопки. Оплата переводом (ручной
- * провайдер): после «Оплатить» перевод делает сам покупатель — экран говорит, сколько и куда, а не «платить не нужно».
+ * провайдер): запрос отправлен — как перевести, подскажет поддержка, а не «платить не нужно».
  */
 export function nowView(i: NowInput): NowView {
   return i.side === "CLIENT" ? buyerNow(i) : masterNow(i);
@@ -155,9 +175,13 @@ function buyerNow(i: NowInput): NowView {
   const n = t.now;
   const h = dealHrefs(i.id);
   const { action, mine } = i.next;
+  const write = { label: t.master.write, href: i.chatHref };
+  const dispute = i.canDispute ? { label: t.actions.dispute, href: h.dispute } : null;
+  const day = (date: Date) => formatDayMonth(date, new Date(`${i.today}T00:00:00+05:00`));
   const review = action === "leaveReview" && mine ? { label: n.review.action, href: h.review } : null;
   const resolved = resolvedDispute(i, review);
   if (resolved) return resolved;
+  const again = { label: n.cancelled.again, href: to("/requests/new") };
   switch (action) {
     case "signContract":
       return mine && i.contractId ? row("sign-offer", n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
@@ -183,11 +207,19 @@ function buyerNow(i: NowInput): NowView {
         { label: n.payTransfer.support, href: companyMailto },
       );
     case "waitStart":
+      if (i.paidAt && startLate(i.paidAt, i.today)) {
+        return row("wait-start", { title: n.waitStart.lateTitle, body: n.waitStart.late(day(i.paidAt)), next: n.waitStart.next }, null, write);
+      }
       return row("wait-start", n.waitStart);
     case "waitReady":
+      if (i.plannedReadyAt && readyOverdue(i.plannedReadyAt, i.today)) {
+        const w = n.waitReady;
+        const was = day(i.plannedReadyAt);
+        return row("wait-ready", { ...w, body: dispute ? w.overdue(was) : w.overdueWrite(was) }, null, dispute ?? write);
+      }
       return row("wait-ready", { ...n.waitReady, body: i.plannedReadyAt ? n.waitReady.readyBy(formatDate(i.plannedReadyAt)) : n.waitReady.body });
     case "signAct":
-      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }) : row("unknown", n.unknown);
+      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }, i.canDispute ? { label: n.accept.remarks, href: h.dispute } : null) : row("unknown", n.unknown);
     case "waitMasterActSignature":
       return row("wait-act", n.waitAct);
     case "waitPayout":
@@ -195,13 +227,14 @@ function buyerNow(i: NowInput): NowView {
     case "waitRefund":
       return i.refundAll ? row("wait-refund", n.waitRefund) : row("wait-settlement", n.waitSettlement);
     case "waitDispute":
-      return row("dispute", n.dispute, null, i.needsPosition ? { label: n.dispute.position, href: h.dispute } : null);
+      return openDispute(i, n);
     case "leaveReview":
+      if (review && i.cancelled) return row("cancelled", n.cancelled, review, again);
       return review ? row("review", n.review, review) : row("done", n.done);
     case "done":
       return row("done", n.done);
     case "cancelled":
-      return row("cancelled", n.cancelled);
+      return row("cancelled", n.cancelled, null, again);
     case "refunded":
       return row("refunded", n.refunded);
     // Шаги мастера и оператора: покупателю их не показывает модуль; на всякий случай — без кнопки.
@@ -220,13 +253,14 @@ function buyerNow(i: NowInput): NowView {
 function masterResolvedDispute(i: NowInput): NowView | null {
   const n = tm.now;
   const { action } = i.next;
+  const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
   if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done")) {
-    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done });
+    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, null, decision);
   }
   if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded")) {
     const done = action === "refunded";
-    return row("dispute-refund", { title: done ? n.disputeRefund.done : n.disputeRefund.pending, body: done ? n.disputeRefund.bodyDone : n.disputeRefund.body });
+    return row("dispute-refund", { title: done ? n.disputeRefund.done : n.disputeRefund.pending, body: done ? n.disputeRefund.bodyDone : n.disputeRefund.body }, null, decision);
   }
   return null;
 }
@@ -260,7 +294,8 @@ function masterNow(i: NowInput): NowView {
       }
       return row("wait-pay", n.waitPay);
     case "waitPaymentConfirmation":
-      return row("pay-pending", n.payPending);
+      // Ручной провайдер: покупатель пока только спросил, как перевести, — в банке подтверждать нечего.
+      return i.manual ? row("wait-pay", n.waitPay) : row("pay-pending", n.payPending);
     case "startWork":
       return mine ? row("start", n.start, { label: n.start.action, href: h.start }) : row("unknown", n.unknown);
     case "submitReady": {
@@ -272,13 +307,15 @@ function masterNow(i: NowInput): NowView {
       if (!mine || !i.actId) return row("unknown", n.unknown);
       return row("sign-act", i.actByHand ? { ...n.signAct, body: n.signAct.bodyHand } : n.signAct, { label: n.signAct.action, href: h.sign(i.actId) });
     case "waitAct":
-      return row("wait-act", n.waitAct);
+      return i.canDispute
+        ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, { label: t.actions.dispute, href: h.dispute })
+        : row("wait-act", n.waitAct);
     case "waitPayout":
       return row("wait-payout", n.waitPayout);
     case "waitRefund":
       return i.refundAll ? row("wait-refund", n.waitRefund) : row("wait-settlement", n.waitSettlement);
     case "waitDispute":
-      return row("dispute", n.dispute, null, i.needsPosition ? { label: n.dispute.position, href: h.dispute } : null);
+      return openDispute(i, n);
     case "done":
       return row("done", n.done);
     case "cancelled":
@@ -353,7 +390,7 @@ export function moneyView({ block, estimate, snapshot, manual = false }: MoneyIn
   const offerRows = card ? [] : [{ label: m.price, amount: snapshot.priceTiyn, explain: true as const }];
   switch (block.kind) {
     case "awaiting": {
-      const text = block.payment === "PENDING" ? (manual ? m.transfer : m.pending) : block.payment === "FAILED" ? m.failed : m.awaiting;
+      const text = block.payment === "PENDING" ? (manual ? m.transfer : m.pending) : block.payment === "FAILED" ? (manual ? m.requestWithdrawn : m.failed) : m.awaiting;
       const rows = card
         ? []
         : [
@@ -380,7 +417,7 @@ export function moneyView({ block, estimate, snapshot, manual = false }: MoneyIn
         : { tone: "frozen", title: m.frozen.title, amount: block.bankBalanceTiyn, rows: offerRows, note: m.frozen.note, explain: held, operations };
     case "completed": {
       const split = block.refundedTiyn > 0n;
-      const rows = [...offerRows, ...(split ? [{ label: m.refundedRow, amount: block.refundedTiyn }] : [])];
+      const rows = [...offerRows, ...(split ? [{ label: block.settled ? m.refundedRow : m.refundingRow, amount: block.refundedTiyn }] : [])];
       const c = m.completed;
       const note = split ? (block.settled ? c.splitDone : c.splitPending) : block.settled ? c.done : c.pending;
       const after = block.settled ? m.explain.paid : m.explain.paying;
@@ -396,6 +433,8 @@ export function moneyView({ block, estimate, snapshot, manual = false }: MoneyIn
 export type MasterMoneyInput = {
   block: MoneyBlock;
   estimate: { priceTiyn: bigint; extraTiyn: bigint; totalTiyn: bigint };
+  /** Оплата переводом (провайдер `MANUAL`); по умолчанию — нет. */
+  manual?: boolean;
 };
 
 /**
@@ -405,9 +444,10 @@ export type MasterMoneyInput = {
  * спор — «Оплата вам приостановлена спором»; после раскрытия — его часть из журнала (`paidToMasterTiyn`: идёт или получена).
  * Строки — «Цена по оферте» и «Гарантия оплаты и клиента (6%)» с пояснением по факту (до приёмки — деньги в банке, после —
  * оплата); итог «Вы получите» — только в истории денег (на карточке он повторял бы главную сумму). Сумм покупателя (к оплате,
- * остаток в банке, возврат) мастеру не показываем: при возврате покупателю — «Вы получите по этой сделке: 0 ₸».
+ * остаток в банке) мастеру не показываем; полный возврат — «Вы получите по этой сделке: 0 ₸», без суммы. Раздел по спору —
+ * исключение: возвращённое покупателю и гарантия — строками из журнала, иначе часть мастера не сходится с ценой.
  */
-export function masterMoneyView({ block, estimate }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
+export function masterMoneyView({ block, estimate, manual = false }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
   const m = tmd.card.money;
   const card = place === "card";
   const operations = hasOperations(block);
@@ -420,7 +460,9 @@ export function masterMoneyView({ block, estimate }: MasterMoneyInput, place: Mo
   const explain = (body: string) => ({ title: m.explain.title, body });
   switch (block.kind) {
     case "awaiting": {
-      const note = block.payment === "PENDING" ? m.pending : block.payment === "FAILED" ? m.failed : m.awaiting;
+      // Ручной провайдер: до подтверждения оператора денег у банка нет — для мастера это «ждём оплату».
+      const pending = manual ? m.awaiting : m.pending;
+      const note = block.payment === "PENDING" ? pending : block.payment === "FAILED" ? (manual ? m.requestWithdrawn : m.failed) : m.awaiting;
       return { tone: "awaiting", title: m.youGetAfter, amount: estimate.totalTiyn, rows: offerRows(estimate.totalTiyn), note, explain: explain(m.explain.body), operations };
     }
     case "protected":
@@ -438,13 +480,18 @@ export function masterMoneyView({ block, estimate }: MasterMoneyInput, place: Mo
       return { tone: "frozen", title: m.frozen.title, amount: estimate.totalTiyn, rows: offerRows(estimate.totalTiyn), note: m.frozen.note, explain: explain(m.explain.body), operations };
     case "completed": {
       const c = m.completed;
-      // Раздел по спору: часть оплаты мастеру по решению, гарантия от доли — не от сметы; строки сметы ввели бы в заблуждение.
+      // Раздел по спору: гарантия — от доли мастера, а не от сметы, поэтому обе суммы из журнала.
       if (block.refundedTiyn > 0n) {
+        // Со сбором покупателя (сделки до ADR-015) части не складываются в цену — остаток только словами.
+        const parts =
+          block.protectionTiyn > 0n
+            ? []
+            : [{ label: block.settled ? m.refundedRow : m.refundingRow, amount: block.refundedTiyn }, ...(block.platformTiyn === undefined ? [] : [{ label: m.guarantee, amount: block.platformTiyn }])];
         return {
           tone: "completed",
           title: block.settled ? c.splitDone : c.splitPending,
           amount: block.paidToMasterTiyn,
-          rows: [priceRow],
+          rows: [priceRow, ...parts],
           note: block.settled ? c.splitNote : c.splitNotePending,
           operations,
         };
@@ -520,6 +567,8 @@ export type OrderInput = {
   plannedReadyAt: Date | null;
   durationDays: number;
   warrantyMonths: number;
+  /** До какой даты гарантия (`dates.warrantyUntil`); мебель не принята — `null`, показываем срок в месяцах. */
+  warrantyUntil: Date | null;
   /** Дата готовности уже стоит в «Сейчас» — здесь не повторяется. */
   readyShownInNow: boolean;
 };
@@ -527,7 +576,7 @@ export type OrderInput = {
 /** Строки места: город — пока адреса нет (адрес покупатель пишет полностью), и строка «Адрес» по стороне. */
 function placeRows(city: string | null, place: OrderAddress): OrderRow[] {
   const cityRow = (address: string | null): OrderRow[] => (city && !address ? [{ label: t.order.city, value: city }] : []);
-  const shown = (label: string, address: string, location: OrderAddress["location"]): OrderRow => ({ label, value: address, map: { point: location ?? null, address } });
+  const shown = (label: string, address: string, location: OrderAddress["location"]): OrderRow => ({ label, value: address, map: { point: location ?? null, address: mapQuery(city, address) } });
   if (place.side === "EXECUTOR") {
     // До оферты мастеру — только город; после — адрес или подсказка уточнить его в чате.
     if (!place.signed) return cityRow(null);
@@ -544,7 +593,7 @@ function placeRows(city: string | null, place: OrderAddress): OrderRow[] {
 /**
  * «Заказ»: существенные условия — все строки видны сразу. Название — в заголовке экрана, дата оферты — в «Истории»: здесь их
  * нет. Место — город и адрес по стороне (`placeRows`). Срок — одной строкой: известна плановая дата готовности — дата (если её
- * уже не назвала карточка «Сейчас»), иначе — срок изготовления в днях из оферты. Другая сторона — в своём блоке.
+ * уже не назвала карточка «Сейчас»), иначе — срок в днях с начала работы, как в оферте. Другая сторона — в своём блоке.
  */
 export function orderRows(o: OrderInput): OrderRow[] {
   const r = t.order;
@@ -552,8 +601,9 @@ export function orderRows(o: OrderInput): OrderRow[] {
     ? o.readyShownInNow
       ? []
       : [{ label: r.readyBy, value: formatDate(o.plannedReadyAt) }]
-    : [{ label: r.duration, value: formatDays(o.durationDays) }];
-  return [...placeRows(o.city, o.place), ...term, { label: r.warranty, value: formatMonths(o.warrantyMonths) }];
+    : [{ label: r.duration, value: r.fromStart(formatDays(o.durationDays)) }];
+  const warranty = o.warrantyUntil ? r.warrantyUntil(formatDate(o.warrantyUntil)) : formatMonths(o.warrantyMonths);
+  return [...placeRows(o.city, o.place), ...term, { label: r.warranty, value: warranty }];
 }
 
 export type DocumentInput = {
@@ -643,6 +693,8 @@ export function reportsView(reports: readonly ReportInput[]): ReportView[] {
 export type ReadyInput = {
   at: Date;
   photos: { id: string; src: string }[];
+  /** Мастер отметил место сдачи. Точки на карте у адреса может не быть — тогда расстояния нет и при отмеченном месте. */
+  marked: boolean;
   distanceM: number | null;
   withinRadius: boolean | null;
   radiusM: number;
@@ -652,15 +704,17 @@ export type DeliveryView = { time: string; photos: { id: string; src: string; al
 
 /**
  * «Сдача работы»: фото результата и место сдачи — обеим сторонам, чтобы покупатель видел, что сдано, до подписи акта.
- * В радиусе — просто «у адреса заказа» (метры — в акте); дальше — предупреждение с метрами (`far`); геолокации не было —
- * так и сказано. Не сдано — `null`.
+ * В радиусе — просто «у адреса заказа» (метры — в акте); дальше — предупреждение с метрами (`far`); место отмечено, но
+ * сравнить не с чем, или не отмечено — так и сказано. Не сдано — `null`.
  */
 export function deliveryView(ready: ReadyInput): DeliveryView | null {
   if (!ready) return null;
   const d = t.delivery;
   const place =
     ready.distanceM === null || ready.withinRadius === null
-      ? d.noGps
+      ? ready.marked
+        ? d.marked
+        : d.noGps
       : ready.withinRadius
         ? d.near
         : d.far(String(ready.distanceM), String(ready.radiusM));

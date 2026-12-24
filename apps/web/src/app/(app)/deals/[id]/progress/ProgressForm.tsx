@@ -21,7 +21,7 @@ const MAX_PHOTOS = 12;
 type Props = { dealId: string; dealHref: string; device: Device };
 
 /**
- * Отчёт о ходе работ: заголовок (по желанию), что сделано, фото (по желанию, с камеры на телефоне). «Отправить отчёт» —
+ * Отчёт о ходе работ: заголовок (по желанию), что сделано или фото (с камеры на телефоне). «Отправить отчёт» —
  * одно главное действие в `ActionDock`; пока грузятся фото, отправка ждёт (тост), не загрузилось — ошибка у фото. Двойное нажатие — одна отправка
  * (`useActionForm` гасит повтор, после успеха кнопка остаётся занятой до ухода). После — тост и карточка сделки.
  */
@@ -46,6 +46,9 @@ export function ProgressForm({ dealId, dealHref, device }: Props) {
       router.push(dealHref);
     },
   });
+
+  // Пустой отчёт исправляет и фото: приложили — ошибка у текста уже неправда (правка самого поля снимает её сама).
+  const textError = text.trim() === "" && uploads.items.length > 0 ? undefined : form.fieldErrors.text;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     if (done) return event.preventDefault();
@@ -82,7 +85,7 @@ export function ProgressForm({ dealId, dealHref, device }: Props) {
               onChange={(event) => setText(event.target.value)}
               maxLength={2000}
               rows={4}
-              {...(form.fieldErrors.text ? { error: form.fieldErrors.text } : {})}
+              {...(textError ? { error: textError } : {})}
             />
             <div ref={photoSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
               <p className="text-sub font-medium text-ink">{t.photosTitle}</p>

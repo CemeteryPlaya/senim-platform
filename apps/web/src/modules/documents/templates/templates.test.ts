@@ -155,7 +155,7 @@ describe("оферта", () => {
 
   it("в колонтитуле — номер, версия и редакция шаблона; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
     const real = contractSpec(contract());
-    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-01, ТЗ MVP v1.0");
+    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-24, ТЗ MVP v1.0");
     expect(plainText(real)).not.toMatch(/тестов/i);
     expect(plainText(contractSpec(contract({ provider: "MOCK" })))).toBe(plainText(real));
   });
@@ -184,6 +184,8 @@ describe("акт приёмки (макет стр. 18)", () => {
     expect(gpsLine({ distanceM: 120, withinRadius: true, radiusM: 500, accuracyM: 15 })).toBe("Отметка геолокации сдачи: 120 м до адреса заказа, точность ±15 м — в радиусе 500 м.");
     expect(gpsLine({ distanceM: 1800, withinRadius: false, radiusM: 500, accuracyM: null })).toBe("Отметка геолокации сдачи: 1800 м до адреса заказа — вне радиуса 500 м — предупреждение.");
     expect(gpsLine(null)).toBe("Геолокация при сдаче не передана.");
+    // Место отмечено, а точки у адреса нет: геолокация передана, сравнить её не с чем.
+    expect(gpsLine({ distanceM: null, withinRadius: null, radiusM: 500, accuracyM: 15 })).toBe("Отметка геолокации сдачи есть; расстояние не определено: у адреса заказа нет точки на карте.");
   });
 
   it("распоряжение о выплате: деньги в банке или на счёте платёжного партнёра — по виду партнёра", () => {

@@ -26,7 +26,7 @@ function Row({ row }: { row: NotificationRowView }) {
           {row.unread && <span className="sr-only">{`${t.unread}: `}</span>}
           {row.title}
         </span>
-        <span className="line-clamp-2 text-sub font-normal wrap-break-word text-muted">{row.body}</span>
+        <span className="text-sub font-normal wrap-break-word text-muted">{row.body}</span>
         <span className="text-small font-normal text-muted">{row.time}</span>
       </span>
     </span>
