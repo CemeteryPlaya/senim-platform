@@ -10,7 +10,8 @@ const chip = (label: string, n: number) => `${label} · ${n}`;
 const listTitle = (n: number, title: string) => `${title} · №${n}`;
 
 /** Тело «Сейчас» про сделку: в карточке-герое название сделки уже стоит заголовком — там только `lead`, иначе — с названием. */
-const aboutDeal = (lead: string) => ({ lead, body: (deal: string) => `${lead} Сделка: ${deal}.` });
+const withDeal = (lead: string, deal: string) => `${lead} Сделка: ${deal}.`;
+const aboutDeal = (lead: string) => ({ lead, body: (deal: string) => withDeal(lead, deal) });
 
 /** Статус профиля мастера для экранов, закрытых до одобрения (`MasterStatus` без `approved`). */
 const gate = {
@@ -126,6 +127,14 @@ export const masterRequests = {
         body: (deal: string) => `${deal}. Когда мебель будет готова, сдайте работу с фото.`,
         link: "Открыть сделку",
       },
+      /** Ожидания по сделке — словами её карточки (`ru.app.master.deal.now`); здесь два, которых там нет в таком виде. */
+      settlement: {
+        title: "Банк проводит операции по сделке",
+        body: "Суммы — в карточке сделки. От вас ничего не требуется.",
+        next: "Сделка закроется, как только банк проведёт операции",
+      },
+      unknown: { title: "Сделка идёт", body: "Откройте сделку: там видно, что происходит и что делать дальше." },
+      withDeal,
       empty: {
         title: "Пока всё спокойно",
         body: "Новые заявки покупателей появятся здесь. Пока можно проверить компанию и портфолио: по ним покупатели выбирают мастера.",

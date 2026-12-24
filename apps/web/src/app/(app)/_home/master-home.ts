@@ -10,12 +10,14 @@ import { to } from "../_shell/paths";
  * действие и ссылку. Тексты — в `ru.app.masterRequests.home` (здесь только виды и адреса).
  *
  * Приоритет «Сейчас» (первое подходящее):
- *  1. сделка ждёт моего действия — подписать акт, подписать оферту, дать согласие для банка, начать работу;
+ *  1. сделка ждёт моего действия — написать позицию по спору, подписать акт, подписать оферту, дать согласие для банка,
+ *     начать работу;
  *  2. покупатель ответил в торге своей ценой;
  *  3. есть новые заявки (на которые я ещё не отвечал);
  *  4. документы не загружены или отклонены; счёт для выплаты не указан; документы на проверке;
  *  5. идёт работа по сделке (сдать работу можно с экрана сделки; главной кнопки нет);
- *  6. ничего.
+ *  6. по сделке ждём другую сторону, банк или оператора — словами карточки сделки (`ru.app.master.deal.now`);
+ *  7. ничего.
  */
 
 /** Сделка мастера в объёме, нужном главной. Порядок — как отдал модуль (свежие первыми). */
@@ -24,6 +26,8 @@ export type MasterDealInput = {
   title: string;
   status: DealStatus;
   hasOpenDispute: boolean;
+  /** Открытый спор ждёт моей позиции (`DealListItem.needsPosition`). */
+  needsPosition: boolean;
   /** «Что дальше» из модуля; `null` — не удалось прочитать (сделка всё равно показывается). */
   next: { action: NextAction; mine: boolean } | null;
   /** Оферта заключена, а согласия мастера для банка нет (`masterConsentMissing`): оплату закрывает он. */
@@ -44,7 +48,11 @@ export type MasterHomeInput = {
   docs: MasterDocsInput | null;
 };
 
+/** Чего ждём по сделке; `unknown` — «что дальше» не прочиталось или шаг не из известных. */
+export type MasterWait = "waitOffer" | "waitPay" | "payPending" | "waitAct" | "waitPayout" | "settlement" | "dispute" | "unknown";
+
 export type MasterNowKind =
+  | "position"
   | "sign-offer"
   | "bank-consent"
   | "start"
@@ -56,11 +64,12 @@ export type MasterNowKind =
   | "payout"
   | "kyc-pending"
   | "in-work"
+  | "waiting"
   | "empty";
 
-/** Главное действие: ключ подписи в `ru.app.masterRequests.home.now.<ключ>.action` и адрес. */
+/** Главное действие: вид (подпись — `PRIMARY_LABEL` в `MasterHomeView`) и адрес. */
 export type MasterPrimary = {
-  kind: "signOffer" | "bankConsent" | "start" | "signAct" | "counter" | "fresh" | "kyc" | "kycRejected" | "payout";
+  kind: "position" | "signOffer" | "bankConsent" | "start" | "signAct" | "counter" | "fresh" | "kyc" | "kycRejected" | "payout";
   href: string;
 };
 
@@ -72,6 +81,8 @@ export type MasterHomeView = {
     counter: MasterCounterInput | null;
     /** Для `fresh`: сколько новых заявок. */
     freshCount: number;
+    /** Для `waiting`: чего ждём; иначе `null`. */
+    wait: MasterWait | null;
   };
   primary: MasterPrimary | null;
   /** Ссылка под «Сейчас», когда главного действия нет. */
@@ -87,15 +98,28 @@ export const MASTER_HREFS = {
   requests: to("/executor/requests"),
 } as const;
 
-/** Шаги сделки, где ход мастера, по срочности: акт, оферта, согласие для банка, начало работы. */
+/** Шаги сделки, где ход мастера, по срочности: позиция по спору, акт, оферта, согласие для банка, начало работы. */
 const DEAL_RULES: readonly { now: MasterNowKind; primary: MasterPrimary["kind"]; match: (d: MasterDealInput) => boolean }[] = [
+  { now: "position", primary: "position", match: (d) => d.hasOpenDispute && d.needsPosition },
   { now: "sign-act", primary: "signAct", match: (d) => d.next?.action === "signActEcp" && d.next.mine },
   { now: "sign-offer", primary: "signOffer", match: (d) => d.next?.action === "signContract" && d.next.mine },
   { now: "bank-consent", primary: "bankConsent", match: (d) => d.consentMissing },
   { now: "start", primary: "start", match: (d) => d.next?.action === "startWork" && d.next.mine },
 ];
 
-const base = (kind: MasterNowKind, rest: Partial<MasterHomeView["now"]> = {}): MasterHomeView["now"] => ({ kind, deal: null, counter: null, freshCount: 0, ...rest });
+const base = (kind: MasterNowKind, rest: Partial<MasterHomeView["now"]> = {}): MasterHomeView["now"] => ({ kind, deal: null, counter: null, freshCount: 0, wait: null, ...rest });
+
+/** Ожидания мастера по «что дальше». Возврат и раздел в списке сделок не различить: общее «банк проводит операции». */
+const WAITS: Partial<Record<NextAction, MasterWait>> = {
+  waitContractSignature: "waitOffer",
+  waitPayment: "waitPay",
+  waitPaymentConfirmation: "payPending",
+  waitAct: "waitAct",
+  waitPayout: "waitPayout",
+  waitRefund: "settlement",
+  waitDispute: "dispute",
+};
+const waitOf = (d: MasterDealInput): MasterWait => (d.hasOpenDispute ? "dispute" : ((d.next && WAITS[d.next.action]) ?? "unknown"));
 
 /** Идущие сделки мастера: завершённые, отменённые и с возвратом в «Сейчас» не попадают. */
 export const runningDeals = (deals: readonly MasterDealInput[]): MasterDealInput[] => deals.filter((d) => ACTIVE_DEAL.has(d.status));
@@ -115,7 +139,9 @@ export function masterHome({ deals, counters, freshCount, docs }: MasterHomeInpu
   // 1. Моё действие по сделке: самая срочная, при равенстве — самая свежая.
   for (const rule of DEAL_RULES) {
     const deal = running.find(rule.match);
-    if (deal) return { now: base(rule.now, { deal }), primary: { kind: rule.primary, href: dealHref(deal.id) }, secondary: null };
+    if (!deal) continue;
+    const href = rule.primary === "position" ? `${dealHref(deal.id)}/dispute` : dealHref(deal.id);
+    return { now: base(rule.now, { deal }), primary: { kind: rule.primary, href }, secondary: null };
   }
   // 2. Покупатель ответил своей ценой.
   const counter = counters[0];
@@ -128,9 +154,12 @@ export function masterHome({ deals, counters, freshCount, docs }: MasterHomeInpu
   const docsNow = docsView(docs);
   if (docsNow) return docsNow;
   // 5. Идёт работа: сдача — с экрана сделки.
-  const working = running.find((d) => !d.hasOpenDispute) ?? running[0];
+  const working = running.find((d) => !d.hasOpenDispute && d.next?.action === "submitReady");
   if (working) return { now: base("in-work", { deal: working }), primary: null, secondary: { href: dealHref(working.id) } };
-  // 6. Ничего.
+  // 6. Ждём: спор — раньше обычных ожиданий.
+  const waiting = running.find((d) => d.hasOpenDispute) ?? running[0];
+  if (waiting) return { now: base("waiting", { deal: waiting, wait: waitOf(waiting) }), primary: null, secondary: { href: dealHref(waiting.id) } };
+  // 7. Ничего.
   return { now: base("empty"), primary: null, secondary: { href: MASTER_HREFS.company } };
 }
 

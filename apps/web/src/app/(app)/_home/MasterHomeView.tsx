@@ -12,9 +12,21 @@ import { IncomingRows } from "../executor/_parts/IncomingRows";
 import { incomingCard } from "../executor/_parts/incoming-view";
 import { ReadinessBlock } from "../executor/_parts/ReadinessBlock";
 import type { ReadinessView } from "../executor/_parts/readiness-view";
-import { type MasterHomeView as View, type MasterPrimary } from "./master-home";
+import { type MasterHomeView as View, type MasterPrimary, type MasterWait } from "./master-home";
 
 const t = ru.app.masterRequests.home;
+/** Ожидания по сделке: те же слова, что в её карточке; свои — только там, где карточка ссылается на соседний блок. */
+const card = ru.app.master.deal.now;
+const WAIT_TEXT: Record<MasterWait, { title: string; body: string; next?: string }> = {
+  waitOffer: card.waitOffer,
+  waitPay: card.waitPay,
+  payPending: card.payPending,
+  waitAct: card.waitAct,
+  waitPayout: card.waitPayout,
+  dispute: card.dispute,
+  settlement: t.now.settlement,
+  unknown: t.now.unknown,
+};
 
 /** Всё, что главная показывает кроме приветствия: готовый выбор «Сейчас» и данные блоков (читает `MasterHome`). */
 export type MasterHomeData = {
@@ -46,7 +58,10 @@ function nowText(view: View, inHero: boolean): { title: string; body?: string; n
   const { kind, deal, counter, freshCount } = view.now;
   const dealTitle = deal?.title ?? "";
   const about = (s: { lead: string; body: (deal: string) => string }) => (inHero ? s.lead : s.body(dealTitle));
+  const ofDeal = (s: { title: string; body: string; next?: string }) => ({ title: s.title, body: inHero ? s.body : n.withDeal(s.body, dealTitle), ...(s.next ? { next: s.next } : {}) });
   switch (kind) {
+    case "position":
+      return ofDeal(card.disputeMine);
     case "sign-offer":
       return { title: n.signOffer.title, body: about(n.signOffer), next: n.signOffer.next };
     case "bank-consent":
@@ -69,12 +84,15 @@ function nowText(view: View, inHero: boolean): { title: string; body?: string; n
       return { title: n.kycPending.title, body: n.kycPending.body };
     case "in-work":
       return { title: n.inWork.title, body: about(n.inWork) };
+    case "waiting":
+      return ofDeal(WAIT_TEXT[view.now.wait ?? "unknown"]);
     case "empty":
       return { title: n.empty.title, body: n.empty.body };
   }
 }
 
 const PRIMARY_LABEL: Record<MasterPrimary["kind"], string> = {
+  position: card.dispute.position,
   signOffer: t.now.signOffer.action,
   bankConsent: t.now.bankConsent.action,
   start: t.now.start.action,
@@ -88,7 +106,7 @@ const PRIMARY_LABEL: Record<MasterPrimary["kind"], string> = {
 
 /** Подпись ссылки под «Сейчас», когда главного действия нет. */
 function secondaryLabel(kind: View["now"]["kind"]): string {
-  if (kind === "in-work") return t.now.inWork.link;
+  if (kind === "in-work" || kind === "waiting") return t.now.inWork.link;
   if (kind === "kyc-pending") return t.now.kycPending.link;
   return t.now.empty.link;
 }

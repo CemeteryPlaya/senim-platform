@@ -7,6 +7,7 @@ const deal = (over: Partial<MasterDealInput> = {}): MasterDealInput => ({
   title: "Кухня",
   status: "IN_PROGRESS",
   hasOpenDispute: false,
+  needsPosition: false,
   next: { action: "submitReady", mine: true },
   consentMissing: false,
   ...over,
@@ -67,6 +68,41 @@ describe("главная мастера: приоритет «Сейчас»", (
     const empty = masterHome(input({ docs: okDocs }));
     expect(empty.now.kind).toBe("empty");
     expect(empty.secondary?.href).toBe(MASTER_HREFS.company);
+  });
+});
+
+describe("главная мастера: ожидание по сделке — словами её карточки", () => {
+  const now = (d: Partial<MasterDealInput>) => masterHome(input({ deals: [deal(d)], docs: okDocs }));
+
+  it.each([
+    ["CREATED", "waitContractSignature", "waitOffer"],
+    ["CREATED", "waitPayment", "waitPay"],
+    ["CREATED", "waitPaymentConfirmation", "payPending"],
+    ["READY", "waitAct", "waitAct"],
+    ["ACCEPTED", "waitPayout", "waitPayout"],
+    ["PAID_HOLD", "waitRefund", "settlement"],
+    ["IN_PROGRESS", "waitDispute", "dispute"],
+  ] as const)("%s, %s → %s: не «идёт работа», кнопки нет, ссылка — в сделку", (status, action, wait) => {
+    const view = now({ status, next: { action, mine: false }, hasOpenDispute: action === "waitDispute" });
+    expect(view.now).toMatchObject({ kind: "waiting", wait });
+    expect(view.primary).toBeNull();
+    expect(view.secondary?.href).toBe("/deals/d1");
+  });
+
+  it("«что дальше» не прочиталось — «Откройте сделку», а не «ничего не требуется»", () => {
+    expect(now({ next: null }).now).toMatchObject({ kind: "waiting", wait: "unknown" });
+  });
+
+  it("покупатель открыл спор, позиции мастера нет — это его шаг, раньше прочих", () => {
+    const disputed = deal({ id: "s", hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false } });
+    const view = masterHome(input({ deals: [deal({ id: "a", next: { action: "signActEcp", mine: true } }), disputed], counters: [counter], freshCount: 2 }));
+    expect(view.now).toMatchObject({ kind: "position", deal: { id: "s" } });
+    expect(view.primary).toEqual({ kind: "position", href: "/deals/s/dispute" });
+  });
+
+  it("из двух сделок — та, где мебель делает мастер", () => {
+    const waiting = deal({ id: "w", status: "READY", next: { action: "waitAct", mine: false } });
+    expect(masterHome(input({ deals: [waiting, deal({ id: "m" })], docs: okDocs })).now).toMatchObject({ kind: "in-work", deal: { id: "m" } });
   });
 });
 
