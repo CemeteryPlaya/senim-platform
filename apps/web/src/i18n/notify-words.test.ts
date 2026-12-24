@@ -3,12 +3,13 @@ import { ru } from "./ru";
 
 /**
  * Уведомления говорят словами экранов — во всех зонах словаря сразу. Зоной считается любой ключ `notify…` и шаблоны
- * фоновых задач: новое уведомление попадает под проверку само, без правки этого файла.
+ * фоновых задач: новое уведомление попадает под проверку само, без правки этого файла. Отдельно названа зона
+ * `operator.notifications`: её тексты пишет оператор-модуль, а получает мастер.
  *
  * Тексты операторам и администраторам не проверяются (`STAFF`): там «выплата» — рабочее слово очереди.
  */
 const ZONE = /^notify/;
-const STAFF = /(^|\.)(operators|notifyOperator|operatorBody)(\.|$)/;
+const STAFF = /(^|\.)(operators|notifyOperator|operatorBody|registrationPending)(\.|$)/;
 
 const FORBIDDEN: readonly [string, RegExp][] = [
   ["заказчик", /заказчик/i],
@@ -18,6 +19,8 @@ const FORBIDDEN: readonly [string, RegExp][] = [
   ["платформ", /платформ/i],
   ["комисси", /комисси/i],
   ["эскроу", /эскроу/i],
+  ["сегмент", /сегмент/i],
+  ["исполнитель", /исполнител/i],
   ["договор", /(^|[^а-яё])договор(?!ит|ён)/i],
 ];
 
@@ -41,7 +44,11 @@ function zonesOf(value: unknown, path: string): { path: string; value: unknown }
   });
 }
 
-const zones = [...zonesOf(ru, ""), { path: "notifications.templates", value: ru.notifications.templates }];
+const zones = [
+  ...zonesOf(ru, ""),
+  { path: "notifications.templates", value: ru.notifications.templates },
+  { path: "operator.notifications", value: ru.operator.notifications },
+];
 const all = zones.flatMap((zone) => textsOf(zone.value, zone.path));
 
 describe("слова уведомлений во всех зонах словаря", () => {
