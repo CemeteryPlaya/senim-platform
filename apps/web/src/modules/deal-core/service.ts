@@ -3,6 +3,7 @@ import { formatTiyn } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, type CurrentUser } from "@/modules/identity";
+import { notifyOperators } from "@/modules/notifications";
 import { computeDealMoney, newDealProviderKind } from "@/modules/payments";
 import { isCityCenter } from "@/platform/city";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
@@ -12,7 +13,7 @@ import { isEnabled } from "@/platform/features";
 import { checkGps, type GpsCheck } from "@/platform/geo";
 import { parseInput } from "@/platform/validation";
 import type { CreateDeal, OnDocumentSigned } from "./contracts";
-import { notifyBoth, notifyOperators, notifyParty, operatorDealLink, orderOf, otherParty, partyText, SYSTEM_ACTOR } from "./effects";
+import { notifyBoth, notifyParty, operatorDealLink, orderOf, otherParty, partyText, SYSTEM_ACTOR } from "./effects";
 import { isEndedSigned } from "./ended";
 import { processDealMoney, requestHold, requestPayout, requestRefund } from "./money";
 import { dealParties, requireBankConsents } from "./bank-consent";
@@ -176,7 +177,7 @@ export async function payForDeal(user: CurrentUser, raw: { dealId: string }): Pr
     // Реквизитов на экране нет (договора с платёжным партнёром ещё нет): их сообщает поддержка, поэтому запрос идёт ей.
     if (deal.paymentProvider === "MANUAL") {
       const { title, body } = t.operators.paymentRequested;
-      await notifyOperators(tx, "deal.payment.requested", { title, body: body(orderOf(deal), formatTiyn(created.amountTiyn)) }, operatorDealLink(dealId));
+      await notifyOperators(tx, { kind: "deal.payment.requested", title, body: body(orderOf(deal), formatTiyn(created.amountTiyn)), link: operatorDealLink(dealId) });
     }
     return created;
   });

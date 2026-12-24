@@ -87,13 +87,12 @@ export async function notifyTemplate<K extends TemplateKey>(tx: Db, userId: stri
 }
 
 /**
- * Всем действующим операторам — in-app и push, без SMS: операторы работают в панели, SMS получают стороны.
- * Вызывать в транзакции события (например, открытия спора).
+ * Всем действующим операторам — in-app и push. SMS нет и у важного вида (SMS_KINDS): операторы работают в панели, SMS
+ * получают стороны. Вызывать в транзакции события (например, открытия спора).
  */
-export async function notifyOperators<K extends TemplateKey>(tx: Db, key: K, params: TemplateParams<K>): Promise<void> {
+export async function notifyOperators(tx: Db, input: Omit<NotifyInput, "userId">): Promise<void> {
   const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-  const rendered = renderTemplate(key, params);
-  for (const { id } of operators) await create(tx, { userId: id, kind: key, ...rendered }, false);
+  for (const { id } of operators) await create(tx, { ...input, userId: id }, false);
 }
 
 export async function listNotifications(userId: string, limit = 30) {

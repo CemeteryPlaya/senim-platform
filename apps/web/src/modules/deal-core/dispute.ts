@@ -2,11 +2,12 @@ import type { DisputeOutcome } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, type CurrentUser } from "@/modules/identity";
+import { notifyOperators } from "@/modules/notifications";
 import { isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
 import type { ResolveDispute } from "./contracts";
-import { disputeLink, notifyBoth, notifyOperators, notifyParty, orderOf, otherParty, partyText } from "./effects";
+import { disputeLink, notifyBoth, notifyParty, orderOf, otherParty, partyText } from "./effects";
 import { freezePayout, processDealMoney, requestPayout, requestRefund, unfreezePayout } from "./money";
 import { attachOwnFiles } from "./ports";
 import { disputePositionSchema, openDisputeSchema, resolveDisputeSchema } from "./schemas";
@@ -56,7 +57,8 @@ export async function openDispute(
       });
       await freezePayout(tx, deal, dispute.id, user.id);
       await notifyParty(tx, deal, otherParty(who), "dispute.opened", { title: t.disputeOpened.title, body: t.disputeOpened.body(orderOf(deal)) });
-      await notifyOperators(tx, "dispute.opened", { title: t.operators.disputeOpened.title, body: t.operators.disputeOpened.body(orderOf(deal)) }, `/operator/disputes/${dispute.id}`);
+      const { title, body } = t.operators.disputeOpened;
+      await notifyOperators(tx, { kind: "dispute.opened", title, body: body(orderOf(deal)), link: `/operator/disputes/${dispute.id}` });
       return { disputeId: dispute.id };
     });
   } catch (err) {

@@ -30,12 +30,6 @@ export async function notifyBoth(tx: Tx, deal: DealRef, kind: string, msg: Recor
   for (const to of ["CLIENT", "EXECUTOR"] as const) await notifyParty(tx, deal, to, kind, "title" in msg ? msg : msg[to], link);
 }
 
-/** Всем действующим операторам — in-app и push готовым текстом; без SMS, если вида нет в `SMS_KINDS`. */
-export async function notifyOperators(tx: Tx, kind: string, msg: Message, link: string): Promise<void> {
-  const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-  for (const { id } of operators) await notify(tx, { userId: id, kind, ...msg, link });
-}
-
 export const otherParty = (who: Party): Party => (who === "CLIENT" ? "EXECUTOR" : "CLIENT");
 
 /**

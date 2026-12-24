@@ -1,5 +1,6 @@
 import type { MoneyTransaction } from "@/generated/prisma/client";
 import { ru } from "@/i18n/ru";
+import { notifyOperators } from "@/modules/notifications";
 import {
   computeSplit,
   enqueueExecution,
@@ -14,7 +15,7 @@ import {
 import type { Tx } from "@/platform/db";
 import { logger } from "@/platform/logger";
 import { formatTiyn } from "@/features/format/format";
-import { notifyBoth, notifyOperators, operatorDealLink, orderOf, SYSTEM_ACTOR } from "./effects";
+import { notifyBoth, operatorDealLink, orderOf, SYSTEM_ACTOR } from "./effects";
 import { requests } from "./ports";
 import { canMove, lockDeal, moveDeal, type DealState } from "./state";
 
@@ -133,7 +134,7 @@ export async function onMoneyChanged(tx: Tx, dealId: string, transaction: MoneyT
     const { title, body } = n.operators.failed;
     const operation = ru.app.operatorDeals.moneyTypes[transaction.type];
     const text = body(orderOf(deal), formatTiyn(transaction.amountTiyn), operation, transaction.error ?? ru.payments.history.status.FAILED);
-    await notifyOperators(tx, kind, { title, body: text }, operatorDealLink(deal.id));
+    await notifyOperators(tx, { kind, title, body: text, link: operatorDealLink(deal.id) });
   }
 }
 

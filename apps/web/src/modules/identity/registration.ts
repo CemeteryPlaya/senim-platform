@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Party } from "@/gen/senim/identity/v1/identity_pb";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
-import { notify } from "@/modules/notifications";
+import { notify, notifyOperators } from "@/modules/notifications";
 import { db, transaction, type Tx } from "@/platform/db";
 import { AppError, expectOneUpdated, fail } from "@/platform/errors";
 import { enforceRateLimit } from "@/platform/rate-limit";
@@ -194,16 +194,12 @@ function register(user: CurrentUser, input: ExecutorRegistrationInput, party: Pa
       ...entityOf(profileId),
       after: { status: "PENDING", legalForm: input.legalForm },
     });
-    const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-    for (const op of operators) {
-      await notify(tx, {
-        userId: op.id,
-        kind: "registration.pending",
-        title: t.notifyOperator.title,
-        body: t.notifyOperator.body(t.legalForms[input.legalForm], input.legalName),
-        link: `/operator/executors/${profileId}`,
-      });
-    }
+    await notifyOperators(tx, {
+      kind: "registration.pending",
+      title: t.notifyOperator.title,
+      body: t.notifyOperator.body(t.legalForms[input.legalForm], input.legalName),
+      link: `/operator/executors/${profileId}`,
+    });
     return { profileId };
   });
 }

@@ -8,7 +8,7 @@ import type { LegalForm } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { attachFiles, fileUrl } from "@/modules/files";
-import { notify } from "@/modules/notifications";
+import { notify, notifyOperators } from "@/modules/notifications";
 import { db, transaction, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
@@ -151,10 +151,7 @@ export async function submitKycDocuments(user: CurrentUser, raw: KycSubmitInput)
   await transaction(async (tx) => {
     await projectParty(party, tx);
     const { legalName } = await tx.executorProfile.findUniqueOrThrow({ where: { id: executorId }, select: { legalName: true } });
-    const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-    for (const op of operators) {
-      await notify(tx, { userId: op.id, kind: "kyc.submitted", title: t.notifyOperator.title, body: t.notifyOperator.body(legalName), link: "/operator/kyc" });
-    }
+    await notifyOperators(tx, { kind: "kyc.submitted", title: t.notifyOperator.title, body: t.notifyOperator.body(legalName), link: "/operator/kyc" });
   });
 }
 

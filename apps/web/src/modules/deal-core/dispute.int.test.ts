@@ -21,6 +21,12 @@ describe("открытие спора", () => {
     expect(await db.storedFile.count({ where: { disputeId } })).toBe(1);
     expect(await db.notification.count({ where: { userId: f.client.id, kind: "dispute.opened" } })).toBe(1);
     expect(await db.notification.count({ where: { userId: operator.id, kind: "dispute.opened" } })).toBe(1);
+    // Платная SMS — только второй стороне: оператор работает в панели.
+    const smsTo = async (userId: string) => {
+      const { id } = await db.notification.findFirstOrThrow({ where: { userId, kind: "dispute.opened" }, select: { id: true } });
+      return db.job.count({ where: { kind: "notifications.sendSms", dedupeKey: `sms:${id}` } });
+    };
+    expect([await smsTo(f.client.id), await smsTo(operator.id)]).toEqual([1, 0]);
   });
 
   it("пока спор открыт — переходы запрещены; второй спор — CONFLICT (и параллельно)", async () => {
