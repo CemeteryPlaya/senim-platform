@@ -14,7 +14,12 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
+
+// ready — ждать строку готовности самого сервера: порт контейнера Docker открывает раньше, и первое подключение
+// обрывалось бы (EOF).
+var ready = testcontainers.WithAdditionalWaitStrategy(wait.ForLog("Server is ready"))
 
 // Env — запущенный NATS с JetStream (модуль запускает сервер с -js).
 type Env struct {
@@ -24,7 +29,7 @@ type Env struct {
 
 // Start поднимает nats:2. Остановить — Terminate.
 func Start(ctx context.Context) (*Env, error) {
-	ctr, err := tcnats.Run(ctx, "nats:2")
+	ctr, err := tcnats.Run(ctx, "nats:2", ready)
 	if err != nil {
 		if ctr != nil {
 			_ = testcontainers.TerminateContainer(ctr)
@@ -59,6 +64,7 @@ func StartSecure(ctx context.Context, certDir string) (*Env, error) {
 	ctr, err := tcnats.Run(ctx, "nats:2",
 		testcontainers.WithFiles(files...),
 		testcontainers.WithCmd("-c", "/etc/nats/nats.conf"),
+		ready,
 	)
 	if err != nil {
 		if ctr != nil {
