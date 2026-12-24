@@ -34,7 +34,10 @@ export const dealHrefs = (id: string) => ({
   start: to(`${dealPath(id)}/start`),
   progress: to(`${dealPath(id)}/progress`),
   ready: to(`${dealPath(id)}/ready`),
+  /** Спор: открытый — его состояние, решённый — решение оператора. */
   dispute: to(`${dealPath(id)}/dispute`),
+  /** Форма спора — и после решённого: без `new` там открылось бы прежнее решение. */
+  openDispute: to(`${dealPath(id)}/dispute?new=1`),
   review: to(`${dealPath(id)}/review`),
   showcase: to(`${dealPath(id)}/showcase`),
   address: to(`${dealPath(id)}/address`),
@@ -176,7 +179,7 @@ function buyerNow(i: NowInput): NowView {
   const h = dealHrefs(i.id);
   const { action, mine } = i.next;
   const write = { label: t.master.write, href: i.chatHref };
-  const dispute = i.canDispute ? { label: t.actions.dispute, href: h.dispute } : null;
+  const dispute = i.canDispute ? { label: t.actions.dispute, href: h.openDispute } : null;
   const day = (date: Date) => formatDayMonth(date, new Date(`${i.today}T00:00:00+05:00`));
   const review = action === "leaveReview" && mine ? { label: n.review.action, href: h.review } : null;
   const resolved = resolvedDispute(i, review);
@@ -219,7 +222,7 @@ function buyerNow(i: NowInput): NowView {
       }
       return row("wait-ready", { ...n.waitReady, body: i.plannedReadyAt ? n.waitReady.readyBy(formatDate(i.plannedReadyAt)) : n.waitReady.body });
     case "signAct":
-      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }, i.canDispute ? { label: n.accept.remarks, href: h.dispute } : null) : row("unknown", n.unknown);
+      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }, i.canDispute ? { label: n.accept.remarks, href: h.openDispute } : null) : row("unknown", n.unknown);
     case "waitMasterActSignature":
       return row("wait-act", n.waitAct);
     case "waitPayout":
@@ -308,7 +311,7 @@ function masterNow(i: NowInput): NowView {
       return row("sign-act", i.actByHand ? { ...n.signAct, body: n.signAct.bodyHand } : n.signAct, { label: n.signAct.action, href: h.sign(i.actId) });
     case "waitAct":
       return i.canDispute
-        ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, { label: t.actions.dispute, href: h.dispute })
+        ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, { label: t.actions.dispute, href: h.openDispute })
         : row("wait-act", n.waitAct);
     case "waitPayout":
       return row("wait-payout", n.waitPayout);
@@ -814,19 +817,25 @@ function eventTitle(e: HistoryEvent, phase: Phase, side: DealSide, h: HistoryTex
   }
 }
 
+export type HistoryItem = { title: string; time: string; link?: { label: string; href: string } };
+
 /**
  * События сделки для `Timeline` глазами стороны (`side`): события модуля идут по порядку журнала (`seq`); здесь — белый
  * список, по одной строке подписи на сторону и документ, свежие сверху; свёрнутая — последние `limit`.
+ *
+ * `decision` — ссылка на решение оператора у последнего «Спор решён» (экран спора показывает последний спор). Её даёт
+ * карточка, когда в «Сейчас» решения нет: после «сделка продолжается» прочитать объяснение оператора больше негде.
  */
 export function historyView(
   history: readonly HistoryEvent[],
-  opts: { all: boolean; limit: number },
+  opts: { all: boolean; limit: number; decision?: HistoryItem["link"] | null },
   side: DealSide,
-): { items: { title: string; time: string }[]; more: boolean } {
+): { items: HistoryItem[]; more: boolean } {
   const texts = historyTexts(side);
   let phase: Phase = "contract";
   const signedOnce = new Set<string>();
-  const shown: { title: string; time: string }[] = [];
+  const decided = opts.decision ? history.findLast((e) => e.action === "dispute.resolved") : undefined;
+  const shown: HistoryItem[] = [];
   for (const e of history) {
     const title = eventTitle(e, phase, side, texts);
     if (e.action === "deal.ready") phase = "act";
@@ -836,7 +845,7 @@ export function historyView(
       if (signedOnce.has(key)) continue;
       signedOnce.add(key);
     }
-    shown.push({ title, time: formatDateTime(e.createdAt) });
+    shown.push({ title, time: formatDateTime(e.createdAt), ...(opts.decision && e === decided ? { link: opts.decision } : {}) });
   }
   const fresh = shown.reverse();
   return { items: opts.all ? fresh : fresh.slice(0, opts.limit), more: !opts.all && fresh.length > opts.limit };

@@ -160,7 +160,12 @@ describe("решение спора: сколько уведомлений по�
     const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады с царапинами" });
     const since = await lastAt();
     await resolveDispute(await makeOperator(), { disputeId, outcome, masterShareTiyn, rationale: "Решение по фото и оферте" });
-    for (const user of [f.client, f.executor]) expect((await noticesOf(user.id, since)).map((x) => x.kind).sort()).toEqual(kinds);
+    for (const user of [f.client, f.executor]) {
+      const notices = await noticesOf(user.id, since);
+      expect(notices.map((x) => x.kind).sort()).toEqual(kinds);
+      // «Оператор принял решение» ведёт сразу к решению и его объяснению, а не на карточку, где их ещё искать.
+      expect(notices.find((x) => x.kind === "dispute.resolved")?.link).toBe(`/deals/${f.dealId}/dispute`);
+    }
     // Приостановка снята в журнале при любом решении.
     expect(await db.moneyTransaction.count({ where: { dealId: f.dealId, type: "UNFREEZE" } })).toBe(1);
   });

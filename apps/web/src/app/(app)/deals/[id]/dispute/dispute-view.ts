@@ -1,4 +1,4 @@
-import { DisputeReason } from "@/generated/prisma/enums";
+import { DisputeReason, type DisputeOutcome } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
 import type { MoneyBlock } from "@/modules/payments";
@@ -43,13 +43,24 @@ export const REASONS: readonly DisputeReason[] = Object.values(DisputeReason);
 export type DisputeScreen = "form" | "open" | "resolved" | "back";
 
 /**
- * Открытый спор — всегда его состояние. Иначе, если модуль разрешает открыть (`can.openDispute`), — форма (в том числе
- * после решённого спора «сделка продолжается»). Иначе решённый спор — его итог; спора нет и открыть нельзя — карточка.
+ * Открытый спор — всегда его состояние. Решённый — решение и объяснение оператора, даже если сделка продолжается: больше
+ * прочитать их негде. Новый спор после решённого — по явной просьбе (`wantsNew`, `?new=1`), когда модуль разрешает открыть
+ * (`can.openDispute`). Спора не было: можно открыть — форма, нельзя — карточка сделки.
  */
-export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, canOpen: boolean): DisputeScreen {
+export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, canOpen: boolean, wantsNew: boolean): DisputeScreen {
   if (dispute?.status === "OPEN") return "open";
-  if (canOpen) return "form";
-  return dispute ? "resolved" : "back";
+  if (dispute && !(canOpen && wantsNew)) return "resolved";
+  return canOpen ? "form" : "back";
+}
+
+/**
+ * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт (`going`);
+ * позже (мебель принята, сделка отменена) — только что приостановка снята.
+ */
+export function resolvedText(side: DealSide, outcome: DisputeOutcome, going: boolean): { title: string; body: string } {
+  const r = disputeTexts(side).resolved;
+  const text = r.outcome[outcome];
+  return outcome === "CONTINUE" && !going ? { title: text.title, body: r.continueOver } : text;
 }
 
 /** Текст достаточной длины для отправки (короче границы модуля — до отправки покажем подсказку). */

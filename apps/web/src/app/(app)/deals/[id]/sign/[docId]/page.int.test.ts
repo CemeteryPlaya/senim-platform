@@ -180,7 +180,7 @@ describe("экран подписи акта приёмки", () => {
     expect(out).toContain(`>${t.title.ACCEPTANCE_ACT}<`);
     expect(plain(out)).toContain(t.act.meaning);
     expect(plain(out)).toContain(t.act.notLiked);
-    expect(out).toContain(`href="/deals/${f.dealId}/dispute"`);
+    expect(out).toContain(`href="/deals/${f.dealId}/dispute?new=1"`);
     expect(plain(out)).not.toContain(ru.app.deal.ordered.section);
     expect(plain(out)).not.toContain(t.what.priceTotal);
     expect(plain(out)).not.toContain(t.act.farTitle);

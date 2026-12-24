@@ -8,12 +8,16 @@ import { loginV2, open } from "../support";
  * Решение споров оператором в v2 (набор flows: база e2e пересеяна, данные меняются). Засеянная Динара входит как все —
  * номер, код с экрана, код из приложения. Спор по сделке №9 — «Продолжить работу» (без окна подтверждения: деньги не
  * двигаются); там же — кто открыл спор, переписка сторон, чат закрывается с причиной и открывается снова; спор по сделке №5 — «Полный возврат покупателю»: перед решением окно с суммой, решение необратимо. После
- * решения на карточке — итог с обоснованием, формы решения больше нет. Только flows-mobile (споры сида одни на пересев).
+ * решения на карточке — итог с обоснованием, формы решения больше нет. Покупатель сделки №9 читает это обоснование у себя:
+ * из «Истории» карточки, а новый спор открывает отдельной ссылкой. Только flows-mobile (споры сида одни на пересев).
  */
 
 const t = ru.app.operatorDisputes;
 const d = t.decision;
 const chat = ru.companies.chat.moderation;
+const dispute = ru.app.deal.dispute;
+/** Покупатель сделки №9 сида («Детская»). */
+const BUYER_9 = "+77000000102";
 
 async function openDispute(page: Page, dealNumber: number): Promise<void> {
   await open(page, "/operator/disputes");
@@ -70,4 +74,18 @@ test("оператор решает споры в v2: продолжить ра�
   await expect(page.getByRole("heading", { name: t.resolved.title })).toBeVisible();
   await expect(page.getByRole("button", { name: d.submit, exact: true })).toHaveCount(0);
   await context.close();
+
+  // ── 4. Покупатель №9: сделка идёт, решение и объяснение оператора — из «Истории»; новый спор — по ссылке ──
+  const own = await browser.newContext();
+  const buyer = await own.newPage();
+  await loginV2(buyer, BUYER_9);
+  await open(buyer, "/deals?group=active");
+  await buyer.locator("main a[href^='/deals/']").filter({ hasText: "Детская" }).first().click();
+  await buyer.getByRole("link", { name: ru.app.deal.card.now.dispute.decision }).click();
+  await expect(buyer.getByRole("heading", { level: 1, name: dispute.resolved.title })).toBeVisible();
+  await expect(buyer.getByRole("heading", { level: 2, name: dispute.resolved.outcome.CONTINUE.title })).toBeVisible();
+  await expect(buyer.locator("main")).toContainText("Недочёты устранимы в рамках работ");
+  await buyer.getByRole("link", { name: dispute.resolved.openAgain }).click();
+  await expect(buyer.getByRole("heading", { level: 1, name: dispute.form.title })).toBeVisible();
+  await own.close();
 });

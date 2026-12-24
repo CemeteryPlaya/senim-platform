@@ -6,7 +6,7 @@ import { isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
 import type { ResolveDispute } from "./contracts";
-import { notifyBoth, notifyOperators, notifyParty, orderOf, otherParty, partyText } from "./effects";
+import { disputeLink, notifyBoth, notifyOperators, notifyParty, orderOf, otherParty, partyText } from "./effects";
 import { freezePayout, processDealMoney, requestPayout, requestRefund, unfreezePayout } from "./money";
 import { attachOwnFiles } from "./ports";
 import { disputePositionSchema, openDisputeSchema, resolveDisputeSchema } from "./schemas";
@@ -128,7 +128,7 @@ export const resolveDispute: ResolveDispute = async (operator, raw) => {
       after: { status: "RESOLVED", outcome: input.outcome, masterShareTiyn: share?.toString() ?? null },
     });
     await applyOutcome(tx, deal, dispute.id, input.outcome, share, operator.id);
-    await notifyBoth(tx, deal, "dispute.resolved", { title: t.disputeResolved.title, body: t.disputeResolved.body(orderOf(deal)) });
+    await notifyBoth(tx, deal, "dispute.resolved", { title: t.disputeResolved.title, body: t.disputeResolved.body(orderOf(deal)) }, disputeLink(deal.id));
     return deal.id;
   });
   await processDealMoney(dealId);

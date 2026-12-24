@@ -3,7 +3,7 @@
 // «оферта», «сервис». Последствия: «оплата вам приостановлена до решения оператора» (деньги покупателя остаются в банке
 // под защитой). Сумм покупателя и защиты сделки (2%) здесь нет. Тест слов — `master-words.test.ts`.
 
-import type { DisputeReason } from "@/generated/prisma/enums";
+import type { DisputeOutcome, DisputeReason } from "@/generated/prisma/enums";
 
 export const masterDispute = {
   metaTitle: "Спор по сделке",
@@ -108,7 +108,11 @@ export const masterDispute = {
         title: "Решено: деньги делятся",
         body: "Вы получаете часть оплаты, остаток возвращается покупателю.",
       },
-    } as Readonly<Record<string, { title: string; body: string }>>,
+    } as const satisfies Readonly<Record<DisputeOutcome, { title: string; body: string }>>,
+    /** «Продолжить», а сделка уже закончена (мебель принята, сделка отменена): обещание оплаты было бы неправдой. */
+    continueOver: "Приостановка оплаты вам снята, сделка пошла дальше.",
+    /** Сделка продолжается: спор можно открыть снова. */
+    openAgain: "Открыть новый спор",
     moneySection: "Деньги по решению",
     shareToYou: "Вам по решению",
     rationale: "Объяснение оператора",

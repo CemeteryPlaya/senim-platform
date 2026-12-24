@@ -125,7 +125,7 @@ test("акт приёмки: «Примите мебель», что значи�
   await expect(page.locator("main")).toContainText(sign.act.meaning);
   await expect(page.locator("main")).toContainText(sign.act.notLiked);
   // Последнее место, откуда можно открыть спор: после подписи акта — нельзя.
-  await expect(page.getByRole("link", { name: t.card.now.accept.remarks })).toHaveAttribute("href", /^\/deals\/[^/]+\/dispute$/);
+  await expect(page.getByRole("link", { name: t.card.now.accept.remarks })).toHaveAttribute("href", /^\/deals\/[^/]+\/dispute\?new=1$/);
   await expect(page.locator("main")).not.toContainText(sign.what.priceTotal);
   await expect(page.locator("[data-primary-action]")).toHaveCount(1);
   await page.context().close();

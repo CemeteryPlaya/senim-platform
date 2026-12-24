@@ -40,7 +40,7 @@ import { DealCoverCaption, DealCoverPhoto } from "../../../_parts/DealCoverPhoto
 import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import type { DealStepsView, DealTone } from "../../../_parts/deal-summary";
-import type { DeliveryView, DocumentRow, MoneyView, NowView, OrderRow, PortfolioStepView, ReportView } from "./deal-card";
+import type { DeliveryView, DocumentRow, HistoryItem, MoneyView, NowView, OrderRow, PortfolioStepView, ReportView } from "./deal-card";
 import type { FlowView } from "./flow-view";
 import { dealHelpItems } from "../../_parts/help-items";
 import { DealActions } from "./DealActions";
@@ -96,7 +96,7 @@ export type CardView = {
   /** «Сдача работы»: фото результата и место сдачи (`deliveryView`) — обеим сторонам; не сдано — нет. */
   delivery?: DeliveryView | null;
   /** «История»: показывается с двух событий (одно «Сделка создана» ничего не сообщает). */
-  history: { items: { title: string; time: string }[]; more: boolean; allHref: string };
+  history: { items: HistoryItem[]; more: boolean; allHref: string };
   /** Оставленный отзыв строками; `null` — отзыва нет. */
   review: { label: string; value: string; stacked: boolean }[] | null;
   /** Покупателю оконченной сделки с офертой, когда он уже выбирал (после отзыва): строка выбора показа в профиле мастера; иначе нет. */

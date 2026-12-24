@@ -239,6 +239,8 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     chatHref,
     canDispute: deal.can.openDispute,
   });
+  // Решение оператора — из «Истории», если его нет в «Сейчас» (спор решён «продолжить»).
+  const decision = deal.dispute?.status === "RESOLVED" && now.link?.href !== hrefs.dispute ? { label: t.now.dispute.decision, href: hrefs.dispute } : null;
   return {
     id: deal.id,
     side,
@@ -289,10 +291,10 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     review: reviewRows(deal.review),
     // До ответа строки нет: «Изменить» нечего, тот же выбор ждёт на экране отзыва.
     showcase: showcase?.changeable && showcase.answered ? showcaseLine(deal.id, showcase) : null,
-    history: { ...historyView(deal.history, { all, limit: HISTORY_SHOWN[device] }, side), allHref: hrefs.history },
+    history: { ...historyView(deal.history, { all, limit: HISTORY_SHOWN[device], decision }, side), allHref: hrefs.history },
     actions: {
       cancelText: cancelText({ side, canCancel: deal.can.cancel, status: deal.status, block: deal.moneyBlock, manual }),
-      disputeHref: deal.can.openDispute ? hrefs.dispute : null,
+      disputeHref: deal.can.openDispute ? hrefs.openDispute : null,
     },
   };
 }

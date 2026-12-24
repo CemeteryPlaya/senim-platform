@@ -70,7 +70,7 @@ export default async function SignPage({ params, searchParams }: Props) {
   const user = await requireV2User(here);
   const { deal, side } = await partyDeal(user, id, { here });
   const [documents, device] = await Promise.all([readDealDocuments(user, deal.id), getDevice()]);
-  const { card, dispute } = dealHrefs(deal.id);
+  const { card, openDispute } = dealHrefs(deal.id);
   const doc = documents.find((d) => d.id === docId);
   // Своя сделка, а документа среди действующих нет: заменённая редакция или старая ссылка. Ответ один и тот же для любого
   // id — о чужих документах он ничего не говорит; карточка ведёт к действующей редакции.
@@ -143,7 +143,7 @@ export default async function SignPage({ params, searchParams }: Props) {
           <Stack gap="tight">
             <p className="text-body text-ink">{t.act.meaning}</p>
             <p className="text-body text-muted">{t.act.notLiked}</p>
-            {deal.can.openDispute && <TextLink href={dispute}>{ru.app.deal.card.now.accept.remarks}</TextLink>}
+            {deal.can.openDispute && <TextLink href={openDispute}>{ru.app.deal.card.now.accept.remarks}</TextLink>}
           </Stack>
         )}
       </Card>

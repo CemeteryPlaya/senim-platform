@@ -181,13 +181,13 @@ describe("nowView: таблица «что сейчас» покупателя",
     for (const today of ["2026-12-10", "2026-12-21"]) expect(at(today)).toMatchObject({ body: n.waitReady.readyBy("21 декабря 2026"), link: null });
     expect(at("2026-12-22").body).toContain("Срок был 21 декабря");
     expect(at("2026-12-22").body).not.toContain("ничего не требуется");
-    expect(at("2026-12-22").link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute" });
+    expect(at("2026-12-22").link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
     expect(at("2026-12-22", false).body).toContain("Срок был 21 декабря");
     expect(at("2026-12-22", false).link).toEqual({ label: t.master.write, href: "/chats/o1" });
   });
 
   it("приёмка: «Есть замечания» — ссылкой на спор, только когда его можно открыть", () => {
-    expect(now("signAct", true, { canDispute: true }).link).toEqual({ label: "Есть замечания", href: "/deals/d1/dispute" });
+    expect(now("signAct", true, { canDispute: true }).link).toEqual({ label: "Есть замечания", href: "/deals/d1/dispute?new=1" });
     expect(now("signAct", true).link).toBeNull();
   });
 
@@ -555,6 +555,19 @@ describe("historyView: события словами покупателя", () =
     expect(historyView(events(list), { all: true, limit: 3 }, "CLIENT")).toMatchObject({ more: false });
     expect(historyView(events(list), { all: true, limit: 3 }, "CLIENT").items).toHaveLength(7);
   });
+
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: у последнего «Спор решён» — ссылка на решение оператора; у прежних и без решения — нет", (side) => {
+    const list: [string, string][] = [
+      ["dispute.opened", "CLIENT"],
+      ["dispute.resolved", "OPERATOR"],
+      ["dispute.opened", "EXECUTOR"],
+      ["dispute.resolved", "OPERATOR"],
+      ["deal.ready", "EXECUTOR"],
+    ];
+    const decision = { label: "Решение оператора", href: "/deals/d1/dispute" };
+    expect(historyView(events(list), { all: true, limit: 3, decision }, side).items.map((i) => i.link ?? null)).toEqual([null, decision, null, null, null]);
+    expect(historyView(events(list), { all: true, limit: 3, decision: null }, side).items.map((i) => i.link ?? null)).toEqual([null, null, null, null, null]);
+  });
 });
 
 // ─── Сторона мастера ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -658,7 +671,7 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     const view = master("waitAct", false, { canDispute: true });
     expect(view.body).toContain("Покупатель молчит? Напишите ему или откройте спор.");
     expect(view.body).not.toContain("ничего не требуется");
-    expect(view.link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute" });
+    expect(view.link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
     expect(master("waitAct", false)).toMatchObject({ body: mn.waitAct.body, link: null });
   });
 

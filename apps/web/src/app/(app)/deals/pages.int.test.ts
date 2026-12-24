@@ -353,6 +353,24 @@ describe("карточка сделки покупателя: «что сейч�
     const out = await card(f.dealId);
     expect(h2s(out)).toContain(now.waitReady.title);
     expect(plain(out)).not.toContain(t.card.steps.disputeSplit);
+    // Объяснение оператора — из «Истории»: у обеих сторон, без него о решении узнать негде.
+    const decision = new RegExp(`href="/deals/${f.dealId}/dispute"[^>]*>${now.dispute.decision}<`, "g");
+    expect(out.match(decision)).toHaveLength(1);
+    await verified(f.executor.id);
+    await signInAs(f.executor);
+    expect((await card(f.dealId)).match(decision)).toHaveLength(1);
+  });
+
+  it("решение спора уже в «Сейчас» — в «Истории» ссылка на него не повторяется", async () => {
+    const client = await buyer();
+    const f = await dealAt("IN_PROGRESS", { client });
+    const { disputeId } = await openDispute(client, { dealId: f.dealId, reason: "OTHER", description: "Мастер не выходит на связь" });
+    await resolveDispute(await makeOperator(), { disputeId, outcome: "FULL_REFUND", rationale: "Работы не выполнены" });
+    await processDealMoney(f.dealId);
+    await signInAs(client);
+    const out = await card(f.dealId, { history: "all" });
+    expect(plain(out)).toContain(t.card.history.disputeResolved);
+    expect(out.match(new RegExp(`href="/deals/${f.dealId}/dispute"`, "g"))).toHaveLength(1);
   });
 
   it("открытие карточки ничего не пишет: ни выписки, ни событий аудита", async () => {

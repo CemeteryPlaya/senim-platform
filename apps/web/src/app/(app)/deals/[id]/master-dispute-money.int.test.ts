@@ -39,7 +39,7 @@ async function asMaster(f: Fixture) {
   await signInAs(f.executor);
 }
 
-const disputePage = async (id: string) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
+const disputePage = async (id: string, query: Record<string, string> = {}) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
 const moneyPage = async (id: string) => renderToStaticMarkup(await MoneyPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
 const plain = (out: string) => out.replaceAll("Тестовый заказ", "").replace(/<[^>]*>/g, " ").replace(/&nbsp;| | /g, " ").replace(/\s+/g, " ");
 const money = (tiyn: bigint) => formatMoney(tiyn).replace(/[  ]/g, " ");
@@ -276,9 +276,15 @@ describe("спор мастера: решён", () => {
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);
   });
 
-  it("сделка продолжается: спор решён, открыть новый можно — форма", async () => {
+  it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolvedDeal("CONTINUE");
-    expect(h1s(await disputePage(f.dealId))).toEqual([td.form.title]);
+    const out = await disputePage(f.dealId);
+    expect(h1s(out)).toEqual([td.resolved.title]);
+    expect(plain(out)).toContain(td.resolved.outcome.CONTINUE.body);
+    expect(plain(out)).toContain(`${td.resolved.rationale} Решение принято по материалам спора`);
+    expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${td.resolved.openAgain}<`));
+    expectNoBuyerAmounts(out);
+    expect(h1s(await disputePage(f.dealId, { new: "1" }))).toEqual([td.form.title]);
   });
 });
 

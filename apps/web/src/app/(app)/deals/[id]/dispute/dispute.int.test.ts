@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { formatMoney } from "@/kit";
 import { ru } from "@/i18n/ru";
-import { processDealMoney, resolveDispute, submitDisputePosition } from "@/modules/deal-core";
+import { cancelDeal, processDealMoney, resolveDispute, submitDisputePosition } from "@/modules/deal-core";
 import { db } from "@/platform/db";
 import { makeClient, makeOperator } from "../../../../../../test/factories";
 import { dealAt, journalOf, makePhoto } from "../../../../../../test/factories/deal";
@@ -31,7 +31,7 @@ async function buyer() {
   return client;
 }
 
-const page = async (id: string) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
+const page = async (id: string, query: Record<string, string> = {}) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
 const plain = (out: string) => out.replaceAll("Тестовый заказ", "").replace(/<[^>]*>/g, " ").replace(/&nbsp;| | /g, " ").replace(/\s+/g, " ");
 const money = (tiyn: bigint) => formatMoney(tiyn).replace(/[  ]/g, " ");
 const h1s = (out: string) => [...out.matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1]);
@@ -237,9 +237,12 @@ describe("спор открыт", () => {
 });
 
 describe("спор решён", () => {
-  async function resolved(outcomeKind: "FULL_REFUND" | "PARTIAL_SPLIT" | "CONTINUE", { provider = "mock", ...extra }: { masterShareTiyn?: bigint; provider?: "mock" | "manual" } = {}) {
+  async function resolved(
+    outcomeKind: "FULL_REFUND" | "PARTIAL_SPLIT" | "CONTINUE",
+    { provider = "mock", at = "READY", ...extra }: { masterShareTiyn?: bigint; provider?: "mock" | "manual"; at?: "PAID_HOLD" | "READY" } = {},
+  ) {
     const client = await buyer();
-    const f = await dealAt("READY", { client, provider });
+    const f = await dealAt(at, { client, provider });
     await signInAs(client);
     await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [] });
     const dispute = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
@@ -283,8 +286,36 @@ describe("спор решён", () => {
     expect(plain(out)).toContain(`${t.resolved.refundedToYou} ${money(refund?.amountTiyn ?? 0n)}`);
   });
 
-  it("сделка продолжается: спор решён, но открыть новый можно — форма", async () => {
+  it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolved("CONTINUE");
-    expect(h1s(await page(f.dealId))).toEqual([t.form.title]);
+    const out = await page(f.dealId);
+    expect(h1s(out)).toEqual([t.resolved.title]);
+    expect(plain(out)).toContain(t.resolved.outcome.CONTINUE.body);
+    expect(plain(out)).toContain(`${t.resolved.rationale} Решение принято по материалам спора`);
+    expect(plain(out)).not.toContain(t.resolved.moneySection);
+    expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${t.resolved.openAgain}<`));
+    expect(primaries(out)).toBe(0);
+    expect(h1s(await page(f.dealId, { new: "1" }))).toEqual([t.form.title]);
+  });
+
+  it("сделка после «продолжить» отменена: решение на месте, «Деньги по решению» и нового спора нет", async () => {
+    const f = await resolved("CONTINUE", { at: "PAID_HOLD" });
+    await cancelDeal(f.client, { dealId: f.dealId });
+    await processDealMoney(f.dealId);
+    for (const query of [undefined, { new: "1" }]) {
+      const out = await page(f.dealId, query);
+      expect(h1s(out)).toEqual([t.resolved.title]);
+      expect(plain(out)).toContain(t.resolved.continueOver);
+      expect(plain(out)).not.toContain(t.resolved.outcome.CONTINUE.body);
+      // Вернул деньги не оператор, а отмена: суммы — в истории денег.
+      expect(plain(out)).not.toContain(t.resolved.moneySection);
+      expect(plain(out)).not.toContain(t.resolved.openAgain);
+    }
+  });
+
+  it("после решённого спора можно открыть новый: он и показан", async () => {
+    const f = await resolved("CONTINUE");
+    expect((await openDisputeAction({ dealId: f.dealId, reason: "OTHER", description: "Мастер так и не исправил дверцы", photoIds: [] })).ok).toBe(true);
+    for (const query of [undefined, { new: "1" }]) expect(h1s(await page(f.dealId, query))).toEqual([t.open.title]);
   });
 });

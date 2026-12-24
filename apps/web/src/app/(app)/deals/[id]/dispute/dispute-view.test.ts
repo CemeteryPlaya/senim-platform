@@ -3,20 +3,36 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
   const resolved = { status: "RESOLVED" as const };
   it.each([
-    ["спора нет, открыть можно — форма", null, true, "form"],
-    ["спора нет, открыть нельзя — карточка сделки", null, false, "back"],
-    ["спор открыт — его состояние", open, false, "open"],
-    ["спор открыт (даже если модуль «разрешает») — его состояние", open, true, "open"],
-    ["спор решён, открыть нельзя — итог", resolved, false, "resolved"],
-    ["спор решён, сделка продолжается и открыть можно — форма", resolved, true, "form"],
-  ] as const)("%s", (_name, dispute, canOpen, expected) => {
-    expect(disputeScreen(dispute, canOpen)).toBe(expected);
+    ["спора нет, открыть можно — форма", null, true, false, "form"],
+    ["спора нет, просят новый — та же форма", null, true, true, "form"],
+    ["спора нет, открыть нельзя — карточка сделки", null, false, true, "back"],
+    ["спор открыт — его состояние", open, false, false, "open"],
+    ["спор открыт, просят новый (и модуль «разрешает») — его состояние", open, true, true, "open"],
+    ["спор решён, сделка продолжается — сначала решение оператора", resolved, true, false, "resolved"],
+    ["спор решён, сделка продолжается, просят новый — форма", resolved, true, true, "form"],
+    ["спор решён, открыть нельзя — итог, даже если просят новый", resolved, false, true, "resolved"],
+  ] as const)("%s", (_name, dispute, canOpen, wantsNew, expected) => {
+    expect(disputeScreen(dispute, canOpen, wantsNew)).toBe(expected);
+  });
+});
+
+describe("resolvedText: решение словами стороны", () => {
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: «продолжить» обещает оплату после приёмки, только пока сделка идёт", (side) => {
+    const r = disputeTexts(side).resolved;
+    expect(resolvedText(side, "CONTINUE", true)).toEqual(r.outcome.CONTINUE);
+    expect(resolvedText(side, "CONTINUE", false)).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
+    expect(r.continueOver).not.toMatch(/получит/);
+  });
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
+    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT"] as const) {
+      for (const going of [true, false]) expect(resolvedText(side, outcome, going)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
+    }
   });
 });
 

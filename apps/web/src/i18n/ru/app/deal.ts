@@ -5,7 +5,7 @@
 // как его отдаёт модуль («Исполнитель №N» до оферты), — здесь имени нет.
 
 import { company } from "@/config/company";
-import type { DisputeReason } from "@/generated/prisma/enums";
+import type { DisputeOutcome, DisputeReason } from "@/generated/prisma/enums";
 
 /**
  * Ссылка на почту поддержки на шаге оплаты переводом (ручной провайдер): реквизитов для перевода в оферте нет, как
@@ -611,7 +611,11 @@ export const deal = {
           title: "Решено: деньги делятся",
           body: "Мастер получает часть оплаты, остаток возвращается вам. Суммы — в истории денег.",
         },
-      } as Readonly<Record<string, { title: string; body: string }>>,
+      } as const satisfies Readonly<Record<DisputeOutcome, { title: string; body: string }>>,
+      /** «Продолжить», а сделка уже закончена (мебель принята, сделка отменена): обещание оплаты было бы неправдой. */
+      continueOver: "Приостановка оплаты мастеру снята, сделка пошла дальше.",
+      /** Сделка продолжается: спор можно открыть снова. */
+      openAgain: "Открыть новый спор",
       moneySection: "Деньги по решению",
       refundedToYou: "Возвращено вам",
       /** Банк ещё возвращает. */
