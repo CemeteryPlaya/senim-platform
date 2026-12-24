@@ -17,9 +17,9 @@ export const metadata: Metadata = { title: t.metaTitle };
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-/** Строка выезда — ссылка на заявку: название, статус (только в разделе «без сделки и отменённые»), когда, где, плата. */
+/** Строка выезда — ссылка на заявку: название, статус (только в разделе «без сделки и отменённые»), когда и плата. */
 function VisitRow({ row }: { row: MeasurementRow }) {
-  const meta = [...row.meta, ...(row.feeTiyn !== null ? [t.list.fee(formatMoney(row.feeTiyn))] : [])];
+  const meta = [row.when, ...(row.feeTiyn !== null ? [t.list.fee(formatMoney(row.feeTiyn))] : [])];
   return (
     <ListRow
       href={row.href}
@@ -49,7 +49,7 @@ function Awaiting({ view }: { view: MeasurementsView }) {
       <Card padded={false}>
         <List>
           {view.awaiting.map((row) => (
-            <ListRow key={row.id} href={row.href} label={row.title} detail={[t.awaiting.action, ...(row.address ? [row.address] : [])].join(" · ")} />
+            <ListRow key={row.id} href={row.href} label={row.title} detail={t.awaiting.action} />
           ))}
         </List>
       </Card>
