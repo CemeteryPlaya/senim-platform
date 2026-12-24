@@ -48,11 +48,33 @@ export const operatorDeals = {
     title: "Сделки",
     capped: (n: number) => `Показаны последние ${n} сделок.`,
     empty: { title: "Сделок пока нет", body: "Сделка появится, когда покупатель и мастер договорятся о цене." },
-    columns: { deal: "Сделка", status: "Статус", provider: "Провайдер оплаты", createdAt: "Создана" },
+    columns: { deal: "Сделка", status: "Статус", price: "Цена", createdAt: "Создана" },
     /** Строка таблицы: слово «Сделка» уже в шапке столбца. */
     dealShort: (n: number, title: string) => `№${n} · ${title}`,
-    /** Провайдер в столбце таблицы — коротко; полное название — в карточке сделки. */
-    providers: { MOCK: "Тестовый", MANUAL: "Ручной", FREEDOMPAY: "Freedom Pay" } satisfies Record<keyof typeof providers, string>,
+    /** Стороны второй строкой под сделкой: покупатель и мастер. */
+    parties: (client: string, master: string) => `${client} — ${master}`,
+    number: "Номер сделки",
+    find: "Найти",
+    notFound: { title: "Таких сделок нет", body: "Проверьте номер или выберите другой статус." },
+    statusLabel: "Статус сделки",
+    statusAll: "Все",
+    statuses: {
+      CREATED: "Оферта",
+      PAID_HOLD: "Оплачены",
+      IN_PROGRESS: "В работе",
+      READY: "Сданы",
+      ACCEPTED: "Ждут выплаты",
+      SPLIT_PAYOUT: "Завершены",
+      CANCELLED: "Отменены",
+      REFUNDED: "Возвраты",
+    } satisfies Record<keyof typeof dealStatus, string>,
+    /** Поиск по человеку: запрос уходит телом формы, в адрес страницы имя и телефон не попадают. */
+    search: {
+      label: "Имя или телефон",
+      hint: "Покупателя или мастера. Телефон — целиком.",
+      found: (n: number) => `Найдено сделок: ${n}`,
+      none: "Ничего не нашли. Телефон нужен целиком, например +7 701 123 45 67.",
+    },
     disputeOpen: "Открыт спор",
     pending: (n: number) => `Ждут документа банка: ${n}`,
   },
@@ -107,6 +129,7 @@ export const operatorDeals = {
     title: "Пакет для банка на раскрытие",
     lead: "Передайте в банк по порядку из договора с банком. Пока открыт спор, пакет не формируется.",
     done: "Банк провёл раскрытие: пакет сохранён для истории.",
+    rejected: "Отклонено банком",
     act: "Акт приёмки",
     actMissing: "Подписанного акта нет",
     receipt: "Расписка на раскрытие",
@@ -122,7 +145,7 @@ export const operatorDeals = {
 
   documents: {
     kinds: { CONTRACT: "Оферта", ACCEPTANCE_ACT: "Акт приёмки", MONEY_STATEMENT: "Выписка по деньгам", RELEASE_RECEIPT: "Расписка на раскрытие" },
-    status: { SIGNING: "На подписи", SIGNED: "Подписан", SUPERSEDED: "Заменён" },
+    status: { SIGNING: "На подписи", SIGNED: "Подписан", SUPERSEDED: "Не действует" },
     open: (kind: string, number: string) => `${kind} ${number}`,
     version: (v: number) => `версия ${v}`,
     hash: "SHA-256 документа",
@@ -260,6 +283,13 @@ export const operatorDeals = {
       "offer.client_phone_shared": "Покупатель открыл свой телефон мастеру",
       "offer.client_phone_revoked": "Покупатель скрыл свой телефон от мастера",
       "portfolio.created_from_deal": "Работа из сделки добавлена в портфолио",
+      "portfolio.created": "Мастер добавил работу в портфолио",
+      "portfolio.updated": "Мастер изменил работу в портфолио",
+      "portfolio.published": "Работа показана в профиле мастера",
+      "portfolio.unpublished": "Работа скрыта из профиля мастера",
+      "portfolio.deleted": "Работа удалена из портфолио",
+      "portfolio.photos_added": "К работе в портфолио добавлены фото",
+      "portfolio.photo_removed": "Фото убрано из работы в портфолио",
       "portfolio.featured": "Работа отмечена как избранная",
       "portfolio.unfeatured": "Работа снята из избранных",
       "request.created": "Создан черновик заявки",
@@ -324,7 +354,9 @@ export const operatorDeals = {
     noOrigin: "IP и устройство не записаны",
     more: "Показать дальше",
     newest: "К новым записям",
-    roles: { CLIENT: "Покупатель", EXECUTOR: "Мастер", OPERATOR: "Оператор", SYSTEM: "Система" } as Record<string, string>,
+    /** Автор действия: у сотрудника — с именем, у стороны сделки — только роль. */
+    actor: (role: string, name: string | null) => (name ? `${role} ${name}` : role),
+    roles: { CLIENT: "Покупатель", EXECUTOR: "Мастер", OPERATOR: "Оператор", ADMIN: "Администратор", SYSTEM: "Система" } as Record<string, string>,
     /** Для диктора — после текста ссылки «deal: …» (сама сущность ведёт во всю историю записи). */
     showScope: "вся история записи",
     openDeal: "Открыть сделку",

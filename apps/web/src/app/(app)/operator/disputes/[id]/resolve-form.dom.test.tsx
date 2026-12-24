@@ -45,8 +45,8 @@ function typeInto(area: HTMLTextAreaElement, value: string): void {
   });
 }
 
-function open(): void {
-  mounted = mount(<ResolveForm disputeId="d1" maxTiyn={100_000_000n} buyerTotalTiyn={102_000_000n} mobile={false} />);
+function open(mobile = false): void {
+  mounted = mount(<ResolveForm disputeId="d1" maxTiyn={100_000_000n} buyerTotalTiyn={102_000_000n} mobile={mobile} />);
 }
 
 function pickSplit(): void {
@@ -194,6 +194,20 @@ describe("форма решения спора", () => {
     // Повтор ушёл сразу с кода, без нового окна подтверждения (подтверждено до кода).
     expect(resolve).toHaveBeenCalledTimes(2);
     expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("код попросили после окна (телефон: %s) — фокус в поле кода, а не на кнопке", async (mobile) => {
+    resolve.mockResolvedValueOnce({ ok: false, code: "MFA_REQUIRED", error: ru.identity.mfa.stepUp });
+    open(mobile);
+    act(() => radio("FULL_REFUND").click());
+    write("Работа не соответствует оферте");
+    act(() => button(d.submit).focus());
+    submitForm();
+    await settle();
+    act(() => dialogButton(d.confirm.FULL_REFUND.action).click());
+    // Окно закрывается с движением и только потом возвращает фокус; каждый шаг act отдаёт React накопленные обновления.
+    for (let i = 0; i < 8; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 100))));
+    expect(document.activeElement?.getAttribute("name")).toBe("mfaCode");
   });
 
   it("сервер попросил код, а итог сменили на возврат — окно с суммой снова, без подтверждения решение не уходит", async () => {

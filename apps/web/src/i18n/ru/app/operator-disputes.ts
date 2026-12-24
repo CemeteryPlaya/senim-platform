@@ -35,7 +35,7 @@ export const operatorDisputes = {
       FULL_REFUND: "Полный возврат покупателю",
       PARTIAL_SPLIT: "Частичный раздел",
     },
-    columns: { deal: "Сделка", status: "Статус", reason: "Причина", openedIn: "Этап при открытии", openedAt: "Открыт", price: "Цена по оферте" },
+    columns: { deal: "Сделка", status: "Статус", reason: "Причина", openedAt: "Открыт", price: "Цена по оферте" },
   },
 
   card: {
@@ -45,19 +45,42 @@ export const operatorDisputes = {
     /** Под чипами статуса и этапа: дата открытия; этап при открытии — только если сделка с тех пор ушла на другой этап. */
     openedAt: (date: string) => `С ${date}`,
     openedAtStage: (date: string, stage: string) => `С ${date}. Этап при открытии: ${stage}`,
-    description: "Описание",
+    /** Первая строка позиций: кто открыл спор и его рассказ. */
+    openedBy: { CLIENT: "Спор открыл покупатель: что случилось", EXECUTOR: "Спор открыл мастер: что случилось" },
     clientPosition: "Позиция покупателя",
     executorPosition: "Позиция мастера",
     noPosition: "Сторона ещё не написала позицию",
+    /** У стороны, открывшей спор, отдельной позиции может не быть: её рассказ — первой строкой. */
+    describedAbove: "Описана выше, при открытии спора",
     now: "Что сейчас",
     positions: "Позиции сторон",
-    attachments: "Вложения",
-    attachment: (contentType: string, sizeKb: number) => `${contentType}, ${sizeKb} КБ`,
-    attachmentHash: "SHA-256",
+    attachments: "Фото к спору",
+    noAttachments: "Фото не приложены",
+    attachmentAlt: (n: number) => `Фото ${n} к спору`,
+    /** Контрольные суммы файлов — под раскрытием: нужны только для сверки оригинала. */
+    attachmentHashes: "Контрольные суммы (SHA-256)",
+    attachmentHash: (n: number, sha256: string) => `Фото ${n}: ${sha256}`,
     history: "История сделки",
     historyEmpty: "Событий пока нет",
     /** Строка под событием истории: время и кто, одной строкой. */
     historyWhen: (time: string, role: string) => `${time} · ${role}`,
+    /** Одинаковые события подряд одной строкой: «Сообщение отправлено · 3 раза». */
+    historyRepeated: (title: string, n: number) => `${title} · ${n} ${word(n, "раз", "раза", "раз")}`,
+    /** Что сдано и что показывал мастер: без координат и адреса, только расстояние до адреса заказа. */
+    work: {
+      title: "Сдача и ход работ",
+      ready: (time: string) => `Работа сдана ${time}`,
+      notReady: "Работа ещё не сдана",
+      near: (m: number) => `У адреса заказа, ${m} м`,
+      far: (m: number, radius: number) => `Сдано в ${m} м от адреса заказа, при норме ${radius} м`,
+      noGps: "Место сдачи не определено",
+      readyPhoto: (n: number) => `Фото сдачи ${n}`,
+      reports: "Отчёты мастера",
+      noReports: "Отчётов о ходе работ нет",
+      untitled: "Отчёт",
+      report: (title: string, time: string) => `${title}, ${time}`,
+      reportPhoto: (title: string, n: number) => `${title}: фото ${n}`,
+    },
     parties: "Стороны",
     client: "Покупатель",
     executor: "Мастер",
@@ -153,12 +176,13 @@ export const operatorDisputes = {
     custom: (h: number) => `Дольше ${h} ${word(h, "часа", "часов", "часов")}`,
     empty: { title: "Таких заявок нет", body: "Все открытые заявки получили отклики вовремя." },
     tableCaption: "Заявки без откликов",
-    request: (n: number) => `Заявка №${n}`,
+    /** Слово «Заявка» — в шапке столбца. */
+    request: (n: number) => `№${n}`,
     mode: { TENDER: "Тендер", DIRECT: "Прямая" },
     segments: { ECONOMY: "Эконом", COMFORT: "Комфорт", PREMIUM: "Премиум" },
-    columns: { request: "Заявка", type: "Что сделать", mode: "Режим", client: "Заказчик", published: "Опубликована", waiting: "Ждёт", declined: "Отклонено откликов" },
+    columns: { request: "Заявка", type: "Что сделать", client: "Покупатель", published: "Опубликована", waiting: "Ждёт", declined: "Отклонено откликов" },
     hours: (h: number) => `${h} ${word(h, "час", "часа", "часов")}`,
-    phoneCall: (phone: string) => `Позвонить заказчику: ${phone}`,
+    phoneCall: (phone: string) => `Позвонить покупателю: ${phone}`,
   },
 
   /** Файлы заявки: дизайн-проект покупателя, оператор скрывает файл с контактами и возвращает его. */
@@ -168,6 +192,19 @@ export const operatorDisputes = {
     back: "Заявки без откликов",
     /** Только когда файлы есть: без файлов скрывать нечего. */
     lead: "Дизайн-проект покупателя. Если в файле остались телефон, адрес или имя — скройте его: мастера и сделка файл не увидят, покупатель увидит пометку.",
+    /** Карточка заявки над файлами: о чём она и чья. */
+    summary: {
+      title: "Заявка",
+      type: "Что сделать",
+      typeNone: "Тип мебели не указан",
+      city: "Город",
+      segment: "Уровень",
+      status: "Статус",
+      client: "Покупатель",
+      published: "Опубликована",
+      created: "Создана",
+    },
+    filesTitle: "Дизайн-проект",
     /** Ссылка из карточки сделки. */
     link: "Файлы заявки",
     /** Форма на странице «Заявки без откликов». */

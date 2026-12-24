@@ -60,7 +60,7 @@ export function AddExecutorForm() {
             </>
           )}
           {legalForm !== "SELF_EMPLOYED" && <p className="text-sub text-muted">{f.signerNote}</p>}
-          <Select label={f.segment} name="segment" required options={SEGMENTS.map((value) => ({ value, label: q.segments[value] }))} defaultValue="COMFORT" error={err.segment} />
+          <Select label={f.segment} name="segment" required options={SEGMENTS.map((value) => ({ value, label: q.segments[value] }))} placeholder={f.segmentPlaceholder} error={err.segment} />
           <FormError error={form.error} atField={Object.keys(err).length > 0} />
         </Stack>
       </form>

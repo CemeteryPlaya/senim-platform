@@ -6,7 +6,7 @@ import { operatorDisputes } from "@/i18n/ru/app/operator-disputes";
 import { Button, Card, ConfirmDialog, formatMoney, HiddenField, KeyValueList, Money, MoneyField, RadioCard, RadioGroup, Stack, TextArea, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { outcomeOf } from "../../../_shell/form";
-import { useOperatorForm } from "../../_parts/form";
+import { useCodeFocus, useOperatorForm } from "../../_parts/form";
 import { SecondFactorField } from "../../_parts/SecondFactorField";
 import { previewSplitAction, resolveDisputeAction } from "../actions";
 import { previewState, RESOLVED_PARAM, type Preview } from "./preview";
@@ -45,6 +45,7 @@ export function ResolveForm({ disputeId, maxTiyn, buyerTotalTiyn, mobile }: { di
     },
   });
 
+  const code = useCodeFocus(formRef, form);
   const state = previewState(preview, shareTiyn);
 
   function calculate() {
@@ -164,6 +165,7 @@ export function ResolveForm({ disputeId, maxTiyn, buyerTotalTiyn, mobile }: { di
           tone="danger"
           open={confirming}
           onOpenChange={setConfirming}
+          returnFocusTo={code}
           title={confirm.title}
           description={confirm.body}
           confirmLabel={confirm.action}

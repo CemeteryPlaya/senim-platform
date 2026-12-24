@@ -844,6 +844,7 @@ const ERROR_BOUNDARY_ONLY: Record<string, string> = {
 /** Клиентские файлы, которые вызывают действие через обёртку, а она сама разбирает сбой (и сама проходит сторож). */
 const HANDLED_BY: Record<string, string> = {
   "src/app/(app)/deals/[id]/sign/[docId]/_parts/SignArea.tsx": "src/app/(app)/deals/[id]/sign/[docId]/_parts/sign-call.ts",
+  "src/app/(app)/operator/_parts/ChatModeration.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/consents/_parts/RevocationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/executors/new/AddExecutorForm.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/executors/[id]/_parts/ReviewForms.tsx": "src/app/(app)/operator/_parts/form.ts",

@@ -17,7 +17,7 @@ const t = ru.app.operatorQueues.money;
 const scan = z.instanceof(Blob, { message: t.scanRequired }).refine((file) => file.size > 0, t.scanRequired);
 
 /**
- * «Деньги поступили на счёт в банке» и другие подтверждения manual: номер, дата и скан документа банка. Действие с
+ * «Деньги поступили», «Выплачено мастеру» и другие подтверждения manual: номер, дата и скан документа банка. Действие с
  * деньгами — только со свежим кодом из приложения: `requireRecentMfa` до сохранения скана и до payments (иначе
  * MFA_REQUIRED — форма спросит код и повторит). Двойное подтверждение даёт CONFLICT в payments (только из PENDING).
  */
@@ -31,7 +31,7 @@ export const confirmBankOperationAction = action(
   },
 );
 
-/** «Банк отклонил операцию»: причина обязательна (до 500 символов), её увидят стороны сделки; свежий код. */
+/** «Банк отклонил операцию»: причина обязательна (до 500 символов), её видят операторы — стороны узнают только, что операция не прошла; свежий код. */
 export const failBankOperationAction = action("app.operator.failBankOperation", z.unknown().pipe(bankFailSchema), async (input) => {
   const user = await requireUser("OPERATOR");
   requireRecentMfa(user);

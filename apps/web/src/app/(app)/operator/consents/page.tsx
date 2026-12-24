@@ -2,28 +2,16 @@ import type { Metadata } from "next";
 import { formatDate, formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { DecisionQueue, Notice, PageTitle, QueueCard, Stack, StatusChip } from "@/kit";
-import { consentRevocationQueue, operatorNameOf, type CurrentUser } from "@/modules/identity";
+import { consentRevocationQueue, operatorNameOf } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
-import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
+import { queueOrNull } from "../_parts/queue-or-null";
 import { RevocationDecision } from "./_parts/RevocationDecision";
 
 const t = ru.app.operatorQueues.consents;
 
 export const metadata: Metadata = { title: t.metaTitle };
-
-type Queue = Awaited<ReturnType<typeof consentRevocationQueue>>;
-
-/** Очередь из identity; identity не ответил — `null` (экран объясняет и не падает целиком). Прочие отказы — как есть. */
-async function queueOrNull(user: CurrentUser): Promise<Queue | null> {
-  try {
-    return await consentRevocationQueue(user);
-  } catch (e) {
-    if (isAppError(e) && e.code === "UNAVAILABLE") return null;
-    throw e;
-  }
-}
 
 /**
  * Отзывы согласия на обработку ПДн (A.7 P6): открытые заявки, ближний срок первым (порядок identity), поэтому заявки с
@@ -32,7 +20,7 @@ async function queueOrNull(user: CurrentUser): Promise<Queue | null> {
  */
 export default async function ConsentRevocationsPage() {
   const user = await requireOperator(to("/operator/consents"));
-  const [queue, device] = await Promise.all([queueOrNull(user), getDevice()]);
+  const [queue, device] = await Promise.all([queueOrNull(consentRevocationQueue(user)), getDevice()]);
   const now = new Date();
   const overdue = queue?.filter((item) => item.dueAt < now).length ?? 0;
 
@@ -62,7 +50,7 @@ export default async function ConsentRevocationsPage() {
                   </span>
                 }
               >
-                <RevocationDecision device={device} revocationId={item.id} />
+                <RevocationDecision device={device} revocationId={item.id} name={operatorNameOf(item) ?? t.noName} iinLast4={item.iinLast4} />
               </QueueCard>
             ))}
           </DecisionQueue>

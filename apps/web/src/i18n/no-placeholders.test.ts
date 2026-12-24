@@ -34,7 +34,6 @@ const ALLOWED_PATHS: ReadonlyMap<string, string> = new Map([
   ["operator.income.testMark", MOCK_ONLY],
   ["app.operatorDeals.providers.MOCK", MOCK_ONLY],
   ["app.operatorDeals.testMark", MOCK_ONLY],
-  ["app.operatorDeals.list.providers.MOCK", MOCK_ONLY],
   ["app.operatorDeals.documents.methods.MOCK", MOCK_ONLY],
   ["app.operatorDisputes.card.providers.MOCK", MOCK_ONLY],
   ["app.operatorSettings.settings.providerNames.mock", MOCK_ONLY],

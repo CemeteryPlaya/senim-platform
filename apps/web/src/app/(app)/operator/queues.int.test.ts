@@ -11,7 +11,7 @@ import { listMoneyQueue } from "@/modules/operator";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { makeClient, makeExecutor, makeOperator } from "../../../../test/factories";
-import { dealAt, dealOf, signAct } from "../../../../test/factories/deal";
+import { confirmPending, dealAt, dealOf, signAct } from "../../../../test/factories/deal";
 import { asBrowser, freshBrowser } from "../../../../test/factories/identity";
 import { signInAs } from "../../../../test/factories/session";
 import { identityFake } from "../../../../test/stubs/identity";
@@ -145,10 +145,27 @@ describe("деньги в банке /operator/money", () => {
     const page = await as(operator, () => MoneyPage());
     expect(ofType(page, PageTitle)).toHaveLength(1);
     expect(ofType<{ title: string }>(page, QueueCard).map((c) => c.title)).toEqual([q.money.types.HOLD]);
-    expect(ofType<{ transactionId: string; type: string }>(page, OperationDecision)).toMatchObject([{ transactionId: op.id, type: "HOLD" }]);
+    expect(ofType<{ operation: { id: string; type: string } }>(page, OperationDecision)).toMatchObject([{ operation: { id: op.id, type: "HOLD" } }]);
 
     expect(await as(operator, () => failBankOperationAction({ transactionId: op.id, reason: "Платёж не поступил" }))).toEqual({ ok: true, data: undefined });
     expect(ofType(await as(operator, () => MoneyPage()), OperationDecision)).toHaveLength(0);
+  });
+
+  it("до распоряжения о раскрытии у обеих частей выплаты — пояснение вместо формы; распоряжение принято — формы есть", async () => {
+    const f = await dealAt("READY", { provider: "manual" });
+    await signAct(f.dealId);
+    const operator = await makeOperator();
+    const shown = async () => {
+      const page = await as(operator, () => MoneyPage());
+      return {
+        forms: ofType<{ operation: { type: string } }>(page, OperationDecision).map((p) => p.operation.type),
+        waits: elements(page).filter((el) => (el.props as { children?: ReactNode }).children === q.money.awaitsRelease).length,
+      };
+    };
+    expect(await shown()).toEqual({ forms: ["RELEASE"], waits: 2 });
+    await confirmPending(f.dealId, "RELEASE");
+    const after = await shown();
+    expect({ ...after, forms: after.forms.sort() }).toEqual({ forms: ["SPLIT_MASTER", "SPLIT_PLATFORM"], waits: 0 });
   });
 
   it("раскрытие отклонено банком — карточка с повтором; повтор дважды — одна новая попытка", async () => {
@@ -159,7 +176,7 @@ describe("деньги в банке /operator/money", () => {
     expect(await as(operator, () => failBankOperationAction({ transactionId: release.id, reason: "Неверные реквизиты" }))).toEqual({ ok: true, data: undefined });
 
     const failed = await as(operator, () => MoneyPage());
-    expect(ofType<{ transactionId: string }>(failed, RetryForm)).toEqual([{ transactionId: release.id }]);
+    expect(ofType<{ transactionId: string }>(failed, RetryForm)).toMatchObject([{ transactionId: release.id }]);
 
     const retries = await as(operator, () => Promise.all([retryBankOperationAction({ transactionId: release.id }), retryBankOperationAction({ transactionId: release.id })]));
     expect(retries.every((r) => r.ok)).toBe(true);

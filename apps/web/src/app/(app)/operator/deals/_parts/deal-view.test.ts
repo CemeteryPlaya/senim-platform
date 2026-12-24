@@ -40,6 +40,7 @@ const row = (over: Partial<JournalRow>): JournalRow => ({
   externalRef: null,
   bankDocNumber: null,
   bankDocDate: null,
+  bankDocUrl: null,
   error: null,
   createdAt: new Date("2026-11-10T09:00:00Z"),
   settledAt: null,
@@ -61,6 +62,13 @@ describe("journalTimeline: журнал денег лентой", () => {
     expect(item?.text).toContain("ПП-17");
     expect(item?.text).toContain(t.card.error("Нет поступления"));
     expect(item?.text).toContain(t.testMark);
+  });
+
+  it("скан есть — «Документ банка №…» ссылкой в новой вкладке, в тексте не повторяется", () => {
+    const [item] = journalTimeline([row({ bankDocNumber: "ПП-17", bankDocDate: new Date("2026-11-11T00:00:00Z"), bankDocUrl: "/f/scan.pdf?sig=1" })]);
+    expect(item?.link).toEqual({ label: t.card.bankDoc("ПП-17", "11 ноября 2026"), href: "/f/scan.pdf?sig=1", external: true });
+    expect(item?.text).not.toContain("ПП-17");
+    expect(journalTimeline([row({})])[0]).not.toHaveProperty("link");
   });
 
   it("время итога — только когда отличается от времени записи (с точностью до минуты)", () => {

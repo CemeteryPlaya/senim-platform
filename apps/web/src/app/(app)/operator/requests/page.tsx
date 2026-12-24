@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { formatDateTime } from "@/features/format/format";
+import { formatDate } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { Button, Chips, DataTable, PageTitle, Stack, StatusChip, TextField } from "@/kit";
+import { Button, Chips, DataTable, PageTitle, Stack, StatusChip, TextField, TextLink } from "@/kit";
 import { operatorNameOf } from "@/modules/identity";
 import { listStaleRequests, staleRequestsSchema } from "@/modules/operator";
 import { listAwaitingSiteMeasurer, listRetryCandidates } from "@/modules/requests";
@@ -24,7 +24,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 /**
  * Заявки без откликов дольше N часов (по умолчанию сутки): открытые заявки, на которые никто не откликнулся или все отклики
  * отклонены. Фильтр — чипы в адресе (`?hours=`), работает без JavaScript; неверное значение — как по умолчанию. Таблица:
- * заявка, что сделать, режим, заказчик (телефон ссылкой), когда опубликована, сколько ждёт. Раздел из меню: «Назад» не
+ * заявка (номер — ссылка в её карточку), что сделать и режим, покупатель (телефон ссылкой), когда опубликована, сколько ждёт. Раздел из меню: «Назад» не
  * нужно; главной кнопки нет. Сценарии до оферты (флаг `preContractFlows`): под таблицей — заявки, ждущие замерщика
  * (назначить), и мастера, которым можно разрешить повторное предложение; флаг выключен — этих разделов нет.
  *
@@ -68,7 +68,7 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
         rowKey={(r) => r.id}
         empty={t.empty}
         columns={[
-          { key: "request", header: c.request, rowHeader: true, cell: (r) => <span className="font-medium whitespace-nowrap">{t.request(r.number)}</span> },
+          { key: "request", header: c.request, rowHeader: true, nowrap: true, cell: (r) => <TextLink href={to(`/operator/requests/${r.number}`)}>{t.request(r.number)}</TextLink> },
           {
             key: "type",
             header: c.type,
@@ -76,11 +76,11 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
             cell: (r) => (
               <span className="flex flex-col items-start gap-1">
                 <span>{r.furnitureType?.name ?? r.customType}</span>
+                <span className="text-sub text-muted">{t.mode[r.mode]}</span>
                 {r.segment && <StatusChip tone="neutral">{t.segments[r.segment]}</StatusChip>}
               </span>
             ),
           },
-          { key: "mode", header: c.mode, cell: (r) => t.mode[r.mode] },
           {
             key: "client",
             header: c.client,
@@ -94,7 +94,7 @@ export default async function StaleRequestsPage({ searchParams }: Props) {
               </span>
             ),
           },
-          { key: "published", header: c.published, cell: (r) => <span className="whitespace-nowrap">{formatDateTime(r.publishedAt)}</span> },
+          { key: "published", header: c.published, cell: (r) => <span className="whitespace-nowrap">{formatDate(r.publishedAt)}</span> },
           { key: "waiting", header: c.waiting, numeric: true, cell: (r) => t.hours(r.waitingHours) },
           { key: "declined", header: c.declined, numeric: true, cell: (r) => r.declinedOffers },
         ]}

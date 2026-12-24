@@ -41,17 +41,18 @@ export function dealMoney(money: MoneyBlock): DealMoney {
 
 /**
  * Журнал денег лентой (источник правды о деньгах): номер, тип и статус операции, сумма справа; в тексте — время итога (только
- * когда оно отличается от времени записи: иначе одна дата стояла бы двумя строками), документ банка, причина отказа, ключ
- * идемпотентности и пометка «тестовая» (только оператору).
+ * когда оно отличается от времени записи: иначе одна дата стояла бы двумя строками), документ банка (есть скан — ссылкой на
+ * него под текстом), причина отказа, ключ идемпотентности и пометка «тестовая» (только оператору).
  */
 export function journalTimeline(rows: readonly JournalRow[]): TimelineItem[] {
   const c = t.card;
   return rows.map((r) => {
     const time = formatDateTime(r.createdAt);
     const settled = r.settledAt ? formatDateTime(r.settledAt) : null;
+    const bankDoc = r.bankDocNumber && r.bankDocDate ? c.bankDoc(r.bankDocNumber, formatDate(r.bankDocDate)) : null;
     const lines = [
       ...(settled && settled !== time ? [settled] : []),
-      ...(r.bankDocNumber && r.bankDocDate ? [c.bankDoc(r.bankDocNumber, formatDate(r.bankDocDate))] : []),
+      ...(bankDoc && !r.bankDocUrl ? [bankDoc] : []),
       ...(r.error ? [c.error(r.error)] : []),
       c.key(r.idempotencyKey),
       ...(r.isTest ? [t.testMark] : []),
@@ -61,6 +62,7 @@ export function journalTimeline(rows: readonly JournalRow[]): TimelineItem[] {
       time,
       text: lines.join(" · "),
       amount: r.amountTiyn,
+      ...(bankDoc && r.bankDocUrl ? { link: { label: bankDoc, href: r.bankDocUrl, external: true } } : {}),
     };
   });
 }

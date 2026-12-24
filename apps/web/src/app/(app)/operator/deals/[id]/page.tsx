@@ -9,6 +9,7 @@ import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { documentPdfHref } from "../../../deals/[id]/money/money-view";
+import { ChatSection, loadChat } from "../../_parts/ChatSection";
 import { DealDocuments } from "../_parts/DealDocuments";
 import { dealMoney, journalTimeline } from "../_parts/deal-view";
 import { ReceiptForm } from "./ReceiptForm";
@@ -37,6 +38,13 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
       {label}
     </TextLink>
   );
+  /** Отклонённая часть остаётся со своей суммой и пометкой, пока операцию не повторят. */
+  const part = (tiyn: bigint, rejected: boolean) => (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Money tiyn={tiyn} />
+      {rejected && <StatusChip tone="danger">{r.rejected}</StatusChip>}
+    </span>
+  );
   return (
     <Section title={r.title} id="release">
       <p className="text-body text-muted desktop:max-w-measure">{pack.done ? r.done : r.lead}</p>
@@ -44,8 +52,8 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
         <KeyValueList
           items={[
             { label: r.total, value: <Money tiyn={pack.releaseTiyn} /> },
-            { label: r.master, value: <Money tiyn={pack.masterTiyn} /> },
-            { label: r.platform, value: <Money tiyn={pack.platformTiyn} /> },
+            { label: r.master, value: part(pack.masterTiyn, pack.masterRejected) },
+            { label: r.platform, value: part(pack.platformTiyn, pack.platformRejected) },
             { label: r.act, value: pack.act ? link(pack.act.id, t.documents.open(t.documents.kinds.ACCEPTANCE_ACT, pack.act.number)) : r.actMissing },
             {
               label: r.receipt,
@@ -105,7 +113,7 @@ function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
 /**
  * Карточка сделки оператора: деньги первым блоком — по журналу, а не по статусу; ждущие операции manual со ссылкой в очередь
  * денег (подтверждение и отказ банка там, со свежим кодом); пакет для банка на раскрытие и «Сформировать расписку»; журнал денег
- * с пометкой тестовой операции (она и чип «тестовая» видны только оператору); сделка, документы с подписями и хэшами; ссылки
+ * с пометкой тестовой операции (она и чип «тестовая» видны только оператору); переписка сторон; сделка, документы с подписями и хэшами; ссылки
  * «Файлы заявки» и «История в журнале аудита» — одной группой. Главной кнопки нет:
  * это экран чтения, расписка — второстепенное действие. Несуществующая сделка — 404.
  */
@@ -114,6 +122,7 @@ export default async function OperatorDealPage({ params }: Props) {
   const user = await requireOperator(to(`/operator/deals/${encodeURIComponent(id)}`));
   const [card, device] = await Promise.all([load(user, id), getDevice()]);
   const { deal } = card;
+  const chat = await loadChat(user, deal.offerId);
   const money = dealMoney(card.money);
 
   return (
@@ -153,6 +162,7 @@ export default async function OperatorDealPage({ params }: Props) {
                 )}
               </Card>
             </Section>
+            <ChatSection chat={chat} device={device} />
           </Stack>
         }
         aside={

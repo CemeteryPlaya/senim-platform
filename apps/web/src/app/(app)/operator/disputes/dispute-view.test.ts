@@ -3,7 +3,7 @@ import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import type { AuditView } from "@/modules/operator";
 import type { MoneyBlock, MoneyHistoryItem } from "@/modules/payments";
-import { disputeMoney, disputeTone, historyTimeline, moneyTimeline, openedLine } from "./dispute-view";
+import { disputeMoney, disputeTone, historyTimeline, moneyTimeline, openedLine, workView } from "./dispute-view";
 import { hoursOptions } from "../requests/hours";
 import { previewState } from "./[id]/preview";
 
@@ -35,6 +35,34 @@ describe("disputeMoney: блок денег по журналу", () => {
 
   it("тестовые деньги — без примечания в панели: тестовую сделку называет провайдер в «Сторонах»", () => {
     expect(disputeMoney({ kind: "frozen", amountTiyn: 1n, frozenAt: at, bankBalanceTiyn: 1n, isTest: true })).not.toHaveProperty("note");
+  });
+});
+
+describe("workView: сдача и ход работ", () => {
+  const w = ru.app.operatorDisputes.card.work;
+  const photo = (id: string) => ({ id, src: `/f/${id}.jpg` });
+  const ready = { at, photos: [photo("r1"), photo("r2")], distanceM: 40, withinRadius: true, radiusM: 300 };
+
+  it("сдано у адреса, далеко, без геолокации; фото с подписями", () => {
+    expect(workView(ready, []).ready).toEqual({
+      line: w.ready(formatDateTime(at)),
+      place: w.near(40),
+      far: false,
+      photos: [
+        { ...photo("r1"), alt: w.readyPhoto(1) },
+        { ...photo("r2"), alt: w.readyPhoto(2) },
+      ],
+    });
+    expect(workView({ ...ready, distanceM: 2500, withinRadius: false }, []).ready).toMatchObject({ place: w.far(2500, 300), far: true });
+    expect(workView({ ...ready, distanceM: null, withinRadius: null }, []).ready).toMatchObject({ place: w.noGps, far: false });
+    expect(workView(null, []).ready).toBeNull();
+  });
+
+  it("отчёты — новые сверху, без названия — «Отчёт»", () => {
+    const report = (id: string, title: string | null, day: string) => ({ id, title, text: `текст ${id}`, createdAt: new Date(day), photos: [photo(id)] });
+    const { reports } = workView(null, [report("a", "Корпус", "2026-11-01T10:00:00+05:00"), report("b", null, "2026-11-05T10:00:00+05:00")]);
+    expect(reports.map((r) => r.id)).toEqual(["b", "a"]);
+    expect(reports[0]).toMatchObject({ title: w.report(w.untitled, formatDateTime(new Date("2026-11-05T10:00:00+05:00"))), text: "текст b", photos: [{ alt: w.reportPhoto(w.untitled, 1) }] });
   });
 });
 
@@ -74,13 +102,46 @@ describe("ленты", () => {
       ip: null,
       userAgent: null,
     });
-    const [known, unknown] = historyTimeline([event("dispute.opened", "CLIENT"), event("some.new_code", "ROBOT", "SomethingNew")]);
+    // Новые сверху: журнал отдаёт события по возрастанию.
+    const [unknown, known] = historyTimeline([event("dispute.opened", "CLIENT"), event("some.new_code", "ROBOT", "SomethingNew")]);
     expect(known).toMatchObject({ title: ru.deal.history.action["dispute.opened"], time: `${formatDateTime(at)} · ${ru.deal.history.actor.CLIENT}` });
     expect(known).not.toHaveProperty("text");
     expect(unknown).toMatchObject({ title: "some.new_code", time: `${formatDateTime(at)} · ROBOT` });
-    const [signing, masked] = historyTimeline([event("document.signing.started", "EXECUTOR"), event("chat.contacts_masked", "SYSTEM")]);
+    const [masked, signing] = historyTimeline([event("document.signing.started", "EXECUTOR"), event("chat.contacts_masked", "SYSTEM")]);
     expect(signing?.title).toBe("Сторона начала подпись документа");
     expect(masked?.title).toBe(ru.app.operatorDeals.audit.actions["chat.contacts_masked"]);
+  });
+});
+
+describe("история спора: одинаковые события подряд", () => {
+  const event = (seq: number, action: string, actorRole: string): AuditView => ({
+    seq: String(seq),
+    createdAt: new Date(at.getTime() + seq * 60_000),
+    actorId: null,
+    actorRole,
+    action,
+    entityType: "deal",
+    entityId: "d1",
+    scope: "deal:x",
+    before: null,
+    after: null,
+    meta: null,
+    ip: null,
+    userAgent: null,
+  });
+
+  it("сворачиваются с числом и временем последнего; другая сторона или событие между ними — отдельные строки", () => {
+    const masked = ru.app.operatorDeals.audit.actions["chat.contacts_masked"]!;
+    const items = historyTimeline([
+      event(1, "chat.contacts_masked", "CLIENT"),
+      event(2, "chat.contacts_masked", "CLIENT"),
+      event(3, "chat.contacts_masked", "CLIENT"),
+      event(4, "chat.contacts_masked", "EXECUTOR"),
+      event(5, "dispute.opened", "CLIENT"),
+      event(6, "chat.contacts_masked", "CLIENT"),
+    ]);
+    expect(items.map((i) => i.title)).toEqual([masked, ru.deal.history.action["dispute.opened"], masked, `${masked} · 3 раза`]);
+    expect(items[3]?.time).toBe(`${formatDateTime(new Date(at.getTime() + 3 * 60_000))} · ${ru.deal.history.actor.CLIENT}`);
   });
 });
 

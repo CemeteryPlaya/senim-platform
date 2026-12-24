@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -219,6 +220,15 @@ describe("главная оператора /operator", () => {
     vi.mocked(operator.kycQueueSize).mockResolvedValueOnce(null);
     const out = await render();
     expect(out).toContain(ru.app.operator.home.kycUnavailable);
+    expect(out).toContain(ru.app.operator.home.todo);
+  });
+
+  it("identity не отдал отзывы согласий — строка «нет связи», главная не падает", async () => {
+    await operatorSession(new Date());
+    const down = vi.spyOn(identityFake.client, "listConsentRevocations").mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
+    const out = await render();
+    down.mockRestore();
+    expect(out).toContain(ru.app.operator.home.revocationsUnavailable);
     expect(out).toContain(ru.app.operator.home.todo);
   });
 });

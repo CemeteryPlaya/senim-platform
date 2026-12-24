@@ -53,6 +53,18 @@ describe("споры", () => {
     expect(card.history.map((e) => e.action)).toEqual(expect.arrayContaining(["dispute.opened"]));
   });
 
+  it("кто открыл спор — сторона этой сделки, а не активная роль человека (покупатель, который и сам мастер)", async () => {
+    const operator = await makeOperator();
+    const f = await makeDispute();
+    await db.user.update({ where: { id: f.client.id }, data: { role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"] } });
+    expect(await getDisputeCard(operator, f.disputeId)).toMatchObject({ openedBySide: "CLIENT" });
+
+    const other = await dealAt("IN_PROGRESS");
+    const { disputeId } = await openDispute(other.executor, { dealId: other.dealId, reason: "OTHER", description: "Покупатель не пускает на объект" });
+    await db.user.update({ where: { id: other.executor.id }, data: { role: "CLIENT", roles: ["CLIENT", "EXECUTOR"] } });
+    expect(await getDisputeCard(operator, disputeId)).toMatchObject({ openedBySide: "EXECUTOR" });
+  });
+
   it("продолжить работу: заморозка снята, сделка снова в работе, аудит и уведомления обеим сторонам", async () => {
     const operator = await makeOperator();
     const f = await makeDispute();

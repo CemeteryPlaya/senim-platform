@@ -49,7 +49,8 @@ export function ReviewSubmit({ full = false }: { full?: boolean }) {
 }
 
 /**
- * Решение по регистрации: сегмент карточками выбора (по умолчанию «Комфорт») и «Подтвердить регистрацию»;
+ * Решение по регистрации: сегмент карточками выбора и «Подтвердить регистрацию». Заранее ничего не выбрано: уровень решает
+ * оператор, а не форма — без выбора ошибка у группы;
  * «Отклонить регистрацию» — тихая кнопка с окном причины. После решения — тост и обновлённая карточка (решения больше нет);
  * повторное решение — отказ модуля (регистрацию уже рассмотрели). На телефоне главной кнопки в карточке нет — она в доке.
  */
@@ -64,7 +65,7 @@ export function ReviewForms({ device }: { device: Device }) {
             <HiddenField name="decision" value="approve" />
             <RadioGroup legend={c.review.segment} error={form.fieldErrors.segment}>
               {SEGMENTS.map((segment) => (
-                <RadioCard key={segment} name="segment" value={segment} label={q.segments[segment]} defaultChecked={segment === "COMFORT"} />
+                <RadioCard key={segment} name="segment" value={segment} label={q.segments[segment]} />
               ))}
             </RadioGroup>
             <FormError error={form.error} atField={Boolean(form.fieldErrors.segment)} />

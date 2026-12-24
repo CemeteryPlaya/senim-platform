@@ -50,7 +50,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
       rationale: true,
       createdAt: true,
       resolvedAt: true,
-      openedBy: { select: { role: true } },
+      openedById: true,
       resolvedBy: { select: { fullName: true, displayName: true } },
       attachments: {
         select: { id: true, contentType: true, size: true, sha256: true, createdAt: true, provider: true, storageKey: true },
@@ -62,6 +62,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
           number: true,
           title: true,
           status: true,
+          clientId: true,
           priceTiyn: true,
           buyerTotalTiyn: true,
           payoutTiyn: true,
@@ -73,6 +74,9 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
     },
   });
   if (!dispute) return fail.notFound();
+  const { openedById, ...card } = dispute;
+  // Сторона — по сделке: активная роль человека могла смениться (покупатель, который и сам мастер).
+  const openedBySide: "CLIENT" | "EXECUTOR" = openedById === dispute.deal.clientId ? "CLIENT" : "EXECUTOR";
   const [history, money, moneyItems] = await Promise.all([
     scopeHistory(`deal:${dispute.deal.id}`).then((events) => events.map(toAuditView)),
     moneyView(dispute.deal.id),
@@ -83,7 +87,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
     dispute.attachments.map(async ({ provider, storageKey, ...a }) => ({ ...a, url: await fileUrl({ provider, storageKey }) })),
   );
   // Подсказка ИИ по спору — только при флаге ai (ADR-009 раздел 3); своего кода подсказки у спора пока нет.
-  return { ...dispute, attachments, history, money, moneyHistory: moneyItems, aiHintEnabled: isEnabled("ai") };
+  return { ...card, openedBySide, attachments, history, money, moneyHistory: moneyItems, aiHintEnabled: isEnabled("ai") };
 }
 
 /**

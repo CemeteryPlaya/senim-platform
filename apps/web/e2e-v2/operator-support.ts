@@ -36,7 +36,8 @@ export async function passOperatorTotpV2(page: Page, secret: string): Promise<vo
 
 /**
  * Оператор подтверждает операцию в очереди v2 (`/operator/money`): номер и скан документа банка (дата — сегодня по
- * умолчанию), кнопка с тем, что сделал банк. Ждёт объявления итога и ухода карточки из очереди.
+ * умолчанию), кнопка с тем, что сделал банк; у выплаты мастеру и возврата — ещё окно с получателем и суммой. Ждёт итог
+ * тостом (в нём операция и номер сделки) и ухода карточки из очереди.
  */
 export async function confirmOperationV2(page: Page, o: { type: ManualType; deal: number; docNumber: string; totpSecret?: string }): Promise<void> {
   const q = ru.app.operatorQueues.money;
@@ -46,12 +47,16 @@ export async function confirmOperationV2(page: Page, o: { type: ManualType; deal
     .filter({ has: page.getByRole("heading", { name: q.types[o.type], exact: true }) })
     .filter({ has: page.getByRole("link", { name: new RegExp(`^Сделка №${o.deal}:`) }) });
   await expect(card).toHaveCount(1);
+  const amount = (await card.locator("p", { hasText: "₸" }).first().innerText()).trim();
   await card.getByLabel(q.bankDocNumber).fill(o.docNumber);
   await card.locator('input[type="file"]').setInputFiles({ name: `${o.docNumber}.pdf`, mimeType: "application/pdf", buffer: await scanPdf() });
   const button = card.getByRole("button", { name: q.confirm[o.type], exact: true });
   await button.click();
+  if (o.type === "SPLIT_MASTER" || o.type === "REFUND") {
+    await page.getByRole("dialog", { name: q.confirmWindow.title[o.type] }).getByRole("button", { name: q.confirm[o.type], exact: true }).click();
+  }
   // Код из приложения вводили больше 5 минут назад — форма просит его над кнопкой и повторяет подтверждение с тем же сканом.
-  const done = page.getByRole("status").filter({ hasText: q.confirmed });
+  const done = page.getByText(q.confirmed(q.operation(q.types[o.type], amount, o.deal)), { exact: true });
   const code = card.getByLabel(ru.app.operator.secondFactor.label);
   await expect(done.or(code)).toBeVisible();
   if (await code.isVisible()) {

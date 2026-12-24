@@ -7,12 +7,13 @@ import { loginV2, open } from "../support";
 /**
  * Решение споров оператором в v2 (набор flows: база e2e пересеяна, данные меняются). Засеянная Динара входит как все —
  * номер, код с экрана, код из приложения. Спор по сделке №9 — «Продолжить работу» (без окна подтверждения: деньги не
- * двигаются); спор по сделке №5 — «Полный возврат покупателю»: перед решением окно с суммой, решение необратимо. После
+ * двигаются); там же — кто открыл спор, переписка сторон, чат закрывается с причиной и открывается снова; спор по сделке №5 — «Полный возврат покупателю»: перед решением окно с суммой, решение необратимо. После
  * решения на карточке — итог с обоснованием, формы решения больше нет. Только flows-mobile (споры сида одни на пересев).
  */
 
 const t = ru.app.operatorDisputes;
 const d = t.decision;
+const chat = ru.companies.chat.moderation;
 
 async function openDispute(page: Page, dealNumber: number): Promise<void> {
   await open(page, "/operator/disputes");
@@ -30,6 +31,18 @@ test("оператор решает споры в v2: продолжить ра�
 
   // ── 1. №9: «Продолжить работу» — без окна подтверждения ──
   await openDispute(page, 9);
+  await expect(page.getByText(t.card.openedBy.CLIENT, { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: t.card.work.title })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: ru.app.operator.chat.title })).toBeVisible();
+  await page.getByRole("button", { name: chat.close, exact: true }).click();
+  const closing = page.getByRole("dialog", { name: chat.close });
+  await closing.getByRole("button", { name: chat.close, exact: true }).click();
+  await expect(closing.getByRole("alert").first()).toBeVisible();
+  await closing.getByLabel(chat.reasonLabel).fill("Стороны перешли на оскорбления");
+  await closing.getByRole("button", { name: chat.close, exact: true }).click();
+  await expect(page.getByText(ru.app.operator.chat.closed, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: chat.reopen, exact: true }).click();
+  await expect(page.getByRole("button", { name: chat.close, exact: true })).toBeVisible();
   await page.getByText(t.disputes.outcomes.CONTINUE, { exact: true }).click();
   await page.getByLabel(d.rationaleLabel).fill("Недочёты устранимы в рамках работ: мастер исправит фасады до сдачи.");
   await page.getByRole("button", { name: d.submit, exact: true }).click();

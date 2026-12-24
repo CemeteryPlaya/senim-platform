@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
 import { MAX_PRICE_TIYN } from "@/modules/payments";
-import { addExecutorSchema, auditFilterSchema, bankConfirmFieldsSchema, incomePeriodSchema, resolveDisputeSchema } from "./schemas";
+import { addExecutorSchema, auditFilterSchema, bankConfirmFieldsSchema, incomePeriodSchema, resolveDisputeSchema, reviewRegistrationSchema } from "./schemas";
 
 describe("форма ручного добавления", () => {
   it("разбирает форму и чистит пробелы в ИИН/БИН", () => {
@@ -22,6 +22,14 @@ describe("форма ручного добавления", () => {
       segment: "ECONOMY",
       signer: { fullName: "Тестов Тест", iin: null },
     });
+  });
+
+  it("уровень не выбран — «Выберите уровень мастера», а не список кодов", () => {
+    const text = ru.operator.validation.segment;
+    const review = reviewRegistrationSchema.safeParse({ profileId: "p1", decision: "approve" });
+    expect(review.error?.issues).toMatchObject([{ path: ["segment"], message: text }]);
+    const added = addExecutorSchema.safeParse({ phone: "+77001112233", legalForm: "SELF_EMPLOYED", legalName: "Тестов Тест", binIin: "900101300017", segment: "" });
+    expect(added.error?.issues.find((i) => i.path[0] === "segment")?.message).toBe(text);
   });
 
   it("ИП проверяется как ИИН, ТОО — как БИН", () => {

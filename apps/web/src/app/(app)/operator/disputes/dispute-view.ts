@@ -1,8 +1,11 @@
+import { gpsVerdict } from "@/features/delivery/gps";
 import { formatDate, formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import type { StatusTone, TimelineItem } from "@/kit";
+import type { DealView } from "@/modules/deal-core";
 import type { AuditView } from "@/modules/operator";
 import type { MoneyBlock, MoneyHistoryItem } from "@/modules/payments";
+import type { LabelledPhoto } from "../_parts/PhotoRow";
 
 const t = ru.app.operatorDisputes;
 
@@ -58,15 +61,53 @@ export const auditTitle = (code: string): string =>
   (ru.deal.history.action as Record<string, string>)[code] ?? ru.app.operatorDeals.audit.actions[code] ?? code;
 
 /**
- * История сделки из журнала аудита лентой: событие и строка «время · кто» (две строки на событие, а не три). Над чем
- * событие, не пишем: это видно из названия; полная запись — в журнале аудита.
+ * История сделки из журнала аудита лентой: событие и строка «время · кто» (две строки на событие, а не три). Новые сверху
+ * (журнал отдаёт по возрастанию); одинаковые события одной стороны подряд — одной строкой с числом и временем последнего.
+ * Над чем событие, не пишем: это видно из названия; полная запись — в журнале аудита.
  */
 export function historyTimeline(events: readonly AuditView[]): TimelineItem[] {
   const actors = ru.deal.history.actor as Record<string, string>;
-  return events.map((e) => ({
-    title: auditTitle(e.action),
-    time: t.card.historyWhen(formatDateTime(e.createdAt), actors[e.actorRole] ?? e.actorRole),
+  const groups: { last: AuditView; count: number }[] = [];
+  for (const e of [...events].reverse()) {
+    const group = groups.at(-1);
+    if (group && group.last.action === e.action && group.last.actorRole === e.actorRole) group.count += 1;
+    else groups.push({ last: e, count: 1 });
+  }
+  return groups.map(({ last, count }) => ({
+    title: count > 1 ? t.card.historyRepeated(auditTitle(last.action), count) : auditTitle(last.action),
+    time: t.card.historyWhen(formatDateTime(last.createdAt), actors[last.actorRole] ?? last.actorRole),
   }));
+}
+
+type Photo = { id: string; src: string };
+type ReadyInput = Pick<NonNullable<DealView["ready"]>, "at" | "photos" | "distanceM" | "withinRadius" | "radiusM">;
+type ReportInput = Pick<DealView["progressReports"][number], "id" | "text" | "createdAt" | "photos"> & { title: string | null };
+
+export type WorkView = {
+  /** `null` — работа ещё не сдана. `far` — сдано дальше радиуса от адреса заказа. */
+  ready: { line: string; place: string; far: boolean; photos: LabelledPhoto[] } | null;
+  /** Новые сверху. */
+  reports: { id: string; title: string; text: string; photos: LabelledPhoto[] }[];
+};
+
+/** «Сдача и ход работ» спора: что и когда сдано, как далеко от адреса (координат и адреса нет), отчёты мастера. */
+export function workView(ready: ReadyInput | null, reports: readonly ReportInput[]): WorkView {
+  const w = t.card.work;
+  const labelled = (photos: readonly Photo[], alt: (n: number) => string) => photos.map((p, i) => ({ id: p.id, src: p.src, alt: alt(i + 1) }));
+  const gps = ready && gpsVerdict(ready);
+  return {
+    ready: ready &&
+      gps && {
+        line: w.ready(formatDateTime(ready.at)),
+        place: gps.kind === "unknown" ? w.noGps : gps.kind === "ok" ? w.near(gps.distanceM) : w.far(gps.distanceM, gps.radiusM),
+        far: gps.kind === "far",
+        photos: labelled(ready.photos, w.readyPhoto),
+      },
+    reports: [...reports].reverse().map((r) => {
+      const name = r.title?.trim() || w.untitled;
+      return { id: r.id, title: w.report(name, formatDateTime(r.createdAt)), text: r.text, photos: labelled(r.photos, (n) => w.reportPhoto(name, n)) };
+    }),
+  };
 }
 
 type DealStatus = keyof typeof t.dealStatus;

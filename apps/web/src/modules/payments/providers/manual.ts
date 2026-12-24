@@ -3,7 +3,7 @@ import type { MoneyTransactionType } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { assertAttachable } from "@/modules/files";
-import { actorOf, type CurrentUser } from "@/modules/identity";
+import { actorOf, operatorNameOf, type CurrentUser } from "@/modules/identity";
 import { astanaDate } from "@/platform/astana";
 import { db, isUniqueViolation, lockDealRow, transaction, type Tx } from "@/platform/db";
 import { fail, isAppError } from "@/platform/errors";
@@ -70,7 +70,7 @@ export async function assertManualPending(operator: CurrentUser, transactionId: 
   if (op.status !== "PENDING") return fail.conflict(ru.payments.errors.notPending);
 }
 
-/** Часть выплаты подтверждается после раскрытия: без принятого банком распоряжения выплаты не было. */
+/** Итог части выплаты — после раскрытия: без принятого банком распоряжения её не провели и не отклонили. */
 async function assertParentConfirmed(tx: Tx, parentId: string | null): Promise<void> {
   if (!parentId) return;
   const parent = await tx.moneyTransaction.findUniqueOrThrow({ where: { id: parentId }, select: { status: true } });
@@ -107,7 +107,7 @@ async function finish(tx: Tx, operator: CurrentUser, op: { id: string; dealId: s
 }
 
 /**
- * «Деньги поступили на счёт в банке», «Выплачено мастеру», «Доход платформы получен», «Возврат покупателю»:
+ * «Деньги поступили», «Распоряжение передано в банк», «Выплачено мастеру», «Доход платформы получен», «Возврат выполнен»:
  * оператор подтверждает операцию номером, датой и сканом банковского документа — всё в журнал аудита.
  * Двойной клик — CONFLICT: итог записывается только из PENDING.
  */
@@ -115,7 +115,9 @@ export async function confirmManualOperation(operator: CurrentUser, raw: z.input
   requireOperator(operator);
   const input = parseInput(confirmManualSchema, raw);
   // Дата документа — календарный день по Астане: «завтра» не принимается, даже если до него меньше суток.
-  if (astanaDate(input.bankDocDate) > astanaDate(new Date())) fail.validation(ru.payments.errors.bankDocInFuture);
+  if (astanaDate(input.bankDocDate) > astanaDate(new Date())) {
+    fail.validation(ru.payments.errors.bankDocInFuture, { fieldErrors: { bankDocDate: [ru.payments.errors.bankDocInFuture] } });
+  }
   try {
     await transaction(async (tx) => {
       const op = await lockPendingManual(tx, input.transactionId);
@@ -137,6 +139,7 @@ export async function failManualOperation(operator: CurrentUser, raw: z.input<ty
   const input = parseInput(failManualSchema, raw);
   await transaction(async (tx) => {
     const op = await lockPendingManual(tx, input.transactionId);
+    await assertParentConfirmed(tx, op.parentId);
     await finish(tx, operator, op, { status: "FAILED", error: input.reason }, undefined, onSettled);
   });
 }
@@ -149,6 +152,12 @@ export type PendingManualOperation = {
   type: MoneyTransactionType;
   amountTiyn: bigint;
   createdAt: Date;
+  /** Имена сторон и последние знаки счёта мастера — оператор сверяет их с заявлением в банк. Полного IBAN здесь нет. */
+  clientName: string | null;
+  executorName: string;
+  payoutIbanLast4: string | null;
+  /** Часть выплаты, распоряжение по которой банк ещё не принял: ни подтвердить, ни отклонить её нельзя. */
+  awaitsRelease: boolean;
 };
 
 /** Очередь оператора: операции manual, ждущие банковского документа, — старые сверху. */
@@ -158,7 +167,29 @@ export async function listPendingManualOperations(operator: CurrentUser): Promis
     where: { provider: "MANUAL", status: "PENDING" },
     orderBy: { seq: "asc" },
     take: 200,
-    include: { deal: { select: { number: true, title: true } } },
+    include: {
+      parent: { select: { status: true } },
+      deal: {
+        select: {
+          number: true,
+          title: true,
+          client: { select: { fullName: true, displayName: true } },
+          executor: { select: { legalName: true, payoutIbanLast4: true } },
+        },
+      },
+    },
   });
-  return rows.map((r) => ({ id: r.id, dealId: r.dealId, dealNumber: r.deal.number, dealTitle: r.deal.title, type: r.type, amountTiyn: r.amountTiyn, createdAt: r.createdAt }));
+  return rows.map((r) => ({
+    id: r.id,
+    dealId: r.dealId,
+    dealNumber: r.deal.number,
+    dealTitle: r.deal.title,
+    type: r.type,
+    amountTiyn: r.amountTiyn,
+    createdAt: r.createdAt,
+    clientName: operatorNameOf(r.deal.client),
+    executorName: r.deal.executor.legalName,
+    payoutIbanLast4: r.deal.executor.payoutIbanLast4,
+    awaitsRelease: r.parent !== null && r.parent.status !== "SUCCEEDED",
+  }));
 }

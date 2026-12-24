@@ -6,21 +6,30 @@ import { DecisionQueue, QueueCard } from "@/kit";
 import { edit, mount, submit, type Mounted } from "@/kit/test-utils";
 import type { ActionResult } from "@/platform/action";
 
+type Operation = import("../money/_parts/operation").Operation;
+
 const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   review: vi.fn<(input: unknown) => Promise<ActionResult<void>>>(async () => ({ ok: true, data: undefined })),
   confirm: vi.fn<(input: unknown) => Promise<ActionResult<void>>>(async () => ({ ok: true, data: undefined })),
+  register: vi.fn<(input: unknown) => Promise<ActionResult<void>>>(async () => ({ ok: true, data: undefined })),
+  toast: vi.fn<(text: string) => void>(),
   verify: vi.fn<(input: { code: string }) => Promise<ActionResult<void>>>(async () => ({ ok: true, data: undefined })),
 }));
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: h.refresh, push() {} }) }));
 // Действия — server actions: в браузерном тесте подменяются; код из приложения здесь не спрашивается.
+// Итог решения — тостом: место для тостов (`Toaster`) — в оболочке, здесь важно, что сказано.
+vi.mock("@/kit", async (original) => ({ ...(await original<typeof import("@/kit")>()), toast: Object.assign(h.toast, { error: vi.fn() }) }));
 vi.mock("../mfa/actions", () => ({ verifySecondFactorAction: h.verify }));
+vi.mock("../executors/actions", () => ({ reviewRegistrationAction: h.register }));
 vi.mock("../kyc/actions", () => ({ reviewKycAction: h.review }));
 vi.mock("../money/actions", () => ({ confirmBankOperationAction: h.confirm, failBankOperationAction: vi.fn(), retryBankOperationAction: vi.fn() }));
 
 const { KycDecision } = await import("../kyc/_parts/KycDecision");
+const { ReviewForms, ReviewProvider } = await import("../executors/[id]/_parts/ReviewForms");
 const { OperationDecision } = await import("../money/_parts/OperationDecision");
+const { operationLine } = await import("../money/_parts/operation");
 const { SCAN_MAX_BYTES } = await import("../money/_parts/ScanField");
 
 const k = ru.app.operatorQueues.kyc;
@@ -52,7 +61,7 @@ function KycQueue({ ids }: { ids: string[] }) {
 }
 
 describe("очередь документов мастеров в браузере", () => {
-  it("«Документы в порядке» — решение со временем подачи, итог в role=status, обновление экрана; фокус — на соседнюю карточку", async () => {
+  it("«Документы в порядке» — решение со временем подачи, итог тостом, обновление экрана; фокус — на соседнюю карточку", async () => {
     mounted = mount(<KycQueue ids={["a", "b", "c"]} />);
     const { container } = mounted;
     const forms = container.querySelectorAll("form");
@@ -60,7 +69,7 @@ describe("очередь документов мастеров в браузер
     await settle();
 
     expect(h.review).toHaveBeenCalledWith({ userId: "b", submittedAt: "2026-11-16T07:00:00.123456Z", decision: "VERIFIED" });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(k.verified);
+    expect(h.toast.mock.calls).toEqual([[k.verified]]);
     expect(h.refresh).toHaveBeenCalledTimes(1);
 
     // Экран обновился: карточки «b» нет — фокус на заголовке карточки, вставшей на её место.
@@ -75,8 +84,27 @@ describe("очередь документов мастеров в браузер
     submit(container.querySelector("form") as HTMLFormElement);
     await settle();
     expect(container.textContent).toContain("Документы уже проверены");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("");
+    expect(h.toast).not.toHaveBeenCalled();
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("решение по регистрации мастера", () => {
+  it("уровень заранее не выбран: без выбора форма уходит без уровня, с выбором — с ним", async () => {
+    mounted = mount(
+      <ReviewProvider profileId="p1">
+        <ReviewForms device="desktop" />
+      </ReviewProvider>,
+    );
+    const { container } = mounted;
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", decision: "approve" });
+
+    act(() => container.querySelector<HTMLInputElement>('input[value="PREMIUM"]')?.click());
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", decision: "approve", segment: "PREMIUM" });
   });
 });
 
@@ -90,10 +118,19 @@ function pick(container: HTMLElement, file: File): void {
 }
 
 describe("подтверждение операции банка: скан в форме", () => {
-  const card = () => (
+  const operation = (type: Operation["type"]): Operation => ({
+    id: "t1",
+    type,
+    amountTiyn: 9_400_000n,
+    dealNumber: 41,
+    clientName: "Асель Н.",
+    executorName: "ИП «Арман»",
+    account: m.payoutIban("•••• 0100"),
+  });
+  const card = (type: Operation["type"] = "HOLD", device: "mobile" | "desktop" = "desktop") => (
     <DecisionQueue count={1} label={m.queueLabel} empty={m.empty}>
       <QueueCard title="Оплата">
-        <OperationDecision device="desktop" transactionId="t1" type="HOLD" today="2026-11-16" />
+        <OperationDecision device={device} operation={operation(type)} today="2026-11-16" />
       </QueueCard>
     </DecisionQueue>
   );
@@ -111,7 +148,7 @@ describe("подтверждение операции банка: скан в ф
     const input = h.confirm.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(input).toMatchObject({ transactionId: "t1", bankDocNumber: "ПП-17", bankDocDate: "2026-11-16" });
     expect(input.scan).toBe(scan);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(m.confirmed);
+    expect(h.toast.mock.calls).toEqual([[m.confirmed(operationLine(operation("HOLD")))]]);
   });
 
   it("код вводили давно: MFA_REQUIRED → поле кода → проверка кода → повтор с тем же сканом и без поля кода", async () => {
@@ -135,7 +172,77 @@ describe("подтверждение операции банка: скан в ф
     const second = h.confirm.mock.calls[1]?.[0] as Record<string, unknown>;
     expect(second.scan).toBe(scan);
     expect(second).not.toHaveProperty("mfaCode");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(m.confirmed);
+    expect(h.toast.mock.calls).toEqual([[m.confirmed(operationLine(operation("HOLD")))]]);
+  });
+
+  /** Окно подтверждения живёт в портале документа. */
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const press = (root: ParentNode, label: string) => {
+    const button = [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+    if (!button) throw new Error(`Нет кнопки «${label}»`);
+    act(() => button.click());
+  };
+  const fill = (container: HTMLElement, number: string) => {
+    const scan = new File(["%PDF-1.4"], `${number}.pdf`, { type: "application/pdf" });
+    pick(container, scan);
+    (container.querySelector('input[name="bankDocNumber"]') as HTMLInputElement).value = number;
+    return scan;
+  };
+
+  it("выплата мастеру: сначала окно с получателем, счётом и суммой; без подтверждения действие не вызвано", async () => {
+    mounted = mount(card("SPLIT_MASTER"));
+    const { container } = mounted;
+    fill(container, "ПП-20");
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    expect(h.confirm).not.toHaveBeenCalled();
+    for (const part of ["ИП «Арман»", "•••• 0100", "№41"]) expect(dialog()?.textContent).toContain(part);
+
+    press(dialog()!, m.confirm.SPLIT_MASTER);
+    await settle();
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    expect(h.toast.mock.calls).toEqual([[m.confirmed(operationLine(operation("SPLIT_MASTER")))]]);
+  });
+
+  it("выплата и код из приложения: окно одно, код — на карточке, повтор — с тем же сканом", async () => {
+    h.confirm.mockResolvedValueOnce({ ok: false, code: "MFA_REQUIRED", error: ru.identity.mfa.stepUp });
+    mounted = mount(card("REFUND"));
+    const { container } = mounted;
+    const scan = fill(container, "ПП-21");
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    press(dialog()!, m.confirm.REFUND);
+    await settle();
+
+    edit(container.querySelector<HTMLInputElement>('input[name="mfaCode"]') as HTMLInputElement, "123456", { data: "123456" });
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect((h.confirm.mock.calls[1]?.[0] as Record<string, unknown>).scan).toBe(scan);
+  });
+
+  it.each(["mobile", "desktop"] as const)("код попросили после окна (%s) — фокус в поле кода, а не на кнопке", async (device) => {
+    h.confirm.mockResolvedValueOnce({ ok: false, code: "MFA_REQUIRED", error: ru.identity.mfa.stepUp });
+    mounted = mount(card("SPLIT_MASTER", device));
+    const { container } = mounted;
+    fill(container, "ПП-22");
+    // Окно открывают кнопкой: на неё оно и вернуло бы фокус.
+    act(() => container.querySelector<HTMLButtonElement>('form button[type="submit"]')?.focus());
+    submit(container.querySelector("form") as HTMLFormElement);
+    await settle();
+    press(dialog()!, m.confirm.SPLIT_MASTER);
+    await settle();
+    // Окно закрывается с движением и только потом возвращает фокус; каждый шаг act отдаёт React накопленные обновления.
+    for (let i = 0; i < 8; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 100))));
+    expect(document.activeElement?.getAttribute("name")).toBe("mfaCode");
+  });
+
+  it("выплата без скана или номера — обычная отправка с ошибками у полей, окна нет", async () => {
+    mounted = mount(card("SPLIT_MASTER"));
+    submit(mounted.container.querySelector("form") as HTMLFormElement);
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(h.confirm).toHaveBeenCalledTimes(1);
   });
 
   it("ошибка сервера у скана: фокус на «Выбрать скан»; выбор другого файла (и перетаскиванием, без события input) её прячет", async () => {

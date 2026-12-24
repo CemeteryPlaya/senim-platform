@@ -2,28 +2,17 @@ import type { Metadata } from "next";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { DecisionQueue, Notice, PageTitle, QueueCard, Stack, TextLink } from "@/kit";
-import type { CurrentUser } from "@/modules/identity";
 import { kycQueue, type KycQueueItem } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
-import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
+import { queueOrNull } from "../_parts/queue-or-null";
 import { KycDecision } from "./_parts/KycDecision";
 
 const q = ru.app.operatorQueues;
 const t = q.kyc;
 
 export const metadata: Metadata = { title: t.metaTitle };
-
-/** Очередь из identity; identity не ответил — `null` (экран объясняет и не падает целиком). Прочие отказы — как есть. */
-async function queueOrNull(user: CurrentUser): Promise<KycQueueItem[] | null> {
-  try {
-    return await kycQueue(user);
-  } catch (e) {
-    if (isAppError(e) && e.code === "UNAVAILABLE") return null;
-    throw e;
-  }
-}
 
 /** Строка под заголовком: форма и ИИН/БИН (последние 4), ФИО для сверки с удостоверением, время подачи. */
 function metaOf(item: KycQueueItem): string {
@@ -44,7 +33,7 @@ function metaOf(item: KycQueueItem): string {
  */
 export default async function KycQueuePage() {
   const user = await requireOperator(to("/operator/kyc"));
-  const [queue, device] = await Promise.all([queueOrNull(user), getDevice()]);
+  const [queue, device] = await Promise.all([queueOrNull(kycQueue(user)), getDevice()]);
 
   return (
     <Stack gap="section">

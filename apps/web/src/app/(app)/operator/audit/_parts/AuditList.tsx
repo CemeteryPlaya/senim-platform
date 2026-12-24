@@ -1,18 +1,18 @@
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { Card, TextLink } from "@/kit";
-import type { AuditView } from "@/modules/operator";
+import type { AuditRow } from "@/modules/operator";
 import { to } from "../../../_shell/paths";
 import { actionLabel, auditHref, dealIdOf, describeJson, originLine } from "./audit-view";
 
 const t = ru.app.operatorDeals.audit;
 
 /**
- * Записи журнала от новых к старым: строка «номер · время · роль», действие (название и код), сущность, изменения «до» и
+ * Записи журнала от новых к старым: строка «номер · время · кто» (у сотрудника — роль и имя), действие (название и код), сущность, изменения «до» и
  * «после», откуда (коротко; полный user-agent — по нажатию, `details`). Сущность записи со scope — сама ссылка на всю
  * историю записи; ниже — «Открыть сделку», если сделка есть. Серверный компонент.
  */
-export function AuditList({ events }: { events: readonly AuditView[] }) {
+export function AuditList({ events }: { events: readonly AuditRow[] }) {
   return (
     <Card>
       <ol aria-label={t.listLabel} className="flex flex-col">
@@ -29,7 +29,7 @@ export function AuditList({ events }: { events: readonly AuditView[] }) {
                 {" · "}
                 {formatDateTime(e.createdAt)}
                 {" · "}
-                {t.roles[e.actorRole] ?? e.actorRole}
+                {t.actor(t.roles[e.actorRole] ?? e.actorRole, e.actorName)}
               </p>
               <p className="text-body font-medium wrap-anywhere text-ink">
                 {actionLabel(e.action)}

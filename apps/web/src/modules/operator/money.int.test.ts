@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { payForDeal } from "@/modules/deal-core";
 import { db } from "@/platform/db";
 import { makeOperator } from "../../../test/factories";
-import { dealAt, dealOf, journalOf, makePhoto, signAct } from "../../../test/factories/deal";
+import { confirmPending, dealAt, dealOf, journalOf, makePhoto, signAct } from "../../../test/factories/deal";
 import { getOperatorDeal } from "./deals";
 import { confirmBankOperation, confirmBankOperationWithScan, failBankOperation, listFailedMoney, listMoneyQueue, retryBankOperation, saveBankDocument } from "./money";
 
@@ -22,7 +22,7 @@ describe("деньги в банке: кнопки провайдера manual",
     const f = await pendingHold();
 
     const [op] = await listMoneyQueue(operator);
-    expect(op).toMatchObject({ dealId: f.dealId, type: "HOLD", ageDays: 0 });
+    expect(op).toMatchObject({ dealId: f.dealId, type: "HOLD", ageDays: 0, awaitsRelease: false });
 
     const scan = await saveBankDocument(operator, PDF);
     await confirmBankOperation(operator, { transactionId: op.id, bankDocNumber: "ПП-17", bankDocDate: new Date("2026-11-02"), bankDocFileId: scan });
@@ -69,6 +69,11 @@ describe("деньги в банке: кнопки провайдера manual",
     const queue = await listMoneyQueue(operator);
     expect(queue.map((q) => q.type).sort()).toEqual(["RELEASE", "SPLIT_MASTER", "SPLIT_PLATFORM"]);
 
+    // Кому платить: имя мастера и последние знаки его счёта — сверить с заявлением в банк. Полного IBAN здесь нет.
+    const profile = await db.executorProfile.findUniqueOrThrow({ where: { id: f.executor.executor.id }, select: { legalName: true, payoutIbanLast4: true } });
+    expect(queue.find((q) => q.type === "SPLIT_MASTER")).toMatchObject({ executorName: profile.legalName, payoutIbanLast4: profile.payoutIbanLast4, awaitsRelease: true });
+    expect(queue.find((q) => q.type === "RELEASE")).toMatchObject({ awaitsRelease: false });
+
     const card = await getOperatorDeal(operator, f.dealId);
     const deal = await dealOf(f.dealId);
     // Оператор сверяет данные и звонит сторонам: телефоны покупателя и мастера — полностью.
@@ -92,6 +97,53 @@ describe("деньги в банке: кнопки провайдера manual",
     }
     expect(await dealOf(f.dealId)).toMatchObject({ status: "SPLIT_PAYOUT" });
     expect((await getOperatorDeal(operator, f.dealId)).releasePackage).toMatchObject({ done: true });
+  });
+
+  it("часть выплаты до распоряжения о раскрытии не подтвердить и не отклонить — CONFLICT, операция ждёт", async () => {
+    const operator = await makeOperator();
+    const f = await dealAt("READY", { provider: "manual" });
+    await signAct(f.dealId);
+    const part = (await listMoneyQueue(operator)).find((q) => q.type === "SPLIT_MASTER")!;
+
+    await expect(failBankOperation(operator, { transactionId: part.id, reason: "Неверный номер счёта" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: ru.payments.errors.releaseNotConfirmed,
+    });
+    expect(await db.moneyTransaction.findUniqueOrThrow({ where: { id: part.id } })).toMatchObject({ status: "PENDING", error: null });
+
+    await confirmPending(f.dealId, "RELEASE");
+    expect((await listMoneyQueue(operator)).find((q) => q.id === part.id)).toMatchObject({ awaitsRelease: false });
+    await failBankOperation(operator, { transactionId: part.id, reason: "Неверный номер счёта" });
+    expect(await db.moneyTransaction.findUniqueOrThrow({ where: { id: part.id } })).toMatchObject({ status: "FAILED" });
+  });
+
+  it("пакет раскрытия: отклонённая выплата остаётся с суммой и пометкой, «всё проведено» — только после повтора", async () => {
+    const operator = await makeOperator();
+    const f = await dealAt("READY", { provider: "manual" });
+    await signAct(f.dealId);
+    const { payoutTiyn } = await dealOf(f.dealId);
+    const pack = async () => (await getOperatorDeal(operator, f.dealId)).releasePackage;
+    await confirmPending(f.dealId, "RELEASE");
+    await confirmPending(f.dealId, "SPLIT_PLATFORM");
+    const part = (await listMoneyQueue(operator)).find((q) => q.type === "SPLIT_MASTER")!;
+
+    await failBankOperation(operator, { transactionId: part.id, reason: "Неверный номер счёта" });
+    expect(await pack()).toMatchObject({ masterTiyn: payoutTiyn, masterRejected: true, platformRejected: false, done: false });
+
+    await retryBankOperation(operator, { transactionId: part.id });
+    expect(await pack()).toMatchObject({ masterTiyn: payoutTiyn, masterRejected: false, done: false });
+
+    await confirmPending(f.dealId, "SPLIT_MASTER");
+    expect(await pack()).toMatchObject({ masterTiyn: payoutTiyn, masterRejected: false, done: true });
+  });
+
+  it("журнал карточки сделки: у подтверждённой операции — ссылка на скан, у ждущей её нет", async () => {
+    const operator = await makeOperator();
+    const f = await pendingHold();
+    expect((await getOperatorDeal(operator, f.dealId)).journal).toMatchObject([{ type: "HOLD", bankDocUrl: null }]);
+    await confirmPending(f.dealId, "HOLD");
+    const [hold] = (await getOperatorDeal(operator, f.dealId)).journal;
+    expect(hold!.bankDocUrl).toMatch(/^(https?:\/\/|\/)/);
   });
 
   it("скан: только PDF, JPEG или PNG, сохраняется как BANK_DOCUMENT оператора", async () => {
@@ -154,7 +206,11 @@ describe("документ банка: дата по Астане и скан б
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-17T18:30:00Z") });
     const input = (day: string) => ({ transactionId: op!.id, bankDocNumber: "ПП-30", bankDocDate: new Date(`${day}T00:00:00.000+05:00`), scan: PDF });
 
-    await expect(confirmBankOperationWithScan(operator, input("2026-11-18"))).rejects.toMatchObject({ code: "VALIDATION", message: ru.payments.errors.bankDocInFuture });
+    await expect(confirmBankOperationWithScan(operator, input("2026-11-18"))).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: ru.payments.errors.bankDocInFuture,
+      details: { fieldErrors: { bankDocDate: [ru.payments.errors.bankDocInFuture] } },
+    });
     await confirmBankOperationWithScan(operator, input("2026-11-17"));
     expect(await db.moneyTransaction.findUniqueOrThrow({ where: { id: op!.id } })).toMatchObject({ status: "SUCCEEDED" });
   });
