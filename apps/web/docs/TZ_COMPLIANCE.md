@@ -139,7 +139,7 @@ _Обновлено: 24.12.2026._
 | AR-рулетка, SEO, B2B-тендеры, ретро-бонусы, авансы 30–40% грейду 2, анти-обход, сторы | кода нет; `Grade.advancePercent` = 0 | Фаза 3 |
 | ИИ-визуализатор интерьера | `modules/ai` под `AI_ENABLED` (выключен; `features.test.ts`, `operator/settings.int.test.ts`) | Фаза 3 |
 
-Все флаги `src/platform/features.ts` выключены по умолчанию: `platform/env.ts` (`bool` с `default("false")`), тест `platform/features.test.ts` («по умолчанию всё вне Фазы 1 выключено»); оператор видит их только для чтения — `/operator/settings`.
+Флаги `src/platform/features.ts` выключены по умолчанию, кроме отзывов и портфолио сделок (`boolOn`, решение владельца 17.11.2026): `platform/env.ts` (`bool` с `default("false")`), тест `platform/features.test.ts` («по умолчанию всё вне Фазы 1 выключено»); оператор видит их только для чтения — `/operator/settings`.
 
 ## Итог
 Пунктов Фазы 1 в матрице — 61 (разделы 1–12, без таблицы «Вне Фазы 1»):
