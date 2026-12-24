@@ -33,9 +33,9 @@ const CITY_CENTERS: ReadonlyMap<string, GeoPoint> = new Map([
   ["усть-каменогорск", { lat: 49.9481, lng: 82.6275 }],
 ]);
 
-/** Название города для сравнения: без лишних пробелов и регистра, «ё» = «е». */
+/** Название города для сравнения: без «г.» и «город» впереди, лишних пробелов и регистра, «ё» = «е». Годится и для адреса. */
 export function cityKey(city: string): string {
-  return city.trim().toLowerCase().replace(/ё/g, "е");
+  return city.trim().toLowerCase().replace(/ё/g, "е").replace(/^(?:г\.\s*|г\s+|город\s+)/, "");
 }
 
 /** Центр города из справочника; незнакомый город — null. */
@@ -51,7 +51,7 @@ export function isCityCenter(point: GeoPoint): boolean {
 /** Адрес уже начинается с города («Астана, ул. …», «г. Астана»): рядом с ним город повторился бы. */
 export function addressHasCity(city: string, address: string | null): boolean {
   const c = cityKey(city);
-  const a = cityKey(address ?? "").replace(/^(?:г\.\s*|г\s+|город\s+)/, "");
+  const a = cityKey(address ?? "");
   return c !== "" && a.startsWith(c) && !/^\p{L}/u.test(a.slice(c.length));
 }
 

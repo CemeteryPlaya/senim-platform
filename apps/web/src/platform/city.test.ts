@@ -8,6 +8,9 @@ describe("города: центр города — не адрес дома", (
   it("название сравнивается без регистра и пробелов, «ё» = «е»; незнакомый город — null", () => {
     expect(cityKey("  Усть-Каменогорск ")).toBe("усть-каменогорск");
     expect(cityKey("Орёл")).toBe(cityKey("орел"));
+    for (const city of ["г. Алматы", "г.Алматы", "Г Алматы", "город  Алматы"]) expect(cityKey(city), city).toBe("алматы");
+    for (const city of ["Городец", "Гагарин"]) expect(cityKey(city)).toBe(city.toLowerCase());
+    expect(cityCenter("г. Алматы")).toEqual(cityCenter("Алматы"));
     expect(cityCenter(" астана ")).toEqual({ lat: 51.1282, lng: 71.4305 });
     // Имена свойств объекта — не города.
     for (const city of ["Неизвестноград", "", "constructor", "__proto__"]) expect(cityCenter(city), city).toBeNull();
