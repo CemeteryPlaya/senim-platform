@@ -125,8 +125,10 @@ describe("общий список мастеров", () => {
     const withHighlights = await makeExecutor();
     const older = await makePortfolioItem(withHighlights, { title: "Шкаф" });
     const chosen = await makePortfolioItem(withHighlights, { title: "Кухня" });
-    const noPhoto = await makePortfolioItem(withHighlights, { title: "Без фото", photo: false });
+    const noPhoto = await makePortfolioItem(withHighlights, { title: "Без фото" });
     await setHighlights(withHighlights, { items: [{ kind: "work", id: noPhoto.id }, { kind: "work", id: chosen.id }, { kind: "work", id: older.id }] });
+    // Фото убрали уже после выбора: без фото работу и не выбрать.
+    await db.storedFile.deleteMany({ where: { portfolioItemId: noPhoto.id } });
 
     const worksOnly = await makeExecutor();
     await makePortfolioItem(worksOnly, { title: "Старая" });
