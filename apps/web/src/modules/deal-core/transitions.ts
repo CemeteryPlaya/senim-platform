@@ -71,7 +71,7 @@ export const DEAL_TRANSITIONS: readonly DealTransition[] = [
   { from: "IN_PROGRESS", to: "READY", who: ["EXECUTOR"], when: "мастер сдал: фото обязательно, GPS — мягкая проверка", guard: moneyStays },
   { from: "IN_PROGRESS", to: "REFUNDED", who: ["SYSTEM"], when: "спор: полный возврат подтверждён", guard: byDispute("FULL_REFUND", refundSettled) },
   { from: "IN_PROGRESS", to: "SPLIT_PAYOUT", who: ["SYSTEM"], when: "спор: частичный раздел, операции подтверждены", guard: byDispute("PARTIAL_SPLIT", payoutSettled) },
-  { from: "READY", to: "ACCEPTED", who: ["SYSTEM"], when: "покупатель подписал акт приёмки (хук documents)", guard: actSigned },
+  { from: "READY", to: "ACCEPTED", who: ["SYSTEM"], when: "акт приёмки подписан обеими сторонами (хук documents)", guard: actSigned },
   { from: "READY", to: "REFUNDED", who: ["SYSTEM"], when: "спор: полный возврат подтверждён", guard: byDispute("FULL_REFUND", refundSettled) },
   { from: "READY", to: "SPLIT_PAYOUT", who: ["SYSTEM"], when: "спор: частичный раздел, операции подтверждены", guard: byDispute("PARTIAL_SPLIT", payoutSettled) },
   { from: "ACCEPTED", to: "SPLIT_PAYOUT", who: ["SYSTEM"], when: "SPLIT_MASTER и SPLIT_PLATFORM подтверждены", guard: payoutSettled },

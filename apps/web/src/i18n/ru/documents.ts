@@ -112,7 +112,7 @@ export const documents = {
   notify: {
     signedByParty: {
       title: (kind: string) => `${kind}: вторая сторона подписала`,
-      body: (number: string) => `Документ № ${number} ждёт вашей подписи.`,
+      body: (order: string, number: string) => `${order}: документ № ${number} ждёт вашей подписи.`,
     },
   },
 

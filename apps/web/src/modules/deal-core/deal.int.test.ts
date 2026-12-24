@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ADDRESS, dealAt, dealOf, journalOf, makeDeal, makePhoto, PRICE, signAct, signContract } from "../../../test/factories/deal";
 import { makeClient, makeExecutor } from "../../../test/factories";
 import { computeDealMoney, moneyView } from "@/modules/payments";
+import { cityCenter } from "@/platform/city";
 import { db, transaction } from "@/platform/db";
 import { createDeal, getDealView, onMoneySettled, payForDeal, processDealMoney, startWork, submitReady } from "./index";
 
@@ -146,6 +147,13 @@ describe("сдача: фото обязательно, GPS — мягкая пр
     expect(await submitReady(noAddress.executor, { dealId: noAddress.dealId, photoIds: [await makePhoto(noAddress.executor)], ...ADDRESS })).toMatchObject({ distanceM: null });
   });
 
+  it("вместо дома записан центр города (старые сделки) — точки нет: сдача далеко от него в акт «дальше 500 м» не попадает", async () => {
+    const f = await dealAt("IN_PROGRESS", { address: cityCenter("Астана") });
+    const r = await submitReady(f.executor, { dealId: f.dealId, photoIds: [await makePhoto(f.executor)], lat: ADDRESS.lat + 0.05, lng: ADDRESS.lng });
+    expect(r).toMatchObject({ distanceM: null, withinRadius: null });
+    expect(await dealOf(f.dealId)).toMatchObject({ readyLat: ADDRESS.lat + 0.05, readyDistanceM: null, readyWithinRadius: null });
+  });
+
   it("без фото, с чужим или чужого назначения фото, с половиной координат — отказ, статус прежний", async () => {
     const f = await dealAt("IN_PROGRESS");
     await expect(submitReady(f.executor, { dealId: f.dealId, photoIds: [] })).rejects.toMatchObject({ code: "VALIDATION" });
@@ -162,6 +170,30 @@ describe("сдача: фото обязательно, GPS — мягкая пр
 });
 
 describe("экран сделки", () => {
+  it("даты: готовности нет до начала работ, гарантии — до приёмки", async () => {
+    const f = await dealAt("PAID_HOLD");
+    const dates = async () => (await getDealView(f.client, f.dealId)).dates;
+    expect(await dates()).toMatchObject({ paidAt: expect.any(Date), plannedReadyAt: null, warrantyUntil: null });
+    await startWork(f.executor, { dealId: f.dealId });
+    expect((await dates()).plannedReadyAt).toBeInstanceOf(Date);
+    await submitReady(f.executor, { dealId: f.dealId, photoIds: [await makePhoto(f.executor)] });
+    expect((await dates()).warrantyUntil).toBeNull();
+    await signAct(f.dealId);
+    expect((await dates()).warrantyUntil).toBeInstanceOf(Date);
+  });
+
+  it("имя покупателя — только мастеру и только после заключения оферты; не указано — null", async () => {
+    const client = await makeClient();
+    await db.user.update({ where: { id: client.id }, data: { displayName: " Айгерим " } });
+    const f = await makeDeal({ client });
+    expect((await getDealView(f.executor, f.dealId)).buyerName).toBeNull();
+    await signContract(f.dealId);
+    expect((await getDealView(f.executor, f.dealId)).buyerName).toBe("Айгерим");
+    expect((await getDealView(client, f.dealId)).buyerName).toBeNull();
+    await db.user.update({ where: { id: client.id }, data: { displayName: null } });
+    expect((await getDealView(f.executor, f.dealId)).buyerName).toBeNull();
+  });
+
   it("покупатель и мастер видят свою смету, блок денег из журнала и главное действие", async () => {
     const f = await dealAt("PAID_HOLD");
     const client = await getDealView(f.client, f.dealId);

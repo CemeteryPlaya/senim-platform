@@ -1,8 +1,10 @@
 import type { MoneyTransactionStatus } from "@/generated/prisma/enums";
+import { formatTiyn } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, type CurrentUser } from "@/modules/identity";
 import { computeDealMoney, newDealProviderKind } from "@/modules/payments";
+import { isCityCenter } from "@/platform/city";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { env } from "@/platform/env";
 import { fail, isAppError } from "@/platform/errors";
@@ -10,7 +12,7 @@ import { isEnabled } from "@/platform/features";
 import { checkGps, type GpsCheck } from "@/platform/geo";
 import { parseInput } from "@/platform/validation";
 import type { CreateDeal, OnDocumentSigned } from "./contracts";
-import { notifyBoth, notifyParty, otherParty, partyText, SYSTEM_ACTOR } from "./effects";
+import { notifyBoth, notifyOperators, notifyParty, operatorDealLink, orderOf, otherParty, partyText, SYSTEM_ACTOR } from "./effects";
 import { isEndedSigned } from "./ended";
 import { processDealMoney, requestHold, requestPayout, requestRefund } from "./money";
 import { dealParties, requireBankConsents } from "./bank-consent";
@@ -78,7 +80,15 @@ export const createDeal: CreateDeal = async (tx, raw) => {
   });
   await documents().createContract(tx, dealId);
   const deal = await lockDeal(tx, dealId);
-  await notifyBoth(tx, deal, "deal.offer.ready", { title: t.offerReady.title, body: t.offerReady.body(deal.number) });
+  // Цену приняла одна сторона — второй говорим, что согласились на её цену, а не только «оферта готова».
+  const acceptedBy = raw.actor?.kind === "user" ? raw.actor.id : null;
+  const order = orderOf(deal);
+  const offerNotice = (party: "CLIENT" | "EXECUTOR", otherId: string) =>
+    acceptedBy === otherId ? t.priceAgreed[party](order, formatTiyn(deal.priceTiyn)) : { title: t.offerReady.title, body: t.offerReady.body(order) };
+  await notifyBoth(tx, deal, "deal.offer.ready", {
+    CLIENT: offerNotice("CLIENT", deal.executor.userId),
+    EXECUTOR: offerNotice("EXECUTOR", deal.clientId),
+  });
   return { dealId };
 };
 
@@ -103,8 +113,8 @@ export async function onContractSigned(tx: Tx, documentId: string): Promise<void
   await recordAudit(tx, { actor: SYSTEM_ACTOR, action: "deal.signed", entity: { type: "deal", id: deal.id }, scope: scopeOf(deal.id), after: { signedAt: signedAt.toISOString() }, meta: { documentId } });
   await requests().onContractSigned(tx, deal.id);
   await notifyBoth(tx, deal, "deal.signed", {
-    CLIENT: { title: t.signed.CLIENT.title, body: t.signed.CLIENT.body(deal.number) },
-    EXECUTOR: { title: t.signed.EXECUTOR.title, body: t.signed.EXECUTOR.body(deal.number) },
+    CLIENT: { title: t.signed.CLIENT.title, body: t.signed.CLIENT.body(orderOf(deal), formatTiyn(deal.buyerTotalTiyn)) },
+    EXECUTOR: { title: t.signed.EXECUTOR.title, body: t.signed.EXECUTOR.body(orderOf(deal)) },
   });
 }
 
@@ -119,7 +129,10 @@ export async function onActSigned(tx: Tx, documentId: string): Promise<void> {
   if (deal.status !== "READY") return;
   await moveDeal(tx, deal, { to: "ACCEPTED", who: "SYSTEM", actor: SYSTEM_ACTOR, action: "deal.accepted", data: { acceptedAt: new Date() }, meta: { documentId } });
   await requestPayout(tx, deal, { basisDocumentId: documentId });
-  await notifyBoth(tx, deal, "deal.accepted", { title: t.accepted.title, body: t.accepted.body(deal.number) });
+  await notifyBoth(tx, deal, "deal.accepted", {
+    CLIENT: { title: t.accepted.CLIENT.title, body: t.accepted.CLIENT.body(orderOf(deal)) },
+    EXECUTOR: { title: t.accepted.EXECUTOR.title, body: t.accepted.EXECUTOR.body(orderOf(deal)) },
+  });
 }
 
 export const onDocumentSigned: OnDocumentSigned = async (tx, documentId) => {
@@ -160,6 +173,11 @@ export async function payForDeal(user: CurrentUser, raw: { dealId: string }): Pr
     }
     const created = await requestHold(tx, deal, user.id);
     await recordAudit(tx, { actor: actorOf(user), action: "deal.payment.requested", entity: { type: "deal", id: dealId }, scope: scopeOf(dealId), after: { idempotencyKey: created.idempotencyKey } });
+    // Реквизитов на экране нет (договора с платёжным партнёром ещё нет): их сообщает поддержка, поэтому запрос идёт ей.
+    if (deal.paymentProvider === "MANUAL") {
+      const { title, body } = t.operators.paymentRequested;
+      await notifyOperators(tx, "deal.payment.requested", { title, body: body(orderOf(deal), formatTiyn(created.amountTiyn)) }, operatorDealLink(dealId));
+    }
     return created;
   });
   const result = (await processDealMoney(dealId)).get(hold.id);
@@ -175,7 +193,7 @@ export async function startWork(user: CurrentUser, raw: { dealId: string }): Pro
     const deal = await lockDeal(tx, dealId);
     requireParty(user, deal, "EXECUTOR");
     await moveDeal(tx, deal, { to: "IN_PROGRESS", who: "EXECUTOR", actor: actorOf(user), action: "deal.started", data: { startedAt: new Date() } });
-    await notifyParty(tx, deal, "CLIENT", "deal.started", { title: t.started.title, body: t.started.body(deal.number) });
+    await notifyParty(tx, deal, "CLIENT", "deal.started", { title: t.started.title, body: t.started.body(orderOf(deal)) });
   });
 }
 
@@ -193,7 +211,9 @@ export async function submitReady(user: CurrentUser, raw: { dealId: string; phot
     const deal = await lockDeal(tx, input.dealId);
     requireParty(user, deal, "EXECUTOR");
     const address = await tx.request.findUniqueOrThrow({ where: { id: deal.requestId }, select: { addressLat: true, addressLng: true } });
-    const target = address.addressLat !== null && address.addressLng !== null ? { lat: address.addressLat, lng: address.addressLng } : null;
+    const saved = address.addressLat !== null && address.addressLng !== null ? { lat: address.addressLat, lng: address.addressLng } : null;
+    // Центр города вместо дома (так ставил геокодер) — точки нет: иначе в акт попало бы ложное «дальше 500 м».
+    const target = saved && !isCityCenter(saved) ? saved : null;
     const point = input.lat !== undefined && input.lng !== undefined ? { lat: input.lat, lng: input.lng } : null;
     const gps = checkGps(target, point, radiusM);
     await moveDeal(tx, deal, {
@@ -206,7 +226,7 @@ export async function submitReady(user: CurrentUser, raw: { dealId: string; phot
     });
     await attachOwnFiles(tx, { fileIds: input.photoIds, uploadedById: user.id, owner: { dealId: deal.id } });
     await documents().createAcceptanceAct(tx, deal.id);
-    await notifyParty(tx, deal, "CLIENT", "deal.ready", { title: t.ready.title, body: t.ready.body(deal.number) });
+    await notifyParty(tx, deal, "CLIENT", "deal.ready", { title: t.ready.title, body: t.ready.body(orderOf(deal)) });
     return { ...gps, radiusM };
   });
 }
@@ -218,7 +238,7 @@ export async function submitReady(user: CurrentUser, raw: { dealId: string; phot
  */
 export async function addProgressReport(
   user: CurrentUser,
-  raw: { dealId: string; title?: string; text: string; photoIds?: string[]; clientKey?: string },
+  raw: { dealId: string; title?: string; text?: string; photoIds?: string[]; clientKey?: string },
 ): Promise<{ reportId: string }> {
   const input = parseInput(progressReportSchema, raw);
   return transaction(async (tx) => {
@@ -241,7 +261,7 @@ export async function addProgressReport(
     });
     await attachOwnFiles(tx, { fileIds: input.photoIds, uploadedById: user.id, owner: { progressReportId: report.id } });
     await recordAudit(tx, { actor: actorOf(user), action: "deal.progress.reported", entity: { type: "progressReport", id: report.id }, scope: scopeOf(deal.id), after: { photos: input.photoIds.length } });
-    await notifyParty(tx, deal, "CLIENT", "deal.progress", { title: t.progress.title, body: t.progress.body(deal.number) });
+    await notifyParty(tx, deal, "CLIENT", "deal.progress", { title: t.progress.title, body: t.progress.body(orderOf(deal)) });
     return { reportId: report.id };
   });
 }
@@ -253,7 +273,7 @@ export type CancelResult = { status: "CANCELLED" | "REFUND_REQUESTED" };
 /**
  * Отмена (ADR-009 раздел 2): CREATED — любая сторона, сразу CANCELLED (если оплата не в обработке);
  * PAID_HOLD — только покупатель: REFUND всего оплаченного, REFUNDED — по подтверждению банка;
- * после начала работ — только через спор. Порт requests отменяет заявку: в CREATED — в той же транзакции,
+ * после начала работ — только через спор. В CREATED неподписанная оферта снимается с подписи. Порт requests отменяет заявку: в CREATED — в той же транзакции,
  * после оплаты — когда банк подтвердил возврат (onMoneySettled → REFUNDED).
  */
 export async function cancelDeal(user: CurrentUser, raw: { dealId: string; reason?: string }): Promise<CancelResult> {
@@ -265,8 +285,9 @@ export async function cancelDeal(user: CurrentUser, raw: { dealId: string; reaso
     const meta = { reason: await partyText(tx, deal, who, input.reason) };
     if (deal.status === "CREATED") {
       await moveDeal(tx, deal, { to: "CANCELLED", who, actor: actorOf(user), action: "deal.cancelled", data: { cancelledAt: new Date() }, meta });
+      await documents().withdrawContract(tx, deal.id);
       await requests().onDealCancelled(tx, deal.id);
-      await notifyParty(tx, deal, otherParty(who), "deal.cancelled", { title: t.cancelled.title, body: t.cancelled.body(deal.number) });
+      await notifyParty(tx, deal, otherParty(who), "deal.cancelled", { title: t.cancelled.title, body: t.cancelled.body(orderOf(deal)) });
       return { status: "CANCELLED" };
     }
     if (deal.status !== "PAID_HOLD") return fail.conflict(e.cancelOnlyDispute);
@@ -276,7 +297,7 @@ export async function cancelDeal(user: CurrentUser, raw: { dealId: string; reaso
     if (ctx.money.exitRequested || !deal.money.heldEntry) return refuse("moneyLeaving");
     await requestRefund(tx, deal, deal.money.heldEntry.amountTiyn, { actorId: user.id });
     await recordAudit(tx, { actor: actorOf(user), action: "deal.cancel.requested", entity: { type: "deal", id: deal.id }, scope: scopeOf(deal.id), meta });
-    await notifyParty(tx, deal, "EXECUTOR", "deal.cancel.requested", { title: t.refundRequested.title, body: t.refundRequested.body(deal.number) });
+    await notifyParty(tx, deal, "EXECUTOR", "deal.cancel.requested", { title: t.refundRequested.title, body: t.refundRequested.body(orderOf(deal)) });
     return { status: "REFUND_REQUESTED" };
   });
   if (result.status === "REFUND_REQUESTED") await processDealMoney(input.dealId);
@@ -310,7 +331,7 @@ export async function leaveReview(user: CurrentUser, raw: { dealId: string; rati
     await recalculateRating(tx, deal.executorId);
     // Согласие на показ фото — в той же транзакции: отзыв без согласия или согласие без отзыва не останутся наполовину.
     if (input.portfolioConsent) await applyPortfolioConsent(tx, user, deal.id, true);
-    await notifyParty(tx, deal, "EXECUTOR", "deal.review", { title: t.review.title, body: t.review.body(input.rating) });
+    await notifyParty(tx, deal, "EXECUTOR", "deal.review", { title: t.review.title, body: t.review.body(orderOf(deal), input.rating) });
   });
 }
 

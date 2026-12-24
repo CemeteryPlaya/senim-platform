@@ -22,6 +22,7 @@ import {
   getSharedDocumentPdf,
   listDealDocuments,
   readDealDocuments,
+  readDealSubject,
   openSharedDocument,
   shareDocument,
   signByHand,
@@ -223,6 +224,20 @@ describe("гонки и чужие документы", () => {
     expect(ecp.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await db.signature.count({ where: { documentId: id } })).toBe(1);
     await expect(signTyped(f.client, id)).rejects.toEqual(code("CONFLICT"));
+  });
+
+  it("«Что заказано» — те же строки, что в п. 1.2 оферты; стороны и оператор читают, чужому — «не найден»", async () => {
+    const f = await makeDeal();
+    await db.request.update({ where: { id: f.requestId }, data: { customType: "Барная стойка", details: { widthCm: 180, color: "дуб" }, wishes: "Скруглить углы" } });
+    const { subject } = await contractData(db, f.dealId, META);
+    for (const viewer of [f.client, f.executor, await makeOperator()]) {
+      const view = await readDealSubject(viewer, f.dealId);
+      expect(view.rows.map((r) => `${r.label}: ${r.value}`)).toEqual(subject.details);
+      expect(view).toMatchObject({ rows: [{ label: "Тип мебели", value: "Барная стойка" }, { value: "ширина 180 см" }, { value: "дуб" }, { value: "Скруглить углы" }], hasParams: true });
+    }
+    await db.request.update({ where: { id: f.requestId }, data: { details: {} } });
+    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }, { label: "Пожелания" }], hasParams: false });
+    await expect(readDealSubject(await makeClient(), f.dealId)).rejects.toEqual(code("NOT_FOUND"));
   });
 
   it("чужой документ: не сторона — «не найден» на подпись, PDF и ссылку; оператор видит, но не подписывает", async () => {

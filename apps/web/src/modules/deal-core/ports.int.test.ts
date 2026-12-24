@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ADDRESS, dealAt, makeDeal, PRICE } from "../../../test/factories/deal";
 import { db } from "@/platform/db";
-import { dealDocumentData, registerDocumentsPort, type DocumentsPort } from "./index";
+import { cancelDeal, dealDocumentData, registerDocumentsPort, type DocumentsPort } from "./index";
 
 const registry = globalThis as unknown as { senimDocumentsPort?: DocumentsPort };
 
@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe("порт documents", () => {
-  it("зарегистрированная реализация вызывается в транзакции createDeal и submitReady", async () => {
+  it("зарегистрированная реализация вызывается в транзакции createDeal, submitReady и отмены до оплаты", async () => {
     const calls: string[] = [];
     const make = (kind: "CONTRACT" | "ACCEPTANCE_ACT") => async (tx: Parameters<DocumentsPort["createContract"]>[0], dealId: string) => {
       calls.push(`${kind}:${dealId}`);
@@ -18,9 +18,13 @@ describe("порт documents", () => {
       const doc = await tx.document.create({ data: { dealId, kind, number: kind, fileId: file.id, sha256: "a".repeat(64) } });
       return { documentId: doc.id, sha256: doc.sha256 };
     };
-    registerDocumentsPort({ createContract: make("CONTRACT"), createAcceptanceAct: make("ACCEPTANCE_ACT") });
+    const withdrawContract = async (_tx: unknown, dealId: string) => void calls.push(`withdraw:${dealId}`);
+    registerDocumentsPort({ createContract: make("CONTRACT"), createAcceptanceAct: make("ACCEPTANCE_ACT"), withdrawContract });
     const f = await dealAt("READY");
     expect(calls).toEqual([`CONTRACT:${f.dealId}`, `ACCEPTANCE_ACT:${f.dealId}`]);
+    const cancelled = await makeDeal();
+    await cancelDeal(cancelled.client, { dealId: cancelled.dealId });
+    expect(calls.at(-1)).toBe(`withdraw:${cancelled.dealId}`);
   });
 
   it("временный адаптер: оферта без PDF, хэш условий, номер по сделке", async () => {

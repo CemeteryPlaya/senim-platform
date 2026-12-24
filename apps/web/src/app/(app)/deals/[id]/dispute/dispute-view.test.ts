@@ -3,7 +3,7 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { disputeOpenedBy, disputeScreen, disputeTexts, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { disputeScreen, disputeTexts, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
@@ -93,18 +93,10 @@ describe("спор мастера", () => {
   });
 });
 
-describe("кто открыл спор и как называется причина", () => {
-  it("открывший — по последнему событию dispute.opened; нет события или оператор — null", () => {
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "EXECUTOR" }])).toBe("EXECUTOR");
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "EXECUTOR" }, { action: "dispute.resolved", actorRole: "OPERATOR" }, { action: "dispute.opened", actorRole: "CLIENT" }])).toBe("CLIENT");
-    expect(disputeOpenedBy([{ action: "deal.paid", actorRole: "CLIENT" }])).toBeNull();
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "OPERATOR" }])).toBeNull();
-  });
-
-  it("причина — словами открывшей стороны: мастер — нейтрально, покупатель и неизвестно — как у покупателя", () => {
+describe("как называется причина", () => {
+  it("причина — словами открывшей стороны: мастер — нейтрально, покупатель — своими", () => {
     expect(reasonText("SCOPE", "EXECUTOR")).toBe(ru.app.masterDispute.reasons.SCOPE);
     expect(reasonText("SCOPE", "CLIENT")).toBe(ru.app.deal.dispute.reasons.SCOPE);
-    expect(reasonText("SCOPE", null)).toBe(ru.app.deal.dispute.reasons.SCOPE);
     expect(ru.app.masterDispute.reasons.SCOPE).not.toBe(ru.app.deal.dispute.reasons.SCOPE);
   });
 

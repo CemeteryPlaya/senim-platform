@@ -7,13 +7,14 @@ import { env } from "@/platform/env";
 import { fail } from "@/platform/errors";
 import { canRead, partyOf, readableKinds } from "./access";
 import { signingFlags } from "@/modules/deal-core";
-import { receiptParties } from "./data";
+import { receiptParties, subjectOf } from "./data";
 import { ensureMoneyStatement, issueReleaseReceipt, scopeOf, type CreatedDocument } from "./issue";
 import { LINK_TTL_SEC, openDocumentLink, sealDocumentLink, whatsappShareUrl } from "./links";
 import { originalBytes } from "./original-pdf";
 import { appendPages, renderPdf } from "./pdf/render";
 import { dealAcceptsSignature, readableDocument } from "./signing";
 import { signatureSheetSpec } from "./templates/signature-sheet";
+import { hasSubjectParams, subjectRows, type SubjectRow } from "./templates/subject";
 import type { PdfImage, SignatureSheetData } from "./templates/types";
 import { isShareable, toSigningView, type SharedLink, type SigningDocumentView } from "./views";
 
@@ -108,6 +109,16 @@ export async function listDealDocuments(user: CurrentUser, dealId: string): Prom
  */
 export async function readDealDocuments(user: CurrentUser, dealId: string): Promise<SigningDocumentView[]> {
   return documentsOf(user, dealId, await readableDeal(user, dealId));
+}
+
+/** `hasParams` — указаны ли размеры или материалы: вид мебели есть почти всегда, поэтому пустой список об этом не скажет. */
+export type DealSubject = { rows: SubjectRow[]; hasParams: boolean };
+
+/** «Что заказано» для экранов сделки — теми же строками, что п. 1.2 оферты. Права — как у документов сделки. */
+export async function readDealSubject(user: CurrentUser, dealId: string): Promise<DealSubject> {
+  await readableDeal(user, dealId);
+  const request = await subjectOf(db, dealId);
+  return { rows: subjectRows(request), hasParams: hasSubjectParams(request.details) };
 }
 
 type ReadableDeal = { clientId: string; executor: { userId: string } };

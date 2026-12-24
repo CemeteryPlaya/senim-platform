@@ -125,9 +125,15 @@ describe("блок денег — только из журнала", () => {
       paidToMasterTiyn: split.masterTiyn,
       protectionTiyn: computeDealMoney(share).protectionTiyn,
       refundedTiyn: split.refundTiyn,
+      platformTiyn: split.platformTiyn,
       settled: true,
       bankBalanceTiyn: 0n,
     });
+    // Три суммы раздела — из журнала и вместе дают оплаченное: экрану вычитать нечего.
+    expect(split.masterTiyn + split.platformTiyn + split.refundTiyn).toBe(money.buyerTotalTiyn);
+    // Дохода платформы в журнале нет — нет и суммы, а не ноль.
+    const [release, master] = payout("SUCCEEDED", share);
+    expect(view([entry("HOLD", money.buyerTotalTiyn), release, master])).not.toHaveProperty("platformTiyn");
   });
 
   it("тестовые операции помечены", () => {

@@ -38,14 +38,19 @@ export const submitReadySchema = z
   })
   .refine((x) => (x.lat === undefined) === (x.lng === undefined), { message: v.coordsPair, path: ["lat"] });
 
-export const progressReportSchema = z.object({
-  dealId: id,
-  title: z.string().trim().max(120, v.tooLong(120)).default(""),
-  text: text(2, 2000, v.progressText),
-  photoIds: photos(0, v.deliveryPhotos).default([]),
-  /** Ключ повтора (форма v2): повтор с тем же ключом отдаёт тот же отчёт. */
-  clientKey: z.uuid().optional(),
-});
+/** Отчёт — текст или хотя бы одно фото: в цеху проще снять, чем печатать. Начал писать — не короче двух знаков. */
+export const progressReportSchema = z
+  .object({
+    dealId: id,
+    title: z.string().trim().max(120, v.tooLong(120)).default(""),
+    text: text(0, 2000, v.progressText)
+      .refine((s) => s === "" || s.length >= 2, v.progressText)
+      .default(""),
+    photoIds: photos(0, v.deliveryPhotos).default([]),
+    /** Ключ повтора (форма v2): повтор с тем же ключом отдаёт тот же отчёт. */
+    clientKey: z.uuid().optional(),
+  })
+  .refine((x) => x.text !== "" || x.photoIds.length > 0, { message: v.progressEmpty, path: ["text"] });
 
 export const cancelDealSchema = z.object({ dealId: id, reason: z.string().trim().max(500, v.tooLong(500)).default("") });
 

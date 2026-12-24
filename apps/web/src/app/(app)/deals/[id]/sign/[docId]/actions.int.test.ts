@@ -6,7 +6,7 @@ import { ADDRESS, dealAt, dealOf, makeDeal, makePhoto, signContract } from "../.
 import { latestDocument, signaturePng, signEcp, signTyped, useDocuments } from "../../../../../../../test/factories/documents";
 import { freshBrowser, setEnv } from "../../../../../../../test/factories/identity";
 import { signInAs } from "../../../../../../../test/factories/session";
-import { openDispute, submitReady } from "@/modules/deal-core";
+import { cancelDeal, openDispute, submitReady } from "@/modules/deal-core";
 import { createContract, withdrawContract } from "@/modules/documents";
 import { storage } from "@/modules/files";
 import { sha256Hex } from "@/platform/crypto";
@@ -262,6 +262,25 @@ describe("заменённая редакция и последний подпи
     await transaction((tx) => createContract(tx, f.dealId));
     expect(await signByHandAction({ dealId, documentId, typedName: "Сапарова Айгерим" })).toMatchObject({ ok: false, code: "CONFLICT", error: t.superseded });
     expect(await handOf(documentId, "CLIENT")).toHaveLength(0);
+  });
+
+  // Согласие мастера для банка не спрашиваем: отказ о шаге сделки идёт раньше отметки.
+  it.each([
+    ["покупатель", "client", "executor"],
+    ["мастер", "executor", "client"],
+  ] as const)("%s: сделку отменили, пока открыт экран подписи, — «сделка на другом шаге», а не «подпишите новую»", async (_name, me, other) => {
+    const f = await makeDeal();
+    const input = { dealId: f.dealId, documentId: (await latestDocument(f.dealId, "CONTRACT")).id };
+    await signInAs(f[me]);
+    const s = await startSigningAction({ ...input, agreed: "on", version: VERSION, method: "EGOV_QR" });
+    if (!s.ok) throw new Error(s.error);
+    await cancelDeal(f[other], { dealId: f.dealId });
+    const refused = { ok: false, code: "CONFLICT", error: t.changed };
+    expect(await signByHandAction({ ...input, typedName: "Сапарова Айгерим" })).toMatchObject(refused);
+    expect(await startSigningAction({ ...input, method: "EGOV_QR" })).toMatchObject(refused);
+    expect(await completeSigningAction({ ...input, sessionId: s.data.sessionId })).toMatchObject(refused);
+    expect(await db.handSignature.count({ where: { documentId: input.documentId } })).toBe(0);
+    expect(await db.signature.count({ where: { documentId: input.documentId } })).toBe(0);
   });
 
   it("акт: покупатель — последний подписант; двойное нажатие «проверить» — оба ответа успех, подпись одна, акт подписан", async () => {

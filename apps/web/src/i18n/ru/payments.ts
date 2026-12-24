@@ -53,7 +53,7 @@ export const payments = {
       FREEZE: "Выплата удержана на время спора",
       UNFREEZE: "Удержание снято",
       SPLIT_MASTER: "Выплачено мастеру",
-      SPLIT_PLATFORM: "Защита сделки и гарантия оплаты",
+      SPLIT_PLATFORM: "Гарантия оплаты и клиента (6%)",
       REFUND: "Возвращено покупателю",
     },
     status: { PENDING: "В обработке банком", SUCCEEDED: "Выполнено", FAILED: "Не прошло" },
@@ -61,37 +61,59 @@ export const payments = {
     statement: "Выписка по сделке (PDF)",
   },
 
-  /** Уведомления обеим сторонам на каждое изменение денег (onMoneyChanged). */
+  /**
+   * Уведомления об изменении денег (onMoneyChanged): `order` — «Кухня, сделка №26» (`ru.deal.notify.order`), сумма — в тексте.
+   * Причину отказа банка сторонам не пересылаем: в ней бывают реквизиты; её видят операторы.
+   */
   notify: {
     HOLD: {
       SUCCEEDED: {
-        CLIENT: (n: number, amount: string) => ({ title: "Деньги под защитой банка", body: `Сделка №${n}: ${amount} зарезервированы в банке.` }),
-        EXECUTOR: (n: number, amount: string) => ({ title: "Деньги зарезервированы", body: `Сделка №${n}: покупатель внёс ${amount}. Можно начинать работу.` }),
+        CLIENT: (order: string, amount: string) => ({ title: "Деньги под защитой банка", body: `${order}: ${amount} зарезервированы в банке.` }),
+        EXECUTOR: (order: string, amount: string) => ({ title: "Деньги зарезервированы", body: `${order}: покупатель внёс ${amount}. Можно начинать работу.` }),
       },
       FAILED: {
-        CLIENT: (n: number) => ({ title: "Оплата не прошла", body: `Сделка №${n}: деньги не списаны. Попробуйте ещё раз.` }),
-        EXECUTOR: (n: number) => ({ title: "Оплата покупателя не прошла", body: `Сделка №${n}: покупатель может оплатить ещё раз.` }),
+        CLIENT: (order: string) => ({ title: "Оплата не прошла", body: `${order}: деньги не списаны. Попробуйте ещё раз.` }),
+        EXECUTOR: (order: string) => ({ title: "Оплата покупателя не прошла", body: `${order}: покупатель может оплатить ещё раз.` }),
+      },
+      /** Ручной провайдер: снимает запрос поддержка, часто по просьбе самого покупателя — это не отказ банка. */
+      WITHDRAWN: {
+        CLIENT: (order: string) => ({ title: "Запрос на перевод снят", body: `${order}: его можно отправить ещё раз или отменить сделку.` }),
+        EXECUTOR: (order: string) => ({ title: "Запрос на перевод снят", body: `${order}: покупатель может отправить его ещё раз или отменить сделку.` }),
       },
     },
     FREEZE: {
-      CLIENT: (n: number) => ({ title: "Выплата заморожена", body: `Сделка №${n}: открыт спор, деньги остаются в банке до решения.` }),
-      EXECUTOR: (n: number) => ({ title: "Выплата заморожена", body: `Сделка №${n}: открыт спор, выплата — после решения.` }),
+      CLIENT: (order: string) => ({ title: "Оплата мастеру приостановлена", body: `${order}: открыт спор, деньги остаются в банке до решения.` }),
+      EXECUTOR: (order: string) => ({ title: "Оплата вам приостановлена", body: `${order}: открыт спор, деньги остаются в банке до решения.` }),
     },
+    /** Только когда спор решён в пользу продолжения: при возврате и разделе говорят уведомления о деньгах. */
     UNFREEZE: {
-      CLIENT: (n: number) => ({ title: "Спор решён", body: `Сделка №${n}: заморозка денег снята.` }),
-      EXECUTOR: (n: number) => ({ title: "Спор решён", body: `Сделка №${n}: заморозка выплаты снята.` }),
+      CLIENT: (order: string) => ({ title: "Сделка продолжается", body: `${order}: оплата мастеру больше не приостановлена.` }),
+      EXECUTOR: (order: string) => ({ title: "Сделка продолжается", body: `${order}: оплата вам больше не приостановлена.` }),
     },
     SPLIT_MASTER: {
-      CLIENT: (n: number, amount: string) => ({ title: "Мастер получил оплату", body: `Сделка №${n}: банк выплатил мастеру ${amount}.` }),
-      EXECUTOR: (n: number, amount: string) => ({ title: "Выплата получена", body: `Сделка №${n}: банк перечислил вам ${amount}.` }),
+      /** Без суммы: покупатель платил цену заказа, а мастеру пришло меньше на гарантию 6%. */
+      CLIENT: (order: string) => ({ title: "Мастер получил оплату", body: `${order}: банк перевёл оплату мастеру.` }),
+      EXECUTOR: (order: string, amount: string) => ({ title: "Вы получили оплату", body: `${order}: банк перечислил вам ${amount}.` }),
     },
     REFUND: {
-      CLIENT: (n: number, amount: string) => ({ title: "Деньги возвращены", body: `Сделка №${n}: ${amount} возвращены на вашу карту.` }),
-      EXECUTOR: (n: number, amount: string) => ({ title: "Деньги возвращены покупателю", body: `Сделка №${n}: банк вернул покупателю ${amount}.` }),
+      CLIENT: (order: string, amount: string) => ({ title: "Деньги возвращены", body: `${order}: банк вернул вам ${amount}.` }),
+      EXECUTOR: (order: string, amount: string) => ({ title: "Деньги возвращены покупателю", body: `${order}: банк вернул покупателю ${amount}.` }),
     },
-    failed: {
-      CLIENT: (n: number) => ({ title: "Операция банка не прошла", body: `Сделка №${n}: оператор разберётся и сообщит.` }),
-      EXECUTOR: (n: number) => ({ title: "Операция банка не прошла", body: `Сделка №${n}: оператор разберётся и сообщит.` }),
+    /** Банк отклонил раскрытие или перевод мастеру: для сторон это одно и то же. */
+    payoutFailed: {
+      CLIENT: (order: string) => ({ title: "Оплата мастеру не прошла", body: `${order}: оператор повторит перевод.` }),
+      EXECUTOR: (order: string) => ({ title: "Оплата вам не прошла", body: `${order}: оператор повторит перевод.` }),
+    },
+    refundFailed: {
+      CLIENT: (order: string) => ({ title: "Возврат не прошёл", body: `${order}: оператор повторит возврат.` }),
+      EXECUTOR: (order: string) => ({ title: "Возврат покупателю не прошёл", body: `${order}: оператор повторит возврат.` }),
+    },
+    /** Операторам — о любом отказе: операция, сумма, сделка, причина. */
+    operators: {
+      failed: {
+        title: "Операция не прошла",
+        body: (order: string, amount: string, operation: string, reason: string) => `${operation}: ${amount}. ${order}. Причина: ${reason}`,
+      },
     },
   },
 

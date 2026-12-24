@@ -3,7 +3,7 @@ import { dealAt, dealOf, journalOf, makeDeal, makePhoto, PRICE, signAct, signCon
 import { makeOperator } from "../../../test/factories";
 import { computeDealMoney, computeSplit, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
+import { getDealView, listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
 
 const money = computeDealMoney(PRICE);
 const open = (user: Parameters<typeof openDispute>[0], dealId: string) => openDispute(user, { dealId, reason: "QUALITY", description: "Фасады не совпадают с договором" });
@@ -82,6 +82,15 @@ describe("список сделок: открытый спор (hasOpenDispute)"
     expect(await waits(g.client, g.dealId)).toBe(true);
     await resolveDispute(operator, { disputeId: other.disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
     expect(await waits(g.client, g.dealId)).toBe(false);
+  });
+
+  it("экран сделки: кто открыл спор — по сделке, а не по роли смотрящего", async () => {
+    for (const who of ["client", "executor"] as const) {
+      const f = await dealAt("IN_PROGRESS");
+      await open(f[who], f.dealId);
+      const party = who === "client" ? "CLIENT" : "EXECUTOR";
+      for (const viewer of [f.client, f.executor]) expect((await getDealView(viewer, f.dealId)).dispute).toMatchObject({ openedBy: party });
+    }
   });
 });
 

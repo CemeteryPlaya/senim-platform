@@ -154,6 +154,8 @@ export type MoneyView =
       completedAt: Date | null;
       /** Сколько заплатил покупатель: подтверждённая оплата (`HOLD`) из журнала, цена по оферте (без доплат, ADR-015). Нет — оплаты в журнале нет. */
       paidTiyn?: bigint;
+      /** Доход платформы (гарантия 6%) — часть раскрытия `SPLIT_PLATFORM` из журнала; при разделе по спору — с доли мастера. Нет — в журнале её нет. */
+      platformTiyn?: bigint;
     }
   | { kind: "refunded"; amountTiyn: bigint; settled: boolean; refundedAt: Date | null };
 
@@ -174,6 +176,7 @@ function viewOf(facts: MoneyFacts, list: LedgerEntry[], priceTiyn: bigint): Mone
   if (release) {
     const parts = partsOf(list, release);
     const masterTiyn = parts.find((e) => e.type === "SPLIT_MASTER")?.amountTiyn ?? 0n;
+    const platform = parts.find((e) => e.type === "SPLIT_PLATFORM");
     return {
       kind: "completed",
       paidToMasterTiyn: masterTiyn,
@@ -181,6 +184,7 @@ function viewOf(facts: MoneyFacts, list: LedgerEntry[], priceTiyn: bigint): Mone
       refundedTiyn: refund?.amountTiyn ?? 0n,
       settled: facts.payoutSettled,
       ...(facts.heldEntry ? { paidTiyn: facts.heldEntry.amountTiyn } : {}),
+      ...(platform ? { platformTiyn: platform.amountTiyn } : {}),
       completedAt: facts.payoutSettled ? [release, ...parts, ...(refund ? [refund] : [])].map(at).reduce((a, b) => (a > b ? a : b)) : null,
     };
   }

@@ -8,7 +8,7 @@ import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { TIME_ZONE } from "@/features/format/format";
 import { documentNumber } from "./templates/common";
-import { subjectDetails } from "./templates/subject";
+import { subjectDetails, type SubjectRequest } from "./templates/subject";
 import type { AcceptanceActData, ContractData, ExecutorParty, MoneyStatementData, PdfImage, ReleaseReceiptData } from "./templates/types";
 
 /**
@@ -47,12 +47,12 @@ async function parties(client: Db, dealId: string, purpose: RevealPurposeName, a
 }
 
 /** Предмет договора: тип мебели, стиль, детали и пожелания заявки. */
-async function subject(client: Db, dealId: string) {
+export async function subjectOf(client: Db, dealId: string): Promise<SubjectRequest> {
   const { request } = await client.deal.findUniqueOrThrow({
     where: { id: dealId },
     select: { request: { select: { customType: true, style: true, details: true, wishes: true, furnitureType: { select: { name: true } } } } },
   });
-  return subjectDetails({ furnitureType: request.furnitureType?.name ?? request.customType, style: request.style, details: request.details, wishes: request.wishes });
+  return { furnitureType: request.furnitureType?.name ?? request.customType, style: request.style, details: request.details, wishes: request.wishes };
 }
 
 async function currentNumber(client: Db, dealId: string, kind: "CONTRACT" | "ACCEPTANCE_ACT") {
@@ -63,7 +63,7 @@ async function currentNumber(client: Db, dealId: string, kind: "CONTRACT" | "ACC
 export async function contractData(client: Db, dealId: string, meta: Meta): Promise<ContractData> {
   // client — часто транзакция: запросы по одному соединению идут только последовательно.
   const d = await dealDocumentData(client, dealId);
-  const details = await subject(client, dealId);
+  const details = subjectDetails(await subjectOf(client, dealId));
   // Оферту выпускает система в транзакции createDeal (document.created — от SYSTEM): раскрытие без сессии человека.
   const p = await parties(client, dealId, "CONTRACT", "system");
   return {

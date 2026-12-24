@@ -5,7 +5,7 @@ import { Card, List, ListRow, Money, Narrow, NowNext, PageTitle, PhotoSlot, Sect
 import type { DealView } from "@/modules/deal-core";
 import type { DealSide } from "../../../_shell/side";
 import { dealHrefs } from "../_parts/deal-card";
-import { disputeOpenedBy, disputeTexts, positionsOf, reasonText, resolvedRefund, resolvedShare } from "./dispute-view";
+import { disputeTexts, positionsOf, reasonText, resolvedRefund, resolvedShare } from "./dispute-view";
 import { PositionForm } from "./PositionForm";
 
 export type Dispute = NonNullable<DealView["dispute"]>;
@@ -36,7 +36,7 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
         <Section title={o.aboutSection}>
           <Card padded={false}>
             <List>
-              <ListRow label={o.reason} value={reasonText(dispute.reason, disputeOpenedBy(deal.history))} stacked />
+              <ListRow label={o.reason} value={reasonText(dispute.reason, dispute.openedBy)} stacked />
               <ListRow label={o.description} value={dispute.description} stacked />
             </List>
           </Card>

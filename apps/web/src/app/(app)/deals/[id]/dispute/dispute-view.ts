@@ -7,17 +7,8 @@ import type { DealSide } from "../../../_shell/side";
 /** Тексты спора по стороне: покупатель — `dealApp.dispute`, мастер — `masterDispute` (структура общая). */
 export const disputeTexts = (side: DealSide) => (side === "CLIENT" ? dealApp.dispute : masterDispute);
 
-/**
- * Кто открыл последний спор — по истории сделки (`dispute.opened`, актёр): `null`, если события нет. Причину спора
- * показываем словами открывшей стороны: покупатель не видит обвинения мастера, которого тот не выдвигал, и наоборот.
- */
-export function disputeOpenedBy(history: readonly { action: string; actorRole: string }[]): DealSide | null {
-  const role = history.filter((e) => e.action === "dispute.opened").at(-1)?.actorRole;
-  return role === "CLIENT" || role === "EXECUTOR" ? role : null;
-}
-
-/** Причина спора словами открывшей стороны (неизвестно кто — словами покупателя, как было). */
-export function reasonText(reason: DisputeReason, openedBy: DealSide | null): string {
+/** Причина спора — словами открывшей стороны: покупатель не видит обвинения мастера, которого тот не выдвигал, и наоборот. */
+export function reasonText(reason: DisputeReason, openedBy: DealSide): string {
   return (openedBy === "EXECUTOR" ? masterDispute.reasons : dealApp.dispute.reasons)[reason];
 }
 

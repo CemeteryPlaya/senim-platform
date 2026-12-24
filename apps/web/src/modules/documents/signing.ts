@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import type { DocumentKind, DocumentStatus, SignMethod, SignParty } from "@/generated/prisma/enums";
+import type { DealStatus, DocumentKind, DocumentStatus, SignMethod, SignParty } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit, requestOrigin } from "@/modules/audit";
 import { isFullySigned, isSignable, missingOf, onDocumentSigned, processDealMoney, signingFlags, type SignedParties } from "@/modules/deal-core";
@@ -30,7 +30,7 @@ function loadDocument(client: Db, documentId: string) {
   return client.document.findUnique({
     where: { id: documentId },
     include: {
-      deal: { select: { id: true, clientId: true, executor: { select: { userId: true } } } },
+      deal: { select: { id: true, number: true, title: true, status: true, clientId: true, executor: { select: { userId: true } } } },
       signatures: { select: { party: true, certSerial: true, signedAt: true } },
       handSignatures: { select: { party: true } },
     },
@@ -65,8 +65,9 @@ export async function dealAcceptsSignature(client: Db, dealId: string, kind: Doc
   return false;
 }
 
-function assertOpen(status: DocumentStatus) {
-  if (status === "SUPERSEDED") fail.conflict(t.errors.superseded);
+function assertOpen(status: DocumentStatus, dealStatus: DealStatus) {
+  // Отмена снимает оферту с подписания, но новой версии у отменённой сделки нет — звать к ней нельзя.
+  if (status === "SUPERSEDED") fail.conflict(dealStatus === "CANCELLED" ? t.errors.dealNotSignable : t.errors.superseded);
   if (status === "SIGNED") fail.conflict(t.errors.alreadySigned);
 }
 
@@ -76,7 +77,7 @@ async function signerOf(user: CurrentUser, documentId: string): Promise<{ doc: L
   const party = partyOf(user, doc.deal);
   if (!party) return fail.forbidden(t.errors.operatorCannotSign);
   if (!isSignable(doc.kind)) return fail.conflict(t.errors.notSignableKind);
-  assertOpen(doc.status);
+  assertOpen(doc.status, doc.deal.status);
   return { doc, party };
 }
 
@@ -91,7 +92,7 @@ async function lockedState(tx: Tx, doc: LoadedDocument) {
     SELECT status, sha256 FROM "Document" WHERE id = ${doc.id} FOR UPDATE`;
   const fresh = await loadDocument(tx, doc.id);
   if (!locked || !fresh) return fail.notFound(t.errors.notFound);
-  assertOpen(locked.status);
+  assertOpen(locked.status, fresh.deal.status);
   if (locked.sha256 !== doc.sha256) fail.conflict(t.errors.superseded);
   if (!(await dealAcceptsSignature(tx, doc.dealId, doc.kind))) fail.conflict(t.errors.dealNotSignable);
   return { sha256: locked.sha256, have: signedParties(fresh), rejectedSignIds: fresh.sigexRejectedSignIds, usedSignatures: fresh.signatures };
@@ -118,7 +119,8 @@ async function afterSignature(tx: Tx, doc: LoadedDocument, user: CurrentUser, pa
   if (!isFullySigned(doc.kind, flags, have)) {
     const mine = missingOf(doc.kind, flags, party, have);
     if (!mine.hand && !mine.ecp) {
-      await notify(tx, { userId: otherUserId, kind: "document.signed_by_party", title: t.notify.signedByParty.title(kind), body: t.notify.signedByParty.body(doc.number), link });
+      const order = ru.deal.notify.order(doc.deal.title, doc.deal.number);
+      await notify(tx, { userId: otherUserId, kind: "document.signed_by_party", title: t.notify.signedByParty.title(kind), body: t.notify.signedByParty.body(order, doc.number), link });
     }
     return { fullySigned: false };
   }

@@ -1,3 +1,4 @@
+import { ru } from "@/i18n/ru";
 import { SYSTEM, type Actor } from "@/modules/audit";
 import { notify } from "@/modules/notifications";
 import type { Tx } from "@/platform/db";
@@ -8,6 +9,10 @@ import type { Who } from "./transitions";
 
 export const SYSTEM_ACTOR: Actor = SYSTEM("deal-core");
 export const dealLink = (dealId: string) => `/deals/${dealId}`;
+/** Карточка сделки у оператора: там телефон покупателя, а на `/deals/<id>` оператору всё равно не место. */
+export const operatorDealLink = (dealId: string) => `/operator/deals/${dealId}`;
+/** «Кухня, сделка №26» — как заказ назван в уведомлениях. */
+export const orderOf = (deal: { title: string; number: number }) => ru.deal.notify.order(deal.title, deal.number);
 
 type Party = "CLIENT" | "EXECUTOR";
 type DealRef = { id: string; clientId: string; executor: { userId: string } };
@@ -23,7 +28,7 @@ export async function notifyBoth(tx: Tx, deal: DealRef, kind: string, msg: Recor
   for (const to of ["CLIENT", "EXECUTOR"] as const) await notifyParty(tx, deal, to, kind, "title" in msg ? msg : msg[to]);
 }
 
-/** Всем действующим операторам — только in-app (готовым текстом: номер сделки собирает deal-core). */
+/** Всем действующим операторам — in-app и push готовым текстом; без SMS, если вида нет в `SMS_KINDS`. */
 export async function notifyOperators(tx: Tx, kind: string, msg: Message, link: string): Promise<void> {
   const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
   for (const { id } of operators) await notify(tx, { userId: id, kind, ...msg, link });
