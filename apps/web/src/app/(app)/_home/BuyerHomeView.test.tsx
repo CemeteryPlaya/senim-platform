@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { count, html, text } from "@/kit/test-utils";
@@ -33,6 +34,9 @@ const listItem = (over: Partial<DealListItem> = {}): DealListItem => ({
   ...over,
 });
 
+/** «Сейчас» карточки, когда мастер опаздывает: те же слова, что на экране сделки. */
+const late = (over: Partial<HomeDealInput>) => text(<BuyerHomeView view={buyerHome({ deals: [dealInput(over)], requests: [] }, "2026-12-24")} name="Иван" deal={listItem()} device="mobile" />).replace(/\s+/g, " ");
+
 function render(input: HomeInput, device: Device, deal: DealListItem | null = null, name: string | null = "Иван") {
   return html(<BuyerHomeView view={buyerHome(input)} name={name} deal={deal} device={device} />);
 }
@@ -55,6 +59,27 @@ const SCREENS: { name: string; input: HomeInput; deal?: DealListItem; label: str
   { name: "спор ждёт моей позиции", input: { deals: [dealInput({ hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false } })], requests: [] }, deal: listItem({ hasOpenDispute: true, needsPosition: true }), label: ru.app.deal.card.now.dispute.position, href: "/deals/d1/dispute" },
   { name: "мебель сдана, ждёт приёмки", input: { deals: [dealInput({ status: "READY", next: { action: "signAct", mine: true } })], requests: [] }, deal: listItem({ status: "READY" }), label: "Принять мебель", href: "/deals/d1" },
 ];
+
+describe("мастер опаздывает: главная говорит то же, что сделка", () => {
+  const card = ru.app.deal.card.now;
+
+  it("не начал: когда внесены деньги, что можно сделать, ссылка в сделку — без «ничего не требуется»", () => {
+    const paidAt = new Date("2026-12-14T09:00:00+05:00");
+    const out = late({ status: "PAID_HOLD", next: { action: "waitStart", mine: false }, paidAt });
+    expect(out).toContain(card.waitStart.lateTitle);
+    expect(out).toContain(card.waitStart.late(formatDayMonth(paidAt)));
+    expect(out).toContain(t.now.unknown.link);
+    expect(out).not.toContain(t.now.waiting.body);
+  });
+
+  it("срок прошёл: какой был срок и что спросить", () => {
+    const plannedReadyAt = new Date("2026-12-21T09:00:00+05:00");
+    const out = late({ plannedReadyAt });
+    expect(out).toContain(card.waitReady.overdueWrite(formatDayMonth(plannedReadyAt)));
+    expect(out).toContain(t.now.unknown.link);
+    expect(out).not.toContain(t.now.waiting.body);
+  });
+});
 
 describe.each(["mobile", "desktop"] as const)("главная покупателя (%s)", (device) => {
   it.each(SCREENS)("$name: один h1, не больше одного главного действия, подпись и адрес", ({ input, deal, label, href }) => {

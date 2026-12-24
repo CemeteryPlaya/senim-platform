@@ -1,6 +1,8 @@
 import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
 import type { DealStatus, RequestMode, RequestStatus } from "@/generated/prisma/enums";
 import type { NextAction } from "@/modules/deal-core";
+import { readyOverdue, startLate } from "@/modules/deal-core/client";
+import { todayAstana } from "@/platform/astana";
 import { to } from "../_shell/paths";
 import { requestState, type RequestOfferInput } from "../_parts/request-state";
 
@@ -29,6 +31,9 @@ export type HomeDealInput = {
   next: { action: NextAction; mine: boolean } | null;
   /** Шаг — оплата, но она закрыта до согласия мастера для банка (`payWaitsMaster`): это ожидание, а не моё действие. */
   payWaitsMaster?: boolean;
+  /** Когда оплачено и плановая готовность: по ним видно, что мастер опаздывает (`lateSince`). */
+  paidAt?: Date | null;
+  plannedReadyAt?: Date | null;
 };
 
 /** Заявка покупателя; порядок — как отдал модуль (свежие первыми). */
@@ -71,6 +76,8 @@ export type BuyerHomeView = {
     kind: NowKind;
     /** Для `deal-waiting`: что именно ждём (подпись); `null` — общая. */
     waitAction: WaitAction | null;
+    /** Для `deal-waiting`: мастер опаздывает — день оплаты (не начал) или срок готовности (не сдал); `null` — всё по плану. */
+    lateSince: Date | null;
     /** Для `deal-transfer`: сколько перевести, тиыны. */
     transferTiyn: bigint | null;
     /** Для `offers`: сколько действующих предложений. */
@@ -115,6 +122,13 @@ export const WAIT_ACTIONS = [
 export type WaitAction = (typeof WAIT_ACTIONS)[number] | "waitMasterBank";
 const waitOf = (action: NextAction | undefined): WaitAction | null => WAIT_ACTIONS.find((w) => w === action) ?? null;
 
+/** Мастер опаздывает (правило карточки сделки): с какого дня; `null` — в срок или ждём не его. */
+function lateSince(deal: HomeDealInput, today: string): Date | null {
+  if (deal.next?.action === "waitStart" && deal.paidAt && startLate(deal.paidAt, today)) return deal.paidAt;
+  if (deal.next?.action === "waitReady" && deal.plannedReadyAt && readyOverdue(deal.plannedReadyAt, today)) return deal.plannedReadyAt;
+  return null;
+}
+
 /**
  * Живая заявка без сделки. CONTRACTING и CLOSED — сделка по заявке уже создана (оферта), её показывает карточка сделки,
  * поэтому в «Мои заявки» и в «Сейчас» такая заявка не попадает.
@@ -131,13 +145,13 @@ const ORDER_HREF = to("/requests/new");
 type Now = BuyerHomeView["now"];
 type Picked = { now: Now; primary: PrimaryAction | null; secondary: { href: string } | null; deal: HomeDealInput | null };
 
-const nowOf = (kind: NowKind, rest: Partial<Now> = {}): Now => ({ kind, waitAction: null, transferTiyn: null, offersCount: 0, request: null, ...rest });
+const nowOf = (kind: NowKind, rest: Partial<Now> = {}): Now => ({ kind, waitAction: null, lateSince: null, transferTiyn: null, offersCount: 0, request: null, ...rest });
 
 /**
  * Выбор «Сейчас» по приоритету: (1) сделка ждёт действия покупателя; (2) спор, запрошенный перевод, ожидание другой
  * стороны; (3) заявка с предложениями; (4) отправленная заявка; (5) черновик; (6) отзыв; (7) пусто.
  */
-function pick({ deals, requests }: HomeInput): Picked {
+function pick({ deals, requests }: HomeInput, today: string): Picked {
   // (1) Моё действие по сделке: самая срочная, при равенстве — самая свежая.
   for (const rule of MINE) {
     const deal = deals.find((d) => d.next?.mine === true && d.next.action === rule.action && !d.payWaitsMaster);
@@ -156,14 +170,17 @@ function pick({ deals, requests }: HomeInput): Picked {
   if (transfer) {
     return { now: nowOf("deal-transfer", { transferTiyn: transfer.transferTiyn }), primary: null, secondary: { href: dealHref(transfer.id) }, deal: transfer };
   }
-  const waiting = running[0];
+  // Опоздавший мастер — раньше сделок, где всё по плану: молчать о нём и писать «ничего не требуется» нельзя.
+  const waiting = running.find((d) => lateSince(d, today)) ?? running[0];
   if (waiting) {
     if (waiting.payWaitsMaster) return { now: nowOf("deal-waiting", { waitAction: "waitMasterBank" }), primary: null, secondary: null, deal: waiting };
     // «От вас ничего не требуется» — только при известном «чужом ходе»; не знаем (или действие не из известных) — открыть сделку.
     if (waiting.next === null || waiting.next.mine) {
       return { now: nowOf("deal-unknown"), primary: null, secondary: { href: dealHref(waiting.id) }, deal: waiting };
     }
-    return { now: nowOf("deal-waiting", { waitAction: waitOf(waiting.next.action) }), primary: null, secondary: null, deal: waiting };
+    const late = lateSince(waiting, today);
+    const now = nowOf("deal-waiting", { waitAction: waitOf(waiting.next.action), lateSince: late });
+    return { now, primary: null, secondary: late && { href: dealHref(waiting.id) }, deal: waiting };
   }
   // (3) Заявка с действующими предложениями (то же правило, что у плашки заявки: `requestState`).
   const offered = requests.find((r) => requestState(r).kind === "choose");
@@ -187,10 +204,10 @@ function pick({ deals, requests }: HomeInput): Picked {
   return { now: nowOf("empty"), primary: { kind: "order", href: ORDER_HREF }, secondary: null, deal: null };
 }
 
-/** Что показать на главной покупателя. */
-export function buyerHome(input: HomeInput): BuyerHomeView {
+/** Что показать на главной покупателя; `today` — дата Астаны. */
+export function buyerHome(input: HomeInput, today: string = todayAstana()): BuyerHomeView {
   const { deals, requests } = input;
-  const picked = pick(input);
+  const picked = pick(input, today);
   const running = deals.filter((d) => ACTIVE_DEAL.has(d.status));
   // Карточка сделки: та, о которой «Сейчас»; иначе самая свежая из идущих.
   const deal = picked.deal ?? running[0] ?? null;

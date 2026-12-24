@@ -134,6 +134,17 @@ describe("главная для покупателя: по одному глав
     expect(out).not.toContain(ru.app.kit.firstSteps.progressLabel);
   });
 
+  it("мастер 10 дней не начинает: главная не обещает «скоро» и ведёт в сделку", async () => {
+    const client = await buyer();
+    const { dealId } = await dealAt("PAID_HOLD", { client });
+    await db.deal.update({ where: { id: dealId }, data: { paidAt: new Date(Date.now() - 10 * 24 * 3_600_000) } });
+    await signInAs(client);
+    const out = await render();
+    expect(h2s(out)).toContain(ru.app.deal.card.now.waitStart.lateTitle);
+    expect(out).not.toContain(t.now.waiting.waitStart);
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/deals/${dealId}"[^>]*>${t.now.unknown.link}`));
+  });
+
   it("мебель сдана: «Принять мебель» ведёт в сделку", async () => {
     const client = await buyer();
     const deal = await dealAt("READY", { client });

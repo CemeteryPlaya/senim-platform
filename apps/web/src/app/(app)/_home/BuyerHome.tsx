@@ -54,6 +54,8 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
     paid: d.money.kind !== "awaiting",
     next: nexts.get(d.id) ?? null,
     payWaitsMaster: waiting.has(d.id),
+    paidAt: d.paidAt,
+    plannedReadyAt: d.plannedReadyAt,
   }));
   const offers = offersByRequest(offerStates);
   const inputs: HomeRequestInput[] = requests.map((r) => ({

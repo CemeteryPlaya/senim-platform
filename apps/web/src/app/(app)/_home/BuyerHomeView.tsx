@@ -1,4 +1,5 @@
 import { brand } from "@/config/brand";
+import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Card, FirstSteps, formatMoney, HelpBlock, List, ListRow, NowNext, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
 import type { DealListItem } from "@/modules/deal-core";
@@ -53,6 +54,13 @@ function nowText(view: View): { title: string; body?: string; next?: string } {
     case "deal-unknown":
       return { title: n.unknown.title, body: n.unknown.body };
     case "deal-waiting": {
+      if (now.lateSince) {
+        // Мастер опаздывает: слова экрана сделки, а не «ничего не требуется».
+        const { waitStart, waitReady } = ru.app.deal.card.now;
+        const since = formatDayMonth(now.lateSince);
+        if (now.waitAction === "waitStart") return { title: waitStart.lateTitle, body: waitStart.late(since) };
+        return { title: waitReady.title, body: waitReady.overdueWrite(since) };
+      }
       const title = now.waitAction ? n.waiting[now.waitAction] : n.waiting.generic;
       return { title, body: n.waiting.body };
     }
@@ -62,7 +70,7 @@ function nowText(view: View): { title: string; body?: string; next?: string } {
 /** Подпись второстепенной ссылки под «Сейчас»: заявка или сделка. */
 function secondaryLabel(kind: View["now"]["kind"]): string {
   if (kind === "request-chosen") return t.now.requestChosen.link;
-  if (kind === "deal-unknown" || kind === "deal-dispute" || kind === "deal-transfer") return t.now.unknown.link;
+  if (kind === "deal-unknown" || kind === "deal-dispute" || kind === "deal-transfer" || kind === "deal-waiting") return t.now.unknown.link;
   return t.now.requestWaiting.link;
 }
 

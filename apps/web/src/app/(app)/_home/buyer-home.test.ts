@@ -114,6 +114,42 @@ describe("buyerHome: что сейчас", () => {
   });
 });
 
+describe("buyerHome: мастер опаздывает", () => {
+  const TODAY = "2026-12-24";
+  const at = (date: string) => new Date(`${date}T09:00:00+05:00`);
+  const paid = (date: string, over: Partial<HomeDealInput> = {}) => deal({ status: "PAID_HOLD", paid: true, action: "waitStart", paidAt: at(date), ...over });
+  const planned = (date: string, over: Partial<HomeDealInput> = {}) => deal({ status: "IN_PROGRESS", paid: true, action: "waitReady", plannedReadyAt: at(date), ...over });
+  const home = (...deals: HomeDealInput[]) => buyerHome({ deals, requests: [] }, TODAY);
+
+  it("не начал с 4-го дня после оплаты: день оплаты и ссылка в сделку", () => {
+    const view = home(paid("2026-12-20"));
+    expect(view.now).toMatchObject({ kind: "deal-waiting", waitAction: "waitStart", lateSince: at("2026-12-20") });
+    expect(view.secondary?.href).toBe("/deals/d1");
+    expect(view.primary).toBeNull();
+  });
+
+  it("срок готовности прошёл: день срока и ссылка в сделку", () => {
+    const view = home(planned("2026-12-23"));
+    expect(view.now).toMatchObject({ kind: "deal-waiting", waitAction: "waitReady", lateSince: at("2026-12-23") });
+    expect(view.secondary?.href).toBe("/deals/d1");
+  });
+
+  it.each([
+    ["оплачено 3 дня назад", paid("2026-12-21")],
+    ["сегодня — день срока", planned("2026-12-24")],
+    ["даты оплаты нет", deal({ status: "PAID_HOLD", paid: true, action: "waitStart" })],
+    ["срок есть, но работа сдана и ждём другое", planned("2026-12-01", { status: "ACCEPTED", next: { action: "waitPayout", mine: false } })],
+  ])("%s — обычное ожидание, без ссылки", (_name, input) => {
+    const view = home(input);
+    expect(view.now).toMatchObject({ kind: "deal-waiting", lateSince: null });
+    expect(view.secondary).toBeNull();
+  });
+
+  it("сделка, где мастер опаздывает, — раньше свежей, где всё по плану", () => {
+    expect(home(planned("2027-01-15", { id: "fresh" }), paid("2026-12-10", { id: "late" })).deal?.id).toBe("late");
+  });
+});
+
 describe("buyerHome: сделка и заявки ниже «Сейчас»", () => {
   it("карточка сделки — та, о которой «Сейчас»", () => {
     const view = buyerHome({
