@@ -170,6 +170,16 @@ describe("решение спора: сколько уведомлений по�
     expect(await db.moneyTransaction.count({ where: { dealId: f.dealId, type: "UNFREEZE" } })).toBe(1);
   });
 
+  it("полный возврат: сумма — только покупателю, как и в истории денег", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады с царапинами" });
+    await resolveDispute(await makeOperator(), { disputeId, outcome: "FULL_REFUND", rationale: "Решение по фото и оферте" });
+    const order = await orderOf(f.dealId);
+    const refund = async (userId: string) => (await noticesOf(userId)).find((x) => x.kind === "money.refund.succeeded");
+    expect(await refund(f.client.id)).toMatchObject(n.REFUND.CLIENT(order, formatTiyn(money.buyerTotalTiyn)));
+    expect(await refund(f.executor.id)).toMatchObject({ body: `${order}: банк вернул деньги покупателю.` });
+  });
+
   it("покупателю не говорят, сколько получил мастер; мастеру — говорят", async () => {
     const f = await dealAt("IN_PROGRESS");
     const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады с царапинами" });

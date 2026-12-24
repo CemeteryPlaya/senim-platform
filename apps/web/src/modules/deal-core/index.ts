@@ -37,7 +37,7 @@ export { listExecutorDealHistory, type DealHistoryItem, type DealHistoryPhoto } 
 export { CLOSED_SHOWCASE, SHOWCASE_TEXT_VERSION, closeShowcasesOf, getDealShowcase, setDealShowcase, type ShowcaseChoice, type ShowcaseView } from "./showcase";
 export { nextStep, type NextAction, type NextStep } from "./next-step";
 export { nextStepsOf } from "./next-steps";
-export { daysLeft, daysSince, plannedReadyAt } from "./schedule";
+export { daysSince, plannedReadyAt } from "./schedule";
 export { needsPosition, type DisputePositions } from "./dispute-position";
 export { financeOf, getExecutorFinance, monthOf, type ExecutorFinance, type FinanceRow, type MonthEarnings, type MonthKey } from "./finance";
 

@@ -11,11 +11,6 @@ export function plannedReadyAt(s: ScheduleInput): Date | null {
   return s.startedAt && new Date(s.startedAt.getTime() + s.durationDays * DAY_MS);
 }
 
-/** Сколько полных дней осталось до даты (0 — сегодня или уже прошла). */
-export function daysLeft(until: Date, now: Date = new Date()): number {
-  return Math.max(0, Math.ceil((until.getTime() - now.getTime()) / DAY_MS));
-}
-
 /** Сколько календарных дней Астаны прошло от `from` до `today` (`YYYY-MM-DD`); тот же день — 0. */
 export function daysSince(from: Date, today: string): number {
   return (Date.parse(today) - Date.parse(astanaDate(from))) / DAY_MS;

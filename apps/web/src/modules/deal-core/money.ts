@@ -89,7 +89,7 @@ const n = ru.payments.notify;
  * успехе, ни при отказе. Успешное раскрытие (`RELEASE`) — служебное, стороны узнают о деньгах по `SPLIT_MASTER`; отказ
  * раскрытия роняет выплату без её собственного уведомления (`trySettle`), поэтому говорит о ней он.
  */
-function partyMessages(t: MoneyTransaction, order: string) {
+function partyMessages(t: MoneyTransaction, order: string, buyerTotalTiyn: bigint) {
   const amount = formatTiyn(t.amountTiyn);
   const both = <T>(m: Record<"CLIENT" | "EXECUTOR", (order: string, amount: string) => T>) => ({ CLIENT: m.CLIENT(order, amount), EXECUTOR: m.EXECUTOR(order, amount) });
   const failed = t.status === "FAILED";
@@ -103,7 +103,8 @@ function partyMessages(t: MoneyTransaction, order: string) {
     case "SPLIT_MASTER":
       return both(failed ? n.payoutFailed : n.SPLIT_MASTER);
     case "REFUND":
-      return both(failed ? n.refundFailed : n.REFUND);
+      if (failed) return both(n.refundFailed);
+      return both(t.amountTiyn < buyerTotalTiyn ? n.refundSplit : n.REFUND);
     case "FREEZE":
     case "UNFREEZE":
       return both(n[t.type]);
@@ -126,9 +127,9 @@ async function dealContinues(tx: Tx, unfreeze: MoneyTransaction): Promise<boolea
  */
 export async function onMoneyChanged(tx: Tx, dealId: string, transaction: MoneyTransaction): Promise<void> {
   if (transaction.type === "UNFREEZE" && !(await dealContinues(tx, transaction))) return;
-  const deal = await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { id: true, number: true, title: true, clientId: true, executor: { select: { userId: true } } } });
+  const deal = await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { id: true, number: true, title: true, buyerTotalTiyn: true, clientId: true, executor: { select: { userId: true } } } });
   const kind = `money.${transaction.type.toLowerCase()}.${transaction.status.toLowerCase()}`;
-  const messages = partyMessages(transaction, orderOf(deal));
+  const messages = partyMessages(transaction, orderOf(deal), deal.buyerTotalTiyn);
   if (messages) await notifyBoth(tx, deal, kind, messages);
   if (transaction.status === "FAILED") {
     const { title, body } = n.operators.failed;

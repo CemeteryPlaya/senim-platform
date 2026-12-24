@@ -95,9 +95,15 @@ export const payments = {
       CLIENT: (order: string) => ({ title: "Мастер получил оплату", body: `${order}: банк перевёл оплату мастеру.` }),
       EXECUTOR: (order: string, amount: string) => ({ title: "Вы получили оплату", body: `${order}: банк перечислил вам ${amount}.` }),
     },
+    /** Возврат всей суммы. Мастеру — без суммы, как в его истории денег: оплаты по сделке не будет. */
     REFUND: {
       CLIENT: (order: string, amount: string) => ({ title: "Деньги возвращены", body: `${order}: банк вернул вам ${amount}.` }),
-      EXECUTOR: (order: string, amount: string) => ({ title: "Деньги возвращены покупателю", body: `${order}: банк вернул покупателю ${amount}.` }),
+      EXECUTOR: (order: string) => ({ title: "Деньги возвращены покупателю", body: `${order}: банк вернул деньги покупателю.` }),
+    },
+    /** Раздел по спору: без возвращённой суммы у мастера не сошлась бы его часть. */
+    refundSplit: {
+      CLIENT: (order: string, amount: string) => ({ title: "Деньги возвращены", body: `${order}: банк вернул вам ${amount}.` }),
+      EXECUTOR: (order: string, amount: string) => ({ title: "Часть денег возвращена покупателю", body: `${order}: банк вернул покупателю ${amount}.` }),
     },
     /** Банк отклонил раскрытие или перевод мастеру: для сторон это одно и то же. */
     payoutFailed: {
