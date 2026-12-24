@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { SUGGESTED_CITIES } from "@/modules/requests/client";
 import { CityField, type CityFieldProps } from "./CityField";
+import { FIX_PAUSE_MS } from "./fix-hint";
 import { edit, hydrate, mount, press, type Mounted } from "./test-utils";
 
 const t = ru.app.kit.cityList;
@@ -68,6 +69,68 @@ const expectPicked = (city: string) => {
   expect(input().value).toBe(city);
   expect(new FormData(document.querySelector("form")!).get("city")).toBe(city);
 };
+
+describe("CityField: обрывок или опечатка", () => {
+  const fix = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((el) => el.textContent?.startsWith("Возможно"));
+  const onSubmit = vi.fn((event: Event) => event.preventDefault());
+  /** Отправка формы, как её видит экран: обработчик React у корня. */
+  const send = () => {
+    document.addEventListener("submit", onSubmit, { once: true });
+    act(() => void document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    document.removeEventListener("submit", onSubmit);
+  };
+  afterEach(() => onSubmit.mockClear());
+
+  it("первая отправка останавливается и переспрашивает, вторая без выбора уходит как есть", () => {
+    render({ start: "Кораганда" });
+    expect(fix()).toBeUndefined();
+    send();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(fix()?.textContent).toBe(t.suggest("Караганда"));
+    send();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("нажатие подставляет город одним событием; клавиатура телефона не выезжает", () => {
+    render({ start: "Кар" });
+    send();
+    act(() => fix()!.click());
+    expectPicked("Караганда");
+    expect(fix()).toBeUndefined();
+    expect(document.activeElement).not.toBe(input());
+    send();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("пауза в наборе: опечатку переспрашивают сразу, обрывок — когда список подсказок закрыт", () => {
+    vi.useFakeTimers();
+    try {
+      render();
+      type("Кораганда");
+      expect(fix()).toBeUndefined();
+      act(() => void vi.advanceTimersByTime(FIX_PAUSE_MS));
+      expect(fix()?.textContent).toBe(t.suggest("Караганда"));
+      edit(input(), "Кара");
+      expect(fix()).toBeUndefined();
+      act(() => void vi.advanceTimersByTime(FIX_PAUSE_MS));
+      expect(names()).toEqual(["Караганда"]);
+      expect(fix()).toBeUndefined();
+      act(() => input().blur());
+      expect(fix()).toBeUndefined();
+      act(() => void vi.advanceTimersByTime(FIX_PAUSE_MS));
+      expect(fix()?.textContent).toBe(t.suggest("Караганда"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Караганда", "г. Караганда", "караганда", "Рудный", "К", ""])("«%s» — вопросов нет, форма уходит сразу", (city) => {
+    render({ start: city });
+    send();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(fix()).toBeUndefined();
+  });
+});
 
 describe("CityField: подсказки по мере набора", () => {
   it.each([

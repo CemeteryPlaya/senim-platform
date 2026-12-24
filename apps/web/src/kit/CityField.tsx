@@ -3,10 +3,13 @@
 import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { kit } from "@/i18n/ru/app/kit";
+import { plainCity } from "@/platform/city-key";
 import { Button } from "./Button";
 import { cn } from "./cn";
+import { suggestCity } from "./field-logic";
 import { InputField, type FieldProps } from "./fields";
-import { fold, optionClass, PickerList, PickerWindow, useNativeValue, usePickerWindow, writeNative, type PickerWindowState } from "./picker";
+import { FixHint, useFixHint } from "./fix-hint";
+import { optionClass, PickerList, PickerWindow, useNativeValue, usePickerWindow, writeNative, type PickerWindowState } from "./picker";
 
 export type CityFieldProps = FieldProps & {
   value: string;
@@ -24,8 +27,8 @@ const t = kit.cityList;
 
 const MAX_HINTS = 5;
 
-/** Слова названия для сравнения по началу слова: «Усть-Каменогорск» находится и по «каме». */
-const words = (text: string) => ` ${fold(text).replace(/-/g, " ")}`;
+/** Слова названия для сравнения по началу слова: «Усть-Каменогорск» находится и по «каме», «Караганда» — и по «Қара». */
+const words = (text: string) => ` ${plainCity(text)}`;
 
 /** Фокус остаётся в поле: иначе его уход спрятал бы подсказки раньше нажатия, а на телефоне — и клавиатуру. */
 const keepFocus = (event: PointerEvent | MouseEvent) => event.preventDefault();
@@ -84,7 +87,8 @@ function AllCities({ state, field, suggestions, value, onPick }: AllCitiesProps)
 /**
  * Поле «Город»: обычный ввод с подсказками по мере набора (слой под рамкой: до пяти городов, у которых слово начинается с
  * набранного), кнопкой со стрелкой в поле — она открывает весь список тем же окном, что `Select`, — и кнопками частых
- * городов под пустым полем. Любой выбор пишется в поле событием `input`, как набор: от него идут и `onChange`, и снятие
+ * городов под пустым полем. Обрывок или опечатку («Кар», «Кораганда») поле не запрещает, а переспрашивает: «Возможно,
+ * Караганда?» (`suggestCity`, `useFixHint`). Любой выбор пишется в поле событием `input`, как набор: от него идут и `onChange`, и снятие
  * ошибки формы. Значение — строка как есть: проверяет схема действия. Клиентский компонент.
  */
 export function CityField({ value, onChange, suggestions, maxLength, quick = 3, autoComplete = "address-level2", ...field }: CityFieldProps) {
@@ -106,6 +110,13 @@ export function CityField({ value, onChange, suggestions, maxLength, quick = 3, 
     if (input.current) writeNative(input.current, city);
     setHinting(false);
   };
+  /** Выбор кнопкой под полем: она исчезает вместе с фокусом; в поле его не ставим — на телефоне выехала бы клавиатура. */
+  const pickBelow = (city: string) => {
+    pick(city);
+    state.buttonRef.current?.focus();
+  };
+
+  const fix = useFixHint({ input, value, suggest: (typed) => suggestCity(typed, suggestions), ready: !open, onAsk: () => setHinting(false) });
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!open) return;
@@ -164,24 +175,19 @@ export function CityField({ value, onChange, suggestions, maxLength, quick = 3, 
       }
       trailing={<AllCities state={state} field={input} suggestions={suggestions} value={query} onPick={pick} />}
       after={
-        query === "" && quick > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {suggestions.slice(0, quick).map((city) => (
-              <Button
-                key={city}
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  pick(city);
-                  // Кнопки исчезают вместе с фокусом; в поле его не ставим — на телефоне выехала бы клавиатура.
-                  state.buttonRef.current?.focus();
-                }}
-              >
-                {city}
-              </Button>
-            ))}
-          </div>
-        ) : undefined
+        query === "" ? (
+          quick > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {suggestions.slice(0, quick).map((city) => (
+                <Button key={city} variant="secondary" size="sm" onClick={() => pickBelow(city)}>
+                  {city}
+                </Button>
+              ))}
+            </div>
+          )
+        ) : suggestions.includes(query) ? undefined : (
+          <FixHint text={fix && !open ? t.suggest(fix) : null} onAccept={() => fix && pickBelow(fix)} />
+        )
       }
     />
   );

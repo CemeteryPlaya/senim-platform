@@ -6,9 +6,9 @@ import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Button, CityField, DateField, handleActionError, Notice, toast, toastActionError } from "@/kit";
 import { LIMITS, SUGGESTED_CITIES } from "@/modules/requests/client";
 import { addDays, todayAstana } from "@/platform/astana";
+import { otherCity } from "@/platform/city-key";
 import { outcomeOf } from "../../_shell/form";
 import { sendToAllAction } from "./actions";
-import { otherCity } from "./steps";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
 import { useStepMemory } from "./wizard-memory";
 

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
+import { otherCity } from "@/platform/city-key";
 import {
   advancedFrom,
   CUSTOM,
   designItems,
   nextScreen,
   OTHER,
-  otherCity,
   otherType,
   parseExecutorNumber,
   parseRepeated,
