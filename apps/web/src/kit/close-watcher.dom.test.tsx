@@ -3,6 +3,7 @@ import { act, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Напрямую из файлов, а не из ./index: тест окон не зависит от остального kit.
 import { ConfirmDialog, Dialog } from "./Dialog";
+import { PhotoGallery } from "./PhotoGallery";
 import { Sheet } from "./Sheet";
 import { mount, type Mounted } from "./test-utils";
 
@@ -206,6 +207,22 @@ describe.each([
     expect(openWindows()).toEqual(["Окно"]);
     browser.escape();
     expect(change.mock.calls).toEqual([[false]]);
+  });
+});
+
+describe("PhotoGallery и системная «Назад»", () => {
+  it("закрывает снимок, а не страницу; закрыт — наблюдателя нет", () => {
+    show(<PhotoGallery photos={[{ src: "/a.webp", alt: "Кухня" }, { src: "/b.webp", alt: "Остров" }]} layout="mosaic" label="Фото работы" sizes="100vw" />);
+    expect(browser.active()).toBe(0);
+    const tile = document.querySelector<HTMLButtonElement>("button");
+    if (!tile) throw new Error("нет плитки");
+    browser.press(tile);
+    expect(openWindows()).toHaveLength(1);
+    expect(browser.active()).toBe(1);
+
+    browser.back();
+    expect(openWindows()).toEqual([]);
+    expect(browser.active()).toBe(0);
   });
 });
 
