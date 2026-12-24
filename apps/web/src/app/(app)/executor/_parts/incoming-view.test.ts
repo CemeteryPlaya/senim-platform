@@ -21,6 +21,7 @@ const row = (over: Partial<IncomingListItem> = {}): IncomingListItem => ({
   cover: null,
   invited: false,
   buyerPriceOpen: false,
+  priceNeeded: false,
   ...over,
 });
 

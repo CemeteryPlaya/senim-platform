@@ -36,6 +36,7 @@ export { listMyOffers, type MyOfferItem } from "./my-offers";
 export { myOfferStates, type OfferPriceState } from "./offer-prices";
 export { geocodeAddress, geocodeSchema, type Geocoder, type GeocodePrecision, type GeocodeResult } from "./geocoder";
 export { acceptPrice, getNegotiation, proposePrice, withdrawPrice, type NegotiationView } from "./negotiation";
+export { currentMasterPrice } from "./negotiation-state";
 import { JOB_MEASUREMENT_REMINDER, remindMeasurement } from "./measurements";
 
 export {

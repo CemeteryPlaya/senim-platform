@@ -51,6 +51,20 @@ describe("myOfferStates: действующие цены предложений 
     expect(states.get(b)).toMatchObject({ status: "DECLINED", live: false, priceTiyn: 600_000_00n, deal: null });
   });
 
+  it("открытая цена: чья и сколько; цену отозвали — null; номер мастера — публичный", async () => {
+    const { client, requestId, first, second, a, b } = await twoOffers();
+    await proposePrice(client, { offerId: a, amountKzt: 450_000 });
+    await withdrawPrice(second, { proposalId: (await openProposal(b)).id });
+
+    const states = byOffer(await myOfferStates(client, { requestId }));
+    expect(states.get(a)).toMatchObject({ live: true, open: { party: "CLIENT", amountTiyn: 450_000_00n }, priceTiyn: 500_000_00n, publicNumber: first.executor.publicNumber });
+    // Цену отозвали, а торг идёт: открытой нет — экран скажет, что цена сейчас не действует.
+    expect(states.get(b)).toMatchObject({ live: true, open: null, priceTiyn: 600_000_00n, publicNumber: second.executor.publicNumber });
+
+    await acceptPrice(first, { proposalId: (await openProposal(a)).id });
+    expect(byOffer(await myOfferStates(client, { requestId })).get(a)).toMatchObject({ live: false, open: null, priceTiyn: 450_000_00n });
+  });
+
   it("отозванный мастером отклик не отдаётся; без requestId — предложения всех своих заявок", async () => {
     const { client, requestId, second, a, b } = await twoOffers();
     await withdrawOffer(second, { offerId: b });

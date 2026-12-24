@@ -11,7 +11,8 @@ import { expectOneUpdated, fail } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
 import { auditByUser, declineOtherOffers, links, loadExecutor, loadOwnRequest, preContractFlow, requestTitle, requireClient } from "./access";
 import { DESIGN_FILE_SELECT, designViews, executorPortfolio, executorReviews, roomPhotos } from "./adapters";
-import { parseDetails, pointOf, type OfferSort, type SendOfferInput } from "./schema";
+import { pointOf } from "./point";
+import { parseDetails, type OfferSort, type SendOfferInput } from "./schema";
 import { sortOffers } from "./sort";
 import { INVITATION_TRANSITIONS, OFFER_TRANSITIONS, REQUEST_TRANSITIONS, transition } from "./transitions";
 import { visibleToExecutor } from "./visibility";
@@ -247,6 +248,9 @@ export async function listIncomingRequests(user: CurrentUser, filter: { mode?: "
     myOfferStatus: r.offers[0]?.status ?? null,
     /** Открыта встречная цена покупателя по моему отклику: торг идёт, ход за исполнителем. */
     buyerPriceOpen: r.status === "OPEN" && r.offers[0]?.status === "SENT" && r.offers[0].proposals[0]?.party === "CLIENT",
+    /** Торг по моему отклику идёт, а открытой цены нет: её отозвали — мастер должен назвать новую. Первый раунд есть у каждого
+     *  отклика пути ТЗ (`openNegotiation`), поэтому «нет открытой» значит «отозвана». */
+    priceNeeded: r.status === "OPEN" && pathOf(r) === TZ_PATH && r.offers[0]?.status === "SENT" && r.offers[0].proposals.length === 0,
     /** Покупатель пригласил этого мастера и приглашение в силе (ждёт ответа или мастер откликнулся). */
     invited: isInvited(r.invitations[0]?.status),
   }));

@@ -2,6 +2,7 @@ import { formatDate, formatDateTime, formatDays, formatMonths, formatRelative } 
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import type { IncomingRequest, NegotiationView } from "@/modules/requests";
+import { addressHasCity } from "@/platform/city";
 import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../../../_shell/paths";
 import { designView, type DesignView } from "../../../../_parts/design-files";
@@ -243,13 +244,6 @@ export type DetailsInput = Pick<
   IncomingRequest,
   "style" | "segment" | "details" | "city" | "address" | "location" | "wishes" | "desiredDate"
 >;
-
-/** Адрес уже начинается с города («Астана, ул. …»): строка «Город» его повторила бы (как в сводке заявки покупателя). */
-function addressHasCity(city: string, address: string | null): boolean {
-  const a = address?.trim().toLocaleLowerCase("ru") ?? "";
-  const c = city.trim().toLocaleLowerCase("ru");
-  return c !== "" && a.startsWith(c);
-}
 
 /**
  * Что нужно покупателю строками «подпись — значение»; пустое не показывается. Что за мебель — заголовок экрана, когда

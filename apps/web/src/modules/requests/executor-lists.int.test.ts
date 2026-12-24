@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
 import { actingAs, makeClient, makeExecutor } from "../../../test/factories";
-import { makeAccepted, makeOpenRequest, offerInput } from "../../../test/factories/requests";
-import { listIncomingRequests, listMyOffers, sendOffer, withdrawOffer } from "./index";
+import { makeAccepted, makeOpenRequest, offerInput, openProposal, withFeature } from "../../../test/factories/requests";
+import { listIncomingRequests, listMyOffers, proposePrice, sendOffer, withdrawOffer, withdrawPrice } from "./index";
 
 const code = (p: Promise<unknown>) => p.then(() => "OK", (e: { code?: string }) => e.code ?? String(e));
 
@@ -27,6 +27,38 @@ describe("входящие заявки исполнителя: обложка �
 
     expect(cover(withPhotos)).toMatchObject({ id: a.id, src: expect.any(String) });
     expect(cover(without)).toBeNull();
+  });
+});
+
+describe("входящие заявки исполнителя: чей ход в торге", () => {
+  it("priceNeeded — торг идёт, а открытой цены нет: свою отозвали; без отклика и при открытой цене — нет", async () => {
+    const client = await makeClient();
+    const requestId = await makeOpenRequest(client, { segment: "COMFORT" });
+    const me = await makeExecutor({ segment: "COMFORT" });
+    const row = async () => {
+      const r = (await listIncomingRequests(me)).find((x) => x.id === requestId);
+      return { priceNeeded: r?.priceNeeded, buyerPriceOpen: r?.buyerPriceOpen };
+    };
+    expect(await row()).toEqual({ priceNeeded: false, buyerPriceOpen: false });
+    const { offerId } = await sendOffer(me, offerInput(requestId, 400_000));
+    expect(await row()).toEqual({ priceNeeded: false, buyerPriceOpen: false });
+    await withdrawPrice(me, { proposalId: (await openProposal(offerId)).id });
+    expect(await row()).toEqual({ priceNeeded: true, buyerPriceOpen: false });
+    await proposePrice(client, { offerId, amountKzt: 350_000 });
+    expect(await row()).toEqual({ priceNeeded: false, buyerPriceOpen: true });
+    // Отклик отозван целиком: торга больше нет, цену никто не ждёт.
+    await withdrawOffer(me, { offerId });
+    expect(await row()).toEqual({ priceNeeded: false, buyerPriceOpen: false });
+  });
+
+  it("сценарий до договора: торга нет вовсе — цену не просим", async () => {
+    await withFeature("FEATURE_PRE_CONTRACT_FLOWS", true, async () => {
+      const client = await makeClient();
+      const requestId = await makeOpenRequest(client, { segment: "COMFORT" });
+      const me = await makeExecutor({ segment: "COMFORT" });
+      await sendOffer(me, offerInput(requestId, 400_000));
+      expect((await listIncomingRequests(me)).find((x) => x.id === requestId)).toMatchObject({ myOfferStatus: "SENT", priceNeeded: false });
+    });
   });
 });
 

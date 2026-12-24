@@ -18,7 +18,9 @@ afterEach(() => {
   audit.fail = false;
 });
 
-const POINT = { lat: 51.1282, lng: 71.4305 };
+const POINT = { lat: 51.128207, lng: 71.430411 };
+/** Центр Астаны из справочника городов: его ставило «Найти по адресу», когда дома не знало. */
+const CITY_CENTER = { lat: 51.1282, lng: 71.4305 };
 const addressOf = async (requestId: string) => db.request.findUniqueOrThrow({ where: { id: requestId }, select: { address: true, addressLat: true, addressLng: true } });
 const audits = (requestId: string) => db.auditEvent.count({ where: { action: "request.address.set", entityId: requestId } });
 const codeOf = (p: Promise<unknown>) => p.then(() => "OK", (e: unknown) => (e as { code?: string }).code ?? "ERROR");
@@ -43,6 +45,18 @@ describe("setDealAddress — адрес сделки (ADR-016)", () => {
     await setDealAddress(f.client, f.dealId, { address: "ул. Абая, 2", location: null });
     expect(await addressOf(f.requestId)).toEqual({ address: "ул. Абая, 2", addressLat: null, addressLng: null });
     expect(await audits(f.requestId)).toBe(2);
+  });
+
+  it("центр города вместо дома точкой не считается: адрес записан без неё, повтор ничего не пишет", async () => {
+    const f = await makeDeal({ address: null });
+    const input = { address: "ул. Абая, 1", location: CITY_CENTER };
+    await setDealAddress(f.client, f.dealId, input);
+    await setDealAddress(f.client, f.dealId, input);
+    expect(await addressOf(f.requestId)).toEqual({ address: "ул. Абая, 1", addressLat: null, addressLng: null });
+    expect(await audits(f.requestId)).toBe(1);
+    // И у старых сделок, где он уже записан.
+    await db.request.update({ where: { id: f.requestId }, data: { addressLat: CITY_CENTER.lat, addressLng: CITY_CENTER.lng } });
+    expect(await getDealAddress(f.client, f.dealId)).toEqual({ address: "ул. Абая, 1", location: null });
   });
 
   it("чужой покупатель — NOT_FOUND, мастер сделки — FORBIDDEN; адрес не записан", async () => {

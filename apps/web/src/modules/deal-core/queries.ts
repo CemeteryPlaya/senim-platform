@@ -68,6 +68,18 @@ export async function dealRefsOf(user: Pick<CurrentUser, "id">, dealIds: string[
 const LAST_DISPUTE = { orderBy: { createdAt: "desc" }, take: 1 } as const satisfies Prisma.Deal$disputesArgs;
 const lastDisputeOpen = (disputes: readonly { status: string }[]) => disputes[0]?.status === "OPEN";
 
+type DisputeRow = { status: string; openedById: string; clientPosition: string | null; executorPosition: string | null };
+
+/**
+ * По последнему спору ждут позиции смотрящего: спор открыт, открыла его другая сторона, своей позиции ещё нет. Открывшего не
+ * просят: он описал ситуацию, когда открывал. Оператор — не сторона.
+ */
+function needsPosition(disputes: readonly DisputeRow[], userId: string, party: Party | null): boolean {
+  const dispute = disputes[0];
+  if (dispute?.status !== "OPEN" || party === null || dispute.openedById === userId) return false;
+  return (party === "CLIENT" ? dispute.clientPosition : dispute.executorPosition) === null;
+}
+
 export type DealListItem = {
   id: string;
   number: number;
@@ -79,6 +91,8 @@ export type DealListItem = {
   money: MoneyBlock;
   /** Последний спор по сделке открыт — то же правило, что у экрана сделки (виден серый ход сделки). */
   hasOpenDispute: boolean;
+  /** Открытый спор ждёт позиции смотрящего: открыла его другая сторона, а своей позиции ещё нет. */
+  needsPosition: boolean;
   /** Провайдер оплаты сделки: `MANUAL` — перевод по реквизитам (плашка «Ждём ваш перевод»). */
   paymentProvider: DealView["paymentProvider"];
   executorLabel: string;
@@ -109,6 +123,7 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
       estimate: partyEstimate(myRole ?? "CLIENT", d.priceTiyn),
       money: projectMoney(d.transactions.map(toLedgerEntry), d),
       hasOpenDispute: lastDisputeOpen(d.disputes),
+      needsPosition: needsPosition(d.disputes, user.id, myRole),
       paymentProvider: d.paymentProvider,
       executorLabel: shown.get(d.executorId)?.label ?? ru.common.executorLabel(d.executor.publicNumber),
       updatedAt: d.updatedAt,

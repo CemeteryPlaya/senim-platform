@@ -178,11 +178,6 @@ export const geoPointSchema = z.strictObject({
 });
 export type GeoPoint = z.output<typeof geoPointSchema>;
 
-/** Точка адреса заявки из БД (CHECK держит «обе или ни одной»). */
-export function pointOf(r: { addressLat: number | null; addressLng: number | null }): GeoPoint | null {
-  return r.addressLat !== null && r.addressLng !== null ? { lat: r.addressLat, lng: r.addressLng } : null;
-}
-
 /** Шаг «Где и когда» (ADR-016): только город и желаемая дата. Адрес и точка — в сделке (`dealAddressSchema`). */
 const placeStep = z.strictObject({
   screen: z.literal("place"),

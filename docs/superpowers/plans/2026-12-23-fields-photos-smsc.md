@@ -366,7 +366,7 @@ export class PermanentJobError extends Error {}   // повтор не помо�
 
 ### Шаг 0: общая база пакетов D (основная сессия, до Task 8–12)
 
-**Files:** Modify `src/platform/geo.ts`, `src/modules/requests/{negotiation-state,offer-prices,offers,geocoder,deal-address,client,index}.ts`,
+**Files:** Create `src/platform/city.ts` (только сервер); Modify `src/modules/requests/{negotiation-state,offer-prices,offers,geocoder,deal-address,client,index}.ts`,
 `src/modules/deal-core/queries.ts`, `src/i18n/ru/requests.ts` (`errors`), `src/i18n/ru/app/operator-deals.ts` (`audit.actions`); Create
 `src/modules/requests/point.ts`; тесты рядом.
 
@@ -374,7 +374,7 @@ export class PermanentJobError extends Error {}   // повтор не помо�
 - `currentMasterPrice({ priceTiyn, deal, proposals })` — цена сделки → последняя неотозванная цена мастера → цена отклика;
 - `OfferPriceState.open: { party, amountTiyn } | null` и `publicNumber` мастера; `IncomingListItem.priceNeeded: boolean`;
 - `DealListItem.needsPosition: boolean` — открытый спор ждёт позиции смотрящего;
-- `cityCenter`, `cityKey`, `isCityCenter`, `addressHasCity`, `mapQuery` (`platform/geo`); `pointOf` — в серверном `point.ts`, центр города точкой не
+- `cityCenter`, `cityKey`, `isCityCenter`, `addressHasCity`, `mapQuery` (`platform/city`); `pointOf` — в серверном `point.ts`, центр города точкой не
   считается (таблица городов в браузер не попадает).
 
 - [x] Тесты и код; int-тесты: отозванная цена, встречная цена, спор с позицией и без, адрес с центром города.

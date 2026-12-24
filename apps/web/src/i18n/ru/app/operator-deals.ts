@@ -272,6 +272,8 @@ export const operatorDeals = {
       "request.cancelled": "Заявка отменена",
       "request.cancelled_with_deal": "Заявка отменена вместе со сделкой",
       "request.reopened": "Заявка снова открыта",
+      "request.repeated": "Черновик создан из отменённой заявки",
+      "request.sent_to_all": "Прямая заявка показана всем мастерам",
       "offer.sent": "Исполнитель отправил отклик",
       "offer.accepted": "Покупатель выбрал отклик",
       "offer.withdrawn": "Исполнитель отозвал отклик",

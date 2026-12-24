@@ -65,6 +65,24 @@ describe("список сделок: открытый спор (hasOpenDispute)"
     await resolveDispute(await makeOperator(), { disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
     expect((await item(f.client))?.hasOpenDispute).toBe(false);
   });
+
+  it("needsPosition: позиции ждут от второй стороны, пока её нет; открывшего спор и оператора не просят", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const operator = await makeOperator();
+    const waits = async (user: typeof f.client, dealId = f.dealId) => (await listDeals(user)).find((d) => d.id === dealId)?.needsPosition;
+    expect(await waits(f.executor)).toBe(false);
+    const { disputeId } = await open(f.client, f.dealId);
+    expect([await waits(f.client), await waits(f.executor), await waits(operator)]).toEqual([false, true, false]);
+    await submitDisputePosition(f.executor, { disputeId, position: "Фасады те, что в договоре" });
+    expect(await waits(f.executor)).toBe(false);
+
+    // Решённый спор позиции не ждёт, даже если вторая сторона её так и не дала.
+    const g = await dealAt("READY");
+    const other = await open(g.executor, g.dealId);
+    expect(await waits(g.client, g.dealId)).toBe(true);
+    await resolveDispute(operator, { disputeId: other.disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
+    expect(await waits(g.client, g.dealId)).toBe(false);
+  });
 });
 
 describe.each(["PAID_HOLD", "READY"] as const)("решение спора на %s (ADR-009 раздел 3)", (step) => {

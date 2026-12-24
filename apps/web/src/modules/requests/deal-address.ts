@@ -3,11 +3,13 @@ import type { DealStatus } from "@/generated/prisma/enums";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, type CurrentUser } from "@/modules/identity";
 import { ru } from "@/i18n/ru";
+import { isCityCenter } from "@/platform/city";
 import { db, transaction, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
 import { requireClient } from "./access";
-import { dealAddressSchema, pointOf, type GeoPoint } from "./schema";
+import { pointOf } from "./point";
+import { dealAddressSchema, type GeoPoint } from "./schema";
 
 /**
  * Адрес сделки (ADR-016): указывает покупатель на своей сделке, пока она не окончена; хранится в колонках заявки этой
@@ -40,7 +42,9 @@ async function ownDeal(tx: Db, user: CurrentUser, dealId: string, lock: boolean)
  */
 export async function setDealAddress(user: CurrentUser, dealId: string, input: { address: string; location?: GeoPoint | null }): Promise<void> {
   requireClient(user);
-  const { address, location } = parseInput(dealAddressSchema, { dealId, ...input });
+  const { address, ...parsed } = parseInput(dealAddressSchema, { dealId, ...input });
+  // Центр города вместо дома (открытая до обновления вкладка) — всё равно что без точки.
+  const location = parsed.location && isCityCenter(parsed.location) ? null : parsed.location;
   await transaction(async (tx) => {
     const deal = await ownDeal(tx, user, dealId, true);
     if (ENDED.has(deal.status)) fail.conflict(e.dealEnded);
