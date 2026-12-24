@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { formatDate } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { Card, DataTable, KeyValueList, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
+import { Card, DataTable, KeyValueList, List, ListRow, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
 import type { CurrentUser } from "@/modules/identity";
 import { getOperatorRequest } from "@/modules/operator";
-import { getRequestDesignFiles, type DesignFileView } from "@/modules/requests";
+import { getRequestContent, getRequestDesignFiles, type DesignFileView, type RequestContent } from "@/modules/requests";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
+import { detailRows, photoView } from "../../../executor/requests/[id]/_parts/request-view";
+import { Party } from "../../_parts/Party";
+import { PhotoRow } from "../../_parts/PhotoRow";
 import { requestNumberOf } from "../request-number";
 import { FileVisibilityForm } from "./FileVisibilityForm";
 
@@ -20,8 +23,8 @@ type Props = { params: Promise<{ number: string }> };
 
 async function load(user: CurrentUser, number: number) {
   try {
-    const [request, { files }] = await Promise.all([getOperatorRequest(user, number), getRequestDesignFiles(user, number)]);
-    return { request, files };
+    const [request, content, { files }] = await Promise.all([getOperatorRequest(user, number), getRequestContent(user, number), getRequestDesignFiles(user, number)]);
+    return { request, content, files };
   } catch (e) {
     if (isAppError(e) && e.code === "NOT_FOUND") notFound();
     throw e;
@@ -42,7 +45,7 @@ function Summary({ request }: { request: Awaited<ReturnType<typeof getOperatorRe
             { label: s.city, value: request.city },
             ...(request.segment ? [{ label: s.segment, value: ru.app.operatorDisputes.requests.segments[request.segment] }] : []),
             { label: s.status, value: ru.requests.status[request.status] },
-            { label: s.client, value: request.clientName ?? ru.operator.nameNotSet },
+            { label: s.client, value: <Party name={request.clientName ?? ru.operator.nameNotSet} phone={request.clientPhone} /> },
             { label: request.published ? s.published : s.created, value: formatDate(request.at) },
           ]}
         />
@@ -52,9 +55,42 @@ function Summary({ request }: { request: Awaited<ReturnType<typeof getOperatorRe
 }
 
 /**
- * Файлы заявки: сверху — карточка заявки (вид мебели, город, уровень, статус, покупатель, дата), ниже — дизайн-проект покупателя (фото и PDF по порядку, ссылки на 15 минут, в новой вкладке) — у каждого «Скрыть»
+ * Что покупатель написал и снял — теми же строками, что видит мастер: заявку без откликов оператор разбирает по телефону и
+ * должен знать, о чём она. Город и уровень — уже в карточке выше; черновик не показывается.
+ */
+function Content({ content }: { content: RequestContent | null }) {
+  const rows = content ? detailRows({ ...content, segment: null, city: "", address: null, location: null }) : [];
+  const photos = content ? photoView(content.photos) : [];
+  return (
+    <Section title={t.contentTitle} id="content">
+      {rows.length === 0 && photos.length === 0 ? (
+        <Card>
+          <p className="text-body text-muted">{content ? t.contentEmpty : t.contentDraft}</p>
+        </Card>
+      ) : (
+        rows.length > 0 && (
+          <Card padded={false}>
+            <List>
+              {rows.map((row) => (
+                <ListRow key={row.label} label={row.label} value={<span className="whitespace-pre-line">{row.value}</span>} stacked={row.stacked} />
+              ))}
+            </List>
+          </Card>
+        )
+      )}
+      {photos.length > 0 && (
+        <Card>
+          <PhotoRow photos={photos} />
+        </Card>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Заявка для оператора: сверху — карточка (вид мебели, город, уровень, статус, покупатель с телефоном, дата), затем что он просит, ниже — дизайн-проект покупателя (фото и PDF по порядку, ссылки на 15 минут, в новой вкладке) — у каждого «Скрыть»
  * или «Вернуть». Скрытый файл не видят мастера и сделка, покупатель видит пометку. Сюда ведут номер и форма «Открыть заявку» на
- * «Заявках без откликов» и ссылка «Файлы заявки» в карточке сделки. Главной кнопки нет: кнопки файлов равноправны.
+ * «Заявках без откликов» и ссылка «Заявка и её файлы» в карточке сделки. Главной кнопки нет: кнопки файлов равноправны.
  * Вводная «как скрыть файл» — только когда файлы есть. Номер не число или заявки нет — 404.
  */
 export default async function RequestFilesPage({ params }: Props) {
@@ -62,13 +98,14 @@ export default async function RequestFilesPage({ params }: Props) {
   const user = await requireOperator(to(`/operator/requests/${encodeURIComponent(raw)}`));
   const number = requestNumberOf(raw);
   if (number === null) notFound();
-  const { request, files } = await load(user, number);
+  const { request, content, files } = await load(user, number);
   const c = t.columns;
 
   return (
     <Stack gap="section">
       <PageTitle title={t.title(number)} back={{ href: to("/operator/requests"), label: t.back }} {...(files.length > 0 ? { lead: t.lead } : {})} />
       <Summary request={request} />
+      <Content content={content} />
       <Section title={t.filesTitle} id="files">
         <DataTable
           caption={t.tableCaption}

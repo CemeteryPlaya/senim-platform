@@ -3,7 +3,7 @@ import type { FilePurpose } from "@/generated/prisma/enums";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makeOpenRequest } from "../../../test/factories/requests";
-import { getIncomingRequest, getRequestDesignFiles, setRequestFileHidden } from "./index";
+import { getIncomingRequest, getRequestContent, getRequestDesignFiles, setRequestFileHidden } from "./index";
 
 const code = (code: string) => expect.objectContaining({ code });
 
@@ -103,6 +103,7 @@ describe("оператор: файлы дизайн-проекта заявки"
     for (const user of [client, master]) {
       await expect(setRequestFileHidden(user, { fileId: pdf.id, hidden: true })).rejects.toThrow(code("FORBIDDEN"));
       await expect(getRequestDesignFiles(user, number)).rejects.toThrow(code("FORBIDDEN"));
+      await expect(getRequestContent(user, number)).rejects.toThrow(code("FORBIDDEN"));
     }
     expect((await db.storedFile.findUniqueOrThrow({ where: { id: pdf.id } })).hiddenAt).toBeNull();
   });

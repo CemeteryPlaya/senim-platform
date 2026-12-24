@@ -189,7 +189,7 @@ export type OperatorDeal = {
     executorPhone: string;
     executorNumber: number;
     executorName: string;
-    /** Номер заявки сделки — ссылка «Файлы заявки» (дизайн-проект покупателя). */
+    /** Номер заявки сделки — ссылка «Заявка и её файлы». */
     requestNumber: number;
     /** Отклик сделки — по нему читается переписка сторон. */
     offerId: string;

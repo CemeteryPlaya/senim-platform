@@ -4,7 +4,8 @@ import type { CurrentUser } from "@/modules/identity";
 import { db, transaction } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { auditByUser } from "./access";
-import { DESIGN_FILE_SELECT, designViews } from "./adapters";
+import { DESIGN_FILE_SELECT, designViews, roomPhotos } from "./adapters";
+import { parseDetails, type RequestDetails } from "./schema";
 
 /**
  * Свой дизайн-проект заявки глазами тех, кому видны и скрытые файлы: покупателя-загрузчика и оператора. Скрытие —
@@ -27,6 +28,28 @@ export async function designWithHidden(requestId: string): Promise<DesignFileVie
 
 function requireOperator(user: CurrentUser): void {
   if (user.role !== "OPERATOR") fail.forbidden();
+}
+
+/** Что человек попросил в опубликованной заявке — теми же полями, что видит мастер; адреса здесь нет. */
+export type RequestContent = { style: string | null; details: RequestDetails; wishes: string; desiredDate: Date | null; photos: { id: string; src: string }[] };
+
+/** Содержание заявки по номеру — для оператора. Черновик покупатель ещё никому не показывал: `null`. Заявки нет — «не найдено». */
+export async function getRequestContent(user: CurrentUser, requestNumber: number): Promise<RequestContent | null> {
+  requireOperator(user);
+  const r = await db.request.findUnique({
+    where: { number: requestNumber },
+    select: {
+      publishedAt: true,
+      style: true,
+      details: true,
+      wishes: true,
+      desiredDate: true,
+      photos: { where: { purpose: "REQUEST_ROOM" }, orderBy: { sortOrder: "asc" }, select: { id: true, provider: true, storageKey: true } },
+    },
+  });
+  if (!r) return fail.notFound();
+  if (r.publishedAt === null) return null;
+  return { style: r.style, details: parseDetails(r.details), wishes: r.wishes, desiredDate: r.desiredDate, photos: await roomPhotos(r.photos) };
 }
 
 /** Файлы дизайн-проекта заявки по номеру — для оператора; заявки нет — «не найдено». */

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { Card, KeyValueList, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
-import { formatPhone } from "@/modules/identity";
 import { getOperatorDeal, type OperatorDeal, type ReleasePackage } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
@@ -10,6 +9,7 @@ import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { documentPdfHref } from "../../../deals/[id]/money/money-view";
 import { ChatSection, loadChat } from "../../_parts/ChatSection";
+import { Party } from "../../_parts/Party";
 import { DealDocuments } from "../_parts/DealDocuments";
 import { dealMoney, journalTimeline } from "../_parts/deal-view";
 import { ReceiptForm } from "./ReceiptForm";
@@ -73,21 +73,6 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
   );
 }
 
-/**
- * Сторона сделки: имя, под ним телефон полностью, ссылкой «позвонить» (решение владельца 22.11.2026: оператор сверяет данные
- * и звонит для уточнения). Одна строка списка на человека.
- */
-function Party({ name, phone }: { name: string; phone: string }) {
-  return (
-    <span className="flex flex-col items-start">
-      <span>{name}</span>
-      <TextLink href={`tel:${phone}`}>
-        <span className="tabular-nums">{formatPhone(phone)}</span>
-      </TextLink>
-    </span>
-  );
-}
-
 function Summary({ deal, settlement }: Pick<OperatorDeal, "deal" | "settlement">) {
   // Спор решён разделом или возвратом: суммы оферты уже не действуют и рядом с журналом читались бы как ошибка.
   const amounts = settlement
@@ -124,7 +109,7 @@ function Summary({ deal, settlement }: Pick<OperatorDeal, "deal" | "settlement">
  * Карточка сделки оператора: деньги первым блоком — по журналу, а не по статусу; ждущие операции manual со ссылкой в очередь
  * денег (подтверждение и отказ банка там, со свежим кодом); пакет для банка на раскрытие и «Сформировать расписку»; журнал денег
  * с пометкой тестовой операции (она и чип «тестовая» видны только оператору); переписка сторон; сделка, документы с подписями и хэшами; ссылки
- * «Файлы заявки» и «История в журнале аудита» — одной группой. Главной кнопки нет:
+ * «Заявка и её файлы» и «История в журнале аудита» — одной группой. Главной кнопки нет:
  * это экран чтения, расписка — второстепенное действие. Несуществующая сделка — 404.
  */
 export default async function OperatorDealPage({ params }: Props) {

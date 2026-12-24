@@ -38,7 +38,7 @@ export async function listStaleRequests(user: CurrentUser, input: { hours: numbe
   }));
 }
 
-/** Карточка заявки для оператора: о чём заявка и чья она. Адреса и ИИН здесь нет — они только в сделке. */
+/** Карточка заявки для оператора: о чём заявка и чья она (телефон — позвонить покупателю). Адреса и ИИН здесь нет — они только в сделке. */
 export async function getOperatorRequest(user: CurrentUser, number: number) {
   assertOperator(user);
   const request = await db.request.findUnique({
@@ -52,10 +52,10 @@ export async function getOperatorRequest(user: CurrentUser, number: number) {
       createdAt: true,
       publishedAt: true,
       furnitureType: { select: { name: true } },
-      client: { select: { fullName: true, displayName: true } },
+      client: { select: { fullName: true, displayName: true, phone: true } },
     },
   });
   if (!request) return fail.notFound();
   const { client, furnitureType, customType, createdAt, publishedAt, ...rest } = request;
-  return { ...rest, typeName: furnitureType?.name ?? customType, published: publishedAt !== null, at: publishedAt ?? createdAt, clientName: operatorNameOf(client) };
+  return { ...rest, typeName: furnitureType?.name ?? customType, published: publishedAt !== null, at: publishedAt ?? createdAt, clientName: operatorNameOf(client), clientPhone: client.phone };
 }

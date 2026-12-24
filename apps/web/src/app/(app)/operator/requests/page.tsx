@@ -28,7 +28,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * нужно; главной кнопки нет. Сценарии до оферты (флаг `preContractFlows`): под таблицей — заявки, ждущие замерщика
  * (назначить), и мастера, которым можно разрешить повторное предложение; флаг выключен — этих разделов нет.
  *
- * Форма «Открыть заявку» (GET `?open=<номер>`, без JavaScript) ведёт на «Файлы заявки» `/operator/requests/<номер>`
+ * Форма «Открыть заявку» (GET `?open=<номер>`, без JavaScript) ведёт на страницу заявки `/operator/requests/<номер>`
  * (дизайн-проект: скрыть или вернуть файл); не номер — ошибка у поля, номера нет — 404 той страницы.
  */
 export default async function StaleRequestsPage({ searchParams }: Props) {
