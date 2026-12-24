@@ -158,6 +158,22 @@ describe("requestCodeAction", () => {
     expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({ ok: false, code: "RATE_LIMITED", error: otp.tooManyRequests });
   });
 
+  it("на номер не приходят SMS — ошибка у поля номера", async () => {
+    identityFake.failNextWithCode("otp_undeliverable");
+    expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({
+      ok: false,
+      code: "VALIDATION",
+      error: otp.undeliverable,
+      fieldErrors: { phone: [otp.undeliverable] },
+    });
+  });
+
+  it("SMS не отправлена — общая ошибка формы; вызов сам не повторяется (это была бы ещё одна SMS)", async () => {
+    identityFake.failNextWithCode("otp_send_failed");
+    expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({ ok: false, code: "UNAVAILABLE", error: otp.sendFailed });
+    expect(callsOf("requestOtp")).toHaveLength(1);
+  });
+
   it("новый и существующий номер — одинаковый ответ до проверки кода", async () => {
     const fresh = await run(requestCodeAction({ phone: "+77000006602" }));
     await existingClient("+77000006603");

@@ -10,7 +10,7 @@ import { parseInput } from "@/platform/validation";
 import { deliverAfterResponse } from "./dispatch";
 import { safeLink } from "./links";
 import { pushJobKey, SEND_PUSH, sendPushHandler, vapidConfig } from "./push";
-import { createHttpSmsProvider, mockSmsProvider, type SmsProvider } from "./sms";
+import { createSmscProvider, mockSmsProvider, type SmsProvider } from "./sms";
 import { renderTemplate, SMS_KINDS, type TemplateKey, type TemplateParams } from "./templates";
 
 export type { SmsProvider } from "./sms";
@@ -121,18 +121,22 @@ export function smsProvider(): SmsProvider {
   switch (e.SMS_PROVIDER) {
     case "mock":
       return mockSmsProvider;
-    case "http":
-      // env.ts требует SMS_HTTP_URL и SMS_HTTP_TOKEN при SMS_PROVIDER=http.
-      if (!e.SMS_HTTP_URL || !e.SMS_HTTP_TOKEN) return fail.unavailable(ru.notifications.errors.smsNotConfigured);
-      return createHttpSmsProvider({ url: e.SMS_HTTP_URL, token: e.SMS_HTTP_TOKEN, sender: e.SMS_SENDER });
+    case "smsc":
+      // env.ts требует SMSC_API_KEY при SMS_PROVIDER=smsc.
+      if (!e.SMSC_API_KEY) return fail.unavailable(ru.notifications.errors.smsNotConfigured);
+      return createSmscProvider({ baseUrl: e.SMSC_BASE_URL, apiKey: e.SMSC_API_KEY, sender: e.SMSC_SENDER });
   }
 }
 
 const smsPayload = z.object({ notificationId: z.string().min(1) });
 
+/** Метка в lastError задачи: вызов шлюза начат. Обычный отказ заменит её текстом ошибки, успех — очистит. */
+const SEND_STARTED = "sms: отправка начата, исход не записан";
+
 /**
- * Задача notifications.sendSms. Идемпотентна: одна задача на уведомление (dedupeKey при постановке),
- * а при повторе после сбоя шлюз получает тот же Idempotency-Key «notification:<id>».
+ * Задача notifications.sendSms: одна на уведомление (dedupeKey при постановке). Повторяется, только если SMS точно не ушла
+ * (исключение отправителя): при неясном исходе потерянная SMS лучше второй такой же — событие есть и в приложении.
+ * Неясен исход и у прерванной отправки (процесс убит, итог не записался): её выдаёт метка SEND_STARTED.
  */
 export function createSendSmsHandler(provider: () => SmsProvider): JobHandler {
   return async (payload, ctx) => {
@@ -146,12 +150,24 @@ export function createSendSmsHandler(provider: () => SmsProvider): JobHandler {
       return;
     }
     const url = notification.link ? new URL(safeLink(notification.link), env().APP_URL).toString() : null;
+    const marked = await db.job.updateMany({
+      where: { id: ctx.jobId, OR: [{ lastError: null }, { lastError: { not: SEND_STARTED } }] },
+      data: { lastError: SEND_STARTED },
+    });
+    if (marked.count === 0) return ctx.log.warn("sms.unclear", { notificationId, reason: "interrupted" });
     const result = await provider().send({
       phone: notification.user.phone,
       text: ru.notifications.sms(notification.title, url),
-      idempotencyKey: `notification:${notificationId}`,
+      messageId: `notification-${notificationId}`,
     });
-    ctx.log.info("sms.sent", { notificationId, providerMessageId: result.providerMessageId });
+    switch (result.outcome) {
+      case "sent":
+        return ctx.log.info("sms.sent", { notificationId, providerMessageId: result.providerMessageId });
+      case "undeliverable":
+        return ctx.log.warn("sms.undeliverable", { notificationId, smsc_error: result.smscError });
+      case "unclear":
+        return ctx.log.warn("sms.unclear", { notificationId, reason: result.reason });
+    }
   };
 }
 

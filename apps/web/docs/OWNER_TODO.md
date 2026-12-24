@@ -12,14 +12,14 @@
 
 ## Отложено владельцем
 
-Решение: пока работаем на моках; провайдеры не выбраны. Код готов к подключению — меняются только переменные окружения.
+Решение: пока работаем на моках; провайдеры, кроме SMS (п. 7), не выбраны. Код готов к подключению — меняются только переменные окружения.
 
 | # | Что сделать | Когда | Где используется |
 |---|-------------|-------|------------------|
 | 4 | Vercel (проект `senim-demo`, https://senim-demo.vercel.app): уже заданы `APP_ENV=dev`, `TRUST_PROXY=true` (`DEMO_MODE` больше не используется — удалить), `STORAGE_PROVIDER=vercel-blob`, `APP_URL`; база — Neon (`DATABASE_URL` от интеграции; 03.11 очищена от прототипа safedeal-demo), миграции и данные стенда (только в пустую базу) — при сборке (`vercel-build`). Добавить вручную секреты для Production и Preview: `PII_ENCRYPTION_KEY`, `PII_HASH_KEY` (по 32 байта в base64), `FILE_URL_SECRET`, `CRON_SECRET`, `STAND_ACCESS_PASSWORD` (не короче 16 символов — пароль на весь сайт; вместо прежнего `DEMO_ACCESS_PASSWORD`, без него стенд не стартует). Ключи PII после первого засева не менять: зашифрованные ИИН и IBAN станут нечитаемыми. Генерация — в `.env.example` | при тестировании на Vercel | `src/platform/env.ts` |
 | 5 | Vercel Cron: на Hobby-плане — раз в сутки (`vercel.json`). Выплата после акта и оплата на mock исполняются сразу, без cron; cron доводит сбои провайдера, опрос статусов Freedom Pay (staging) и рассылки — для них чаще нужен Pro и, например, `*/10 * * * *` | при тестировании на Vercel | `vercel.json`, `/api/cron/run` |
 | 6 | ~~Vercel Blob~~ — сделано 03.11: приватное хранилище `senim-demo-files` подключено к `senim-demo`, `BLOB_READ_WRITE_TOKEN` выдан во все окружения | — | модуль `files` |
-| 7 | SMS-провайдер РК: договор, токен, имя отправителя, документация API → `SMS_PROVIDER=http` | провайдер не выбран; сейчас `mock` (код показывается в демо-баннере) | модуль `notifications` |
+| 7 | SMS через SMSC.kz (<https://smsc.kz>): ключ API из личного кабинета и имя отправителя (можно пусто — имя по умолчанию из кабинета). SMS о событиях сделки шлёт web: `SMS_PROVIDER=smsc`, `SMSC_API_KEY`, `SMSC_SENDER`; код входа — `identity`: `IDENTITY_OTP_PROVIDER=smsc`, `IDENTITY_SMSC_API_KEY`, `IDENTITY_SMSC_SENDER` | до пилота; сейчас `mock` (SMS не уходят, код входа — на экране стенда) | `src/modules/notifications/sms.ts`, `services/identity` |
 | 8 | SIGEX / НУЦ РК: доступ и документация → `SIGNATURE_PROVIDER=sigex` | не выбран; сейчас `mock` | модуль `documents` |
 | 9 | ИИ-провайдер: ключ и модели → `AI_ENABLED=true`, `AI_PROVIDER=gateway` | не выбран; сейчас `mock` | модуль `ai` |
 | 10 | Банк-партнёр с API эскроу: спецификация → новый провайдер за интерфейсом `PaymentProvider` (`PAYMENT_PROVIDER`) | не определён; пилот — `manual` (Freedom Bank без API), показ — `mock`; см. п. 16 и 22 | модуль `payments`, `docs/bank/03-escrow-integration.md`, `docs/bank/06-bank-api-landscape.md` |

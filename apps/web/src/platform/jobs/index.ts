@@ -13,6 +13,11 @@ export type JobContext = { jobId: string; attempt: number; log: Logger };
 export type JobHandler = (payload: unknown, ctx: JobContext) => Promise<void>;
 export type JobHandlers = Readonly<Record<string, JobHandler>>;
 
+/** Обработчик знает, что повтор не поможет (сервис отверг сам запрос): задача сразу FAILED, оставшиеся попытки не тратятся. */
+export class PermanentJobError extends Error {
+  override readonly name = "PermanentJobError";
+}
+
 export type EnqueueInput = {
   kind: string;
   payload?: Prisma.InputJsonValue;
@@ -39,19 +44,33 @@ export async function enqueueJob(client: Db, input: EnqueueInput): Promise<void>
 
 const STALE_LOCK_MINUTES = 10;
 
-/** Атомарно забирает готовые задачи (и зависшие дольше 10 минут). */
+/** Атомарно забирает готовые задачи (и зависшие дольше 10 минут, если попытки остались; без попыток — failHung). */
 async function claim(limit: number): Promise<Job[]> {
   return db.$queryRaw<Job[]>`
     UPDATE "Job" SET "status" = 'RUNNING', "lockedAt" = now(), "attempts" = "attempts" + 1
     WHERE "id" IN (
       SELECT "id" FROM "Job"
       WHERE ("status" = 'PENDING' AND "runAt" <= now())
-         OR ("status" = 'RUNNING' AND "lockedAt" < now() - make_interval(mins => ${STALE_LOCK_MINUTES}))
+         OR ("status" = 'RUNNING' AND "lockedAt" < now() - make_interval(mins => ${STALE_LOCK_MINUTES}) AND "attempts" < "maxAttempts")
       ORDER BY "runAt"
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     )
     RETURNING *`;
+}
+
+/**
+ * Зависшие на последней попытке — в FAILED. Попытка засчитана при взятии, а runJob до учёта ошибки не дошёл (процесс убит):
+ * без этого задача, которая сама роняет процесс, бралась бы каждые 10 минут без конца. Возвращает, сколько закрыто.
+ */
+async function failHung(): Promise<number> {
+  const message = "Задача зависла на последней попытке: процесс остановился, не закончив её";
+  const hung = await db.$queryRaw<Pick<Job, "id" | "kind" | "attempts">[]>`
+    UPDATE "Job" SET "status" = 'FAILED', "finishedAt" = now(), "lastError" = ${message}
+    WHERE "status" = 'RUNNING' AND "lockedAt" < now() - make_interval(mins => ${STALE_LOCK_MINUTES}) AND "attempts" >= "maxAttempts"
+    RETURNING "id", "kind", "attempts"`;
+  for (const { id, kind, attempts } of hung) logger.error("job failed", { jobId: id, kind, attempt: attempts, reason: message });
+  return hung.length;
 }
 
 function backoff(attempt: number): Date {
@@ -75,7 +94,7 @@ export type RunOptions = {
 export async function runDueJobs(handlers: JobHandlers, opts: RunOptions = {}): Promise<RunSummary> {
   const limit = opts.limit ?? 25;
   const clock = opts.clock ?? Date.now;
-  const summary: RunSummary = { claimed: 0, done: 0, retried: 0, failed: 0 };
+  const summary: RunSummary = { claimed: 0, done: 0, retried: 0, failed: await failHung() };
   while (summary.claimed < limit && (opts.deadline === undefined || clock() < opts.deadline)) {
     const [job] = await claim(1);
     if (!job) break;
@@ -107,12 +126,10 @@ async function runJob(handlers: JobHandlers, job: Job, summary: RunSummary): Pro
   try {
     if (!handler) throw new Error(`Нет обработчика для задачи ${job.kind}`);
     await handler(job.payload, { jobId: job.id, attempt: job.attempts, log });
-    await db.job.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: new Date(), lastError: null } });
-    summary.done++;
   } catch (e) {
     // Текст ошибки виден в панели оператора и в дампе БД — по тем же правилам, что лог (без ИИН, телефонов, аргументов Prisma).
     const message = errorMessage(e);
-    const final = !handler || job.attempts >= job.maxAttempts;
+    const final = !handler || e instanceof PermanentJobError || job.attempts >= job.maxAttempts;
     await db.job.update({
       where: { id: job.id },
       data: final
@@ -126,5 +143,13 @@ async function runJob(handlers: JobHandlers, job: Job, summary: RunSummary): Pro
       summary.retried++;
       log.warn("job will retry", { error: e });
     }
+    return;
+  }
+  try {
+    await db.job.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: new Date(), lastError: null } });
+    summary.done++;
+  } catch (e) {
+    // Работа сделана, не записан только итог: в PENDING её ставить нельзя. Задачу разберут как зависшую (claim, failHung).
+    log.error("job done but not recorded", { error: e });
   }
 }

@@ -8,6 +8,7 @@ import { notify } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
+import { hitRateLimit } from "@/platform/rate-limit";
 import { suggestSegment } from "@/verticals/furniture";
 import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, type RequestWithType } from "./access";
 import { roomPhotos } from "./adapters";
@@ -31,6 +32,9 @@ import { MEASUREMENT_TRANSITIONS, OFFER_TRANSITIONS, REQUEST_TRANSITIONS, transi
 
 const e = ru.requests.errors;
 const n = ru.requests.notify;
+
+/** Отправка дорога: прямая заявка — платная SMS мастеру, открытая — уведомление каждому мастеру уровня. */
+const PUBLISH_RATE = { limit: 10, windowSec: 86_400 };
 
 /** Поля заявки, которые меняет шаг мастера (кроме details). */
 async function typeFields(tx: Tx, step: { furnitureTypeId: string | null; customType: string | null }) {
@@ -246,6 +250,10 @@ export async function publishRequest(user: CurrentUser, input: { requestId: stri
 
     const preContractFlow = path === TZ_PATH ? null : path;
     expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, preContractFlow, publishedAt: new Date() } }));
+    // Предел — в той же транзакции и после всех проверок: отказ откатывает и отправку, и счётчик, поэтому заявка остаётся
+    // черновиком, а незаполненные шаги и повтор уже отправленной заявки попыток не тратят.
+    const { allowed } = await hitRateLimit(`request.publish:${user.id}`, PUBLISH_RATE, tx);
+    if (!allowed) fail.rateLimited(e.publishLimit);
     await auditByUser(tx, user, r.id, {
       action: "request.published",
       entity: { type: "request", id: r.id },

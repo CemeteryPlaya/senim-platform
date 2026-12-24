@@ -453,13 +453,17 @@ describe("подделка identity: второй фактор (как mfa.go)",
     expect((await rejection(fake.client.grantRole({ sessionToken: token(2), role: Role.ADMIN, idempotencyKey: key() }))).detail).toBe("role_forbidden");
   });
 
-  it("mfa-reset: фактор удалён, отметка снята — Start снова выдаёт секрет", async () => {
+  it("mfa-reset: фактор удалён, все сессии сотрудника закрыты — после нового входа Start снова выдаёт секрет", async () => {
     const user = operator();
     fake.enrollTotp(user.id);
     fake.signIn(user.id, token(2));
-    expect(fake.mfaVerifiedAtOf(token(2))).toEqual(clock);
+    const other = fake.addUser({ phone: PHONE });
+    fake.signIn(other.id, token(3));
     fake.resetMfa(user.id);
-    expect(fake.mfaVerifiedAtOf(token(2))).toBeNull();
+    expect(fake.sessionCount(user.id)).toBe(0);
+    expect(fake.mfaVerifiedAtOf(token(2))).toBeUndefined();
+    expect(fake.sessionCount(other.id)).toBe(1);
+    fake.signIn(user.id, token(1), undefined, { mfaVerifiedAt: null });
     await expect(start()).resolves.toBeDefined();
   });
 });

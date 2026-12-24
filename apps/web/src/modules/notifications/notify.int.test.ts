@@ -1,20 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/platform/db";
+import { resetEnvCache } from "@/platform/env";
 import { isAppError } from "@/platform/errors";
-import { runDueJobs } from "@/platform/jobs";
+import { PermanentJobError, runDueJobs } from "@/platform/jobs";
 import { makeClient, makeExecutor } from "../../../test/factories";
-import { createSendSmsHandler, notify, notifyTemplate, openNotification, unreadCount, type SmsProvider } from "./index";
+import { createSendSmsHandler, notify, notifyTemplate, openNotification, smsProvider, unreadCount, type SmsProvider } from "./index";
+
+const smsHandlers = (send: SmsProvider["send"]) => ({ "notifications.sendSms": createSendSmsHandler(() => ({ name: "mock", send })) });
 
 function recordingSms() {
-  const sent: { phone: string; text: string; idempotencyKey?: string }[] = [];
-  const provider: SmsProvider = {
-    name: "mock",
-    async send(input) {
-      sent.push(input);
-      return { providerMessageId: `m${sent.length}` };
-    },
-  };
-  return { sent, handlers: { "notifications.sendSms": createSendSmsHandler(() => provider) } };
+  const sent: Parameters<SmsProvider["send"]>[0][] = [];
+  const handlers = smsHandlers(async (input) => {
+    sent.push(input);
+    return { outcome: "sent", providerMessageId: `m${sent.length}` };
+  });
+  return { sent, handlers };
 }
 
 describe("notify с готовым текстом", () => {
@@ -62,20 +62,25 @@ describe("notifyTemplate", () => {
     expect(await runDueJobs(handlers)).toMatchObject({ done: 1 });
     expect(await runDueJobs(handlers)).toMatchObject({ claimed: 0 });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ phone: executor.phone, idempotencyKey: expect.stringMatching(/^notification:/) });
+    // Номер сообщения — id уведомления в алфавите SMSC: латиница, цифры и «.-_», до 40 знаков.
+    const { id } = await db.notification.findFirstOrThrow();
+    expect(sent[0]).toMatchObject({ phone: executor.phone, messageId: `notification-${id}` });
+    expect(sent[0]!.messageId).toMatch(/^[A-Za-z0-9._-]{1,40}$/);
     expect(sent[0]!.text).toMatch(/^ARNA: Ваш отклик выбран\. http.+\/executor\/requests\/r7$/);
   });
 
-  it("повтор задачи после сбоя передаёт тот же ключ идемпотентности", async () => {
+  it("повтор задачи после сбоя передаёт тот же номер сообщения", async () => {
     const executor = await makeExecutor();
     await db.$transaction((tx) => notifyTemplate(tx, executor.id, "offer.accepted", { requestId: "r1", requestTitle: "Шкаф" }));
-    const job = await db.job.findFirstOrThrow();
-    const { sent, handlers } = recordingSms();
-    const handler = handlers["notifications.sendSms"];
-    const ctx = { jobId: job.id, attempt: 1, log: (await import("@/platform/logger")).logger };
-    await handler(job.payload, ctx);
-    await handler(job.payload, { ...ctx, attempt: 2 });
-    expect(new Set(sent.map((s) => s.idempotencyKey)).size).toBe(1);
+    const send = vi
+      .fn<SmsProvider["send"]>()
+      .mockRejectedValueOnce(new Error("SMSC отказал, код 9"))
+      .mockResolvedValueOnce({ outcome: "sent", providerMessageId: "m1" });
+    expect(await runDueJobs(smsHandlers(send))).toMatchObject({ retried: 1 });
+    await db.job.updateMany({ data: { runAt: new Date(0) } });
+    expect(await runDueJobs(smsHandlers(send))).toMatchObject({ done: 1 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(new Set(send.mock.calls.map(([sms]) => sms.messageId)).size).toBe(1);
   });
 
   it("испорченная задача — ошибка проверки (VALIDATION), а не сырой ZodError", async () => {
@@ -99,6 +104,114 @@ describe("notifyTemplate", () => {
     const log = (await import("@/platform/logger")).logger;
     await expect(handler({ nope: 1 }, { jobId: "j", attempt: 1, log })).rejects.toThrow();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("исход отправки SMS", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Одно важное уведомление, один проход очереди с таким ответом шлюза. */
+  async function deliver(send: SmsProvider["send"]) {
+    const journal: unknown[] = [];
+    for (const method of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation((line: unknown) => void journal.push(JSON.parse(String(line))));
+    }
+    const executor = await makeExecutor();
+    await db.$transaction((tx) => notifyTemplate(tx, executor.id, "offer.accepted", { requestId: "r1", requestTitle: "Шкаф" }));
+    const { id: notificationId } = await db.notification.findFirstOrThrow();
+    const summary = await runDueJobs(smsHandlers(send));
+    return { summary, notificationId, journal, job: await db.job.findFirstOrThrow() };
+  }
+
+  it("номер не принимает SMS — задача закрыта без повтора, WARN с кодом", async () => {
+    const { summary, notificationId, journal, job } = await deliver(async () => ({ outcome: "undeliverable", smscError: 7 }));
+    expect(summary).toMatchObject({ done: 1, retried: 0, failed: 0 });
+    expect(job.status).toBe("DONE");
+    expect(journal).toContainEqual(expect.objectContaining({ level: "warn", msg: "sms.undeliverable", notificationId, smsc_error: 7 }));
+  });
+
+  it("неясно, дошла ли SMS, — задача закрыта без повтора (вторая такая же хуже), WARN с причиной", async () => {
+    const { summary, notificationId, journal, job } = await deliver(async () => ({ outcome: "unclear", reason: "no_answer: TimeoutError" }));
+    expect(summary).toMatchObject({ done: 1, retried: 0, failed: 0 });
+    expect(job.status).toBe("DONE");
+    expect(journal).toContainEqual(expect.objectContaining({ level: "warn", msg: "sms.unclear", notificationId, reason: "no_answer: TimeoutError" }));
+  });
+
+  /** Прошло больше 10 минут: незакрытую задачу снова берёт очередь. */
+  async function nextPassAfterHang(send: SmsProvider["send"]) {
+    await db.job.updateMany({ data: { lockedAt: new Date(Date.now() - 11 * 60_000) } });
+    return runDueJobs(smsHandlers(send));
+  }
+
+  it("SMS ушла, а запись об этом не прошла — второй такой же нет", async () => {
+    const send = vi.fn<SmsProvider["send"]>(async () => ({ outcome: "sent", providerMessageId: "m1" }));
+    const update = vi.spyOn(db.job, "update").mockRejectedValueOnce(new Error("statement timeout"));
+    const { summary, notificationId, journal, job } = await deliver(send);
+    update.mockRestore();
+    expect(summary).toMatchObject({ claimed: 1, done: 0, retried: 0, failed: 0 });
+    expect(job.status).toBe("RUNNING");
+
+    expect(await nextPassAfterHang(send)).toMatchObject({ claimed: 1, done: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await db.job.findFirstOrThrow()).toMatchObject({ status: "DONE", lastError: null });
+    expect(journal).toContainEqual(expect.objectContaining({ level: "warn", msg: "sms.unclear", notificationId, reason: "interrupted" }));
+  });
+
+  it("процесс убит во время вызова шлюза — второй такой же SMS нет", async () => {
+    // Вызов, который не вернулся: состояние задачи — как у убитого процесса. Его обещание тест не ждёт.
+    const hung = vi.fn<SmsProvider["send"]>(() => new Promise<never>(() => {}));
+    void deliver(hung);
+    await vi.waitFor(() => expect(hung).toHaveBeenCalledTimes(1), { timeout: 5000 });
+
+    const send = vi.fn<SmsProvider["send"]>(async () => ({ outcome: "sent", providerMessageId: "m2" }));
+    expect(await nextPassAfterHang(send)).toMatchObject({ claimed: 1, done: 1 });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("постоянный отказ шлюза — FAILED с первой попытки и ERROR", async () => {
+    const { summary, journal, job } = await deliver(async () => Promise.reject(new PermanentJobError("SMSC отказал, код 6")));
+    expect(summary).toMatchObject({ done: 0, retried: 0, failed: 1 });
+    expect(job).toMatchObject({ status: "FAILED", attempts: 1, lastError: "SMSC отказал, код 6" });
+    expect(journal).toContainEqual(expect.objectContaining({ level: "error", msg: "job failed" }));
+  });
+
+  it("обычный отказ — повтор по расписанию очереди", async () => {
+    const { summary, job } = await deliver(async () => Promise.reject(new Error("SMSC отказал, код 3")));
+    expect(summary).toMatchObject({ done: 0, retried: 1, failed: 0 });
+    expect(job).toMatchObject({ status: "PENDING", attempts: 1, lastError: "SMSC отказал, код 3" });
+  });
+});
+
+describe("smsProvider: выбор по переменным", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    resetEnvCache();
+  });
+
+  it("по умолчанию — заглушка", () => {
+    expect(smsProvider().name).toBe("mock");
+  });
+
+  it("smsc — адрес, ключ и имя отправителя из переменных", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ id: "n-1", cnt: 1 }));
+    vi.stubGlobal("fetch", fetchFn);
+    vi.stubEnv("SMS_PROVIDER", "smsc");
+    vi.stubEnv("SMSC_API_KEY", "kluch");
+    vi.stubEnv("SMSC_SENDER", "ARNA");
+    vi.stubEnv("SMSC_BASE_URL", "https://smsc.example");
+    resetEnvCache();
+
+    const provider = smsProvider();
+    expect(provider.name).toBe("smsc");
+    expect(await provider.send({ phone: "+77001234567", text: "Работа сдана", messageId: "notification-n1" })).toEqual({ outcome: "sent", providerMessageId: "n-1" });
+
+    const [url, init] = fetchFn.mock.calls[0]!;
+    expect(String(url)).toBe("https://smsc.example/sys/send.php");
+    expect(new URLSearchParams(String(init?.body)).get("apikey")).toBe("kluch");
+    expect(new URLSearchParams(String(init?.body)).get("sender")).toBe("ARNA");
   });
 });
 

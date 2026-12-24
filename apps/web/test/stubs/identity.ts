@@ -522,6 +522,8 @@ export function codedError(code: string, status: Code, params: Record<string, st
 const STATUS_BY_CODE: Record<string, Code> = {
   invalid_phone: Code.InvalidArgument,
   otp_too_often: Code.ResourceExhausted,
+  otp_undeliverable: Code.InvalidArgument,
+  otp_send_failed: Code.FailedPrecondition,
   otp_expired: Code.InvalidArgument,
   otp_wrong_code: Code.InvalidArgument,
   user_blocked: Code.PermissionDenied,
@@ -904,10 +906,10 @@ export class FakeIdentity {
     return secretBase32;
   }
 
-  /** identity mfa-reset: фактор удаляется, отметка второй ступени снимается со всех сессий пользователя. */
+  /** identity mfa-reset: фактор удаляется, все сессии пользователя закрываются — сотрудник входит заново. */
   resetMfa(userId: string): void {
     this.factors.delete(userId);
-    for (const s of this.sessions.values()) if (s.userId === userId) s.mfaVerifiedAt = null;
+    for (const [token, s] of this.sessions) if (s.userId === userId) this.sessions.delete(token);
   }
 
   /** Есть ли у пользователя фактор и подтверждён ли он — для проверок в тестах. */

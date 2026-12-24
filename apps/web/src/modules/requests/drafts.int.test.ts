@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
 import { MASK } from "@/modules/companies";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
@@ -278,6 +279,41 @@ describe("отправка заявки DRAFT → OPEN", () => {
     // Пока заказчик заполнял черновик, исполнителю отказали.
     await db.executorProfile.update({ where: { id: executor.executor.id }, data: { status: "REJECTED" } });
     await expect(publishRequest(client, { requestId })).rejects.toThrow(code("CONFLICT"));
+  });
+});
+
+describe("предел отправок — 10 заявок в сутки на человека", () => {
+  const keyOf = (userId: string) => ({ key: `request.publish:${userId}` });
+
+  it("одиннадцатая — отказ: заявка остаётся черновиком, счётчик не растёт; через сутки она уходит", async () => {
+    const client = await makeClient();
+    const { id: typeId } = await makeFurnitureType();
+    const first = await makeOpenRequest(client, { typeId });
+    for (let i = 1; i < 10; i++) await makeOpenRequest(client, { typeId });
+    const eleventh = await makeDraft(client, { typeId });
+
+    const refused = expect.objectContaining({ code: "RATE_LIMITED", message: ru.requests.errors.publishLimit });
+    await expect(publishRequest(client, { requestId: eleventh })).rejects.toThrow(refused);
+    expect(await getDraft(client, eleventh)).toMatchObject({ status: "DRAFT" });
+    expect(await db.auditEvent.count({ where: { action: "request.published", entityId: eleventh } })).toBe(0);
+    expect(await db.rateLimitBucket.findUniqueOrThrow({ where: keyOf(client.id) })).toMatchObject({ count: 10 });
+
+    // Повтор уже отправленной на пределе — по-прежнему конфликт: по нему экран ведёт на карточку заявки.
+    await expect(publishRequest(client, { requestId: first })).rejects.toThrow(code("CONFLICT"));
+    // У другого человека свой счёт.
+    await makeOpenRequest(await makeClient(), { typeId });
+
+    await db.rateLimitBucket.update({ where: keyOf(client.id), data: { windowStart: new Date(Date.now() - 24 * 3600_000 - 1000) } });
+    await publishRequest(client, { requestId: eleventh });
+    expect(await getDraft(client, eleventh)).toMatchObject({ status: "OPEN" });
+  });
+
+  it("отказ проверки предел не тратит", async () => {
+    const client = await makeClient();
+    const type = await makeFurnitureType();
+    const { requestId } = await saveDraftStep(client, { requestId: null, step: { screen: "type", furnitureTypeId: type.id, customType: null } });
+    await expect(publishRequest(client, { requestId })).rejects.toThrow(code("VALIDATION"));
+    expect(await db.rateLimitBucket.findUnique({ where: keyOf(client.id) })).toBeNull();
   });
 });
 

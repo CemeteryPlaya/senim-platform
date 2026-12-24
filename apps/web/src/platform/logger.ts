@@ -49,12 +49,26 @@ const prismaCode = (error: Error) => (error as Error & { code?: unknown }).code;
 /** Только строки стека «at …»: первая строка стека повторяет message. */
 const stackFrames = (stack: string | undefined) => stack?.split("\n").filter((l) => /^\s+at\s/.test(l)).join("\n");
 
+const MAX_CAUSES = 3;
+
+/**
+ * Причина ошибки. У сетевого сбоя (`TypeError: fetch failed`) код вида ECONNREFUSED есть только в ней, поэтому он пишется явно.
+ * Причина не Error (ответ чужого сервиса, строка базы) может нести персональные данные — её не пишем.
+ */
+function causeFields(cause: unknown, depth = 1): Record<string, unknown> | undefined {
+  if (!(cause instanceof Error) || depth > MAX_CAUSES) return undefined;
+  const { code } = cause as Error & { code?: unknown };
+  const fields = { name: cause.name, code: typeof code === "string" || typeof code === "number" ? code : undefined };
+  if (PRISMA_ERRORS_WITH_ARGS.has(cause.name)) return fields;
+  return { ...fields, message: maskText(cause.message), cause: causeFields(cause.cause, depth + 1) };
+}
+
 function errorFields(error: Error): Record<string, unknown> {
   if (PRISMA_ERRORS_WITH_ARGS.has(error.name)) {
     const { meta } = error as Error & { meta?: { target?: unknown } };
     return { name: error.name, code: prismaCode(error), target: meta?.target, stack: stackFrames(error.stack) };
   }
-  return { name: error.name, message: maskText(error.message), stack: error.stack && maskText(error.stack) };
+  return { name: error.name, message: maskText(error.message), stack: error.stack && maskText(error.stack), cause: causeFields(error.cause) };
 }
 
 /**

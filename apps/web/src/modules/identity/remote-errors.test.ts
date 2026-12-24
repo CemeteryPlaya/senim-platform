@@ -35,6 +35,8 @@ const table: Record<(typeof IDENTITY_ERROR_CODES)[number], { code: ErrorCode; me
   otp_too_many_requests: { code: "RATE_LIMITED", message: otp.tooManyRequests },
   otp_too_many_today: { code: "RATE_LIMITED", message: otp.tooManyToday },
   otp_global_limit: { code: "RATE_LIMITED", message: otp.tooManyGlobal },
+  otp_undeliverable: { code: "VALIDATION", message: otp.undeliverable },
+  otp_send_failed: { code: "UNAVAILABLE", message: otp.sendFailed },
   otp_expired: { code: "VALIDATION", message: otp.expired },
   otp_wrong_code: { code: "VALIDATION", message: otp.wrongCode(3), params: { left: "3" } },
   otp_attempts_exhausted: { code: "RATE_LIMITED", message: otp.attemptsExhausted },
@@ -97,8 +99,8 @@ describe("identityFailure", () => {
     expect(err.message).toBe(want.message);
   });
 
-  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты, имени: 56 кодов", () => {
-    expect(IDENTITY_ERROR_CODES).toHaveLength(56);
+  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты, имени: 58 кодов", () => {
+    expect(IDENTITY_ERROR_CODES).toHaveLength(58);
     expect(Object.keys(table).sort()).toEqual([...IDENTITY_ERROR_CODES].sort());
   });
 
