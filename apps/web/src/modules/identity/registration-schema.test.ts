@@ -36,6 +36,11 @@ describe("executorRegistrationSchema", () => {
     expect(fieldErrors({ ...valid, streetAddress: "у".repeat(201) })).toHaveProperty("streetAddress");
   });
 
+  it("город — только название: телефон, почта и ссылка — отказ у поля", () => {
+    for (const city of ["Алматы 8 701 234 56 78", "Алматы dala@mail.kz", "t.me/dala"]) expect(fieldErrors({ ...valid, city })).toEqual({ city: ["Укажите только название города"] });
+    expect(fieldErrors({ ...valid, city: "Усть-Каменогорск" })).toEqual({});
+  });
+
   it("ИП и самозанятый номер не вводят (Ruling U): присланный — даже чужой или неверный — не читается, ошибки нет", () => {
     for (const binIin of [undefined, "", IIN, BIN, "123"]) {
       expect(fieldErrors({ ...valid, binIin })).toEqual({});

@@ -35,7 +35,6 @@ const LIST_SELECT = {
   id: true,
   ...EXECUTOR_DISPLAY_SELECT,
   ...NAME_MASK_SELECT,
-  city: true,
   segment: true,
   ratingAvg: true,
   reviewsCount: true,
@@ -105,15 +104,18 @@ export async function listExecutors(opts: { page: number; perPage?: number; segm
     maskOf,
   );
 
-  const items = slice.map(({ row, stats: s }): ExecutorListItem => ({
-    publicNumber: row.publicNumber,
-    label: executorDisplay(row, mode).label,
-    city: row.city,
-    segment: row.segment,
-    ratingAvg: row.ratingAvg,
-    reviewsCount: row.reviewsCount,
-    stats: s,
-    cover: highlighted.get(row.id) ?? fallback.get(row.id) ?? null,
-  }));
+  const items = slice.map(({ row, stats: s }): ExecutorListItem => {
+    const shown = executorDisplay(row, mode);
+    return {
+      publicNumber: row.publicNumber,
+      label: shown.label,
+      city: shown.address,
+      segment: row.segment,
+      ratingAvg: row.ratingAvg,
+      reviewsCount: row.reviewsCount,
+      stats: s,
+      cover: highlighted.get(row.id) ?? fallback.get(row.id) ?? null,
+    };
+  });
   return { items, total: rows.length };
 }

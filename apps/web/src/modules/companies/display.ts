@@ -1,4 +1,5 @@
 import { ru } from "@/i18n/ru";
+import { publicCity } from "./public-city";
 
 /**
  * Как заказчик видит исполнителя (ответ владельца №6, ADR-006). Единственное место, где решается,
@@ -27,7 +28,7 @@ export type ExecutorDisplay = {
   labelGen: string;
   /** Дательный: «Написать Исполнителю №17». */
   labelDat: string;
-  /** Город мастера в любом режиме. Пустая строка — города нет. */
+  /** Город мастера в любом режиме, без контактов и наименования (publicCity). Пустая строка — города нет. */
   address: string;
   nameShown: boolean;
 };
@@ -38,7 +39,7 @@ export function executorDisplay(src: ExecutorIdentitySource, mode: ExecutorIdent
       label: src.legalName,
       labelGen: src.legalName,
       labelDat: src.legalName,
-      address: src.city.trim(),
+      address: publicCity(src),
       nameShown: true,
     };
   }
@@ -47,7 +48,7 @@ export function executorDisplay(src: ExecutorIdentitySource, mode: ExecutorIdent
     label: ru.common.executorLabel(n),
     labelGen: ru.companies.identity.labelGen(n),
     labelDat: ru.companies.identity.labelDat(n),
-    address: src.city.trim(),
+    address: publicCity(src),
     nameShown: false,
   };
 }

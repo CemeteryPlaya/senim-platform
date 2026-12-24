@@ -71,6 +71,11 @@ describe("анкета мастера: проверка по формам раб
     expect(errors({ ...ip, yearsExperience: "0" })).toEqual({});
   });
 
+  it("город — только название: телефон и ссылка в нём — ошибка у поля ещё до отправки", () => {
+    for (const city of ["Алматы 8 701 234 56 78", "t.me/dala"]) expect(errors({ ...ip, city })).toEqual({ city: t.cityOnly });
+    for (const city of ["Усть-Каменогорск", "Өскемен", "с. Жана-Арка"]) expect(errors({ ...ip, city })).toEqual({});
+  });
+
   it("ошибки шага — только его полей, в порядке на экране", () => {
     const a = { ...too, legalName: "", binIin: "", city: "" };
     expect(stepIssues("name", a, false).map((i) => i.field)).toEqual(["legalName", "binIin"]);

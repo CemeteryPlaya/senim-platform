@@ -204,6 +204,15 @@ describe("сохранение компании", () => {
     expect(await db.executorProfile.findUniqueOrThrow({ where: { id: executor.executor.id } })).toEqual(before);
   });
 
+  it("город — только название: телефон, ссылка и название компании — ошибка у поля; в профиле ничего не меняется", async () => {
+    const executor = await makeExecutor({ legalName: "ТОО «Ағаш Шебер»" });
+    await signInAs(executor);
+    for (const city of ["Алматы 8 701 234 56 78", "Алматы, instagram dala_mebel", "Алматы, Ағаш Шебер"]) {
+      expect(await saveCompanyAction({ ...input, city })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { city: [m.company.form.errors.cityOnly] } });
+    }
+    expect((await db.executorProfile.findUniqueOrThrow({ where: { id: executor.executor.id } })).city).toBe("Астана");
+  });
+
   it("неизвестный тип мебели — отказ у поля со своим текстом", async () => {
     await master();
     expect(await saveCompanyAction({ ...input, specializationIds: ["нет-такого"] })).toMatchObject({

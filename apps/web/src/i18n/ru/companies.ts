@@ -33,6 +33,7 @@ export const companies = {
     street: "Улица и дом",
     errors: {
       city: "Укажите город",
+      cityOnly: "Укажите только название города",
       district: (max: number) => `Район — до ${max} символов`,
       street: (max: number) => `Улица и дом — до ${max} символов`,
     },

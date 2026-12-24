@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { LegalForm } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
+import { isCityName } from "./city-name";
 import { isValidFullName, normalizeFullName } from "./full-name";
 import { isValidBin, isValidIin } from "./kz-id";
 
@@ -24,7 +25,7 @@ export type ExecutorSigner = { fullName: string; iin: string | null };
  * форма v1 — они проверяются по длине, но не пишутся и не показываются (ADR-016: у мастера только город).
  */
 export const addressFields = {
-  city: z.string().trim().min(2, t.city).max(100, t.city),
+  city: z.string().trim().min(2, t.city).max(100, t.city).refine(isCityName, a.cityOnly),
   district: z.string().trim().max(DISTRICT_MAX, a.district(DISTRICT_MAX)).optional(),
   streetAddress: z.string().trim().max(STREET_MAX, a.street(STREET_MAX)).optional(),
 };

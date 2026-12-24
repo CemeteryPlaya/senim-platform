@@ -108,6 +108,7 @@ const company = {
       fee: (min: number, max: number) => `Укажите плату за выезд от ${min.toLocaleString("ru-RU")} до ${max.toLocaleString("ru-RU")} ₸`,
       specializations: "Выберите типы мебели из списка",
       city: "Укажите город",
+      cityOnly: "Укажите только название города",
       unknownType: "Какого-то из выбранных типов мебели больше нет. Обновите страницу",
     },
   },

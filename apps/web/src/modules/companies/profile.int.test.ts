@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ru } from "@/i18n/ru";
 import { testBin, testIin } from "@/seed/kz-id";
 import { registerExecutor, type CurrentUser, type ExecutorRegistrationInput } from "@/modules/identity";
 import { encryptPii, hashPii, last4 } from "@/platform/crypto";
@@ -99,6 +100,14 @@ describe("профиль исполнителя", () => {
 
     await updateProfile(executor, { ...base, measurementTerms: "INCLUDED", measurementFee: 5_000 });
     expect(await getOwnProfile(executor)).toMatchObject({ measurementTerms: "INCLUDED", measurementFee: null });
+  });
+
+  it("город: контакты и название компании — отказ у поля, запись прежняя", async () => {
+    const executor = await makeExecutor({ legalName: "ТОО «Ағаш Шебер»" });
+    for (const city of ["Алматы 8 701 234 56 78", "Алматы, instagram dala_mebel", "Алматы, Ағаш Шебер"]) {
+      await expect(updateProfile(executor, { ...base, city })).rejects.toMatchObject({ code: "VALIDATION", details: { fieldErrors: { city: [ru.companies.address.errors.cityOnly] } } });
+    }
+    expect((await getOwnProfile(executor)).city).toBe("Астана");
   });
 
   it("контакты и наименование в «о себе» скрываются", async () => {

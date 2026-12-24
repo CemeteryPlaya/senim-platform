@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { executorDisplay, parseExecutorIdentityMode, type ExecutorIdentitySource } from "./display";
+import { MASK } from "./mask";
 
 const source: ExecutorIdentitySource = {
   publicNumber: 17,
@@ -41,6 +42,21 @@ describe("executorDisplay", () => {
       expect(executorDisplay(legacy, mode).address).toBe("Астана");
     }
     expect(executorDisplay({ ...source, city: "" }, "SHOWN").address).toBe("");
+  });
+
+  it("город — свободный текст: контакты и наименование в нём скрыты в любом режиме", () => {
+    const cases: [city: string, shown: string][] = [
+      ["Алматы 8 701 234 56 78", `Алматы ${MASK}`],
+      ["Алматы, instagram dala_mebel", `Алматы, ${MASK}`],
+      ["Алматы, Мебель Сити", `Алматы, ${MASK}`],
+      ["Усть-Каменогорск", "Усть-Каменогорск"],
+      ["с. Жана-Арка", "с. Жана-Арка"],
+    ];
+    for (const mode of ["HIDDEN", "SHOWN"] as const) for (const [city, shown] of cases) expect(executorDisplay({ ...source, city }, mode).address).toBe(shown);
+  });
+
+  it("город из справочника не скрывается, даже если так же названа компания", () => {
+    expect(executorDisplay({ ...source, legalName: "ТОО «Астана»" }, "HIDDEN").address).toBe("Астана");
   });
 });
 

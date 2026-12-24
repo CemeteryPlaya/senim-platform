@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { masterRegister } from "@/i18n/ru/app/master-register";
 import { identity as identityTexts } from "@/i18n/ru/identity";
-import { isValidBin, isValidFullName, isValidIin } from "@/modules/identity/client";
+import { isCityName, isValidBin, isValidFullName, isValidIin } from "@/modules/identity/client";
 
 // Анкета мастера v2: поля, шаги и проверка (без React и сервера — её берут и форма в браузере, и действие на сервере).
 // Правила те же, что у схемы модуля (`executorRegistrationSchema`), тексты — v2 (`masterRegister.errors`); всё, что
@@ -98,8 +98,9 @@ function nameIssues(a: Answers, needsOwnIin: boolean): Issue[] {
 function placeIssues(a: Answers): Issue[] {
   const city = a.city.trim();
   const experience = a.yearsExperience.trim();
+  const cityIssue = city.length < 2 || city.length > 100 ? t.city : isCityName(city) ? null : t.cityOnly;
   return [
-    ...(city.length < 2 || city.length > 100 ? [{ field: "city" as const, message: t.city }] : []),
+    ...(cityIssue === null ? [] : [{ field: "city" as const, message: cityIssue }]),
     ...(/^\d{1,2}$/.test(experience) && Number(experience) <= 60 ? [] : [{ field: "yearsExperience" as const, message: t.experience }]),
   ];
 }
