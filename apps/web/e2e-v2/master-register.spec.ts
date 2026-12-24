@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { testBin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { IIN_MASK } from "@/kit/mask-logic";
@@ -207,11 +207,13 @@ test("новый номер, «Я мастер», самозанятый: поч
   await expect(page.getByText(t.name.ownIinNotSaved)).toHaveCount(0);
 
   // «Назад» браузера — сразу первый шаг: экранов почты («Новая почта») в истории нет; «Дальше» почту второй раз не просит.
-  // Браузер показывает прежний ответ сервера; анкета тут же спрашивает почту заново — ждём этот ответ.
-  const refreshed = page.waitForResponse((r) => r.request().headers()["rsc"] === "1" && r.url().includes(`${PATH}?step=form`));
+  // Браузер показывает прежний ответ сервера; анкета тут же спрашивает почту заново — ждём конца этого запроса. Дочитанный
+  // ответ Next Chrome может назвать отменённым, а `response.finished()` отменённого не дождётся никогда.
+  const isRefresh = (r: Request) => r.headers()["rsc"] === "1" && r.url().includes(`${PATH}?step=form`);
+  const refreshed = Promise.race([page.waitForEvent("requestfinished", isRefresh), page.waitForEvent("requestfailed", isRefresh)]);
   await page.goBack();
   await expect(heading(page, t.steps.form)).toBeVisible();
-  await (await refreshed).finished();
+  await refreshed;
   await page.waitForTimeout(300);
   await primary(page, t.next).click();
   await expect(heading(page, t.steps.name)).toBeVisible();
