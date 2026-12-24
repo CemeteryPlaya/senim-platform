@@ -241,8 +241,8 @@ func TestStandVarsExampleCoversDevVars(t *testing.T) {
 	}
 }
 
-// Образец боевого режима — образец стенда без секретов 2FA сида и без лимитов кодов identity (в prod — умолчания сервиса),
-// плюс данные владельца. SENIM_MODE — в обоих.
+// Образец боевого режима — образец стенда без секретов 2FA сида, без лимитов кодов identity (в prod — умолчания сервиса) и
+// без выбора отправителя кода входа (в prod — всегда smsc), плюс данные владельца. SENIM_MODE — в обоих.
 func TestProdVarsExampleIsStandWithoutSeed(t *testing.T) {
 	stand := varKeys(t, filepath.Join(root, "deploy", "vps", "stand.vars.example"))
 	prod := varKeys(t, filepath.Join(root, "deploy", "vps", "stand.vars.prod.example"))
@@ -250,18 +250,17 @@ func TestProdVarsExampleIsStandWithoutSeed(t *testing.T) {
 		t.Error("stand.vars.example: нет SENIM_MODE")
 	}
 	want := map[string]bool{}
-	standOnly := regexp.MustCompile(`^(STAND_.*_TOTP_SECRET|IDENTITY_(OTP|EMAIL)_.*_(LIMIT|COOLDOWN))$`)
+	standOnly := regexp.MustCompile(`^(STAND_.*_TOTP_SECRET|IDENTITY_(OTP|EMAIL)_.*_(LIMIT|COOLDOWN)|IDENTITY_OTP_PROVIDER)$`)
 	for k := range stand {
 		if !standOnly.MatchString(k) {
 			want[k] = true
 		}
 	}
-	if dropped := len(stand) - len(want); dropped != 2+12 {
-		t.Errorf("ключей только стенда — %d, ожидалось 14", dropped)
+	if dropped := len(stand) - len(want); dropped != 2+12+1 {
+		t.Errorf("ключей только стенда — %d, ожидалось 15", dropped)
 	}
 	for _, k := range []string{
-		"SMS_HTTP_URL", "SMS_HTTP_TOKEN", "SMS_SENDER", "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER",
-		"FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO",
+		"SMSC_API_KEY", "SMSC_SENDER", "IDENTITY_EMAIL_PROVIDER", "FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO",
 	} {
 		want[k] = true
 	}

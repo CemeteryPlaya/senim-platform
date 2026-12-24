@@ -186,6 +186,19 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON TYPES TO reader;`
 	}
 }
 
+// Незавершённые загрузки (uploads/ в корне тома) — не файлы сайта: в набор не попадают. Папка с тем же именем глубже —
+// обычные файлы.
+func TestBackupSkipsUploads(t *testing.T) {
+	t.Parallel()
+	b := newBackupBox(t)
+	b.must("mkdir -p /storage/uploads/deep /storage/dir/uploads && echo x | tee /storage/uploads/x /storage/uploads/deep/x >/storage/dir/uploads/x")
+
+	b.must(backupCommand + "now && mv $(ls -d /backups/2* | grep -v " + goodSet + ") /backups/" + badSet)
+	if list := b.must("tar -tzf /backups/" + badSet + "/storage.tar.gz | sort | tr '\\n' ' '"); list != "./ ./dir/ ./dir/uploads/ ./dir/uploads/x ./new.txt" {
+		t.Errorf("в наборе %q, нужны файлы web без ./uploads", list)
+	}
+}
+
 // Остаток restore, убитого KILL: в ночной набор не попадает, а повтору restore не мешает, даже если занял весь том.
 func TestRestoreLeftovers(t *testing.T) {
 	t.Parallel()

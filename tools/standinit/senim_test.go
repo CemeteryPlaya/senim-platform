@@ -18,8 +18,9 @@ import (
 // Настоящие init и up гоняет deploy/vps/smoke.sh (задача CI vps-smoke).
 
 // fakeCommands — команды, которые senim зовёт из PATH. docker пишет аргументы строкой в $FAKE_LOG; «backup now» кладёт
-// набор с манифестом, как backup-entrypoint.sh. Есть только том $FAKE_VOLUME (например, pg-data). identity не запущен и
-// не выдаёт роль при $FAKE_IDENTITY=down и fail; Docker не отвечает на volume ls при $FAKE_DOCKER=down; $FAKE_ON_PULL —
+// набор с манифестом, как backup-entrypoint.sh. Есть только том $FAKE_VOLUME (например, pg-data); в pg-data — кластер,
+// при $FAKE_PG_DATA=empty он пуст, при fail не читается. identity не запущен и
+// отказывает разовой команде при $FAKE_IDENTITY=down и fail; Docker не отвечает на volume ls при $FAKE_DOCKER=down; $FAKE_ON_PULL —
 // команда, которая выполняется во время pull, $FAKE_ON_RESTORE и $FAKE_ON_UP — во время restore и up всех сервисов. chown, chmod и docker пишут аргументы в $FAKE_PERMS — в порядке вызовов.
 var fakeCommands = map[string]string{
 	"id":    `echo 0`,
@@ -41,8 +42,15 @@ senim_$FAKE_VOLUME}" ;;
   *" backup restore "*) eval "${FAKE_ON_RESTORE:-:}" ;;
   *" up -d --wait --remove-orphans "*) eval "${FAKE_ON_UP:-:}" ;;
   *" volume inspect "*) [ -n "${FAKE_VOLUME:-}" ] && [ "$3" = "senim_$FAKE_VOLUME" ] ;;
+  *" --entrypoint ls postgres "*)
+    case "${FAKE_PG_DATA:-}" in
+      empty) ;;
+      fail) exit 1 ;;
+      *) echo PG_VERSION ;;
+    esac
+    ;;
   *" ps -q identity "*) [ "${FAKE_IDENTITY:-}" = down ] || echo cid ;;
-  *" grant-admin "* | *" grant-operator "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
+  *" grant-admin "* | *" grant-operator "* | *" sms-check "*) [ "${FAKE_IDENTITY:-}" != fail ] ;;
   *" ps -q "* | *" ps -a -q "*) echo cid ;;
   *"State.Health.Status"*) echo healthy ;;
   *".Config.Image"*) echo senim/web:main ;;
@@ -426,6 +434,24 @@ func TestSenimUpUsesStandPair(t *testing.T) {
 	}
 }
 
+// Том базы без данных создаёт senim sms-check до первого up: копировать в нём нечего, и откатываться некуда. Том, который не
+// прочитался, пустым не считается — иначе обновление прошло бы без копии.
+func TestSenimUpEmptyVolume(t *testing.T) {
+	t.Parallel()
+	d := newStandDir(t, "", nil)
+	d.envs = []string{"FAKE_VOLUME=pg-data", "FAKE_PG_DATA=empty"}
+	out, docker := d.mustRun("up")
+	if strings.Contains(out, "откат") || strings.Contains(strings.Join(docker, "\n"), "backup now") || d.exists("backups/2026-12-21-0300") {
+		t.Errorf("копия пустого тома: docker %q\n%s", docker, out)
+	}
+
+	d.envs = []string{"FAKE_VOLUME=pg-data", "FAKE_PG_DATA=fail"}
+	out, docker, code := d.run("up")
+	if calls := strings.Join(docker, "\n"); code != 1 || !strings.Contains(out, "том senim_pg-data не прочитан") || strings.Contains(calls, " pull") || strings.Contains(calls, " up ") {
+		t.Errorf("том не прочитан: код %d, docker %q\n%s", code, docker, out)
+	}
+}
+
 func TestSenimBackupMode(t *testing.T) {
 	standWithSet := func(t *testing.T, manifest string) *standDir {
 		return newStandDir(t, standLine, map[string]string{"mode": "stand\n", oldSet: manifest})
@@ -594,18 +620,18 @@ func TestSenimProd(t *testing.T) {
 		t.Parallel()
 		d := newProdDir(t, nil)
 		vars := d.read("stand.vars")
-		for _, key := range ownerKeys {
+		for _, key := range requiredOwnerKeys {
 			// Пусто для compose — и пробелы, и пустые кавычки, и комментарий вместо значения.
 			for _, value := range []string{key + "=\n", key + "= \n", key + "=\"\"\n", key + "= # позже\n", ""} {
-				if key != ownerKeys[0] && value != key+"=\n" {
+				if key != requiredOwnerKeys[0] && value != key+"=\n" {
 					continue
 				}
 				d.write(d.path("stand.vars"), strings.Replace(vars, key+"=value-of-"+key+"\n", value, 1), 0o600)
 				d.mustRefuse("в stand.vars пусто: "+key+" — ", "up")
 			}
 		}
-		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMS_HTTP_URL\n", "=\n", 1), 0o600)
-		d.mustRefuse("в stand.vars пусто: SMS_HTTP_URL — данные SMS-провайдера", "up")
+		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMSC_API_KEY\n", "=\n", 1), 0o600)
+		d.mustRefuse("в stand.vars пусто: SMSC_API_KEY — ключ API SMSC.kz", "up")
 		if out, _, _ := d.run("up"); strings.Contains(out, "value-of-") {
 			t.Errorf("в выводе — значения из stand.vars:\n%s", out)
 		}
@@ -615,8 +641,42 @@ func TestSenimProd(t *testing.T) {
 		t.Parallel()
 		d := newProdDir(t, nil)
 		// Пустую переменную окружения docker compose предпочёл бы строке stand.vars.
-		d.envs = []string{"SMS_SENDER="}
-		d.mustRefuse("пусто: SMS_SENDER", "up")
+		d.envs = []string{"SMSC_API_KEY="}
+		d.mustRefuse("пусто: SMSC_API_KEY", "up")
+	})
+
+	// Без имени отправителя SMSC.kz подставит имя по умолчанию: сайт работает, владельцу — предупреждение.
+	t.Run("empty sender name only warns", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, map[string]string{oldSet: "tag=main\nmode=prod\n"})
+		if out, _ := d.mustRun("up"); strings.Contains(out, "SMSC_SENDER") {
+			t.Errorf("имя задано, а senim о нём пишет:\n%s", out)
+		}
+		d.write(d.path("stand.vars"), strings.Replace(d.read("stand.vars"), "=value-of-SMSC_SENDER\n", "=\n", 1), 0o600)
+		for _, args := range [][]string{{"up"}, {"restore", "2026-12-20-0300"}} {
+			if out, _ := d.mustRun(args...); !strings.Contains(out, "предупреждение: SMSC_SENDER пуст") {
+				t.Errorf("senim %v: нет предупреждения об имени отправителя:\n%s", args, out)
+			}
+		}
+	})
+
+	// Каталог, созданный до SMSC.kz: строки прежнего шлюза не мешают, новых переменных compose не требует — не хватает ключа.
+	t.Run("old stand.vars needs only the key", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		vars := d.read("stand.vars")
+		for _, key := range []string{"SMSC_API_KEY", "SMSC_SENDER"} {
+			vars = strings.Replace(vars, key+"=value-of-"+key+"\n", "", 1)
+		}
+		vars += "SMS_HTTP_URL=\nSMS_HTTP_TOKEN=\nSMS_SENDER=\nIDENTITY_OTP_PROVIDER=\n"
+		d.write(d.path("stand.vars"), vars, 0o600)
+		d.mustRun("logs")
+		d.mustRefuse("в stand.vars пусто: SMSC_API_KEY — ", "up")
+		if out, _, _ := d.run("up"); strings.Count(out, "в stand.vars пусто: ") != 1 {
+			t.Errorf("не хватает только ключа:\n%s", out)
+		}
+		d.write(d.path("stand.vars"), vars+"SMSC_API_KEY=x\n", 0o600)
+		d.mustRun("up")
 	})
 
 	t.Run("prod up lists every problem", func(t *testing.T) {
@@ -629,9 +689,9 @@ func TestSenimProd(t *testing.T) {
 		d.write(d.path("stand.vars"), vars, 0o600)
 		d.mustRefuse("client-cert.crt", "up")
 		out, _, _ := d.run("up")
-		// Семь ключей, сертификат SIGEX, сертификат Cloudflare — по строке на проблему.
-		if n := strings.Count(out, "senim: в stand.vars пусто: ") + strings.Count(out, "senim: нет "); n != 9 {
-			t.Errorf("проблем названо %d, ожидалось 9:\n%s", n, out)
+		// Четыре ключа (имя отправителя — предупреждение), сертификат SIGEX, сертификат Cloudflare — по строке на проблему.
+		if n := strings.Count(out, "senim: в stand.vars пусто: ") + strings.Count(out, "senim: нет "); n != 6 {
+			t.Errorf("проблем названо %d, ожидалось 6:\n%s", n, out)
 		}
 	})
 
@@ -696,8 +756,8 @@ func TestSenimProd(t *testing.T) {
 		d.mustRefuse(sigexKey, restore...)
 		d.write(d.path(sigexKey), "подделка", 0o600)
 		vars := d.read("stand.vars")
-		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMS_HTTP_URL\n", "=\n", 1), 0o600)
-		d.mustRefuse("пусто: SMS_HTTP_URL", restore...)
+		d.write(d.path("stand.vars"), strings.Replace(vars, "=value-of-SMSC_API_KEY\n", "=\n", 1), 0o600)
+		d.mustRefuse("пусто: SMSC_API_KEY", restore...)
 
 		d.write(d.path("stand.vars"), vars, 0o600)
 		d.mustRun(restore...)
@@ -710,6 +770,51 @@ func TestSenimProd(t *testing.T) {
 			if i := index(want); data < 0 || i < data || i > up {
 				t.Errorf("%q — вызов %d, нужен между restore (%d) и up (%d):\n%s", want, i, data, up, strings.Join(calls, "\n"))
 			}
+		}
+	})
+
+	// Стенд с настоящими SMS: без ключа identity не стартует, поэтому отказ — до первого вызова docker, а у restore — до
+	// замены баз. Значения читаются, как у docker compose: окружение (и пустое) важнее файла, кавычки и комментарии сняты.
+	t.Run("stand with smsc needs key", func(t *testing.T) {
+		const (
+			key     = "c2VjcmV0"
+			noKey   = "SMSC_API_KEY пуст"
+			unknown = "IDENTITY_OTP_PROVIDER — не mock и не smsc"
+		)
+		for name, c := range map[string]struct {
+			vars string
+			envs []string
+			want string // отказ; пусто — команда проходит
+		}{
+			"старый stand.vars":            {"", nil, ""},
+			"как пишет init":               {"IDENTITY_OTP_PROVIDER=mock\nSMSC_API_KEY=\nSMSC_SENDER=\n", nil, ""},
+			"провайдер пуст":               {"IDENTITY_OTP_PROVIDER=\n", nil, ""},
+			"провайдер пуст в окружении":   {"IDENTITY_OTP_PROVIDER=smsc\n", []string{"IDENTITY_OTP_PROVIDER="}, ""},
+			"smsc и ключ":                  {"IDENTITY_OTP_PROVIDER=smsc\nSMSC_API_KEY=" + key + "\n", nil, ""},
+			"smsc без строки ключа":        {"IDENTITY_OTP_PROVIDER=smsc\n", nil, noKey},
+			"smsc, вместо ключа кавычки":   {"IDENTITY_OTP_PROVIDER=\"smsc\"\nSMSC_API_KEY=\"\"\n", nil, noKey},
+			"smsc, вместо ключа заметка":   {"IDENTITY_OTP_PROVIDER=smsc # SMS\nSMSC_API_KEY= # позже\n", nil, noKey},
+			"smsc, ключ пуст в окружении":  {"IDENTITY_OTP_PROVIDER=smsc\nSMSC_API_KEY=" + key + "\n", []string{"SMSC_API_KEY="}, noKey},
+			"smsc из окружения, ключа нет": {"IDENTITY_OTP_PROVIDER=mock\n", []string{"IDENTITY_OTP_PROVIDER=smsc"}, noKey},
+			"другой провайдер":             {"IDENTITY_OTP_PROVIDER=http\nSMSC_API_KEY=" + key + "\n", nil, unknown},
+			"ключ вместо провайдера":       {"IDENTITY_OTP_PROVIDER=" + key + "\n", nil, unknown},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				d := newStandDir(t, standLine+c.vars, map[string]string{"mode": "stand\n", oldSet: "tag=main\n"})
+				d.envs = c.envs
+				if c.want == "" {
+					_, docker := d.mustRun("up")
+					assertStandPair(t, docker)
+					return
+				}
+				for _, args := range [][]string{{"up"}, {"restore", "2026-12-20-0300"}} {
+					d.mustRefuse(c.want, args...)
+					if out, _, _ := d.run(args...); strings.Contains(out, key) {
+						t.Errorf("senim %v печатает значение:\n%s", args, out)
+					}
+				}
+			})
 		}
 	})
 
@@ -836,6 +941,78 @@ func TestSenimProd(t *testing.T) {
 			if out, _, _ := d.run(cmd); strings.Contains(out, "ещё раз") {
 				t.Errorf("спросил второй раз:\n%s", out)
 			}
+		}
+	})
+
+	// senim sms-check нужен до переключения провайдера и до первого up: запущенный identity и остальные данные владельца
+	// ему не нужны, только ключ.
+	t.Run("sms-check needs only key and phone", func(t *testing.T) {
+		const key = "value-of-SMSC_API_KEY"
+		for mode, build := range map[string]func(*testing.T) *standDir{
+			"prod": func(t *testing.T) *standDir {
+				d := newProdDir(t, map[string]string{sigexCert: "", "tls/origin.pem": ""})
+				d.write(d.path("stand.vars"), strings.Replace(d.read("stand.vars"), "=value-of-IDENTITY_EMAIL_PROVIDER\n", "=\n", 1), 0o600)
+				return d
+			},
+			"stand": func(t *testing.T) *standDir {
+				return newStandDir(t, standLine+"IDENTITY_OTP_PROVIDER=mock\nSMSC_API_KEY="+key+"\n", map[string]string{"mode": "stand\n"})
+			},
+		} {
+			t.Run(mode, func(t *testing.T) {
+				t.Parallel()
+				d := build(t)
+				d.envs = []string{"FAKE_IDENTITY=down"}
+				for _, input := range []string{phone + "\n", phone, phone + "\r\n", "+7 (700) 123-45-67\n"} {
+					d.stdin = input
+					out, docker := d.mustRun("sms-check")
+					assertPair(t, mode, docker)
+					if len(docker) != 1 || !strings.HasSuffix(docker[0], "run --rm --no-deps -T identity sms-check --phone "+phone) || strings.Contains(docker[0], key) {
+						t.Errorf("вызовы docker: %q", docker)
+					}
+					if strings.Contains(out, "7001234567") || strings.Contains(out, key) || strings.Contains(out, "Телефон") {
+						t.Errorf("в выводе номер, ключ или приглашение без терминала:\n%s", out)
+					}
+				}
+
+				d.envs = []string{"FAKE_IDENTITY=fail"}
+				if out, _, code := d.run("sms-check"); code != 1 || !strings.Contains(out, "проверка не прошла") || strings.Contains(out, "7001234567") {
+					t.Errorf("отказ identity: код %d\n%s", code, out)
+				}
+				d.envs = []string{"SMSC_API_KEY="}
+				d.mustRefuse("SMSC_API_KEY пуст", "sms-check")
+			})
+		}
+	})
+
+	t.Run("sms-check refuses without calling docker", func(t *testing.T) {
+		t.Parallel()
+		const secret = "7015550199" // не номер из подсказки отказа
+		d := newStandDir(t, standLine, map[string]string{"mode": "stand\n"})
+		d.stdin = phone + "\n"
+		d.mustRefuse("SMSC_API_KEY пуст", "sms-check")
+		d.write(d.path("stand.vars"), d.read("stand.vars")+"SMSC_API_KEY=x\n", 0o600)
+		for _, input := range []string{"", "\n", "не номер " + secret + "\n", "--phone " + secret + "\n", secret + ";id\n"} {
+			d.stdin = input
+			d.mustRefuse("нужен мобильный номер", "sms-check")
+			if out, _, _ := d.run("sms-check"); strings.Contains(out, secret) {
+				t.Errorf("отказ печатает введённое:\n%s", out)
+			}
+		}
+		if out, docker, code := d.run("sms-check", "+7"+secret); code != 2 || len(docker) > 0 || strings.Contains(out, secret) || !strings.Contains(out, "senim sms-check ") {
+			t.Errorf("номер аргументом: код %d, docker %q\n%s", code, docker, out)
+		}
+	})
+
+	// Проверка ничего не меняет, поэтому с терминала номер спрашивается один раз.
+	t.Run("sms-check asks phone once", func(t *testing.T) {
+		t.Parallel()
+		d := newProdDir(t, nil)
+		d.script = filepath.ToSlash(filepath.Join(d.bin, "senim-terminal"))
+		d.write(d.script, replaceLines(t, "deploy/vps/senim", map[string]string{"is_terminal() { [ -t 0 ]; }": "is_terminal() { true; }"}), 0o600)
+		d.stdin = "+77051112233\n"
+		out, docker := d.mustRun("sms-check")
+		if len(docker) != 1 || !strings.HasSuffix(docker[0], " --phone +77051112233") || strings.Count(out, "Телефон ") != 1 || strings.Contains(out, "ещё раз") || strings.Contains(out, "7051112233") {
+			t.Errorf("вызовы docker: %q\n%s", docker, out)
 		}
 	})
 

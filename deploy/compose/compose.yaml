@@ -198,9 +198,9 @@ services:
       # Стенд v2 проверяет путь до сервисов, а не вход в legacy-приложение, поэтому SMS и оплата — не-моки,
       # никуда не подключённые, а подпись — мок: sigex требует файлы mTLS (SIGEX_TLS_*), которых здесь нет.
       # Пароль стенда (STAND_ACCESS_PASSWORD) здесь не задан.
-      SMS_PROVIDER: http
-      SMS_HTTP_URL: http://sms.invalid/send
-      SMS_HTTP_TOKEN: dev-unused
+      SMS_PROVIDER: smsc
+      SMSC_API_KEY: dev-unused
+      SMSC_BASE_URL: http://sms.invalid
       SIGNATURE_PROVIDER: mock
       PAYMENT_PROVIDER: manual
       V2_ENABLED: "true"

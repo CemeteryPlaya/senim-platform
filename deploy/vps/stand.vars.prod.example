@@ -1,8 +1,9 @@
 # Образец секретов боевого каталога на VPS: только ключи, без значений. Настоящий stand.vars пишет
 # `senim init --prod <домен>` (tools/standinit -prod): права 600, root, в git не попадает.
 # Спека docs/superpowers/specs/2026-12-17-prod-launch-design.md, 4.4 и 4.6. Ключи — как в stand.vars.example, но без
-# секретов 2FA сида (STAND_*_TOTP_SECRET) и без лимитов кодов identity (в prod — умолчания сервиса); плюс семь ключей
-# владельца в конце: init пишет их пустыми, и пока хоть один пуст, senim up не запускается
+# секретов 2FA сида (STAND_*_TOTP_SECRET), без лимитов кодов identity (в prod — умолчания сервиса) и без
+# IDENTITY_OTP_PROVIDER (в prod — всегда smsc); плюс пять ключей владельца в конце: init пишет их пустыми. Пока пуст любой
+# из них, кроме SMSC_SENDER, senim up не запускается; без SMSC_SENDER — предупреждает
 # (сверяют tools/services и tools/standinit).
 
 # Пароли ролей баз Go-сервисов (tools/dbinit): hex от 32 случайных байт.
@@ -63,13 +64,12 @@ SENIM_TAG=
 SENIM_IMAGE_PREFIX=
 CRON_SCHEDULE=
 
-# Заполняет владелец. SMS-провайдер web: адрес HTTP API, токен и имя отправителя.
-SMS_HTTP_URL=
-SMS_HTTP_TOKEN=
-SMS_SENDER=
+# Заполняет владелец. SMSC.kz — SMS с кодом входа и о событиях сделки (docs/deploy/vps.md, раздел 11): ключ API (личный
+# кабинет, раздел API) и имя отправителя (до 11 знаков латиницей или до 15 цифр; пусто — имя по умолчанию из кабинета).
+SMSC_API_KEY=
+SMSC_SENDER=
 
-# Заполняет владелец. Провайдеры кодов identity: кода входа и кода почты. mock в prod запрещён.
-IDENTITY_OTP_PROVIDER=
+# Заполняет владелец. Провайдер кода почты в identity. mock в prod запрещён.
 IDENTITY_EMAIL_PROVIDER=
 
 # Заполняет владелец. Отзывы и портфолио сделок (docs/prod-readiness.md, раздел 9): true или false.

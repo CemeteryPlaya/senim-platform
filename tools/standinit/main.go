@@ -165,15 +165,13 @@ func (s *secrets) totp() string {
 }
 
 // ownerSections — данные владельца в боевом режиме: пустые строки, их заполняет он сам; пока пусто, senim up называет
-// каждую (deploy/vps/senim, check_prod).
+// каждую (deploy/vps/senim, check_prod). Без SMSC_SENDER он только предупреждает: SMS уйдут от имени по умолчанию.
 var ownerSections = []section{
-	{"SMS-провайдер web: адрес HTTP API, токен и имя отправителя. Заполняет владелец.", []kv{
-		{"SMS_HTTP_URL", ""},
-		{"SMS_HTTP_TOKEN", ""},
-		{"SMS_SENDER", ""},
+	{"SMSC.kz — SMS с кодом входа и о событиях сделки: ключ API (личный кабинет, раздел API) и имя отправителя (можно оставить пустым). Заполняет владелец.", []kv{
+		{"SMSC_API_KEY", ""},
+		{"SMSC_SENDER", ""},
 	}},
-	{"Провайдеры кодов identity: кода входа и кода почты. mock в prod запрещён. Заполняет владелец.", []kv{
-		{"IDENTITY_OTP_PROVIDER", ""},
+	{"Провайдер кода почты в identity. mock в prod запрещён. Заполняет владелец.", []kv{
 		{"IDENTITY_EMAIL_PROVIDER", ""},
 	}},
 	{"Отзывы и портфолио сделок: true или false. Выключенный флаг — явное false, пустая строка останавливает senim up.", []kv{
@@ -234,6 +232,11 @@ func generate(domain string, prod bool) ([]section, error) {
 	} else {
 		res = append(res,
 			section{"Лимиты кодов identity — щедрые, как в dev.vars: засеянные номера входят десятки раз в час.", identityLimits},
+			section{"Код входа: mock — на экране, SMS не уходят; smsc — настоящие SMS через SMSC.kz (docs/deploy/vps.md, раздел 11): нужен ключ API, имя отправителя можно оставить пустым.", []kv{
+				{"IDENTITY_OTP_PROVIDER", "mock"},
+				{"SMSC_API_KEY", ""},
+				{"SMSC_SENDER", ""},
+			}},
 			section{"Секреты 2FA засеянных оператора и админа: base32 без '=', 20 байт.", []kv{
 				{"STAND_OPERATOR_TOTP_SECRET", s.totp()},
 				{"STAND_ADMIN_TOTP_SECRET", s.totp()},

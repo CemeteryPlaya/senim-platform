@@ -40,9 +40,10 @@ npm run v2:smoke           # сквозная проверка (тег smoke) н
 - После перезапуска Docker Desktop сборка стенда может требовать `BUILDX_BAKE_ENTITLEMENTS_FS=0 npm run v2:up` (buildx bake просит `--allow=fs.read`).
 - Docker Desktop на Windows иногда ломает bind mounts (`mkdir /run/desktop/mnt/host/d: file exists`) — лечится перезапуском Docker Desktop.
 
-## Обновления web из демо
+## Сервер и запуск
 
-`git subtree pull --prefix=apps/web D:/mvp-scale-arna main`
+- [`docs/deploy/vps.md`](docs/deploy/vps.md) — как поставить и обновлять сервер: стенд и боевой сайт.
+- [`docs/prod-readiness.md`](docs/prod-readiness.md) — что мешает боевому запуску.
 
 ## Контракты и кодогенерация
 

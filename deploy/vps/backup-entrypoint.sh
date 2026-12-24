@@ -154,8 +154,8 @@ cmd_now() {
   trap 'rm -rf "$tmp"' EXIT
   pg_dump -Fc -U web -d web -f "$tmp/web.dump"
   pg_dump -Fc -U identity_owner -d identity -f "$tmp/identity.dump"
-  # .restore-* — распаковка restore (идущего или убитого), не файлы web.
-  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" --exclude='./.restore-*' .
+  # .restore-* — распаковка restore (идущего или убитого), uploads — незавершённые загрузки: не файлы сайта.
+  tar -czf "$tmp/storage.tar.gz" -C "$STORAGE" --exclude='./.restore-*' --exclude='./uploads' .
   {
     echo "time=$(date '+%Y-%m-%dT%H:%M:%S%z')"
     case " $* " in

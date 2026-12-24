@@ -99,12 +99,12 @@ func TestSenimRefusesSubstitution(t *testing.T) {
 	good := d.read("stand.vars")
 	line := strconv.Itoa(strings.Count(good, "\n") + 1)
 	for _, c := range dollarValues {
-		d.write(d.path("stand.vars"), good+"SMS_HTTP_TOKEN="+c.text+"\n", 0o600)
+		d.write(d.path("stand.vars"), good+"SMSC_API_KEY="+c.text+"\n", 0o600)
 		if c.want != "" {
 			d.mustRun("logs")
 			continue
 		}
-		d.mustRefuse("строка "+line+": в значении SMS_HTTP_TOKEN знак $", "logs")
+		d.mustRefuse("строка "+line+": в значении SMSC_API_KEY знак $", "logs")
 		out, _, _ := d.run("logs")
 		if !strings.Contains(out, "$$") || !strings.Contains(out, "одинарные кавычки") {
 			t.Errorf("%q: не сказано, как записать:\n%s", c.text, out)
@@ -129,11 +129,11 @@ func TestDollarMatchesCompose(t *testing.T) {
 	}
 	dir := t.TempDir()
 	compose, vars := filepath.Join(dir, "compose.yaml"), filepath.Join(dir, "x.vars")
-	if err := os.WriteFile(compose, []byte("services:\n  probe:\n    image: x\n    environment:\n      V: ${SMS_HTTP_TOKEN:-}\n"), 0o600); err != nil {
+	if err := os.WriteFile(compose, []byte("services:\n  probe:\n    image: x\n    environment:\n      V: ${SMSC_API_KEY:-}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range dollarValues {
-		if err := os.WriteFile(vars, []byte("SMS_HTTP_TOKEN="+c.text+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(vars, []byte("SMSC_API_KEY="+c.text+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("docker", "compose", "-p", "senim-vars-test", "-f", compose, "--env-file", vars, "config", "--format", "json") //nolint:gosec // G204: свои файлы
