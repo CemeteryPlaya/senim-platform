@@ -152,7 +152,7 @@ describe("/executors/[publicNumber]: что видит гость", () => {
     const executor = await makeExecutor();
     const out = await render(String(executor.executor.publicNumber));
     expect(count(out, ru.app.kit.rating.none)).toBe(1);
-    expect(out).toContain(t.stats.successNone);
+    expect(out).toContain(`>${t.stats.completed}<`);
     expect(out).not.toMatch(/\d%</);
     expect(out).toContain(`>${t.dealsTitle}<`);
     expect(out).toContain(t.dealsEmpty);
@@ -179,20 +179,27 @@ describe("/executors/[publicNumber]: что видит гость", () => {
 });
 
 describe("/executors/[publicNumber]: шапка и разделы", () => {
-  it("шапка: рейтинг, число отзывов, «Сделок», «Успешных N%»", async () => {
+  it("шапка: оценка с числом отзывов, «Завершено сделок», доля и из чего она", async () => {
     const { executor } = await seed();
     const out = await render(String(executor.executor.publicNumber));
     const start = out.indexOf(`aria-label="${t.factsLabel}"`);
     expect(start).toBeGreaterThan(-1);
     const header = out.slice(start, out.indexOf("</div>", start));
     expect(header).toContain(">4,5<");
-    expect(header).toContain(ru.app.guest.catalog.reviews(2));
+    expect(header).toContain(`>${t.stats.rating(ru.app.guest.catalog.reviews(2))}<`);
     // Две сделки с офертой, обе успешные.
-    expect(header).toContain(`>${t.stats.deals(2)}<`);
+    expect(header).toContain(`>${t.stats.completed}<`);
     expect(header).toMatch(/>2<\/dd>/);
-    expect(header).toContain(`>${t.stats.success}<`);
+    expect(header).toContain(">Завершено 2 из 2<");
     expect(header).toContain(">100%<");
-    expect(header).not.toContain(t.stats.successNone);
+  });
+
+  it("замеры до оферты выключены — строки «Замер» и платы за выезд на странице нет", async () => {
+    const { executor } = await seed();
+    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { measurementTerms: "FEE_IF_NO_DEAL", measurementFee: 10_000 } });
+    const out = await render(String(executor.executor.publicNumber));
+    expect(out).not.toContain(`>${t.rows.measurement}<`);
+    expect(out).not.toContain("за выезд");
   });
 
   it("«Сделки на площадке»: по карточке на сделку, отзыв — внизу своей сделки с подписью; отдельного раздела отзывов нет", async () => {

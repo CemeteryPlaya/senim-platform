@@ -66,12 +66,12 @@ describe("список чатов: превью и сортировка", () => 
 });
 
 describe("список чатов: собеседник и заголовок", () => {
-  it("до оферты заказчику — «Исполнитель №N» (имя скрыто), исполнителю — «Заказчик»; имя клиента не раскрывается", async () => {
+  it("до оферты заказчику — «Исполнитель №N» (имя скрыто), исполнителю — «Покупатель»; имя клиента не раскрывается", async () => {
     const t = await makeOfferThread();
     const [c] = await listChats(t.client);
     expect(c.counterpart).toBe(`Исполнитель №${t.executor.executor.publicNumber}`);
     const [e] = await listChats(t.executor);
-    expect(e.counterpart).toBe("Заказчик");
+    expect(e.counterpart).toBe("Покупатель");
     expect(JSON.stringify(e)).not.toContain(t.client.fullName);
     expect(JSON.stringify(c)).not.toContain(t.executor.phone);
   });
@@ -84,19 +84,12 @@ describe("список чатов: собеседник и заголовок", 
     expect(c.counterpart).toContain(legalName);
   });
 
-  it("заголовок — тип изделия и город заявки; ссылка ведёт на существующий экран отклика или сделки", async () => {
+  it("заголовок — тип изделия и город заявки", async () => {
     const type = await makeFurnitureType({ name: "Кухня" });
     const t = await makeOfferThread();
     await db.request.update({ where: { id: t.requestId }, data: { furnitureTypeId: type.id, city: "Астана" } });
     const [c] = await listChats(t.client);
     expect(c.title).toBe("Кухня · Астана");
-    expect(c.href).toBe(`/requests/${t.requestId}/offers/${t.offerId}#chat`);
-    const [e] = await listChats(t.executor);
-    expect(e.href).toBe(`/executor/requests/${t.requestId}#chat`);
-
-    const d = await makeOfferThread({ dealStatus: "IN_PROGRESS", requestStatus: "CLOSED" });
-    expect((await listChats(d.client))[0].href).toBe(`/deals/${d.dealId}#chat`);
-    expect((await listChats(d.executor))[0].href).toBe(`/deals/${d.dealId}#chat`);
   });
 
   it("closed: отозванный отклик и закрытие оператором", async () => {
@@ -126,12 +119,12 @@ describe("список чатов: предел", () => {
 });
 
 describe("сторона отклика по человеку (chatSideOf)", () => {
-  it("не зависит от активной роли: заказчик заявки, мастер отклика и их адрес в v1; чужой и несуществующий — null", async () => {
+  it("не зависит от активной роли: заказчик заявки и мастер отклика; чужой и несуществующий — null", async () => {
     const draft = await makeOfferThread();
     const withDeal = await makeOfferThread({ dealStatus: "IN_PROGRESS" });
-    expect(await chatSideOf(draft.client, draft.offerId)).toEqual({ side: "client", href: `/requests/${draft.requestId}/offers/${draft.offerId}#chat` });
-    expect(await chatSideOf({ id: draft.executor.id }, draft.offerId)).toEqual({ side: "executor", href: `/executor/requests/${draft.requestId}#chat` });
-    expect(await chatSideOf(withDeal.executor, withDeal.offerId)).toEqual({ side: "executor", href: `/deals/${withDeal.dealId}#chat` });
+    expect(await chatSideOf(draft.client, draft.offerId)).toBe("client");
+    expect(await chatSideOf({ id: draft.executor.id }, draft.offerId)).toBe("executor");
+    expect(await chatSideOf(withDeal.executor, withDeal.offerId)).toBe("executor");
     expect(await chatSideOf(await makeClient(), draft.offerId)).toBeNull();
     expect(await chatSideOf(draft.client, "00000000-0000-4000-8000-000000000000")).toBeNull();
   });

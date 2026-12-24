@@ -21,14 +21,15 @@ describe("главная гостя (лендинг)", () => {
         expect(hasClass(out.match(/<h1[^>]*>/)?.[0] ?? "", "text-balance")).toBe(true);
       });
 
-      it("одно главное действие «Заказать мебель»; ссылка мастера — на вход с другой ролью и не главная", () => {
+      it("одно главное действие «Заказать мебель»; ссылка мастера — на объяснение для мастеров, а не на вход, и не главная", () => {
         expect(count(out, "data-primary-action")).toBe(1);
         const primary = out.match(/<a [^>]*data-primary-action[^>]*>([^<]*)<\/a>/);
         expect(primary?.[1]).toBe(t.clientAction);
-        expect(primary?.[0]).toContain('href="/login?role=client"');
-        const master = out.match(/<a [^>]*href="\/login\?role=executor"[^>]*>(.*?)<\/a>/);
+        expect(primary?.[0]).toContain('href="/login?role=client&amp;next=%2Frequests%2Fnew"');
+        const master = out.match(/<a [^>]*href="\/about#master"[^>]*>(.*?)<\/a>/);
         expect(master?.[1].replace(/<[^>]*>/g, "")).toBe(t.executorLink);
         expect(master?.[0]).not.toContain("data-primary-action");
+        expect(out).not.toContain("role=executor");
       });
 
       it("фото первого экрана — next/image из манифеста стенда, загружается заранее только оно; подписи под фото нет", () => {
@@ -104,8 +105,8 @@ describe("главная гостя (лендинг)", () => {
       it("«Помощь» — два вопроса аккордеоном (о деньгах — раздел выше), «Подробнее» только у цены, поддержка — последняя строка карточки", () => {
         expect(count(out, "<details")).toBe(2);
         for (const q of [t.helpPrice, t.helpRefusal]) expect(out).toMatch(new RegExp(`<summary[^>]*>${q.replace("?", "\\?")}`));
-        const helpLinks = [...out.matchAll(/<a [^>]*href="(\/about#[a-z]+)"/g)].map((m) => m[1]);
-        expect(helpLinks).toEqual([`/about#${ABOUT_ANCHORS.services}`]);
+        const aboutLinks = [...out.matchAll(/<a [^>]*href="(\/about#[a-z]+)"/g)].map((m) => m[1]);
+        expect(aboutLinks).toEqual([`/about#${ABOUT_ANCHORS.master}`, `/about#${ABOUT_ANCHORS.services}`]);
         const help = out.slice(out.indexOf(`>${ru.app.kit.help.title}</h2>`));
         const card = help.slice(help.indexOf("rounded-card bg-surface"), help.indexOf("</section>"));
         expect(card.lastIndexOf("</details>")).toBeLessThan(card.indexOf(`>${ru.app.kit.help.contact}</a>`));
@@ -184,8 +185,8 @@ describe("главная гостя (лендинг)", () => {
     expect(dock).toContain("data-primary-action");
     expect(out).not.toContain("<footer");
     expect(out.indexOf("data-primary-action")).toBeGreaterThan(out.indexOf(`>${ru.app.kit.help.title}</h2>`));
-    expect(out.indexOf("role=executor")).toBeLessThan(out.indexOf(`>${t.stepsTitle}</h2>`));
-    expect(out.indexOf("role=executor")).toBeGreaterThan(out.indexOf("<h1"));
+    expect(out.indexOf("/about#master")).toBeLessThan(out.indexOf(`>${t.stepsTitle}</h2>`));
+    expect(out.indexOf("/about#master")).toBeGreaterThan(out.indexOf("<h1"));
   });
 
   it("в текстах нет запретных слов и слова «приёмка»; предлог «в» в заголовке не отрывается", () => {

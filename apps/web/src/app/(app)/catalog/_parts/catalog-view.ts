@@ -44,20 +44,22 @@ export type CatalogView = {
 
 const href = (filter: CatalogFilter): string => to(catalogHref(filter));
 
-/** «Исполнитель №7 · 4,8 · 12 отзывов»; без отзывов — только метка. Из публичных полей `executor`, id не выводится. */
+/** «Исполнитель №7 · Оценка 4,8 · 12 отзывов»; без отзывов — только метка. Из публичных полей `executor`, id не выводится. */
 function byline(executor: PortfolioCard["executor"]): string {
   if (executor.reviewsCount <= 0) return executor.label;
-  const rating = executor.ratingAvg > 0 ? executor.ratingAvg.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) : null;
-  return [executor.label, rating, t.reviews(executor.reviewsCount)].filter(Boolean).join(" · ");
+  const reviews = t.reviews(executor.reviewsCount);
+  const rating =
+    executor.ratingAvg > 0 ? ru.app.guest.executors.rating(executor.ratingAvg.toLocaleString("ru-RU", { maximumFractionDigits: 1 }), reviews) : reviews;
+  return `${executor.label} · ${rating}`;
 }
 
 /**
  * Карточка каталога. Работа из сделки на площадке — пометка «Выполнено на …» в строке мастера (как в v1 `WorkCard` и в
  * ленте «Вдохновения»): отдельного чипа в карточке kit нет, вложенных элементов в ней не бывает.
  */
-function cardView(card: PortfolioCard): CardView {
+function cardView(card: PortfolioCard, query: string): CardView {
   const line = [byline(card.executor), card.doneOnPlatform ? ru.companies.inspiration.doneOnPlatform : null].filter(Boolean).join(" · ");
-  return { ...workCardView(card), href: to(`/executors/${card.executor.publicNumber}`), byline: line };
+  return { ...workCardView(card), href: to(`/executors/${card.executor.publicNumber}?from=catalog${query}`), byline: line };
 }
 
 /**
@@ -90,7 +92,9 @@ export function catalogView(result: CatalogResult, facets: CatalogFacets, filter
     beyond: { title: t.beyond.title, body: t.pagesInCatalogue(result.pageCount), action: { href: hrefFor(1), label: t.beyond.action } },
   }[state];
 
-  const cards = result.items.map(cardView);
+  // Отбор уходит в адрес мастера: «Назад» с его страницы вернёт в каталог таким же.
+  const query = catalogHref(filter).split("?")[1];
+  const cards = result.items.map((card) => cardView(card, query ? `&${query}` : ""));
   return {
     state,
     showFilters: state !== "empty-catalogue",

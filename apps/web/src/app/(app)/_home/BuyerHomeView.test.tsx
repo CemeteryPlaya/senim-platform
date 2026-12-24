@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
+import { formatMoney } from "@/kit";
 import { count, html, text } from "@/kit/test-utils";
 import type { DealListItem } from "@/modules/deal-core";
 import type { Device } from "@/platform/device";
@@ -12,8 +13,8 @@ const t = ru.app.buyer.home;
 /** n действующих предложений (торг идёт). */
 const live = (n: number) => Array.from({ length: n }, () => ({ live: true, deal: null }));
 
-const request = (over: Partial<HomeRequestInput> = {}): HomeRequestInput => ({ id: "r1", number: 1, title: "Кухня", status: "OPEN", offers: [], ...over });
-const dealInput = (over: Partial<HomeDealInput> = {}): HomeDealInput => ({ id: "d1", title: "Кухня угловая", status: "IN_PROGRESS", hasOpenDispute: false, paid: true, next: { action: "waitReady", mine: false }, ...over });
+const request = (over: Partial<HomeRequestInput> = {}): HomeRequestInput => ({ id: "r1", number: 1, title: "Кухня", status: "OPEN", mode: "TENDER", offers: [], ...over });
+const dealInput = (over: Partial<HomeDealInput> = {}): HomeDealInput => ({ id: "d1", title: "Кухня угловая", status: "IN_PROGRESS", hasOpenDispute: false, needsPosition: false, transferTiyn: null, paid: true, next: { action: "waitReady", mine: false }, ...over });
 
 const listItem = (over: Partial<DealListItem> = {}): DealListItem => ({
   id: "d1",
@@ -51,6 +52,7 @@ const SCREENS: { name: string; input: HomeInput; deal?: DealListItem; label: str
   { name: "сделка ждёт оплаты", input: { deals: [dealInput({ status: "CREATED", paid: false, next: { action: "pay", mine: true } })], requests: [] }, deal: listItem({ status: "CREATED", money: { kind: "awaiting", payment: "none", bankBalanceTiyn: 0n, isTest: false } }), label: "Оплатить заказ", href: "/deals/d1" },
   { name: "сделка идёт, ждём мастера", input: { deals: [dealInput()], requests: [] }, deal: listItem(), label: null },
   { name: "открытый спор", input: { deals: [dealInput({ hasOpenDispute: true, next: { action: "waitDispute", mine: false } })], requests: [] }, deal: listItem({ hasOpenDispute: true }), label: null },
+  { name: "спор ждёт моей позиции", input: { deals: [dealInput({ hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false } })], requests: [] }, deal: listItem({ hasOpenDispute: true, needsPosition: true }), label: ru.app.deal.card.now.dispute.position, href: "/deals/d1/dispute" },
   { name: "мебель сдана, ждёт приёмки", input: { deals: [dealInput({ status: "READY", next: { action: "signAct", mine: true } })], requests: [] }, deal: listItem({ status: "READY" }), label: "Принять мебель", href: "/deals/d1" },
 ];
 
@@ -157,6 +159,48 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(out).toContain(t.deal.stopped.dispute);
     expect(out).toContain(`>${t.now.dispute.title}</h2>`);
     expect(count(out, "data-primary-action")).toBe(0);
+    // Ссылка под «Сейчас» — в сделку, а не «Открыть заявку».
+    expect(out).toContain(t.now.unknown.link);
+    expect(out).not.toContain(t.now.requestWaiting.link);
+    // «Приостановлена», а не «остановлена»: те же слова, что на экране сделки.
+    expect(t.deal.stopped.dispute).toContain("приостановлена");
+  });
+
+  it("мастер открыл спор и ждут моей позиции: «Сейчас» говорит то же, что кнопка, а не «ждите решения»", () => {
+    const out = shown({ deals: [dealInput({ hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false } })], requests: [] }, device, listItem({ hasOpenDispute: true, needsPosition: true }));
+    expect(out).toContain("Мастер открыл спор");
+    expect(out).toContain("Расскажите оператору, как было");
+    expect(out).toContain(ru.app.deal.card.now.dispute.position);
+    expect(out).not.toContain(t.now.dispute.body);
+  });
+
+  it("запрошен перевод: слова экрана сделки с суммой, ссылка в сделку, без «От вас ничего не требуется» и «Банк подтверждает оплату»", () => {
+    const wait = { status: "CREATED" as const, paid: false, next: { action: "waitPaymentConfirmation" as const, mine: false } };
+    const item = listItem({ status: "CREATED", paymentProvider: "MANUAL" });
+    const out = shown({ deals: [dealInput({ ...wait, transferTiyn: 58_000_000n })], requests: [] }, device, item);
+    expect(out).toContain(ru.app.deal.card.now.payTransfer.title(formatMoney(58_000_000n)).replace(/\s+/g, " "));
+    expect(out).toContain(t.now.unknown.link);
+    expect(out).not.toContain(t.now.waiting.body);
+    expect(out).not.toContain(t.now.waiting.waitPaymentConfirmation);
+    // Онлайн-оплата: подтверждает банк, от человека ничего не нужно.
+    const online = shown({ deals: [dealInput(wait)], requests: [] }, device, listItem({ status: "CREATED" }));
+    expect(online).toContain(t.now.waiting.waitPaymentConfirmation);
+    expect(online).toContain(t.now.waiting.body);
+  });
+
+  it("заявка одному мастеру: «Ждём ответа мастера», а не «Мастера смотрят вашу заявку»", () => {
+    const out = shown({ deals: [], requests: [request({ mode: "DIRECT" })] }, device);
+    const direct = ru.app.requestCard.now.waitingDirect;
+    expect(out).toContain(direct.title);
+    // «Здесь» — слово экрана заявки: на главной предложение не появится.
+    expect(out).toContain("Предложение появится во вкладке «Заявки»");
+    expect(out).not.toContain("появится здесь");
+    expect(out).not.toContain(t.now.requestWaiting.title);
+    expect(out).not.toContain(t.now.requestWaiting.body);
+  });
+
+  it("черновик: обещаем только пройденные шаги (незаконченный живёт лишь в этой вкладке)", () => {
+    expect(shown({ deals: [], requests: [request({ status: "DRAFT" })] }, device)).toContain("Заполненные шаги сохранены.");
   });
 
   it("обложка героя — фото отчёта, если передано; на нём шаг на стекле поверх затемнения; без фото — без обложки", () => {
@@ -222,9 +266,17 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(out).not.toContain("Шкаф");
   });
 
-  it("несколько сделок: одиночной ссылки «Все сделки» нет (сделки — во вкладке)", () => {
-    const many = render({ deals: [dealInput(), dealInput({ id: "d2" })], requests: [] }, device, listItem());
-    expect(many).not.toContain("Все сделки");
+  it("«Все сделки · N» — только когда идущих сделок больше, чем карточек на главной", () => {
+    const two = { deals: [dealInput(), dealInput({ id: "d2" })], requests: [] };
+    const out = render(two, device, listItem());
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/deals"[^>]*>${t.deal.all(2)}`));
+    expect(t.deal.all(2)).toBe("Все сделки · 2");
+    // Ссылка — после карточек сделок и до первых шагов и заявок.
+    expect(out.indexOf('href="/deals"')).toBeGreaterThan(out.indexOf('data-card="hero"'));
+    // Обе сделки на экране (вторая карточка — с фото) или сделка одна: ссылка не нужна.
+    const inWork = { deal: listItem({ id: "d2" }), cover: { src: "/f/report.webp", alt: "Фото 1" } };
+    expect(html(<BuyerHomeView view={buyerHome(two)} name="Иван" deal={listItem()} inWork={inWork} device={device} />)).not.toContain('href="/deals"');
+    expect(render({ deals: [dealInput(), dealInput({ id: "done", status: "SPLIT_PAYOUT", next: { action: "done", mine: false } })], requests: [] }, device, listItem())).not.toContain('href="/deals"');
   });
 
   it("заявки: название без «Заявка №», статус и число предложений; «Все» в строке заголовка; заявка из «Сейчас» не повторяется", () => {
@@ -252,6 +304,9 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(out).toContain(`>${t.now.requestWaiting.title}</h2>`);
     expect(out).toContain(ru.requests.requestTitle(9, "Кухня"));
     expect(out).toContain(t.now.requestWaiting.link);
+    // Где искать предложения — как на экране заявки; об уведомлении не обещаем.
+    expect(out).toContain("Предложения появятся во вкладке «Заявки»");
+    expect(out).not.toContain("придёт уведомление");
     expect(out).not.toContain(t.requests.section);
     expect(count(out, "data-primary-action")).toBe(0);
   });

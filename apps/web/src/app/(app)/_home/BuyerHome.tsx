@@ -9,6 +9,7 @@ import { GuideMount } from "../_guides/GuideMount";
 import { pendingMilestones } from "../_guides/milestones";
 import { guideProps } from "../_guides/screen";
 import { dealCover, type DealCover } from "../_parts/deal-cover";
+import { paymentWait } from "../_parts/deal-summary";
 import { payWaitingMaster } from "../_parts/pay-waits";
 import { offersByRequest, withChoosable } from "../_parts/request-state";
 import { BuyerHomeView } from "./BuyerHomeView";
@@ -17,17 +18,23 @@ import { buyerHome, type HomeDealInput, type HomeRequestInput } from "./buyer-ho
 /**
  * Главная покупателя. Данные читает здесь (страница не знает про модули), показ — в `BuyerHomeView`. «Что дальше» —
  * из лёгкого `nextStepsOf` (то же правило, что на экране сделки), без ограничения числа сделок. Подсказки (спека
- * 2026-12-15, §4.1–§4.5): первая главная роли — знакомство, «Готово» по всем сделкам покупателя и сценарий `buyer-home`;
- * отметки читаются одним запросом вместе с остальным.
+ * 2026-12-15, §4.1–§4.5): знакомство — только тому, у кого ещё нет ни заявки, ни сделки (рассказ «опишите, что нужно»
+ * отправившему заявку опоздал; остальным — по «?»), «Готово» по всем сделкам покупателя и сценарий `buyer-home`.
  */
 export async function BuyerHome({ user, device }: { user: CurrentUser; device: Device }) {
-  const [requests, allDeals, offerStates, guides] = await Promise.all([
-    listMyRequests(user),
-    listDeals(user),
+  const own = Promise.all([listMyRequests(user), listDeals(user).then((all) => all.filter((d) => d.myRole === "CLIENT"))]);
+  const [[requests, mine], offerStates, guides] = await Promise.all([
+    own,
     myOfferStates(user),
-    guideProps(user, { device, scenario: "buyer-home", intro: true, milestones: (state) => pendingMilestones(user, state, { role: "CLIENT" }) }),
+    own.then(([requests, deals]) =>
+      guideProps(user, {
+        device,
+        scenario: "buyer-home",
+        intro: requests.length === 0 && deals.length === 0,
+        milestones: (state) => pendingMilestones(user, state, { role: "CLIENT" }),
+      }),
+    ),
   ]);
-  const mine = allDeals.filter((d) => d.myRole === "CLIENT");
   const reviews = isEnabled("reviews");
   // «Что дальше» нужно по идущим сделкам и (при включённых отзывах) по завершённым: отзыв ждёт и завершённая сделка.
   const wanted = mine.filter((d) => ACTIVE_DEAL.has(d.status) || (reviews && d.status === "SPLIT_PAYOUT")).map((d) => d.id);
@@ -42,6 +49,8 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
     title: d.title,
     status: d.status,
     hasOpenDispute: d.hasOpenDispute,
+    needsPosition: d.needsPosition,
+    transferTiyn: paymentWait(d) === "transfer" ? d.estimate.totalTiyn : null,
     paid: d.money.kind !== "awaiting",
     next: nexts.get(d.id) ?? null,
     payWaitsMaster: waiting.has(d.id),
@@ -52,6 +61,7 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
     number: r.number,
     title: r.title,
     status: r.status,
+    mode: r.mode,
     // Сценарий до оферты (флаг preContractFlows): отправленное предложение открытой заявки действует — его можно выбрать.
     offers: withChoosable(offers.get(r.id) ?? [], r.status, isEnabled("preContractFlows")),
     cover: r.cover?.src ?? null,

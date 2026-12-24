@@ -49,7 +49,7 @@ describe("inviteExecutorAction", () => {
     expect(await db.notification.count({ where: { userId: master.id, kind: "request.invited" } })).toBe(1);
   });
 
-  it("другая ценовая группа — отказ с понятным текстом экрана, записи нет", async () => {
+  it("другой уровень — отказ с понятным текстом экрана, записи нет", async () => {
     const { client, requestId, publicNumber } = await setup("ECONOMY");
     await signInAs(client);
     expect(failure(await inviteExecutorAction({ requestId, publicNumber }))).toEqual({ code: "VALIDATION", error: t.otherSegment });

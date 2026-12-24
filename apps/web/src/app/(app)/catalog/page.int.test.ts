@@ -70,7 +70,7 @@ describe("/catalog: что видит гость", () => {
     expect(out).toContain("Кухня");
     expect(out.replace(/ | |&nbsp;/g, " ")).toMatch(/от\s+(?:<[^>]*>)?1 200 000\s*₸/);
     expect(out).toContain(`Исполнитель №${executor.executor.publicNumber}`);
-    expect(out).toContain(`href="/executors/${executor.executor.publicNumber}"`);
+    expect(out).toContain(`href="/executors/${executor.executor.publicNumber}?from=catalog"`);
     expect(out).toContain('href="/requests/new"');
     // Ссылок на прежние адреса /v2/… нет: экраны на корневых адресах.
     expect(out).not.toMatch(/href="\/v2(\/|")/);

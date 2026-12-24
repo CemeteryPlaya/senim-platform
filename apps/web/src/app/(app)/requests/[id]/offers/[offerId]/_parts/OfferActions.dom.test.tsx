@@ -2,7 +2,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
-import { mount, submit, type Mounted } from "@/kit/test-utils";
+import { formatMoney } from "@/kit";
+import { edit, mount, submit, type Mounted } from "@/kit/test-utils";
 import type { BuyerIdentity } from "../../../../../_parts/buyer-identity";
 import { SUPPORT_HREF } from "../../../../../_shell/support";
 
@@ -49,10 +50,11 @@ async function submitForm() {
 describe("форма «Принять цену» у покупателя без ФИО и ИИН", () => {
   const acceptForm = (identity = NONE) => mount(<AcceptForm device="mobile" offerId="o1" proposalId="p1" identity={identity} />);
 
-  it("без данных — строка «Нужны для оферты…» (без слова «договор»), поле ФИО и поле ИИН", () => {
+  it("без данных — строка «ФИО и ИИН нужны для оферты…» (без слова «договор»), поле ФИО и поле ИИН", () => {
     mounted = acceptForm();
-    expect(root().textContent).toContain(buyer.lead);
-    expect(root().textContent).not.toMatch(/договор/i);
+    // Строка стоит до полей, сразу после других фраз окна: без подлежащего «Нужны» относилось к ним.
+    expect(root().textContent).toContain("ФИО и ИИН нужны для оферты. Мастер увидит их в оферте");
+    expect(root().textContent).not.toMatch(/договор(?!ит)/i);
     expect(input("fullName")).not.toBeNull();
     expect(visibleIin()).not.toBeNull();
   });
@@ -128,7 +130,7 @@ describe("кнопка «Принять цену»", () => {
 });
 
 describe("форма своей цены", () => {
-  const proposeForm = (identity: BuyerIdentity) => mount(<ProposeForm device="mobile" offerId="o1" identity={identity} onDone={() => undefined} />);
+  const proposeForm = (identity: BuyerIdentity) => mount(<ProposeForm device="mobile" offerId="o1" masterPrice={null} identity={identity} onDone={() => undefined} />);
 
   it("без данных — под суммой поля ФИО и ИИН; с данными — только сумма", () => {
     mounted = proposeForm(NONE);
@@ -152,7 +154,7 @@ describe("форма своей цены", () => {
   });
 
   it("окно своей цены у покупателя без данных — фокус на первом поле (сумма)", async () => {
-    mounted = mount(<ProposeButton device="mobile" offerId="o1" primary description="Цена мастера" identity={NONE} />);
+    mounted = mount(<ProposeButton device="mobile" offerId="o1" primary description="Цена мастера" masterPrice={null} identity={NONE} />);
     act(() => button(ru.app.offer.actions.propose).click());
     await flush();
     expect(document.activeElement).toBe(document.querySelector('input[data-field="amount"]'));
@@ -164,5 +166,56 @@ describe("форма своей цены", () => {
     mounted = proposeForm(NONE);
     await submitForm();
     expect([...document.querySelectorAll("a")].some((a) => a.textContent === t.supportLink)).toBe(true);
+  });
+});
+
+describe("своя цена рядом с ценой мастера (db-6)", () => {
+  const w = ru.app.offer.propose.warnings;
+  const MASTER = 990_000_00n;
+  const price = formatMoney(MASTER);
+  const form = (masterPrice: { tiyn: bigint; open: boolean } | null) =>
+    mount(<ProposeForm device="mobile" offerId="o1" masterPrice={masterPrice} identity={FULL} onDone={() => undefined} />);
+  const amount = () => document.querySelector('input[data-field="amount"]') as HTMLInputElement;
+  const shown = () => (root().textContent ?? "").replace(/\s/g, " ");
+  const has = (text: string) => shown().includes(text.replace(/\s/g, " "));
+
+  it("открытой цены нет — в поле последняя цена мастера, итог под полем сразу по ней, в действие уходит она", async () => {
+    h.propose.mockResolvedValue({ ok: true, data: { proposalId: "p2" } });
+    mounted = form({ tiyn: MASTER, open: false });
+    expect(amount().value.replace(/\s/g, "")).toBe("990000");
+    expect(has(`${ru.app.offer.propose.toPay}${price}`)).toBe(true);
+    expect(has(w.above(price))).toBe(false);
+    expect(has(w.low(price))).toBe(false);
+    await submitForm();
+    expect(h.propose).toHaveBeenCalledWith({ offerId: "o1", amount: "990000" });
+  });
+
+  it("цена мастера открыта — поле пустое: ту же цену просто принимают", () => {
+    mounted = form({ tiyn: MASTER, open: true });
+    expect(amount().value).toBe("");
+  });
+
+  it("открытой цены нет, сумма выше — предупреждение, отправка не блокируется", async () => {
+    h.propose.mockResolvedValue({ ok: true, data: { proposalId: "p2" } });
+    mounted = form({ tiyn: MASTER, open: false });
+    edit(amount(), "1500000");
+    expect(has(w.above(price))).toBe(true);
+    await submitForm();
+    expect(h.propose).toHaveBeenCalledWith({ offerId: "o1", amount: "1500000" });
+  });
+
+  it.each([true, false])("меньше половины цены мастера — предупреждение; ровно половина — нет (открыта: %s)", (open) => {
+    mounted = form({ tiyn: MASTER, open });
+    edit(amount(), "494999");
+    expect(has(w.low(price))).toBe(true);
+    edit(amount(), "495000");
+    expect(has(w.low(price))).toBe(false);
+  });
+
+  it("цена мастера неизвестна — предупреждений нет", () => {
+    mounted = form(null);
+    edit(amount(), "5");
+    expect(has(w.low(""))).toBe(false);
+    expect(amount().value).toBe("5");
   });
 });

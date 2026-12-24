@@ -139,7 +139,6 @@ describe("список диалогов", () => {
     lastMessage: "Здравствуйте",
     lastAt: new Date("2026-11-14T09:00:00.000Z"),
     closed: false,
-    href: "/requests/r1/offers/o1#chat",
     ...over,
   });
 
@@ -167,7 +166,7 @@ describe("список диалогов", () => {
 
 describe("чаты мастера: собеседник, причины и «к чему относится» словами мастера", () => {
   const tm = ru.app.masterDeal.chat;
-  // Модуль называет покупателя для мастера «Заказчик» — мастеру это слово не показываем.
+  // Подпись мастеру — своя, что бы ни отдал модуль.
   const masterView = (over: Partial<ChatView> = {}) =>
     view({
       counterpart: "Заказчик",
@@ -208,7 +207,7 @@ describe("чаты мастера: собеседник, причины и «к 
 
   it("строка списка мастера — «Покупатель», адрес — диалог v2", () => {
     const [row] = chatRows(
-      [{ offerId: "o1", title: "Кухня · Астана", counterpart: "Заказчик", lastMessage: "Здравствуйте", lastAt: NOW, closed: false, href: "/executor/requests/r1#chat" }],
+      [{ offerId: "o1", title: "Кухня · Астана", counterpart: "Заказчик", lastMessage: "Здравствуйте", lastAt: NOW, closed: false }],
       NOW,
       "EXECUTOR",
     );

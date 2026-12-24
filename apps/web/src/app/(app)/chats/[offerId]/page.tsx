@@ -39,7 +39,7 @@ export default async function ChatPage({ params }: Props) {
   const here = chatHref(offerId);
   const { user, side } = await requireParty(here);
   const own = await chatSideOf(user, offerId);
-  if (own && ROLE_OF[own.side] !== side && user.roles.includes(ROLE_OF[own.side])) redirect(switchRoleTo(ROLE_OF[own.side], here));
+  if (own && ROLE_OF[own] !== side && user.roles.includes(ROLE_OF[own])) redirect(switchRoleTo(ROLE_OF[own], here));
   const view = await getChat(user, offerId, { attachments: true }).catch((e: unknown) => {
     if (isAppError(e) && e.code === "NOT_FOUND") notFound();
     throw e;

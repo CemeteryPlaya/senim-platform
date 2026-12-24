@@ -6,8 +6,8 @@ import { to } from "../../_shell/paths";
 import type { DealSide } from "../../_shell/side";
 
 // Чистая часть экранов переписки обеих сторон: данные модуля `companies` → строки для kit. Права, маску контактов и
-// подписи собеседника даёт модуль; здесь только форма, время и слова стороны: мастеру собеседник — «Покупатель» (модуль
-// называет его по-старому), причины закрытия и «к чему относится» — его словами.
+// подписи собеседника даёт модуль; здесь только форма, время и слова стороны: мастеру собеседник — «Покупатель», причины
+// закрытия и «к чему относится» — его словами.
 
 const t = ru.app.chat;
 const tm = ru.app.masterDeal.chat;
@@ -47,7 +47,7 @@ export function closedText(view: Pick<ChatView, "canWrite" | "closedCode">, side
   return side === "EXECUTOR" ? tm.room.closed[view.closedCode] : t.room.closed[view.closedCode];
 }
 
-/** Подпись собеседника: мастеру — «Покупатель» (модуль называет его иначе), покупателю — как отдаёт модуль («Исполнитель №N» до оферты). */
+/** Подпись собеседника: мастеру — «Покупатель» (своя подпись), покупателю — как отдаёт модуль («Исполнитель №N» до оферты). */
 export const counterpartOf = (moduleLabel: string, side: DealSide): string => (side === "EXECUTOR" ? tm.counterpart : moduleLabel);
 
 /**

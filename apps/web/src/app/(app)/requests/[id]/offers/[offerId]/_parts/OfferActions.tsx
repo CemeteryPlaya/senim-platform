@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
 import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
 import { offer } from "@/i18n/ru/app/offer";
-import { Button, ConfirmDialog, Dialog, HiddenField, Money, MoneyField, Sheet, Stack, toast } from "@/kit";
+import { Button, ConfirmDialog, Dialog, HiddenField, formatMoney, Money, MoneyField, Notice, Sheet, Stack, toast } from "@/kit";
 import { computeDealMoney, MAX_PRICE_TIYN } from "@/modules/payments/client";
 import type { Device } from "@/platform/device";
 import { hasBuyerIdentity, type BuyerIdentity } from "../../../../../_parts/buyer-identity";
@@ -15,6 +15,7 @@ import { LinkButton } from "../../../../../_shell/LinkButton";
 import { useSettle } from "../../../../../_shell/settle";
 import { to } from "../../../../../_shell/paths";
 import { acceptPriceAction, chooseOfferAction, proposePriceAction, withdrawPriceAction } from "../actions";
+import type { MasterPrice } from "./offer-view";
 
 const t = offer;
 
@@ -104,27 +105,39 @@ function AcceptWithIdentity({ device, offerId, proposalId, label, confirmTitle, 
   );
 }
 
+/** Похоже на опечатку (лишний ноль, пропущенные «000»). Сумма выше открытой цены мастера — не здесь: её не пропустит сервер. */
+function priceWarning(tiyn: bigint | null, master: MasterPrice | null): string | null {
+  if (tiyn === null || !master) return null;
+  if (!master.open && tiyn > master.tiyn) return t.propose.warnings.above(formatMoney(master.tiyn));
+  return tiyn * 2n < master.tiyn ? t.propose.warnings.low(formatMoney(master.tiyn)) : null;
+}
+
 /**
- * Форма своей цены внутри окна: монтируется при каждом открытии — прошлые ошибки не остаются. У покупателя без ФИО и ИИН
+ * Форма своей цены внутри окна: монтируется при каждом открытии — прошлые ошибки не остаются. Открытой цены мастера нет —
+ * в поле его последняя цена: чаще всего хотят вернуться к ней. У покупателя без ФИО и ИИН
  * под суммой — их поля (мастер может принять цену — и сделка создастся); ответ с ошибкой у ФИО или ИИН раскрывает поля и
  * в форме без них. Ошибка у суммы или у ФИО/ИИН — без общей плашки.
  */
 export function ProposeForm({
   device,
   offerId,
+  masterPrice,
   identity,
   onDone,
   formRef,
 }: {
   device: Device;
   offerId: string;
+  masterPrice: MasterPrice | null;
   identity: BuyerIdentity;
   onDone: () => void;
   formRef?: RefObject<HTMLFormElement | null>;
 }) {
   const form = useActionForm(proposePriceAction, { onSuccess: onDone });
   const shown = useIdentityFields(identity, form.fieldErrors);
-  const [tiyn, setTiyn] = useState<bigint | null>(null);
+  const initial = masterPrice && !masterPrice.open ? masterPrice.tiyn : null;
+  const [tiyn, setTiyn] = useState<bigint | null>(initial);
+  const warning = priceWarning(tiyn, masterPrice);
   // Сколько заплатит покупатель по введённой цене: цена без доплат (ADR-015) — тот же расчёт, что у сделки.
   const total = tiyn !== null && tiyn > 0n && tiyn <= MAX_PRICE_TIYN ? computeDealMoney(tiyn).buyerTotalTiyn : null;
   return (
@@ -135,14 +148,18 @@ export function ProposeForm({
           label={t.propose.amount}
           name="amount"
           enterKeyHint={shown.any ? "next" : "send"}
+          defaultTiyn={initial}
           onValueChange={setTiyn}
           error={form.fieldErrors.amount}
           under={
             total !== null && (
-              <p className="flex items-baseline justify-between gap-4 text-body text-ink" aria-live="polite">
-                <span>{t.propose.toPay}</span>
-                <Money tiyn={total} />
-              </p>
+              <div className="flex flex-col gap-2" aria-live="polite">
+                <p className="flex items-baseline justify-between gap-4 text-body text-ink">
+                  <span>{t.propose.toPay}</span>
+                  <Money tiyn={total} />
+                </p>
+                {warning && <Notice tone="warn">{warning}</Notice>}
+              </div>
             )
           }
         />
@@ -157,7 +174,7 @@ export function ProposeForm({
 }
 
 /**
- * «Предложить свою цену»: поле суммы в тенге в шторке (телефон) или диалоге (компьютер); в описании окна — цена мастера.
+ * «Предложить свою цену»: поле суммы в тенге в шторке (телефон) или диалоге (компьютер); в описании окна — что будет с ценой мастера.
  * Пока окно закрыто, на экране только открыватель: главная кнопка (`primary` — когда это единственное действие торга)
  * или тихая кнопка-ссылка под «Сейчас». Ошибки — у поля; после отправки окно закрывается и экран обновляется (торг —
  * «ждём ответа мастера»); закрытие окна тоже обновляет экран. У покупателя без ФИО и ИИН — их поля под суммой, фокус
@@ -168,12 +185,14 @@ export function ProposeButton({
   offerId,
   primary,
   description,
+  masterPrice,
   identity,
 }: {
   device: Device;
   offerId: string;
   primary: boolean;
   description: string;
+  masterPrice: MasterPrice | null;
   identity: BuyerIdentity;
 }) {
   const router = useRouter();
@@ -200,6 +219,7 @@ export function ProposeButton({
       <ProposeForm
         device={device}
         offerId={offerId}
+        masterPrice={masterPrice}
         identity={identity}
         formRef={formRef}
         onDone={() => {

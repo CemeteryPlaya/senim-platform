@@ -55,7 +55,7 @@ export type ChatView = {
   dealId: string | null;
   /** Тип изделия и город заявки («Кухня · Астана»). */
   title: string;
-  /** Подпись собеседника: «Исполнитель №N» по режиму ADR-006 (для заказчика) или «Заказчик» (для исполнителя). */
+  /** Подпись собеседника: «Исполнитель №N» по режиму ADR-006 (для заказчика) или «Покупатель» (для исполнителя). */
   counterpart: string;
   /** Адреса вложений всех сообщений: только если запрошены (`getChat(..., { attachments: true })`), иначе пусто. */
   attachments: ChatAttachmentView[];
@@ -236,34 +236,23 @@ export type ChatListItem = {
   offerId: string;
   /** Тип изделия и город из заявки. */
   title: string;
-  /** Подпись собеседника: «Исполнитель №N» по режиму ADR-006 или «Заказчик». */
+  /** Подпись собеседника: «Исполнитель №N» по режиму ADR-006 или «Покупатель». */
   counterpart: string;
   /** Последнее сообщение, уже замаскированное; null — переписки ещё нет. */
   lastMessage: string | null;
   lastAt: Date | null;
   closed: boolean;
-  /** Существующий экран чата этого отклика. */
-  href: string;
 };
-
-const CHAT_ANCHOR = "#chat";
-
-function chatHref(offer: { id: string; requestId: string; deal: { id: string } | null }, party: "client" | "executor"): string {
-  if (offer.deal) return `/deals/${offer.deal.id}${CHAT_ANCHOR}`;
-  return party === "client" ? `/requests/${offer.requestId}/offers/${offer.id}${CHAT_ANCHOR}` : `/executor/requests/${offer.requestId}${CHAT_ANCHOR}`;
-}
 
 /**
  * Сторона отклика по человеку, а не по активной роли: «исполнитель» — он мастер этого отклика, «client» — заказчик заявки;
  * чужой и несуществующий отклик — null. Нужна воротам экранов, чтобы человек с двумя ролями, активный в другой, не получал
- * 404 на своём же диалоге. Вместе со стороной — адрес экрана этого чата в v1 (`href`, как в списке диалогов). Ничего не
- * читает из переписки, прав на чат не даёт: чат по-прежнему открывает только `getChat`.
+ * 404 на своём же диалоге. Ничего не читает из переписки, прав на чат не даёт: чат по-прежнему открывает только `getChat`.
  */
-export async function chatSideOf(user: Pick<CurrentUser, "id">, offerId: string): Promise<{ side: "client" | "executor"; href: string } | null> {
+export async function chatSideOf(user: Pick<CurrentUser, "id">, offerId: string): Promise<"client" | "executor" | null> {
   const offer = await loadOffer(db, offerId);
   if (!offer) return null;
-  const side = offer.request.clientId === user.id ? "client" : offer.executor.userId === user.id ? "executor" : null;
-  return side ? { side, href: chatHref(offer, side) } : null;
+  return offer.request.clientId === user.id ? "client" : offer.executor.userId === user.id ? "executor" : null;
 }
 
 const CHAT_LIST_LIMIT = 100;
@@ -336,7 +325,6 @@ export async function listChats(user: CurrentUser): Promise<ChatListItem[]> {
       lastMessage: last ? (beforeOffer ? maskContacts(last.body).text : last.body) || t.notify.photo : null,
       lastAt: last?.createdAt ?? null,
       closed: closedReasonOf(offer) !== null,
-      href: chatHref(offer, party),
     };
     return [{ createdAt: offer.createdAt, item }];
   });
@@ -412,11 +400,8 @@ async function sentWithKey(user: CurrentUser, offerId: string, clientKey: string
 
 const scopeOf = (offer: OfferContext) => (offer.deal ? `deal:${offer.deal.id}` : `request:${offer.requestId}`);
 
-/** Куда ведёт уведомление стороне: сделка, если она есть, иначе заявка глазами заказчика или исполнителя. */
-function linkFor(offer: OfferContext, toClient: boolean): string {
-  if (offer.deal) return `/deals/${offer.deal.id}`;
-  return toClient ? `/requests/${offer.requestId}` : `/executor/requests/${offer.requestId}`;
-}
+/** Куда ведёт уведомление о переписке — в сам чат: у обеих сторон адрес один, экран сверит роль. */
+const linkFor = (offer: Pick<OfferContext, "id">): string => `/chats/${offer.id}`;
 
 async function notifyOtherParty(tx: Db, sender: "client" | "executor", { offer, label }: Loaded, text: string): Promise<void> {
   const toClient = sender === "executor";
@@ -425,7 +410,7 @@ async function notifyOtherParty(tx: Db, sender: "client" | "executor", { offer, 
     kind: "chat.message",
     title: t.notify.title(toClient ? label : t.clientLabel),
     body: text.length === 0 ? t.notify.photo : text.length > NOTIFY_SNIPPET ? `${text.slice(0, NOTIFY_SNIPPET - 1)}…` : text,
-    link: linkFor(offer, toClient),
+    link: linkFor(offer),
   });
 }
 
@@ -434,8 +419,9 @@ async function notifyOtherParty(tx: Db, sender: "client" | "executor", { offer, 
 const m = t.moderation;
 
 async function notifyBothParties(tx: Db, offer: OfferContext, kind: string, title: string, body: string): Promise<void> {
-  await notify(tx, { userId: offer.request.clientId, kind, title, body, link: linkFor(offer, true) });
-  await notify(tx, { userId: offer.executor.userId, kind, title, body, link: linkFor(offer, false) });
+  const link = linkFor(offer);
+  await notify(tx, { userId: offer.request.clientId, kind, title, body, link });
+  await notify(tx, { userId: offer.executor.userId, kind, title, body, link });
 }
 
 /** Оператор и существующий отклик; проверка перехода по таблице CHAT_MODERATION. */
@@ -562,7 +548,7 @@ async function switchClientPhone(user: CurrentUser, offerId: string, action: Cli
       after: { shared: share },
     });
     if (share) {
-      await notify(tx, { userId: offer.executor.userId, kind: "offer.client_phone_shared", title: ph.notify.title, body: ph.notify.body, link: linkFor(offer, false) });
+      await notify(tx, { userId: offer.executor.userId, kind: "offer.client_phone_shared", title: ph.notify.title, body: ph.notify.body, link: linkFor(offer) });
     }
   });
 }

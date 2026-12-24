@@ -62,7 +62,20 @@ describe("общий список мастеров", () => {
     expect(result.total).toBe(1);
   });
 
-  it("карточка: метка по режиму показа имени, ценовая группа, рейтинг, число сделок и доля успешных", async () => {
+  it("уровень: только мастера этого уровня, total и страницы — по ним же; мастер без уровня не попадает", async () => {
+    const premium = [await makeExecutor({ segment: "PREMIUM" }), await makeExecutor({ segment: "PREMIUM" })];
+    const none = await makeExecutor({ segment: "PREMIUM" });
+    await db.executorProfile.update({ where: { id: none.executor.id }, data: { segment: null } });
+    await makeExecutor({ segment: "ECONOMY" });
+
+    const first = await listExecutors({ page: 1, perPage: 1, segment: "PREMIUM" });
+    const second = await listExecutors({ page: 2, perPage: 1, segment: "PREMIUM" });
+    expect(numbers([...first.items, ...second.items])).toEqual(premium.map((e) => e.executor.publicNumber).sort((a, b) => a - b));
+    expect([first.total, second.total]).toEqual([2, 2]);
+    expect((await listExecutors({ page: 1, segment: null })).total).toBe(4);
+  });
+
+  it("карточка: метка по режиму показа имени, город, уровень, рейтинг, число сделок и доля успешных", async () => {
     const executor = await rated(await makeExecutor({ segment: "PREMIUM", legalName: "ИП Секретный" }), 4.7, 3);
     await dealOf(executor, "SPLIT_PAYOUT");
     await dealOf(executor, "SPLIT_PAYOUT");
@@ -75,6 +88,7 @@ describe("общий список мастеров", () => {
       publicNumber: executor.executor.publicNumber,
       label: `Исполнитель №${executor.executor.publicNumber}`,
       segment: "PREMIUM",
+      city: "Астана",
       ratingAvg: 4.7,
       reviewsCount: 3,
       stats: { deals: 4, ended: 3, successful: 2, successRate: 67 },

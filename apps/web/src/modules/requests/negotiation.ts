@@ -92,6 +92,8 @@ async function recordBuyerIdentity(user: CurrentUser, identity: PersonIdentity |
 /**
  * Шаг «своя цена или встречная» — и проверка чтением (`db`), и транзакция (`tx`): сторона отклика, торг идёт, своё
  * открытое предложение не перебить (FORBIDDEN `waitAnswer`), та же цена — не встречная (VALIDATION `sameAmount`).
+ * Покупателю цена выше открытой цены мастера — отказ (`aboveMasterPrice`): это лишний ноль, а мастер мог бы сразу принять
+ * её и создать сделку. Мастер на цену покупателя вправе ответить ценой выше. Отказы экран различает по `details.reason`.
  */
 async function proposeStep(tx: Db, user: CurrentUser, input: { offerId: string; amountKzt: number }) {
   const amountTiyn = kztToTiyn(input.amountKzt);
@@ -103,7 +105,11 @@ async function proposeStep(tx: Db, user: CurrentUser, input: { offerId: string; 
     return { offer, party, amountTiyn, counter: null };
   }
   const to = stored(transition(PROPOSAL_TRANSITIONS, "counter", open.status, roleTo(open, party), undefined, e.waitAnswer));
-  if (open.amountTiyn === amountTiyn) fail.validation(e.sameAmount);
+  if (open.amountTiyn === amountTiyn) fail.validation(e.sameAmount, { reason: "sameAmount" });
+  // Открытое предложение здесь всегда чужое (своё отсёк переход выше): у покупателя это цена мастера.
+  if (party === "CLIENT" && amountTiyn > open.amountTiyn) {
+    fail.validation(e.aboveMasterPrice(formatTiyn(open.amountTiyn)), { reason: "aboveMasterPrice", priceTiyn: String(open.amountTiyn) });
+  }
   return { offer, party, amountTiyn, counter: { open, to } };
 }
 

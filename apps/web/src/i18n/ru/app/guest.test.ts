@@ -23,41 +23,35 @@ describe("склонения профиля мастера", () => {
 
 describe("общий список мастеров", () => {
   const l = ru.app.guest.executors;
-  it("заголовок «Мастера», «Сделок», «Успешных»; без оконченных сделок — без доли", () => {
+  it("заголовок «Мастера»; завершённые сделки — из скольких и доля; ни одна не окончена — просто ноль", () => {
     expect(l.title).toBe("Мастера");
-    expect(l.deals).toBe("Сделок");
-    expect(l.success).toBe("Успешных");
-    expect(l.statsLine(12, 92)).toBe("Сделок: 12 · Успешных: 92%");
-    expect(l.statsLine(3, null)).toBe("Сделок: 3");
+    expect(l.statsLine({ successful: 2, ended: 4, successRate: 50 })).toBe("Завершено сделок: 2 из 4 · 50%");
+    expect(l.statsLine({ successful: 0, ended: 2, successRate: 0 })).toBe("Завершено сделок: 0 из 2 · 0%");
+    expect(l.statsLine({ successful: 1, ended: 1, successRate: 100 })).toBe("Завершено сделок: 1 из 1 · 100%");
+    expect(l.statsLine({ successful: 0, ended: 0, successRate: null })).toBe("Завершено сделок: 0");
+    expect(l.rating("5", "1 отзыв")).toBe("Оценка 5 · 1 отзыв");
     expect(l.beyond.body(1)).toBe("В списке 1 страница");
     expect(l.beyond.body(5)).toBe("В списке 5 страниц");
   });
 
   it("нет «комисси», «эскроу», «демо», «отклик» (и «платформ» — общий сторож ниже)", () => {
-    expect(JSON.stringify(l) + l.statsLine(1, 1) + l.forRequest(7)).not.toMatch(/комисси|эскроу|демо|отклик|платформ/i);
+    expect(JSON.stringify(l) + l.statsLine({ successful: 1, ended: 1, successRate: 100 }) + l.emptyForRequest.title("Комфорт") + l.forRequest(7)).not.toMatch(/комисси|эскроу|демо|отклик|платформ/i);
+  });
+});
+
+describe("приглашение мастера", () => {
+  it("уровень, а не «ценовая группа»", () => {
+    const all = JSON.stringify(t.invite) + t.invite.otherSegment("Эконом", "Комфорт");
+    expect(all).not.toMatch(/ценов/i);
+    expect(all).toContain("уровня «Эконом»");
   });
 });
 
 describe("шапка профиля мастера", () => {
-  it("«Сделка / Сделки / Сделок» — по числу, «Успешных N%»; нет оконченных — «Пока нет завершённых сделок»", () => {
-    expect([0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 101, 111].map((n) => `${n} ${t.stats.deals(n)}`)).toEqual([
-      "0 Сделок",
-      "1 Сделка",
-      "2 Сделки",
-      "4 Сделки",
-      "5 Сделок",
-      "11 Сделок",
-      "12 Сделок",
-      "14 Сделок",
-      "21 Сделка",
-      "22 Сделки",
-      "25 Сделок",
-      "101 Сделка",
-      "111 Сделок",
-    ]);
-    expect(t.stats.success).toBe("Успешных");
+  it("«Завершено сделок», у процента — из скольких", () => {
+    expect(t.stats.completed).toBe("Завершено сделок");
     expect(t.stats.percent(93)).toBe("93%");
-    expect(t.stats.successNone).toBe("Пока нет завершённых сделок");
+    expect(t.stats.ofEnded(13, 14)).toBe("Завершено 13 из 14");
   });
 
   it("подпись отзыва — как выбрал покупатель; итог сделки — «Завершена» или «Не состоялась»", () => {

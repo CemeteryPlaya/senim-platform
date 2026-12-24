@@ -76,12 +76,17 @@ describe("catalogView: карточки", () => {
     const v = view(result({ items, total: 30, pageCount: 3 }));
     expect(v.state).toBe("results");
     expect(v.cards).toHaveLength(12);
-    expect(v.cards[11].href).toBe("/executors/111");
+    expect(v.cards[11].href).toBe("/executors/111?from=catalog");
+  });
+
+  it("ссылка на мастера несёт отбор каталога: «Назад» с его страницы вернёт сюда же", () => {
+    const [c] = view(result({ page: 2, pageCount: 3 }), { type: "kitchen", price: "300-700", page: 2 }).cards;
+    expect(c.href).toBe("/executors/7?from=catalog&type=kitchen&price=300-700&page=2");
   });
 
   it("карточка: ссылка на профиль, место (тип мебели не повторяется), цена в тиынах", () => {
     const [c] = view(result()).cards;
-    expect(c).toEqual({ id: "w1", href: "/executors/7", title: "Светлая кухня", meta: "Астана", byline: "Исполнитель №7 · 4,5 · 3 отзыва", priceFrom: 120_000_000n });
+    expect(c).toEqual({ id: "w1", href: "/executors/7?from=catalog", title: "Светлая кухня", meta: "Астана", byline: "Исполнитель №7 · Оценка 4,5 · 3 отзыва", priceFrom: 120_000_000n });
   });
 
   it("место не указано — строки под названием нет; цены нет — поля priceFrom нет", () => {
@@ -95,15 +100,15 @@ describe("catalogView: карточки", () => {
       view(result({ items: [card({ executor: { ...card().executor, label: "Исполнитель №1042", reviewsCount, ratingAvg } })] })).cards[0].byline;
     expect(by(0, 0)).toBe("Исполнитель №1042");
     expect(by(0)).toBe("Исполнитель №1042");
-    expect(by(1)).toBe("Исполнитель №1042 · 4,8 · 1 отзыв");
-    expect(by(2)).toBe("Исполнитель №1042 · 4,8 · 2 отзыва");
-    expect(by(12)).toBe("Исполнитель №1042 · 4,8 · 12 отзывов");
-    expect(by(21)).toBe("Исполнитель №1042 · 4,8 · 21 отзыв");
+    expect(by(1)).toBe("Исполнитель №1042 · Оценка 4,8 · 1 отзыв");
+    expect(by(2)).toBe("Исполнитель №1042 · Оценка 4,8 · 2 отзыва");
+    expect(by(12)).toBe("Исполнитель №1042 · Оценка 4,8 · 12 отзывов");
+    expect(by(21)).toBe("Исполнитель №1042 · Оценка 4,8 · 21 отзыв");
     expect(by(3, 0)).toBe("Исполнитель №1042 · 3 отзыва");
   });
 
   it("работа из сделки на площадке — «Выполнено на …» в строке мастера (как в v1); обычная работа — без пометки", () => {
-    expect(view(result({ items: [card({ doneOnPlatform: true })] })).cards[0].byline).toBe(`Исполнитель №7 · 4,5 · 3 отзыва · ${ru.companies.inspiration.doneOnPlatform}`);
+    expect(view(result({ items: [card({ doneOnPlatform: true })] })).cards[0].byline).toBe(`Исполнитель №7 · Оценка 4,5 · 3 отзыва · ${ru.companies.inspiration.doneOnPlatform}`);
     expect(view(result()).cards[0].byline).not.toContain(ru.companies.inspiration.doneOnPlatform);
   });
 

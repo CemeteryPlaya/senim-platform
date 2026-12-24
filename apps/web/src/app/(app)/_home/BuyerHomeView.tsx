@@ -1,6 +1,6 @@
 import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
-import { ActionDock, ButtonLink, Card, FirstSteps, HelpBlock, List, ListRow, NowNext, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
+import { ActionDock, ButtonLink, Card, FirstSteps, formatMoney, HelpBlock, List, ListRow, NowNext, PageTitle, Section, Stack, StatusChip, TextLink } from "@/kit";
 import type { DealListItem } from "@/modules/deal-core";
 import type { Device } from "@/platform/device";
 import { HowItWorksButton } from "../_guides/HowItWorksButton";
@@ -28,6 +28,10 @@ function nowText(view: View): { title: string; body?: string; next?: string } {
     case "offers":
       return { title: n.offers.title(now.offersCount), ...(requestName ? { body: requestName } : {}), next: n.offers.next };
     case "request-waiting":
+      if (now.request?.mode === "DIRECT") {
+        const direct = ru.app.requestCard.now.waitingDirect;
+        return { title: direct.title, body: `${requestName}. ${direct.body}`, next: n.requestWaiting.nextDirect };
+      }
       return { title: n.requestWaiting.title, body: requestName ? `${requestName}. ${n.requestWaiting.body}` : n.requestWaiting.body, next: n.requestWaiting.next };
     case "request-chosen":
       return { title: n.requestChosen.title, ...(requestName ? { body: requestName } : {}), next: n.requestChosen.next };
@@ -40,7 +44,12 @@ function nowText(view: View): { title: string; body?: string; next?: string } {
     case "review":
       return { title: n.review.title, body: n.review.body };
     case "deal-dispute":
-      return n.dispute;
+      return view.primary?.kind === "position" ? n.disputeMine : n.dispute;
+    case "deal-transfer": {
+      // Слова экрана сделки: на главной и в сделке о переводе сказано одно и то же.
+      const transfer = ru.app.deal.card.now.payTransfer;
+      return { title: transfer.title(formatMoney(now.transferTiyn ?? 0n)), next: transfer.next };
+    }
     case "deal-unknown":
       return { title: n.unknown.title, body: n.unknown.body };
     case "deal-waiting": {
@@ -53,7 +62,7 @@ function nowText(view: View): { title: string; body?: string; next?: string } {
 /** Подпись второстепенной ссылки под «Сейчас»: заявка или сделка. */
 function secondaryLabel(kind: View["now"]["kind"]): string {
   if (kind === "request-chosen") return t.now.requestChosen.link;
-  if (kind === "deal-unknown") return t.now.unknown.link;
+  if (kind === "deal-unknown" || kind === "deal-dispute" || kind === "deal-transfer") return t.now.unknown.link;
   return t.now.requestWaiting.link;
 }
 
@@ -61,6 +70,7 @@ const PRIMARY_LABEL: Record<PrimaryAction["kind"], string> = {
   signOffer: t.now.signOffer.action,
   pay: t.now.pay.action,
   accept: t.now.accept.action,
+  position: ru.app.deal.card.now.dispute.position,
   review: t.now.review.action,
   offers: t.now.offers.action,
   draft: t.now.draft.action,
@@ -102,6 +112,8 @@ export function BuyerHomeView({
   // Компьютер: кнопка внутри карточки «Сейчас» (героя). Телефон: в доке последним элементом экрана.
   const inCard = device === "desktop" ? action : null;
   const secondary = view.secondary && <TextLink href={view.secondary.href}>{secondaryLabel(view.now.kind)}</TextLink>;
+  // Идущих сделок больше, чем карточек: остальные не должны пропасть молча (среди них бывают ждущие ответа).
+  const allDeals = view.dealCounts.running > (inWork ? 2 : 1) && <TextLink href={to("/deals")}>{t.deal.all(view.dealCounts.all)}</TextLink>;
   const first = view.firstSteps;
   // Обёртка — цель подсказки «Первые шаги»; скругление как у карточки — «окно» подсказки повторяет её край. `first` есть
   // только до оплаты, а до оплаты шаг «Оплатить» не пройден — список виден, пустой обёртки не бывает.
@@ -134,6 +146,7 @@ export function BuyerHomeView({
               progressLabel={t.deal.progressLabel}
             />
           )}
+          {allDeals && <div>{allDeals}</div>}
           {firstSteps}
         </Stack>
       ) : (

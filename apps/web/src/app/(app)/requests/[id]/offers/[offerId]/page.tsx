@@ -89,7 +89,9 @@ function Actions({ view, device, offerId, requestId, identity }: { view: OfferVi
           identity={identity}
         />
       )}
-      {primary.kind === "propose" && <ProposeButton device={device} offerId={offerId} primary description={view.proposeDescription} identity={identity} />}
+      {primary.kind === "propose" && (
+        <ProposeButton device={device} offerId={offerId} primary description={view.proposeDescription} masterPrice={view.masterPrice} identity={identity} />
+      )}
       {primary.kind === "deal" && <ButtonLink href={primary.href}>{primary.label}</ButtonLink>}
     </ActionDock>
   );
@@ -107,7 +109,14 @@ function Secondary({ view, device, offerId, identity }: { view: OfferViewModel; 
   return (
     <div className="flex">
       {secondary.kind === "propose" ? (
-        <ProposeButton device={device} offerId={offerId} primary={false} description={view.proposeDescription} identity={identity} />
+        <ProposeButton
+          device={device}
+          offerId={offerId}
+          primary={false}
+          description={view.proposeDescription}
+          masterPrice={view.masterPrice}
+          identity={identity}
+        />
       ) : (
         <WithdrawButton device={device} proposalId={secondary.proposalId} />
       )}

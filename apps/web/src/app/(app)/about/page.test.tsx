@@ -56,7 +56,8 @@ describe("/about: структура", () => {
     const ids = [...out.matchAll(/<h2 id="([a-z]+)"/g)].map((m) => m[1]);
     const home = html(<GuestHome device="desktop" />);
     const hashes = [...home.matchAll(/href="\/about#([a-z]+)"/g)].map((m) => m[1]);
-    expect(hashes).toHaveLength(1);
+    // «Вы мастер? Как получать заказы» и «Подробнее» о цене.
+    expect(hashes).toEqual([ABOUT_ANCHORS.master, ABOUT_ANCHORS.services]);
     for (const hash of hashes) expect(ids).toContain(hash);
   });
 
@@ -124,13 +125,23 @@ describe("/about: услуги и цены (чек-лист банка, п. 4)",
   });
 });
 
+describe("/about: как стать мастером", () => {
+  it("до входа сказано, что понадобится (ИИН, почта) и что оплата одна, без аванса; сумма примера — только в «Услугах и ценах»", async () => {
+    const out = await render();
+    const section = out.slice(out.indexOf(`<h2 id="${ABOUT_ANCHORS.master}"`));
+    expect(section).toContain("Понадобятся ИИН (для ТОО — БИН и ИИН директора) и почта.");
+    expect(section).toContain("Оплата одна — после приёмки мебели, аванса нет.");
+    expect(t.master.paragraphs.join(" ")).not.toMatch(/₸|%/);
+  });
+});
+
 describe("/about: главное действие по роли", () => {
   it("гость на компьютере: кнопка в правой колонке (оглавление без шевронов), внизу страницы её нет, колонка прилипает", async () => {
     const out = await render();
     expect(count(out, "data-primary-action")).toBe(1);
     const primary = out.match(/<a [^>]*data-primary-action[^>]*>([^<]*)<\/a>/);
     expect(primary?.[1]).toBe(t.clientAction);
-    expect(primary?.[0]).toContain('href="/login?role=client"');
+    expect(primary?.[0]).toContain('href="/login?role=client&amp;next=%2Frequests%2Fnew"');
     expect(out.indexOf("data-primary-action")).toBeGreaterThan(out.indexOf(t.tocTitle));
     expect(out).toContain("desktop:sticky-aside");
     const toc = out.slice(out.indexOf(`>${t.tocTitle}</h2>`), out.indexOf("data-primary-action"));

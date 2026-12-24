@@ -30,9 +30,23 @@ export function parseLoginStep(value: unknown): LoginStep {
   return value === "phone" || value === "code" ? value : "role";
 }
 
-/** Адрес входа с ролью: `/login?role=client`. Параметр собирается здесь, а не строкой в разметке. */
+/** Новая заявка покупателя: сюда после входа возвращает «Заказать мебель». */
+const ORDER = to("/requests/new");
+
+/**
+ * Адрес входа с ролью (ссылки главной и «О сервисе»); параметры собираются здесь, а не строкой в разметке. Покупатель
+ * пришёл заказать — после входа он сразу на заявке, а не снова на главной.
+ */
 export function loginHref(role: LoginRole): string {
-  return `${to("/login")}?${new URLSearchParams({ role }).toString()}`;
+  return `${to("/login")}?${new URLSearchParams({ role, ...(role === "client" ? { next: ORDER } : {}) }).toString()}`;
+}
+
+/**
+ * Возврат после выбора роли: выбравшего «Я мастер» новая заявка покупателя не ждёт — его ведёт дом мастера. Прочие адреса
+ * (сделка или заявка из уведомления, анкета мастера) сохраняются. `next` уже проверен (safeNext).
+ */
+export function nextForRole(role: LoginRole, next: string | null): string | null {
+  return role === "executor" && next?.split(/[?#]/, 1)[0] === ORDER ? null : next;
 }
 
 /** Адрес шага входа с возвратом: `/login?step=phone&next=%2Fdeals%2F1`. `next` уже проверен (safeNext). */

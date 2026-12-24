@@ -83,6 +83,11 @@ describe("chooseRoleAction", () => {
     expect(cookieValue(roleCookieName())).not.toContain("EXECUTOR");
   });
 
+  it("«Заказать мебель», а на шаге роли выбран мастер — к заявке покупателя не возвращаем; покупателя возвращаем", async () => {
+    expect(await run(chooseRoleAction({ role: "executor", next: "/requests/new" }))).toEqual({ redirect: "/login?step=phone" });
+    expect(await run(chooseRoleAction({ role: "client", next: "/requests/new" }))).toEqual({ redirect: `/login?step=phone&next=${encodeURIComponent("/requests/new")}` });
+  });
+
   it("чужой next отбрасывается", async () => {
     expect(await run(chooseRoleAction({ role: "client", next: "https://evil.com/x" }))).toEqual({ redirect: "/login?step=phone" });
     expect(await recallRole()).toBe("CLIENT");

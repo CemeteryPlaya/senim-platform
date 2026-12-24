@@ -25,9 +25,16 @@ function retext(e: unknown, texts: Partial<Record<ErrorCode, string>>, field?: {
   return new AppError(e.code, text, details);
 }
 
+/** Отказ модуля по сумме — по признаку, а не по тексту; цену мастера называет текст самого модуля. */
+function amountRefusal(e: unknown): string {
+  if (!isAppError(e)) return t.proposeFailed;
+  if (e.details?.reason === "sameAmount") return t.sameAmount;
+  return e.details?.reason === "aboveMasterPrice" ? e.message : t.proposeFailed;
+}
+
 /**
  * «Предложить свою цену» (и встречная на цену мастера). Своё открытое предложение сначала отзывают (FORBIDDEN), та же
- * цена, что у мастера, — не встречная (VALIDATION с текстом sameAmount модуля, у поля), торг закрыт или гонка двух встречных — CONFLICT.
+ * цена, что у мастера, и цена выше неё — отказ у поля (VALIDATION), торг закрыт или гонка двух встречных — CONFLICT.
  * Покупатель без ФИО и ИИН присылает их здесь же (мастер может принять его цену — и сделка создастся); ошибки личности
  * (IDENTITY_REQUIRED, отказы identity) — у полей ФИО и ИИН, не у суммы.
  */
@@ -37,10 +44,7 @@ export const proposePriceAction = action("app.offer.proposePrice", proposeSchema
     return await proposePrice(user, { offerId, amountKzt: amount, identity: identityInput(user, { fullName, iin }) });
   } catch (e) {
     if (isPersonError(e)) throw forBuyer(e);
-    // «Та же цена» модуль отличает только текстом отказа (ru.requests.errors.sameAmount); прочие отказы проверки — общий текст.
-    const same = isAppError(e) && e.code === "VALIDATION" && e.message === ru.requests.errors.sameAmount;
-    const validation = same ? t.sameAmount : t.proposeFailed;
-    throw retext(e, { VALIDATION: validation, FORBIDDEN: t.waitAnswer, CONFLICT: t.changed, NOT_FOUND: t.notFound }, { name: "amount", codes: ["VALIDATION"] });
+    throw retext(e, { VALIDATION: amountRefusal(e), FORBIDDEN: t.waitAnswer, CONFLICT: t.changed, NOT_FOUND: t.notFound }, { name: "amount", codes: ["VALIDATION"] });
   }
 });
 

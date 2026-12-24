@@ -2,9 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { ru } from "@/i18n/ru";
 
 /**
- * Гость в новом интерфейсе: главная -> каталог -> фильтр по типу -> работа -> профиль мастера -> «Назад» в список мастеров ->
- * браузерный «Назад» в каталог ->
- * «О сервисе». Данных не меняет. Подписи — только из ru; на каждом экране ровно один h1 и не больше одного главного действия.
+ * Гость в новом интерфейсе: главная -> каталог -> фильтр по типу -> работа -> профиль мастера -> «Назад» в каталог с тем же
+ * фильтром -> «О сервисе». Данных не меняет. Подписи — только из ru; на каждом экране ровно один h1 и не больше одного главного действия.
  */
 
 const shell = ru.app.shell;
@@ -51,21 +50,14 @@ test("гость: главная, каталог с фильтром, работ
 
   // Работа -> профиль мастера.
   await page.getByRole("article").first().getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/executors\/\d+$/);
+  await expect(page).toHaveURL(/\/executors\/\d+\?from=catalog&type=/);
   await expect(page.getByRole("heading", { level: 2, name: executor.aboutTitle })).toBeVisible();
   await expectScreenRules(page);
   await expect(page.getByRole("link", { name: executor.action })).toHaveCount(1);
   await expect(page.getByRole("link", { name: executor.action })).toHaveAttribute("href", /\/requests\/new\?executor=\d+$/);
 
-  // «Назад» со страницы мастера — в общий список мастеров (спека 2026-11-17, 3.1); браузерный «Назад» оттуда — снова к мастеру,
-  // затем в каталог с фильтром по типу на месте.
-  await page.getByRole("link", { name: `${ru.app.kit.back}: ${executor.backLabel}` }).click();
-  await expect(page).toHaveURL(/\/executors$/);
-  await expect(page.getByRole("heading", { level: 1, name: ru.app.guest.executors.title })).toBeVisible();
-  await expectScreenRules(page);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/executors\/\d+$/);
-  await page.goBack();
+  // «Назад» со страницы мастера — туда, откуда пришли: в каталог, фильтр по типу на месте.
+  await page.getByRole("link", { name: `${ru.app.kit.back}: ${catalog.title}` }).click();
   await expect(page).toHaveURL(/\/catalog\?.*type=/);
   await expect(typeNav.getByRole("link", { name: typeName ?? "", exact: true })).toHaveAttribute("aria-current", "true");
   await expectScreenRules(page);
@@ -74,6 +66,16 @@ test("гость: главная, каталог с фильтром, работ
   await menu.getByRole("link", { name: shell.nav.about }).click();
   await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole("heading", { level: 1, name: ru.app.guest.about.title })).toBeVisible();
+  await expectScreenRules(page);
+});
+
+test("профиль мастера по прямой ссылке: «Назад» — в общий список мастеров", async ({ page }) => {
+  await page.goto("/executors");
+  await page.getByRole("article").first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/executors\/\d+$/);
+  await page.getByRole("link", { name: `${ru.app.kit.back}: ${executor.backLabel}` }).click();
+  await expect(page).toHaveURL(/\/executors$/);
+  await expect(page.getByRole("heading", { level: 1, name: ru.app.guest.executors.title })).toBeVisible();
   await expectScreenRules(page);
 });
 

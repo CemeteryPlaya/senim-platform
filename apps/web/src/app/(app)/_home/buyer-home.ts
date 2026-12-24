@@ -1,5 +1,5 @@
 import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
-import type { DealStatus, RequestStatus } from "@/generated/prisma/enums";
+import type { DealStatus, RequestMode, RequestStatus } from "@/generated/prisma/enums";
 import type { NextAction } from "@/modules/deal-core";
 import { to } from "../_shell/paths";
 import { requestState, type RequestOfferInput } from "../_parts/request-state";
@@ -19,6 +19,10 @@ export type HomeDealInput = {
   title: string;
   status: DealStatus;
   hasOpenDispute: boolean;
+  /** Открытый спор ждёт моей позиции (`DealListItem.needsPosition`). */
+  needsPosition: boolean;
+  /** Перевод по реквизитам запрошен, поступления ещё нет: сумма к переводу, тиыны; иначе `null`. */
+  transferTiyn: bigint | null;
   /** Деньги по журналу уже внесены (всё, кроме «ждём оплату»): первые шаги больше не нужны. */
   paid: boolean;
   /** «Что дальше» из модуля; `null` — не удалось прочитать (сделка всё равно показывается). */
@@ -33,6 +37,8 @@ export type HomeRequestInput = {
   number: number;
   title: string;
   status: RequestStatus;
+  /** На всех мастеров или одному: ждём предложений или ответа. */
+  mode: RequestMode;
   /** Предложения заявки (`myOfferStates`): по ним `requestState` считает действующие — то же, что в «Моих заявках» и карточке. */
   offers: readonly RequestOfferInput[];
   /** Обложка заявки — первое фото помещения (адрес из модуля); `null` — фото нет. Только для миниатюры в списке. */
@@ -48,6 +54,7 @@ export type NowKind =
   | "accept"
   | "review"
   | "deal-dispute"
+  | "deal-transfer"
   | "deal-waiting"
   | "deal-unknown"
   | "offers"
@@ -57,13 +64,15 @@ export type NowKind =
   | "empty";
 
 /** Единственное главное действие экрана: какой подписью (ключ в `ru.app.buyer.home.now`) и куда. */
-export type PrimaryAction = { kind: "signOffer" | "pay" | "accept" | "review" | "offers" | "draft" | "order"; href: string };
+export type PrimaryAction = { kind: "signOffer" | "pay" | "accept" | "position" | "review" | "offers" | "draft" | "order"; href: string };
 
 export type BuyerHomeView = {
   now: {
     kind: NowKind;
     /** Для `deal-waiting`: что именно ждём (подпись); `null` — общая. */
     waitAction: WaitAction | null;
+    /** Для `deal-transfer`: сколько перевести, тиыны. */
+    transferTiyn: bigint | null;
     /** Для `offers`: сколько действующих предложений. */
     offersCount: number;
     /** Заявка, о которой говорит «Сейчас» (для названия и отдельной карточки в списке). */
@@ -71,10 +80,12 @@ export type BuyerHomeView = {
   };
   /** Одно главное действие или `null`, когда от человека ничего не нужно. */
   primary: PrimaryAction | null;
-  /** Второстепенная ссылка под «Сейчас» (ожидание заявки): `null`, если не нужна. */
+  /** Второстепенная ссылка под «Сейчас» (заявка или сделка): `null`, если не нужна. */
   secondary: { href: string } | null;
   /** Сделка для карточки со сделкой: та, о которой «Сейчас», иначе самая свежая из идущих. */
   deal: HomeDealInput | null;
+  /** Сколько сделок идёт и сколько всего: идущих больше, чем карточек на экране, — нужна ссылка «Все сделки». */
+  dealCounts: { running: number; all: number };
   /** До двух живых заявок для списка; заявка из «Сейчас» отдельной карточкой не повторяется. */
   requests: HomeRequestInput[];
   /** Первые шаги; `null` — у человека уже есть оплаченная сделка. */
@@ -83,12 +94,11 @@ export type BuyerHomeView = {
 
 export type FirstStepState = { done: boolean; href?: string };
 
-/** Какое действие от покупателя; порядок — срочность между разными сделками. */
+/** Какое действие от покупателя; порядок — срочность между разными сделками. Отзыв не срочный: он последний в `pick`. */
 const MINE: readonly { action: NextAction; now: NowKind; primary: PrimaryAction["kind"] }[] = [
   { action: "pay", now: "pay", primary: "pay" },
   { action: "signAct", now: "accept", primary: "accept" },
   { action: "signContract", now: "sign-offer", primary: "signOffer" },
-  { action: "leaveReview", now: "review", primary: "review" },
 ];
 
 /** Ожидание другой стороны или банка, у которого есть своя подпись; остальное — общая. */
@@ -121,11 +131,11 @@ const ORDER_HREF = to("/requests/new");
 type Now = BuyerHomeView["now"];
 type Picked = { now: Now; primary: PrimaryAction | null; secondary: { href: string } | null; deal: HomeDealInput | null };
 
-const nowOf = (kind: NowKind, rest: Partial<Now> = {}): Now => ({ kind, waitAction: null, offersCount: 0, request: null, ...rest });
+const nowOf = (kind: NowKind, rest: Partial<Now> = {}): Now => ({ kind, waitAction: null, transferTiyn: null, offersCount: 0, request: null, ...rest });
 
 /**
- * Выбор «Сейчас» по приоритету: (1) сделка ждёт действия покупателя; (2) спор или ожидание другой стороны;
- * (3) заявка с предложениями; (4) черновик; (5) заявка без предложений или с выбранным мастером; (6) пусто.
+ * Выбор «Сейчас» по приоритету: (1) сделка ждёт действия покупателя; (2) спор, запрошенный перевод, ожидание другой
+ * стороны; (3) заявка с предложениями; (4) отправленная заявка; (5) черновик; (6) отзыв; (7) пусто.
  */
 function pick({ deals, requests }: HomeInput): Picked {
   // (1) Моё действие по сделке: самая срочная, при равенстве — самая свежая.
@@ -133,10 +143,20 @@ function pick({ deals, requests }: HomeInput): Picked {
     const deal = deals.find((d) => d.next?.mine === true && d.next.action === rule.action && !d.payWaitsMaster);
     if (deal) return { now: nowOf(rule.now), primary: { kind: rule.primary, href: dealHref(deal.id) }, secondary: null, deal };
   }
-  // (2) Спор — раньше обычного ожидания; ожидание — у идущих сделок.
-  const dispute = deals.find((d) => ACTIVE_DEAL.has(d.status) && d.hasOpenDispute);
-  if (dispute) return { now: nowOf("deal-dispute"), primary: null, secondary: null, deal: dispute };
-  const waiting = deals.find((d) => ACTIVE_DEAL.has(d.status));
+  const running = deals.filter((d) => ACTIVE_DEAL.has(d.status));
+  // (2) Спор — раньше обычного ожидания; из споров — тот, что ждёт моей позиции.
+  const dispute = running.find((d) => d.hasOpenDispute && d.needsPosition) ?? running.find((d) => d.hasOpenDispute);
+  if (dispute) {
+    const now = nowOf("deal-dispute");
+    if (dispute.needsPosition) return { now, primary: { kind: "position", href: `${dealHref(dispute.id)}/dispute` }, secondary: null, deal: dispute };
+    return { now, primary: null, secondary: { href: dealHref(dispute.id) }, deal: dispute };
+  }
+  // Перевод по реквизитам делает покупатель: такая сделка раньше тех, где ждут мастера или банк.
+  const transfer = running.find((d) => d.transferTiyn !== null);
+  if (transfer) {
+    return { now: nowOf("deal-transfer", { transferTiyn: transfer.transferTiyn }), primary: null, secondary: { href: dealHref(transfer.id) }, deal: transfer };
+  }
+  const waiting = running[0];
   if (waiting) {
     if (waiting.payWaitsMaster) return { now: nowOf("deal-waiting", { waitAction: "waitMasterBank" }), primary: null, secondary: null, deal: waiting };
     // «От вас ничего не требуется» — только при известном «чужом ходе»; не знаем (или действие не из известных) — открыть сделку.
@@ -151,16 +171,19 @@ function pick({ deals, requests }: HomeInput): Picked {
     const now = nowOf("offers", { offersCount: requestState(offered).liveOffers, request: offered });
     return { now, primary: { kind: "offers", href: requestHref(offered.id) }, secondary: null, deal: null };
   }
-  // (4) Черновик.
-  const draft = requests.find((r) => r.status === "DRAFT");
-  if (draft) return { now: nowOf("draft", { request: draft }), primary: { kind: "draft", href: draftHref(draft.id) }, secondary: null, deal: null };
-  // (5) Живая заявка: ждём мастеров или идёт с выбранным.
+  // (4) Живая заявка: ждём мастеров или идёт с выбранным.
   const live = requests.find((r) => LIVE_REQUEST.has(r.status));
   if (live) {
     const kind = CHOSEN_REQUEST.has(live.status) ? "request-chosen" : "request-waiting";
     return { now: nowOf(kind, { request: live }), primary: null, secondary: { href: requestHref(live.id) }, deal: null };
   }
-  // (6) Ничего нет.
+  // (5) Черновик.
+  const draft = requests.find((r) => r.status === "DRAFT");
+  if (draft) return { now: nowOf("draft", { request: draft }), primary: { kind: "draft", href: draftHref(draft.id) }, secondary: null, deal: null };
+  // (6) Отзыв по завершённой сделке.
+  const review = deals.find((d) => d.next?.mine === true && d.next.action === "leaveReview");
+  if (review) return { now: nowOf("review"), primary: { kind: "review", href: dealHref(review.id) }, secondary: null, deal: review };
+  // (7) Ничего нет.
   return { now: nowOf("empty"), primary: { kind: "order", href: ORDER_HREF }, secondary: null, deal: null };
 }
 
@@ -191,5 +214,5 @@ export function buyerHome(input: HomeInput): BuyerHomeView {
   for (const k of ["order", "master", "pay"] as const) if (steps[k].done) steps[k] = { done: true };
   const firstSteps = paid ? null : steps;
 
-  return { now: picked.now, primary: picked.primary, secondary: picked.secondary, deal, requests: listed, firstSteps };
+  return { now: picked.now, primary: picked.primary, secondary: picked.secondary, deal, dealCounts: { running: running.length, all: deals.length }, requests: listed, firstSteps };
 }

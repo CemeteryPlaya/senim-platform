@@ -19,6 +19,9 @@ import { loginHref } from "./links";
 
 const t = ru.app.guest.home;
 
+/** «Вы мастер? Как получать заказы» — к объяснению для мастеров, а не сразу на вход: ссылка обещает ответ. */
+const MASTER_HREF = `${to("/about")}#${ABOUT_ANCHORS.master}`;
+
 /** Цена в примере тёмного раздела: 200 000 ₸ в тиынах (как на «О сервисе»); остальное считает computeDealMoney. */
 const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
 
@@ -47,7 +50,7 @@ export function DesktopHero({ photo }: { photo: LandingImage }) {
             {t.clientAction}
           </ButtonLink>
           <IntentLink
-            href={loginHref("executor")}
+            href={MASTER_HREF}
             className="inline-flex min-h-control items-center gap-1 text-body font-medium text-on-photo no-underline hover:underline"
           >
             {t.executorLink}
@@ -76,7 +79,7 @@ export function MobileHero({ photo }: { photo: LandingImage }) {
       </div>
       <p className="text-body text-muted">{t.lead}</p>
       <div>
-        <TextLink href={loginHref("executor")}>{t.executorLink}</TextLink>
+        <TextLink href={MASTER_HREF}>{t.executorLink}</TextLink>
       </div>
     </div>
   );

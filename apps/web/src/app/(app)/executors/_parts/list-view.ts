@@ -1,4 +1,4 @@
-import type { RequestStatus } from "@/generated/prisma/enums";
+import type { RequestStatus, Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { EXECUTORS_PAGE_SIZE, type ExecutorListItem } from "@/modules/companies";
 import { TZ_PATH, type RequestPath } from "@/modules/requests/client";
@@ -8,14 +8,19 @@ import { cardsMedia } from "../../_parts/work-card";
 const t = ru.app.guest.executors;
 const segments = ru.app.guest.executor.segments;
 
-/** Параметры адреса списка: страница и заявка покупателя, для которой открыт список. */
-export type ExecutorsSearch = { page: number; requestId: string | null };
+/** Параметры адреса: страница, заявка покупателя, для которой открыт список, и предложение, с экрана которого открыли мастера. */
+export type ExecutorsSearch = { page: number; requestId: string | null; offerId: string | null };
 
 /**
  * Заявка, для которой открыт список: своя у покупателя, открыта, на всех мастеров и путём ТЗ (страница проверила).
  * Ссылки списка несут её дальше, на страницу мастера.
  */
-export type InviteContext = { requestId: string; number: number };
+export type InviteContext = {
+  requestId: string;
+  number: number;
+  /** Уровень заявки: в списке для неё — только мастера этого уровня (других не пригласить). */
+  segment: Segment | null;
+};
 
 export type ExecutorCardView = {
   key: string;
@@ -23,9 +28,9 @@ export type ExecutorCardView = {
   href: string;
   /** Метка мастера, как отдал модуль (режим показа имени). */
   title: string;
-  /** «Комфорт · 4,8 · 12 отзывов»; без отзывов — только уровень («Пока без отзывов» не пишем: пустое не показываем). */
+  /** «Астана · Комфорт · Оценка 4,8 · 12 отзывов»; без отзывов — без оценки («Пока без отзывов» не пишем: пустое не показываем). */
   meta: string;
-  /** «Сделок: 15 · Успешных: 92%». */
+  /** «Завершено сделок: 12 из 13 · 92%». */
   byline: string;
   /** Только загруженное фото; иллюстрация сида — заглушка. */
   photo?: { src: string; alt: string };
@@ -50,13 +55,13 @@ export type ExecutorsListView = {
 };
 
 const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
-/** Идентификатор заявки в адресе: буквы, цифры, `_` и `-`, до 64 знаков; иное — как будто его нет. */
-const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Идентификатор заявки или предложения в адресе: буквы, цифры, `_` и `-`, до 64 знаков; иное — как будто его нет. */
+const RECORD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const idOf = (value: string | undefined): string | null => (value && RECORD_ID.test(value) ? value : null);
 
 export function parseExecutorsSearch(params: Record<string, string | string[] | undefined>): ExecutorsSearch {
   const page = Number(first(params.page));
-  const request = first(params.request);
-  return { page: Number.isInteger(page) && page >= 1 ? page : 1, requestId: request && REQUEST_ID.test(request) ? request : null };
+  return { page: Number.isInteger(page) && page >= 1 ? page : 1, requestId: idOf(first(params.request)), offerId: idOf(first(params.offer)) };
 }
 
 /** Приглашать мастеров можно в открытую заявку на всех мастеров, идущую путём ТЗ. */
@@ -80,8 +85,8 @@ function cardView(item: ExecutorListItem, invite: InviteContext | null): Executo
     // С заявкой в адресе профиль тоже открыт для неё: оттуда мастера приглашают к этому заказу.
     href: to(`/executors/${item.publicNumber}${invite ? `?${new URLSearchParams({ request: invite.requestId })}` : ""}`),
     title: item.label,
-    meta: [item.segment ? segments[item.segment] : null, rating].filter(Boolean).join(" · "),
-    byline: t.statsLine(item.stats.deals, item.stats.successRate),
+    meta: [item.city.trim(), item.segment ? segments[item.segment] : null, rating].filter(Boolean).join(" · "),
+    byline: t.statsLine(item.stats),
     ...(item.cover ? { photo: item.cover } : {}),
   };
 }
@@ -99,16 +104,21 @@ export function executorsListView(
   const pageCount = Math.max(1, Math.ceil(result.total / perPage));
   const state: ExecutorsListView["state"] = result.items.length > 0 ? "results" : result.total > 0 ? "beyond" : "empty";
   const hrefFor = (page: number) => listHref(page, invite);
+  const back = invite ? { href: to(`/requests/${encodeURIComponent(invite.requestId)}`), label: t.backToRequest } : null;
+  const nobody: EmptyView =
+    back && invite?.segment
+      ? { title: t.emptyForRequest.title(segments[invite.segment]), body: t.emptyForRequest.body, action: { href: back.href, label: ru.app.guest.executor.toRequest } }
+      : { title: t.empty.title, body: t.empty.body, action: { href: to("/"), label: t.empty.action } };
   const empty: EmptyView | null = {
     results: null,
-    empty: { title: t.empty.title, body: t.empty.body, action: { href: to("/"), label: t.empty.action } },
+    empty: nobody,
     beyond: { title: t.beyond.title, body: t.beyond.body(pageCount), action: { href: hrefFor(1), label: t.beyond.action } },
   }[state];
   const cards = result.items.map((item) => cardView(item, invite));
   return {
     state,
     lead: invite ? t.forRequest(invite.number) : null,
-    back: invite ? { href: to(`/requests/${encodeURIComponent(invite.requestId)}`), label: t.backToRequest } : null,
+    back,
     cards,
     media: cardsMedia(cards),
     page: search.page,

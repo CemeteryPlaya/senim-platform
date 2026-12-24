@@ -19,6 +19,8 @@ const deal = (over: Partial<HomeDealInput> & { action?: NextAction; mine?: boole
     status: "CREATED",
     hasOpenDispute: false,
     paid: false,
+    needsPosition: false,
+    transferTiyn: null,
     next: action ? { action, mine } : null,
     ...rest,
   };
@@ -32,6 +34,7 @@ const request = (over: Partial<HomeRequestInput> = {}): HomeRequestInput => ({
   number: 1,
   title: "Кухня",
   status: "OPEN",
+  mode: "TENDER",
   offers: [],
   ...over,
 });
@@ -59,8 +62,15 @@ const CASES: Case[] = [
   { name: "сделка ждёт мастера — без главного действия", input: { deals: [deal({ status: "IN_PROGRESS", paid: true, action: "waitReady" })], requests: [] }, now: "deal-waiting", primary: null },
   { name: "ждём банк — без главного действия", input: { deals: [deal({ status: "ACCEPTED", paid: true, action: "waitPayout" })], requests: [] }, now: "deal-waiting", primary: null },
   { name: "ожидание сделки важнее заявки с предложениями", input: { deals: [deal({ status: "PAID_HOLD", paid: true, action: "waitStart" })], requests: [request({ offers: live(2) })] }, now: "deal-waiting", primary: null },
-  { name: "открытый спор — без главного действия", input: { deals: [deal({ status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: null },
-  { name: "спор раньше обычного ожидания", input: { deals: [deal({ id: "a", status: "IN_PROGRESS", paid: true, action: "waitReady" }), deal({ id: "b", status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: null },
+  { name: "открытый спор — без главного действия, ссылка в сделку", input: { deals: [deal({ status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: null, secondary: "/deals/d1" },
+  { name: "спор ждёт моей позиции — изложить её", input: { deals: [deal({ status: "READY", paid: true, hasOpenDispute: true, needsPosition: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: "position", href: "/deals/d1/dispute" },
+  { name: "из двух споров — тот, что ждёт моей позиции", input: { deals: [deal({ id: "a", status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" }), deal({ id: "b", status: "READY", paid: true, hasOpenDispute: true, needsPosition: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: "position", href: "/deals/b/dispute" },
+  { name: "спор раньше обычного ожидания", input: { deals: [deal({ id: "a", status: "IN_PROGRESS", paid: true, action: "waitReady" }), deal({ id: "b", status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: null, secondary: "/deals/b" },
+  { name: "спор важнее отзыва по другой сделке", input: { deals: [deal({ id: "a", status: "SPLIT_PAYOUT", paid: true, action: "leaveReview", mine: true }), deal({ id: "b", status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" })], requests: [] }, now: "deal-dispute", primary: null, secondary: "/deals/b" },
+  { name: "запрошен перевод — ссылка в сделку", input: { deals: [deal({ action: "waitPaymentConfirmation", transferTiyn: 58_000_000n })], requests: [] }, now: "deal-transfer", primary: null, secondary: "/deals/d1" },
+  { name: "перевод ждёт меня — раньше сделки, где делает мастер", input: { deals: [deal({ id: "a", status: "IN_PROGRESS", paid: true, action: "waitReady" }), deal({ id: "b", action: "waitPaymentConfirmation", transferTiyn: 58_000_000n })], requests: [] }, now: "deal-transfer", primary: null, secondary: "/deals/b" },
+  { name: "идущая сделка важнее отзыва", input: { deals: [deal({ id: "a", status: "SPLIT_PAYOUT", paid: true, action: "leaveReview", mine: true }), deal({ id: "b", status: "IN_PROGRESS", paid: true, action: "waitReady" })], requests: [] }, now: "deal-waiting", primary: null },
+  { name: "отзыв — последним: после заявки с предложениями, отправленной заявки и черновика", input: { deals: [deal({ status: "SPLIT_PAYOUT", paid: true, action: "leaveReview", mine: true })], requests: [request({ id: "dr", status: "DRAFT" })] }, now: "draft", primary: "draft" },
   { name: "моё действие важнее чужого спора", input: { deals: [deal({ id: "a", status: "READY", paid: true, hasOpenDispute: true, action: "waitDispute" }), deal({ id: "b", action: "pay", mine: true })], requests: [] }, now: "pay", primary: "pay", href: "/deals/b" },
   { name: "не удалось прочитать «что дальше» — открыть сделку, без кнопки", input: { deals: [deal({ status: "IN_PROGRESS", paid: true })], requests: [] }, now: "deal-unknown", primary: null, secondary: "/deals/d1" },
   { name: "заявка с предложениями", input: { deals: [], requests: [request({ offers: live(3) })] }, now: "offers", primary: "offers", href: "/requests/r1" },
@@ -73,7 +83,7 @@ const CASES: Case[] = [
   },
   { name: "предложения важнее черновика", input: { deals: [], requests: [request({ id: "d", status: "DRAFT" }), request({ id: "o", offers: live(1) })] }, now: "offers", primary: "offers", href: "/requests/o" },
   { name: "черновик", input: { deals: [], requests: [request({ id: "dr", status: "DRAFT" })] }, now: "draft", primary: "draft", href: "/requests/new?draft=dr" },
-  { name: "черновик важнее ожидания заявки", input: { deals: [], requests: [request({ id: "w" }), request({ id: "dr", status: "DRAFT" })] }, now: "draft", primary: "draft", href: "/requests/new?draft=dr" },
+  { name: "отправленная заявка важнее черновика", input: { deals: [], requests: [request({ id: "dr", status: "DRAFT" }), request({ id: "w" })] }, now: "request-waiting", primary: null, secondary: "/requests/w" },
   { name: "заявка без предложений — ждём, ссылка на заявку", input: { deals: [], requests: [request()] }, now: "request-waiting", primary: null, secondary: "/requests/r1" },
   { name: "замер площадки — тоже ждём", input: { deals: [], requests: [request({ status: "PLATFORM_MEASURING" })] }, now: "request-waiting", primary: null, secondary: "/requests/r1" },
   { name: "мастер выбран, сделки ещё нет", input: { deals: [], requests: [request({ status: "MEASURING", offers: live(2) })] }, now: "request-chosen", primary: null, secondary: "/requests/r1" },
@@ -133,6 +143,24 @@ describe("buyerHome: сделка и заявки ниже «Сейчас»", ()
     // Другая сделка ждёт моей оплаты по-настоящему — она и главная.
     const two = buyerHome({ deals: [deal({ id: "a", action: "pay", mine: true, payWaitsMaster: true }), deal({ id: "b", action: "pay", mine: true })], requests: [] });
     expect(two.primary).toEqual({ kind: "pay", href: "/deals/b" });
+  });
+
+  it("сумма перевода — в «Сейчас»; у остальных ожиданий её нет", () => {
+    expect(buyerHome({ deals: [deal({ action: "waitPaymentConfirmation", transferTiyn: 58_000_000n })], requests: [] }).now.transferTiyn).toBe(58_000_000n);
+    expect(buyerHome({ deals: [deal({ action: "waitPaymentConfirmation" })], requests: [] }).now.transferTiyn).toBeNull();
+  });
+
+  it("считает идущие сделки и все сделки: по ним экран решает, нужна ли ссылка «Все сделки»", () => {
+    const view = buyerHome({
+      deals: [
+        deal({ id: "a", action: "pay", mine: true }),
+        deal({ id: "b", status: "IN_PROGRESS", paid: true, action: "waitReady" }),
+        deal({ id: "c", status: "SPLIT_PAYOUT", paid: true, action: "done" }),
+        deal({ id: "d", status: "CANCELLED", action: "cancelled" }),
+      ],
+      requests: [],
+    });
+    expect(view.dealCounts).toEqual({ running: 2, all: 4 });
   });
 
   it("отзыв по завершённой сделке: карточка — она", () => {

@@ -11,7 +11,7 @@ import { nextStepFor, safeNext } from "../_shell/auth";
 import { clientInfo } from "../_shell/client-info";
 import { loginChoice } from "../_shell/role-choice";
 import { forgetRole, recallRole, rememberRole } from "../_shell/role-cookie";
-import { LOGIN_ROLES, loginStepHref } from "./steps";
+import { LOGIN_ROLES, loginStepHref, nextForRole } from "./steps";
 
 // Вход — действия гостя: requireUser здесь не нужен (сессии ещё нет); защита — лимиты и попытки в identity, а номер и
 // код в журнал не пишутся (identity и логгер их не получают от этих действий). Тексты отказов identity — общие
@@ -39,7 +39,7 @@ export const chooseRoleAction = action(
   z.strictObject({ role: z.enum(LOGIN_ROLES, { error: t.role.errors.required }), next: nextField }),
   async ({ role, next }) => {
     await rememberRole(role === "executor" ? "EXECUTOR" : "CLIENT");
-    redirect(loginStepHref("phone", safeNext(next)));
+    redirect(loginStepHref("phone", nextForRole(role, safeNext(next))));
   },
 );
 

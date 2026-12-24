@@ -2,6 +2,7 @@ import "server-only";
 import { ru } from "@/i18n/ru";
 import { db, type Db, type Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
+import { executorStats } from "./deal-stats";
 import { executorDisplay, type ExecutorDisplay, type ExecutorIdentityMode } from "./display";
 import { getExecutorIdentityMode } from "./identity-mode";
 import type { GetPublicExecutorView, PublicExecutorView } from "./types";
@@ -54,23 +55,23 @@ export function toPublicView(row: PublicExecutorRow, mode: ExecutorIdentityMode)
 }
 
 export const publicExecutorView: GetPublicExecutorView = async (executorId) => {
-  const [row, mode] = await Promise.all([
-    db.executorProfile.findUnique({ where: { id: executorId }, select: PUBLIC_EXECUTOR_SELECT }),
-    getExecutorIdentityMode(),
-  ]);
-  if (!row) return fail.notFound(ru.companies.errors.executorNotFound);
-  return toPublicView(row, mode);
+  const view = (await publicExecutorViews([executorId])).get(executorId);
+  return view ?? fail.notFound(ru.companies.errors.executorNotFound);
 };
 
-/** Пакетная версия для списков (отклики, сравнение): один запрос вместо N. */
+/**
+ * Пакетная версия для списков (отклики, сравнение): один запрос вместо N. `completedDeals` — из `executorStats`: столбец
+ * профиля обновляется только с отзывом, и у одного мастера на разных экранах выходили разные числа.
+ */
 export async function publicExecutorViews(executorIds: readonly string[]): Promise<Map<string, PublicExecutorView>> {
   const ids = [...new Set(executorIds)];
   if (ids.length === 0) return new Map();
-  const [rows, mode] = await Promise.all([
+  const [rows, mode, stats] = await Promise.all([
     db.executorProfile.findMany({ where: { id: { in: ids } }, select: PUBLIC_EXECUTOR_SELECT }),
     getExecutorIdentityMode(),
+    executorStats(ids),
   ]);
-  return new Map(rows.map((row) => [row.id, toPublicView(row, mode)]));
+  return new Map(rows.map((row) => [row.id, { ...toPublicView(row, mode), completedDeals: stats.get(row.id)?.successful ?? 0 }]));
 }
 
 /**

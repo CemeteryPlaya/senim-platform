@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { login as loginTexts } from "@/i18n/ru/app/login";
 import { stand } from "@/i18n/ru/stand";
 import {
@@ -10,7 +11,6 @@ import {
   Button,
   CodeField,
   HiddenField,
-  IntentLink,
   Notice,
   PhoneField,
   PhotoChoice,
@@ -265,13 +265,15 @@ export function CodeStep({
   );
 
   // Публичная оферта принимается входом и пользованием сервисом: тихая строка у «Войти» (на телефоне — над доком, на
-  // компьютере — сразу под ним). Ссылка — 48 px по высоте, как все ссылки; страница оферты открыта без входа.
+  // компьютере — сразу под ним). Ссылка — 48 px по высоте, как все ссылки; страница оферты открыта без входа — в новой
+  // вкладке: номер и отправленный код живут только в памяти этой страницы, уход с неё их бы стёр.
   const terms = (
     <p data-login-terms className="text-sub text-muted">
       {t.code.terms.before}
-      <IntentLink href={to("/offer")} className="inline-flex min-h-control items-center text-ink underline">
+      <a href={to("/offer")} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-control items-center text-ink underline">
         {t.code.terms.link}
-      </IntentLink>
+        <span className="sr-only"> ({kitTexts.externalHint})</span>
+      </a>
     </p>
   );
 

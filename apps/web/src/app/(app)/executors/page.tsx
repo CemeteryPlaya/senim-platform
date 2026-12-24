@@ -15,17 +15,18 @@ export const metadata: Metadata = { title: t.title };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 /**
- * Общий список мастеров: карточка — фото работы, метка мастера (ADR-006), уровень, оценка, число сделок и доля успешных;
+ * Общий список мастеров: карточка — фото работы, метка мастера (ADR-006), город, уровень, оценка, завершённые сделки и их доля;
  * ведёт на профиль мастера. Открыт гостю, как профиль мастера и каталог. Порядок задаёт модуль. Главного действия нет; в
  * пустых состояниях оно одно — в `EmptyState`. С `?request=<id>` своей открытой заявки (путь ТЗ, на всех мастеров) список
- * открыт для неё: подзаголовок с номером и «Назад» к заявке; чужая или неподходящая заявка — обычный список без ошибки
+ * открыт для неё: только мастера её уровня (других не пригласить), подзаголовок с номером и «Назад» к заявке; чужая или неподходящая заявка — обычный список без ошибки
  * (без подзаголовка). На телефоне у карточки без фото пустой рамки нет (`cardMedia`).
  */
 export default async function ExecutorsPage({ searchParams }: Props) {
   const params = await searchParams;
   const user = await userPastOnboarding(pageHref("/executors", params));
   const search = parseExecutorsSearch(params);
-  const [result, invite, device] = await Promise.all([listExecutors({ page: search.page }), inviteContext(user, search.requestId), getDevice()]);
+  const [invite, device] = await Promise.all([inviteContext(user, search.requestId), getDevice()]);
+  const result = await listExecutors({ page: search.page, segment: invite?.segment });
   const view = executorsListView(result, search, invite);
 
   return (

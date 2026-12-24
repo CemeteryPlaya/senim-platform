@@ -21,22 +21,23 @@ describe("чат отклика: стороны", () => {
 
     const forExecutor = await getChat(t.executor, t.offerId);
     expect(forExecutor.messages.map((m) => [m.kind, m.author])).toEqual([
-      ["other", "Заказчик"],
+      ["other", "Покупатель"],
       ["own", "Вы"],
     ]);
   });
 
-  it("второй стороне приходит уведомление со ссылкой на заявку или сделку", async () => {
+  it("второй стороне приходит уведомление со ссылкой прямо в этот чат — и до сделки, и после", async () => {
     const t = await makeOfferThread();
     await sendMessage(t.executor, t.offerId, "Когда удобно приехать на замер?", []);
     const [toClient] = await db.notification.findMany({ where: { userId: t.client.id } });
-    expect(toClient).toMatchObject({ kind: "chat.message", link: `/requests/${t.requestId}` });
+    expect(toClient).toMatchObject({ kind: "chat.message", link: `/chats/${t.offerId}` });
     expect(toClient.title).toContain(`Исполнитель №${t.executor.executor.publicNumber}`);
 
     const withDeal = await makeOfferThread({ dealStatus: "IN_PROGRESS", requestStatus: "CLOSED" });
     await sendMessage(withDeal.client, withDeal.offerId, "Аванс отправила", []);
     const [toExecutor] = await db.notification.findMany({ where: { userId: withDeal.executor.id } });
-    expect(toExecutor).toMatchObject({ kind: "chat.message", link: `/deals/${withDeal.dealId}` });
+    expect(toExecutor).toMatchObject({ kind: "chat.message", link: `/chats/${withDeal.offerId}` });
+    expect(toExecutor.title).toBe("Новое сообщение: Покупатель");
   });
 
   it("контакты маскируются до записи: исходный текст не хранится, факт пишется в журнал", async () => {
@@ -97,7 +98,7 @@ describe("чат отклика: доступ (IDOR)", () => {
 
     const chat = await getChat(operator, t.offerId);
     expect(chat.canWrite).toBe(false);
-    expect(chat.messages.map((m) => [m.kind, m.author])).toEqual([["other", "Заказчик"]]);
+    expect(chat.messages.map((m) => [m.kind, m.author])).toEqual([["other", "Покупатель"]]);
     await expect(sendMessage(operator, t.offerId, "Я оператор", [])).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
@@ -171,7 +172,7 @@ describe("сообщение: повтор с ключом", () => {
   it("сообщение дважды с тем же ключом — одно сообщение, тот же id, одно уведомление", async () => {
     const t = await makeOfferThread();
     const key = crypto.randomUUID();
-    const notes = () => db.notification.count({ where: { kind: "chat.message", link: { contains: t.requestId } } });
+    const notes = () => db.notification.count({ where: { kind: "chat.message", link: `/chats/${t.offerId}` } });
     const before = await notes();
 
     const a = await sendMessage(t.client, t.offerId, "Можно замер в субботу?", [], key);
