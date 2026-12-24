@@ -29,7 +29,7 @@ export { onMoneyChanged, onMoneySettled, processDealMoney } from "./money";
 export { dealDocumentData, dealNumbersOf, dealPartyOf, dealRefsOf, getDealView, firstReadyPhoto, latestReportPhoto, type ReadyPhoto, type ReportPhoto, listDeals, type DealDocumentData, type DealListItem, type DealView } from "./queries";
 export { ENDED_DEAL, isEndedSigned } from "./ended";
 // «Работа принята» для «Готово» (подсказки и прогресс): принятые сделки стороны в окне по времени
-export { acceptedDeals } from "./accepted";
+export { acceptedDeals, dealsPastStart } from "./accepted";
 export { executorStats, type ExecutorStats } from "./executor-stats";
 // Оконченные сделки мастера для его публичной страницы: фото, стоимость, место и подпись — строго по выбору покупателя
 export { listExecutorDealHistory, type DealHistoryItem, type DealHistoryPhoto } from "./deal-history";

@@ -111,6 +111,24 @@ describe("pendingMilestones: покупатель", () => {
     expect(keys(await pendingMilestones(f.client, state, { role: "CLIENT", dealId: f.dealId }))).toEqual([`milestone:accepted:${f.dealId}`]);
   });
 
+  it("мастер уже начал или открыт спор → нет paid: «Мастер начнёт работу» было бы неправдой; решённый спор не мешает", async () => {
+    const waiting = await makeDeal();
+    const started = await makeDeal({ client: waiting.client });
+    const disputed = await makeDeal({ client: waiting.client });
+    const resolved = await makeDeal({ client: waiting.client });
+    await mark(waiting.client.id, ["intro:CLIENT"], at(5));
+    for (const f of [waiting, started, disputed, resolved]) await op(f.dealId, "HOLD", at(6));
+    await db.deal.update({ where: { id: started.dealId }, data: { startedAt: at(7) } });
+    const dispute = { openedById: waiting.client.id, openedInStatus: "PAID_HOLD", reason: "OTHER", description: "Мастер не отвечает" } as const;
+    await db.dispute.create({ data: { ...dispute, dealId: disputed.dealId } });
+    await db.dispute.create({ data: { ...dispute, dealId: resolved.dealId, status: "RESOLVED", resolvedAt: at(8) } });
+    const state = await guideState(waiting.client.id);
+    expect(keys(await pendingMilestones(waiting.client, state, { role: "CLIENT" })).sort()).toEqual(
+      [`milestone:paid:${waiting.dealId}`, `milestone:paid:${resolved.dealId}`].sort(),
+    );
+    expect(await pendingMilestones(waiting.client, state, { role: "CLIENT", dealId: disputed.dealId })).toEqual([]);
+  });
+
   it("уже стоит milestone:paid:<id> → не повторяется", async () => {
     const f = await makeDeal();
     await mark(f.client.id, ["intro:CLIENT"], at(5));
