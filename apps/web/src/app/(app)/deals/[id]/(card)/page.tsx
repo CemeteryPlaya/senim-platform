@@ -278,6 +278,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
       readyShownInNow: (now.kind === "wait-ready" || now.kind === "ready") && deal.dates.plannedReadyAt !== null,
     }),
     ordered: subject,
+    roomPhotos: deal.subject.roomPhotos,
     design: designView(deal.design, t.design),
     documents: ended && papers.length === 0 ? null : papers,
     party: {

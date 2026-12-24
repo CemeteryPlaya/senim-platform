@@ -107,13 +107,20 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
 
   it("«Что заказано» — строками под «Заказом»; размеров и материалов нет — так и сказано, со ссылкой на чат", () => {
     const o = ru.app.deal.ordered;
-    const full = html(<DealCardView view={view({ ordered: { rows: [{ label: "Тип мебели", value: "Кухня" }, { label: "Ширина", value: "320 см" }], hasParams: true } })} device={device} />);
+    const full = html(<DealCardView view={view({ ordered: { rows: [{ label: "Тип мебели", value: "Кухня" }, { label: "Ширина", value: "320 см" }], hasParams: true, described: false } })} device={device} />);
     expect(full.indexOf(`>${t.order.section}<`)).toBeLessThan(full.indexOf(`>${o.section}<`));
     expect(full).toContain("320 см");
     expect(full).not.toContain(o.noParams);
-    const bare = html(<DealCardView view={view({ ordered: { rows: [{ label: "Тип мебели", value: "Кухня" }], hasParams: false } })} device={device} />);
+    expect(full).not.toContain(o.photos);
+    const rows = [{ label: "Тип мебели", value: "Кухня" }];
+    const bare = html(<DealCardView view={view({ ordered: { rows, hasParams: false, described: false } })} device={device} />);
     expect(bare).toContain(o.noParams);
     expect(bare).toMatch(new RegExp(`href="/chats/o1"[^>]*>${o.ask}`));
+    // Описал своими словами — сверяться с описанием, а не «не указаны».
+    const described = html(<DealCardView view={view({ ordered: { rows, hasParams: false, described: true }, roomPhotos: [{ id: "p1", src: "/p1" }, { id: "p2", src: "/p2" }] })} device={device} />);
+    expect(described).toContain(o.described);
+    expect(described).not.toContain(o.noParams);
+    expect(described).toContain(`alt="${o.photoAlt(2, 2)}"`);
   });
 
   it("«Заказ» — все строки сразу, без «Показать всё»; документы — значок ↗, «Открыть оферту» только для диктора", () => {

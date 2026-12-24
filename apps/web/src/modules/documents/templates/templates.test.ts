@@ -8,7 +8,7 @@ import { contractSpec } from "./contract";
 import { moneyStatementSpec } from "./money-statement";
 import { releaseReceiptSpec } from "./release-receipt";
 import { signatureSheetSpec } from "./signature-sheet";
-import { hasSubjectParams, subjectDetails, subjectRows } from "./subject";
+import { hasSubjectParams, hasSubjectWords, subjectDetails, subjectRows } from "./subject";
 import type { AcceptanceActData, ContractData, DealMoney, MoneyStatementData, ReleaseReceiptData, SignatureSheetData } from "./types";
 
 // Суммы форматируются с неразрывными пробелами; в ожиданиях — обычные.
@@ -309,6 +309,26 @@ describe("параметры заказа из заявки", () => {
       { label: "Пожелания", value: "Без ручек: только профиль" },
     ]);
     expect(subjectDetails(request)).toEqual(subjectRows(request).map((r) => `${r.label}: ${r.value}`));
+  });
+
+  it("свои слова покупателя, пожелания к стилю и «Дополнительно» — в оферте: форма пишет их в details, а не в wishes", () => {
+    const request = {
+      furnitureType: "Шкаф-купе",
+      style: "modern",
+      details: { styleNote: "светлее, чем на фото", extras: ["lighting", "sockets"], description: "Две двери, одна зеркальная.\nБелый цвет." },
+      wishes: "",
+    };
+    expect(subjectRows(request)).toEqual([
+      { label: "Тип мебели", value: "Шкаф-купе" },
+      { label: "Стиль", value: "Современный" },
+      { label: "Пожелания к стилю", value: "светлее, чем на фото" },
+      { label: "Дополнительно", value: "Подсветка, Розетки" },
+      { label: "Описание", value: "Две двери, одна зеркальная.\nБелый цвет." },
+    ]);
+    expect(subjectDetails(request)).toContain("Описание: Две двери, одна зеркальная. Белый цвет");
+    expect(hasSubjectWords(request)).toBe(true);
+    expect(hasSubjectWords({ ...request, details: { description: "  " } })).toBe(false);
+    expect(hasSubjectWords({ ...request, details: null, wishes: "Без ручек" })).toBe(true);
   });
 
   it("параметров нет — это ни размеров, ни материалов: вид мебели, стиль и пожелания их не заменяют", () => {

@@ -233,10 +233,14 @@ describe("гонки и чужие документы", () => {
     for (const viewer of [f.client, f.executor, await makeOperator()]) {
       const view = await readDealSubject(viewer, f.dealId);
       expect(view.rows.map((r) => `${r.label}: ${r.value}`)).toEqual(subject.details);
-      expect(view).toMatchObject({ rows: [{ label: "Тип мебели", value: "Барная стойка" }, { value: "ширина 180 см" }, { value: "дуб" }, { value: "Скруглить углы" }], hasParams: true });
+      expect(view).toMatchObject({ rows: [{ label: "Тип мебели", value: "Барная стойка" }, { value: "ширина 180 см" }, { value: "дуб" }, { value: "Скруглить углы" }], hasParams: true, described: true });
     }
-    await db.request.update({ where: { id: f.requestId }, data: { details: {} } });
-    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }, { label: "Пожелания" }], hasParams: false });
+    // Так пишет форма заявки: свои слова — в details.description, wishes пусто.
+    await db.request.update({ where: { id: f.requestId }, data: { details: { description: "Две двери, одна зеркальная" }, wishes: "" } });
+    expect((await contractData(db, f.dealId, META)).subject.details).toContain("Описание: Две двери, одна зеркальная");
+    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }, { label: "Описание" }], hasParams: false, described: true });
+    await db.request.update({ where: { id: f.requestId }, data: { details: {}, wishes: "" } });
+    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }], hasParams: false, described: false });
     await expect(readDealSubject(await makeClient(), f.dealId)).rejects.toEqual(code("NOT_FOUND"));
   });
 

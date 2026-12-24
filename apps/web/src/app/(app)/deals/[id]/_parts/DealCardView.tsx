@@ -81,6 +81,8 @@ export type CardView = {
   order: OrderRow[];
   /** «Что заказано» под «Заказом» — обеим сторонам. */
   ordered?: DealSubject | null;
+  /** Снимки помещения из заявки — под «Что заказано». */
+  roomPhotos?: readonly { id: string; src: string }[];
   /** Свой дизайн-проект покупателя из заявки — обеим сторонам, под «Заказом» (без скрытых оператором); нет файлов — нет. */
   design?: DesignView | null;
   /** Документы; пустой список — «появятся здесь», `null` — раздела нет (сделку отменили до оферты: не появятся). */
@@ -582,7 +584,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
   const order = (
     <>
       <Order view={view} />
-      {view.ordered && <OrderedItems subject={view.ordered} chatHref={view.party.chatHref} />}
+      {view.ordered && <OrderedItems subject={view.ordered} photos={view.roomPhotos ?? []} chatHref={view.party.chatHref} />}
     </>
   );
   const flow = view.flow && <Flow flow={view.flow} />;

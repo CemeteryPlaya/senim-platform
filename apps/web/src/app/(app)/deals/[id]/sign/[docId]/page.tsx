@@ -126,7 +126,7 @@ export default async function SignPage({ params, searchParams }: Props) {
           {ru.app.deal.openDocument[kind]}
         </TextLink>
       </Section>
-      {subject && <OrderedItems subject={subject} chatHref={to(`/chats/${encodeURIComponent(deal.offerId)}`)} />}
+      {subject && <OrderedItems subject={subject} photos={deal.subject.roomPhotos} chatHref={to(`/chats/${encodeURIComponent(deal.offerId)}`)} />}
     </>
   );
   const farNotice = far && (
