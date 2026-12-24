@@ -157,14 +157,15 @@ export function WorkForm({ device, types, initial, itemId, photos, maxPhotos }: 
               <SectionError>{err.fileIds}</SectionError>
             </div>
 
-            <Select label={t.type} name="furnitureTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} {...(err.furnitureTypeId ? { error: err.furnitureTypeId } : {})}>
-              <option value="">{t.typePlaceholder}</option>
-              {types.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </Select>
+            <Select
+              label={t.type}
+              name="furnitureTypeId"
+              placeholder={t.typePlaceholder}
+              options={types.map((type) => ({ value: type.id, label: type.name }))}
+              value={typeId}
+              onChange={setTypeId}
+              error={err.furnitureTypeId}
+            />
 
             <RadioGroup legend={t.style} {...(err.style ? { error: err.style } : {})}>
               {STYLE_OPTIONS.map((option) => (

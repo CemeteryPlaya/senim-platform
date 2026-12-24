@@ -59,25 +59,28 @@ export function Bars({ label, items, layout = "rows" }: BarsProps) {
           </li>
         ))}
       </ul>
-      <table className="sr-only">
-        <caption>{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t.month}</th>
-            <th scope="col">{t.amount}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item, index) => (
-            <tr key={`${index}-${item.label}`}>
-              <th scope="row">{item.current ? `${item.name ?? item.label}, ${t.current}` : (item.name ?? item.label)}</th>
-              <td>
-                <Money tiyn={item.value} />
-              </td>
+      {/* sr-only — на обёртке: таблица не сжимается уже содержимого и сделала бы страницу шире телефона. */}
+      <div className="sr-only">
+        <table>
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t.month}</th>
+              <th scope="col">{t.amount}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {items.map((item, index) => (
+              <tr key={`${index}-${item.label}`}>
+                <th scope="row">{item.current ? `${item.name ?? item.label}, ${t.current}` : (item.name ?? item.label)}</th>
+                <td>
+                  <Money tiyn={item.value} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

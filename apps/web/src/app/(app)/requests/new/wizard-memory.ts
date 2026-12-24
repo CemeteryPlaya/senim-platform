@@ -108,6 +108,15 @@ export function mergeSaved<T extends Record<string, unknown>>(initial: T, saved:
 }
 
 /**
+ * Восстановление шага: сохранённое поверх нынешнего, но простое значение, изменённое до восстановления (список или дата,
+ * выбранные до гидратации), важнее сохранённого. Вложенное (тип мебели, материалы) — из сохранённого.
+ */
+export function restoreSaved<T extends Record<string, unknown>>(initial: T, current: T, saved: unknown): T {
+  const changed = Object.entries(current).filter(([key, value]) => (typeof value === "string" || typeof value === "boolean") && value !== initial[key]);
+  return { ...mergeSaved(current, saved), ...Object.fromEntries(changed) };
+}
+
+/**
  * Состояние шага, которое переживает «Назад» и перезагрузку: после открытия шага (в браузере, не на сервере — иначе
  * разметка разошлась бы при гидратации) подставляется сохранённое, каждое изменение пишется в sessionStorage.
  */
@@ -116,14 +125,15 @@ export function useStepMemory<T extends Record<string, unknown>>(
   screen: WizardScreen,
   initial: T,
 ): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useState(initial);
+  const [start] = useState(initial);
+  const [value, setValue] = useState(start);
   const key = useRef<string | null>(null);
   useEffect(() => {
     key.current = memoryKey(draftId, screen);
     const saved = read(key.current);
     // Восстановление после монтирования: на сервере sessionStorage нет.
-    if (saved !== null) setValue((current) => mergeSaved(current, saved));
-  }, [draftId, screen]);
+    if (saved !== null) setValue((current) => restoreSaved(start, current, saved));
+  }, [draftId, screen, start]);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {

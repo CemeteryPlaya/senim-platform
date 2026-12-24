@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { operatorQueues } from "@/i18n/ru/app/operator-queues";
-import { Button, HiddenField, Narrow, Stack, TextField } from "@/kit";
+import { Button, DateField, HiddenField, Narrow, Stack, TextField } from "@/kit";
 import type { ManualOperationType } from "@/modules/operator";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
@@ -64,7 +64,7 @@ function ConfirmForm({ transactionId, type, today }: Omit<DecisionProps, "device
         <Narrow>
           <Stack>
             <TextField label={t.bankDocNumber} name="bankDocNumber" required maxLength={100} autoComplete="off" error={form.fieldErrors.bankDocNumber} />
-            <TextField label={t.bankDocDate} name="bankDocDate" type="date" required defaultValue={today} max={today} error={form.fieldErrors.bankDocDate} />
+            <DateField label={t.bankDocDate} name="bankDocDate" required defaultValue={today} max={today} error={form.fieldErrors.bankDocDate} />
             <ScanField file={scan} onChange={pick} error={scanError === stale ? undefined : scanError} />
           </Stack>
         </Narrow>

@@ -92,13 +92,14 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
               />
               {terms && (
                 <>
-                  <Select label={pc.terms} name="terms" value={values.terms} onChange={(e) => draft.set({ terms: e.target.value })} error={form.fieldErrors.terms}>
-                    {MEASUREMENT_TERMS.map((value) => (
-                      <option key={value} value={value}>
-                        {pc.termsOption[value]}
-                      </option>
-                    ))}
-                  </Select>
+                  <Select
+                    label={pc.terms}
+                    name="terms"
+                    options={MEASUREMENT_TERMS.map((value) => ({ value, label: pc.termsOption[value] }))}
+                    value={values.terms}
+                    onChange={(value) => draft.set({ terms: value })}
+                    error={form.fieldErrors.terms}
+                  />
                   {values.terms === "FEE_IF_NO_DEAL" && (
                     <MoneyField
                       label={pc.fee}

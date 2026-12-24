@@ -1,6 +1,6 @@
 import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 
 /** Общие помощники тестов разметки (статический рендер). */
 
@@ -41,20 +41,46 @@ function prepareDom(): void {
 
 export type Mounted = { container: HTMLDivElement; root: Root; unmount: () => void };
 
+const mounted = (container: HTMLDivElement, root: Root): Mounted => ({
+  container,
+  root,
+  unmount: () => {
+    act(() => root.unmount());
+    container.remove();
+  },
+});
+
 export function mount(element: ReactElement): Mounted {
   prepareDom();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   act(() => root.render(element));
-  return {
-    container,
-    root,
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
-  };
+  return mounted(container, root);
+}
+
+/** Страница с сервера: серверная разметка в документе, `before` — что человек успел сделать до JavaScript, затем гидратация. */
+export function hydrate(element: ReactElement, before?: (container: HTMLDivElement) => void): Mounted {
+  prepareDom();
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(element);
+  document.body.append(container);
+  before?.(container);
+  let root: Root | undefined;
+  act(() => {
+    root = hydrateRoot(container, element);
+  });
+  if (!root) throw new Error("hydrateRoot returned no root");
+  return mounted(container, root);
+}
+
+/** Нажатие клавиши: событие `keydown`, как у браузера. Действий по умолчанию (клик по Enter, переход по Tab) в jsdom нет. */
+export function press(target: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
 }
 
 /** Поле получает строку `raw` с курсором `caret`, как после правки браузера, и событие `input`. */

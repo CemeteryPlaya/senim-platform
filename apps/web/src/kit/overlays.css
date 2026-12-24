@@ -22,6 +22,85 @@
   }
 }
 
+/*
+ * Календарь поля даты (DateField.tsx). Клетка, круг дня, стрелки и окно — в px, со шрифтом не растут: семь столбцов обязаны
+ * помещаться на телефоне 320px и при шрифте 200 %. Цифры и подписи растут вместе с текстом, но до потолка — клетки.
+ */
+@utility calendar-panel {
+  width: 340px; /* семь столбцов по 44px и поля по 16px */
+}
+@utility calendar-arrow {
+  width: 48px;
+  height: 48px;
+}
+@utility calendar-title {
+  font-size: min(var(--text-headline), 24px);
+  line-height: 1.2;
+}
+@utility calendar-weekday {
+  font-size: min(var(--text-small), 18px);
+}
+@utility calendar-cell {
+  height: 48px;
+  :where([data-device="desktop"]) & {
+    height: 40px;
+  }
+  /* День, к которому пришли клавишами: виден вместе с кольцом фокуса, а в шторке — не под её закреплёнными строками. */
+  & > button {
+    scroll-margin-block: 64px;
+    :where([data-device="desktop"]) & {
+      scroll-margin-block: 4px;
+    }
+  }
+}
+/* Ряд под сеткой: и при шрифте 200 % — в одну строку, чтобы дням осталось место. */
+@utility calendar-foot {
+  column-gap: 12px;
+  & > button {
+    min-height: 48px;
+    font-size: min(var(--text-sub), 22px);
+    :where([data-device="desktop"]) & {
+      min-height: 36px;
+    }
+  }
+}
+@utility calendar-day {
+  position: relative;
+  width: min(40px, 100%);
+  aspect-ratio: 1;
+  font-size: min(var(--text-body), 24px, 6.3vw); /* 6.3vw — чтобы при 320px и шрифте 200 % соседние числа не слились */
+  line-height: 1;
+}
+/* Сегодня — точка под цифрой, цветом цифры. */
+@utility calendar-today {
+  &::after {
+    content: "";
+    position: absolute;
+    bottom: 4px;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+}
+/* Выбранный день; в режиме высокой контрастности — системные цвета выделения, без подложки, которую браузер кладёт под текст. */
+@utility calendar-picked {
+  background-color: var(--role-action);
+  color: var(--role-on-action);
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+/* Недоступный день или строка списка: и в режиме высокой контрастности отличается от доступных. */
+@utility choice-off {
+  color: var(--role-muted);
+  @media (forced-colors: active) {
+    color: GrayText;
+  }
+}
+
 @keyframes kit-fade-in {
   from {
     opacity: 0;
@@ -50,6 +129,14 @@
  */
 [data-vaul-drawer][data-sheet-float]::after {
   display: none !important;
+}
+
+/* Высокая контрастность: фон шторки и страницы одинаков, затемнения нет — границу держит линия (внутрь: полная шторка у самых краёв). */
+@media (forced-colors: active) {
+  [data-vaul-drawer] {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }
 
 /*

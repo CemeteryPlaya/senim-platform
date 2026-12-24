@@ -31,13 +31,14 @@ export function SegmentForm({ profileId, current }: { profileId: string; current
             <p className="text-body text-muted">{c.segmentChange.note}</p>
             <HiddenField name="profileId" value={profileId} />
             <HiddenField name="from" value={current} />
-            <Select label={c.segmentChange.to} name="to" required defaultValue={others[0]} error={form.fieldErrors.to}>
-              {others.map((segment) => (
-                <option key={segment} value={segment}>
-                  {q.segments[segment]}
-                </option>
-              ))}
-            </Select>
+            <Select
+              label={c.segmentChange.to}
+              name="to"
+              required
+              options={others.map((segment) => ({ value: segment, label: q.segments[segment] }))}
+              defaultValue={others[0]}
+              error={form.fieldErrors.to}
+            />
             <TextArea label={c.segmentChange.reason} name="reason" required maxLength={500} rows={3} error={form.fieldErrors.reason} />
             <FormError error={form.error} atField={Object.keys(form.fieldErrors).length > 0} />
             <div>

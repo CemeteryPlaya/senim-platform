@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
-import { Button, ButtonLink, EmptyState, Notice, PageTitle, Stack, TextField } from "@/kit";
+import { Button, ButtonLink, DateField, EmptyState, Notice, PageTitle, Stack, TextField } from "@/kit";
 import { auditFilterSchema, searchAudit } from "@/modules/operator";
 import { pageHref, requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
@@ -42,7 +42,8 @@ export default async function AuditPage({ searchParams }: Props) {
             ▾
           </span>
         </summary>
-        <form method="get" action={base} noValidate className="flex flex-col gap-stack-group px-card pt-1 pb-card">
+        {/* `key`: переход без перезагрузки («Сбросить», «назад») иначе оставил бы в полях то, что человек в них поменял. */}
+        <form key={JSON.stringify(AUDIT_FIELDS.map((field) => raw[field] ?? ""))} method="get" action={base} noValidate className="flex flex-col gap-stack-group px-card pt-1 pb-card">
           <div className="grid grid-cols-1 gap-stack-group desktop:grid-cols-2">
             <TextField label={t.deal} name="deal" inputMode="numeric" defaultValue={raw.deal ?? ""} />
             <TextField label={t.entityType} name="entityType" defaultValue={raw.entityType ?? ""} />
@@ -50,8 +51,8 @@ export default async function AuditPage({ searchParams }: Props) {
             <TextField label={t.scope} name="scope" defaultValue={raw.scope ?? ""} />
             <TextField label={t.action} name="action" defaultValue={raw.action ?? ""} />
             <TextField label={t.actorId} name="actorId" defaultValue={raw.actorId ?? ""} />
-            <TextField label={t.from} name="from" type="date" defaultValue={raw.from ?? ""} />
-            <TextField label={t.to} name="to" type="date" defaultValue={raw.to ?? ""} />
+            <DateField label={t.from} name="from" defaultValue={raw.from ?? ""} />
+            <DateField label={t.to} name="to" defaultValue={raw.to ?? ""} />
           </div>
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sub text-muted">
             {(

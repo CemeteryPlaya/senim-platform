@@ -22,13 +22,14 @@ export function AssignMeasurerForm({ requestId, measurers, label }: { requestId:
     <form onSubmit={form.onSubmit} noValidate>
       <Stack gap="tight">
         <HiddenField name="requestId" value={requestId} />
-        <Select label={t.measurer} name="measurerId" value={measurerId} onChange={(e) => setMeasurerId(e.target.value)} error={form.fieldErrors.measurerId}>
-          {measurers.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </Select>
+        <Select
+          label={t.measurer}
+          name="measurerId"
+          options={measurers.map((m) => ({ value: m.id, label: m.name }))}
+          value={measurerId}
+          onChange={setMeasurerId}
+          error={form.fieldErrors.measurerId}
+        />
         <FormError error={form.error} />
         <div className="flex">
           <Button type="submit" variant="secondary" size="sm" pending={form.pending} aria-label={common.ui.actionFor(t.assign, label)}>

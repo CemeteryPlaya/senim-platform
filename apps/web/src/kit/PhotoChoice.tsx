@@ -79,13 +79,14 @@ export type PhotoChoiceGroupProps = {
 
 /**
  * Сетка плиток выбора в две колонки: `fieldset` с `legend` и одной общей ошибкой. Ошибка — над плитками: под ними на
- * телефоне она ниже видимой части экрана, и кажется, что кнопка не работает.
+ * телефоне она ниже видимой части экрана, и кажется, что кнопка не работает. После отказа форма прокручивает к верху
+ * группы (`useActionForm`); `below-top-bar` — чтобы ошибка не встала за липкой шапкой.
  */
 export function PhotoChoiceGroup({ legend, error, children }: PhotoChoiceGroupProps) {
   const id = useId();
   const errorId = error ? `${id}-error` : undefined;
   return (
-    <fieldset aria-describedby={errorId} className="flex min-w-0 flex-col gap-2 border-0 p-0">
+    <fieldset aria-describedby={errorId} className="flex min-w-0 flex-col gap-2 border-0 p-0 below-top-bar">
       <legend className="sr-only">{legend}</legend>
       {error && (
         <p id={errorId} role="alert" className="text-sub text-danger">

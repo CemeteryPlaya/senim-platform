@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MoneyField, TextField } from "@/kit";
-import { edit, mount, submit, type Mounted } from "@/kit/test-utils";
+import { MoneyField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, TextField } from "@/kit";
+import { edit, hasClass, html, mount, submit, type Mounted } from "@/kit/test-utils";
 import type { ActionResult } from "@/platform/action";
 import { useActionForm } from "./form";
 
@@ -61,6 +61,8 @@ describe("useActionForm в браузере: ошибки у полей", () => 
     expect(document.activeElement).toBe(price);
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll.mock.contexts[0]).toBe(price);
+    // По центру окна: поле не прячется ни под шапкой, ни под доком.
+    expect(scroll.mock.calls[0]).toEqual([{ block: "center", behavior: "smooth" }]);
 
     // Перерисовки после правки (снятие ошибки) фокус не переносят и не прокручивают снова.
     edit(byLabel(container, "Название"), "Шкаф", { inputType: "insertFromPaste", data: "Шкаф" });
@@ -70,6 +72,59 @@ describe("useActionForm в браузере: ошибки у полей", () => 
     // Новая отправка с отказом — снова к первому полю с ошибкой.
     await submitAndSettle(container);
     expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, string, (error: string | undefined) => ReactElement]>([
+    [
+      "имя радио есть среди ошибок",
+      "segment",
+      (error) => (
+        <RadioGroup legend="Уровень" error={error}>
+          <RadioCard label="Эконом" name="segment" value="ECONOMY" />
+          <RadioCard label="Средний" name="segment" value="MIDDLE" />
+        </RadioGroup>
+      ),
+    ],
+    [
+      "имя радио другое, ошибка отмечена только у группы",
+      "furnitureTypeId",
+      (error) => (
+        <PhotoChoiceGroup legend="Тип мебели" error={error}>
+          <PhotoChoice label="Кухня" name="furnitureType" value="kitchen" />
+          <PhotoChoice label="Шкаф" name="furnitureType" value="wardrobe" />
+        </PhotoChoiceGroup>
+      ),
+    ],
+  ])("отказ у группы (%s): фокус — на первом варианте, а к верху окна прокручена вся группа", async (_case, errorKey, group) => {
+    const message = "Выберите вариант";
+    function Choice() {
+      const form = useActionForm(async (): Promise<ActionResult<never>> => ({
+        ok: false,
+        code: "VALIDATION",
+        error: message,
+        fieldErrors: { [errorKey]: [message] },
+      }));
+      return (
+        <form onSubmit={form.onSubmit} noValidate>
+          <TextField label="Название" name="title" />
+          {group(form.fieldErrors[errorKey])}
+        </form>
+      );
+    }
+    mounted = mount(<Choice />);
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { container } = mounted;
+    await submitAndSettle(container);
+
+    const fieldset = container.querySelector("fieldset");
+    expect(document.activeElement).toBe(container.querySelector('input[type="radio"]'));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(fieldset);
+    expect(scroll.mock.calls[0]).toEqual([{ block: "start", behavior: "smooth" }]);
+  });
+
+  it("группа плиток прокручивается под шапку, а не за неё (below-top-bar)", () => {
+    expect(hasClass(html(<PhotoChoiceGroup legend="Тип мебели">x</PhotoChoiceGroup>), "below-top-bar")).toBe(true);
   });
 
   it("правка поля снимает его ошибку и общий текст с тем же сообщением; ошибка другого поля остаётся", async () => {

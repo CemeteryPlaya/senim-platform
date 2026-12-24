@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { act, useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import { LengthField } from "./LengthField";
-import { html } from "./test-utils";
-import { lengthNote, parseLengthCm } from "./length-logic";
+import { edit, html, mount, type Mounted } from "./test-utils";
+import { lengthNote, parseLengthCm, settledLength } from "./length-logic";
 
 describe("parseLengthCm", () => {
   it.each([
@@ -22,6 +24,11 @@ describe("parseLengthCm", () => {
     ["0,6", 60],
     ["2400", 240],
     ["3600", 360],
+    ["3", 300],
+    ["9", 900],
+    ["10", 10],
+    ["3 см", 3],
+    ["30 мм", 3],
     ["60,5", 61],
     ["60,5 см", 61],
     ["  240  ", 240],
@@ -35,7 +42,7 @@ describe("parseLengthCm", () => {
     expect(parseLengthCm(raw)).toBeNull();
   });
 
-  it("границы: сантиметры без единицы не трогаются до 2000, выше — миллиметры", () => {
+  it("границы: сантиметры без единицы не трогаются от 10 до 2000, ниже — метры, выше — миллиметры", () => {
     expect(parseLengthCm("2000")).toBe(2000);
     expect(parseLengthCm("2001")).toBe(200);
     expect(parseLengthCm("19,9")).toBe(1990);
@@ -48,13 +55,60 @@ describe("lengthNote", () => {
     expect(lengthNote("240")).toBeNull();
     expect(lengthNote("2,4 м")).toBe(240);
     expect(lengthNote("240 см")).toBe(240);
+    expect(lengthNote("3")).toBe(300);
     expect(lengthNote("abc")).toBeNull();
     expect(lengthNote("")).toBeNull();
   });
 });
 
+describe("settledLength: текст поля после ухода", () => {
+  it.each([
+    ["3", "300"],
+    ["2,4 м", "240"],
+    ["2400 мм", "240"],
+    ["240 см", "240"],
+    ["60,5", "61"],
+    ["240", "240"],
+  ])("«%s» → «%s» — сантиметры", (raw, settled) => {
+    expect(settledLength(raw)).toBe(settled);
+  });
+
+  it.each(["3 см", "30 мм", "0,05", "25 м"])("«%s» остаётся: одно число прочлось бы как другая длина", (raw) => {
+    expect(settledLength(raw)).toBe(raw);
+  });
+
+  it.each(["", "abc", "2 м 40 см"])("«%s» остаётся: это не длина", (raw) => {
+    expect(settledLength(raw)).toBe(raw);
+  });
+});
+
 describe("LengthField", () => {
   const field = (value: string) => <LengthField label="Ширина" name="widthCm" value={value} onChange={() => {}} />;
+
+  let mounted: Mounted | null = null;
+  afterEach(() => {
+    mounted?.unmount();
+    mounted = null;
+  });
+
+  it.each([
+    ["3", "300", "300"],
+    ["3 см", "3 см", "3"],
+  ])("набрали «%s» и ушли с поля — в поле «%s», в форму уходит %s", (raw, shown, sent) => {
+    function Held() {
+      const [value, setValue] = useState("");
+      return <LengthField label="Ширина" name="widthCm" value={value} onChange={setValue} />;
+    }
+    mounted = mount(<Held />);
+    const input = mounted.container.querySelector<HTMLInputElement>('[data-field="widthCm"]') as HTMLInputElement;
+    const hidden = mounted.container.querySelector<HTMLInputElement>('input[name="widthCm"]') as HTMLInputElement;
+    act(() => input.focus());
+    edit(input, raw);
+    expect(hidden.value).toBe(sent);
+    act(() => input.blur());
+    expect(input.value).toBe(shown);
+    expect(hidden.value).toBe(sent);
+  });
 
   it("в форму уходят целые сантиметры; «см» в поле; клавиатура с запятой; имя — у скрытого поля", () => {
     const out = html(field("2,4 м"));

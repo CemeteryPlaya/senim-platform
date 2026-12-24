@@ -8,6 +8,7 @@ import { kit } from "@/i18n/ru/app/kit";
 import type { Device } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { Button } from "./Button";
+import { useCloseWatcher } from "./close-watcher";
 import { FADE, presence } from "./motion";
 import { Notice } from "./Notice";
 import { createConfirmRunner, useOpenState, useReturnFocus, type ConfirmAction } from "./overlay-state";
@@ -23,7 +24,7 @@ export type DialogProps = {
   description?: string;
   /** Кнопка, открывающая диалог (один элемент); получает `aria-haspopup="dialog"`. */
   trigger?: ReactElement;
-  /** `false` — диалог нельзя закрыть Esc, затемнением и крестиком (например, пока идёт действие). */
+  /** `false` — диалог нельзя закрыть Esc, затемнением, крестиком и «Назад» Android (например, пока идёт действие). */
   dismissible?: boolean;
   /** Первый фокус при открытии; по умолчанию — первый элемент управления (так делает Radix). */
   onOpenAutoFocus?: (event: Event) => void;
@@ -37,9 +38,9 @@ export type DialogProps = {
 
 /**
  * Диалог по центру (компьютер). Окно — Radix Dialog: Tab ходит по кругу внутри, фокус возвращается на триггер,
- * Esc и нажатие на затемнение закрывают, прокрутка страницы заблокирована. Движение — motion: вход и выход по
- * одному пути (масштаб 0,96 → 1 и проявление, пружина без отскока); при `prefers-reduced-motion` — только
- * проявление. Затемнение — утилита `scrim`: при `prefers-reduced-transparency` оно плотнее.
+ * Esc, нажатие на затемнение и системная «Назад» Android (`useCloseWatcher`) закрывают, прокрутка страницы заблокирована.
+ * Движение — motion: вход и выход по одному пути (масштаб 0,96 → 1 и проявление, пружина без отскока); при
+ * `prefers-reduced-motion` — только проявление. Затемнение — утилита `scrim`: при `prefers-reduced-transparency` оно плотнее.
  */
 export function Dialog({
   open,
@@ -58,6 +59,7 @@ export function Dialog({
   const change = (next: boolean) => {
     if (next || dismissible) setOpen(next);
   };
+  useCloseWatcher(isOpen && dismissible, () => change(false));
 
   return (
     <DialogPrimitive.Root open={isOpen} onOpenChange={change}>

@@ -28,6 +28,8 @@ const settle = () =>
   });
 const show = (): HTMLDivElement => (mounted as Mounted).container;
 const field = (name: string) => show().querySelector<HTMLInputElement>(`[name="to.${name}"]`);
+/** Что видит человек: у списка — кнопка, нативный элемент под ней невидим. */
+const control = (name: string) => show().querySelector(`[data-field="to.${name}"]`) ?? field(name);
 const form = () => show().querySelector("form") as HTMLFormElement;
 
 /** Профиль мастера, как его отдаёт модуль: часть полей правится (строка, целое, флажок, перечисление), часть — только чтение. */
@@ -62,9 +64,8 @@ describe("форма записи админки", () => {
   it("редактируемые поля — поля kit не ниже 48 px; только чтение — текстом без полей; одно главное действие «Сохранить»", () => {
     open();
     for (const name of ["about", "yearsExperience", "city", "measurementTerms"]) {
-      const control = field(name);
-      expect(control, name).not.toBeNull();
-      expect(control?.className, name).toMatch(/\bh-control\b/);
+      expect(control(name), name).not.toBeNull();
+      expect(control(name)?.className, name).toMatch(/\bh-control\b/);
     }
     // Флажок: цель касания — вся строка подписи 48 px.
     const featured = field("featured");

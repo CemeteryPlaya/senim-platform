@@ -61,26 +61,15 @@ export function AddMaterialForm() {
         <form id={ADD_FORM} ref={formRef} onSubmit={form.onSubmit} noValidate>
           <Stack>
             <Columns count={2}>
-              <Select label={t.category} name="category" required defaultValue="" error={form.fieldErrors.category}>
-                <option value="" disabled>
-                  {t.choose}
-                </option>
-                {MATERIAL_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {t.categories[category]}
-                  </option>
-                ))}
-              </Select>
-              <Select label={t.unit} name="unit" required defaultValue="" error={form.fieldErrors.unit}>
-                <option value="" disabled>
-                  {t.choose}
-                </option>
-                {MATERIAL_UNITS.map((unit) => (
-                  <option key={unit} value={unit}>
-                    {t.units[unit]}
-                  </option>
-                ))}
-              </Select>
+              <Select
+                label={t.category}
+                name="category"
+                required
+                placeholder={t.choose}
+                options={MATERIAL_CATEGORIES.map((category) => ({ value: category, label: t.categories[category] }))}
+                error={form.fieldErrors.category}
+              />
+              <Select label={t.unit} name="unit" required placeholder={t.choose} options={MATERIAL_UNITS.map((unit) => ({ value: unit, label: t.units[unit] }))} error={form.fieldErrors.unit} />
             </Columns>
             <TextField label={t.name} name="name" required maxLength={80} autoComplete="off" placeholder={t.nameExample} error={form.fieldErrors.name} />
             <MoneyField label={t.price} name="priceKzt" error={form.fieldErrors.priceKzt} />

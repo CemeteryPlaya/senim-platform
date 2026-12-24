@@ -131,6 +131,10 @@ describe("меньше движения и меньше прозрачности
     expect(css.indexOf("prefers-reduced-motion")).toBeGreaterThan(css.indexOf("animation-duration: 0.4s"));
   });
 
+  it("overlays.css: в режиме высокой контрастности у шторки есть граница", () => {
+    expect(read("overlays.css")).toMatch(/@media \(forced-colors: active\) \{\s*\[data-vaul-drawer\] \{\s*outline: 1px solid CanvasText;/);
+  });
+
   it("overlays.css: кольцо фокуса тоста — наш цвет фокуса поверх CSS sonner", () => {
     const rule =
       /\[data-sonner-toaster\] \[data-sonner-toast\]:focus-visible\s*\{([^}]*)\}/.exec(read("overlays.css"))?.[1] ?? "";

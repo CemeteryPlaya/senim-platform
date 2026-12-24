@@ -5,10 +5,29 @@ import { useRef, useState, type FormEvent, type RefObject } from "react";
 import type { z } from "zod";
 import { masterPreContract } from "@/i18n/ru/app/master-pre-contract";
 import { common } from "@/i18n/ru/common";
-import { ActionDock, Button, Card, ConfirmDialog, formatMoney, handleActionError, Money, MoneyField, Section, Stack, TextArea, TextField, toast, toastActionError } from "@/kit";
+import {
+  ActionDock,
+  Button,
+  Card,
+  Columns,
+  ConfirmDialog,
+  DateField,
+  formatMoney,
+  handleActionError,
+  Money,
+  MoneyField,
+  Section,
+  Select,
+  Stack,
+  TextArea,
+  TextField,
+  toast,
+  toastActionError,
+} from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import { completeMeasurementSchema, scheduleMeasurementSchema, submitProjectSchema, sumLines } from "@/modules/requests/client";
 import type { ActionResult } from "@/platform/action";
+import { todayAstana } from "@/platform/astana";
 import type { Device } from "@/platform/device";
 import { useActionForm } from "../../../../_shell/form";
 import { LinkButton } from "../../../../_shell/LinkButton";
@@ -89,21 +108,51 @@ export function DepositConfirm({ device, offerId }: { device: Device; offerId: s
 
 const SCHEDULE_FORM = "pre-schedule";
 
-/** Назначить замер: дата и время на устройстве, на сервер — ISO-строка (как в v1). */
+/** Начало замера: с 08:00 до 20:00 по полчаса. */
+const TIMES = Array.from({ length: 25 }, (_, i) => {
+  const time = `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
+  return { value: time, label: time };
+});
+
+/**
+ * Дата и время одним значением: наружу — `YYYY-MM-DDTHH:mm` или `""`, пока не выбраны обе части. Каждая часть живёт в своём
+ * поле; `name` у них общий — правка любой снимает ошибку, а сама ошибка стоит у даты.
+ */
+function DateTimeParts({ name, onChange, error }: { name: string; onChange: (value: string) => void; error: string | undefined }) {
+  const parts = useRef({ date: "", time: "" });
+  const [today] = useState(() => todayAstana());
+  const set = (patch: Partial<typeof parts.current>) => {
+    parts.current = { ...parts.current, ...patch };
+    const { date, time } = parts.current;
+    onChange(date && time ? `${date}T${time}` : "");
+  };
+  return (
+    <Columns count={2}>
+      <DateField label={t.schedule.date} name={name} required min={today} onChange={(date) => set({ date })} error={error} />
+      <Select label={t.schedule.time} name={name} required placeholder={t.schedule.timePlaceholder} options={TIMES} onChange={(time) => set({ time })} />
+    </Columns>
+  );
+}
+
+/** Назначить замер: дата и время — по Астане, где бы ни было устройство; на сервер — ISO-строка (как в v1). */
 export function ScheduleForm({ offerId }: { offerId: string }) {
   const [when, setWhen] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   const f = useStepForm(scheduleMeasurementSchema, scheduleMeasurementAction, t.schedule.done, formRef);
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    void f.submit({ offerId, scheduledAt: when ? new Date(when).toISOString() : undefined });
+    if (!when) {
+      f.reject({ scheduledAt: t.schedule.required });
+      return;
+    }
+    void f.submit({ offerId, scheduledAt: new Date(`${when}:00+05:00`).toISOString() });
   };
   return (
     <>
       <Section title={t.schedule.title}>
         <Card>
           <form id={SCHEDULE_FORM} ref={formRef} onSubmit={onSubmit} noValidate>
-            <TextField label={t.schedule.when} name="scheduledAt" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} error={f.errors.scheduledAt} />
+            <DateTimeParts name="scheduledAt" onChange={setWhen} error={f.errors.scheduledAt} />
           </form>
         </Card>
       </Section>

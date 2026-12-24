@@ -3,7 +3,7 @@
 import { kit } from "@/i18n/ru/app/kit";
 import { InputField, type FieldProps } from "./fields";
 import { HiddenField } from "./HiddenField";
-import { lengthNote, parseLengthCm } from "./length-logic";
+import { lengthNote, parseLengthCm, settledLength } from "./length-logic";
 
 export type LengthFieldProps = FieldProps & {
   /** Текст поля как набран («2,4 м», «240»). */
@@ -15,9 +15,9 @@ export type LengthFieldProps = FieldProps & {
 
 /**
  * Поле длины для размеров мебели: «см» стоит в поле, понимает «240», «2,4 м», «2400 мм», «2.4» (`parseLengthCm`); при
- * наборе с другой единицей под полем «= 240 см», по уходу с поля текст приводится к сантиметрам. Цифровая клавиатура с
- * запятой (`decimal`). В форму уходят целые сантиметры (скрытое поле с `name`); текст, который не длина, уходит как есть,
- * и схема скажет у поля, что нужно. Клиентский компонент.
+ * наборе с другой единицей под полем «= 240 см», по уходу с поля текст приводится к сантиметрам (`settledLength`).
+ * Цифровая клавиатура с запятой (`decimal`). В форму уходят целые сантиметры (скрытое поле с `name`); текст, который не
+ * длина, уходит как есть, и схема скажет у поля, что нужно. Клиентский компонент.
  */
 export function LengthField({ value, onChange, name, enterKeyHint, ...field }: LengthFieldProps) {
   const cm = parseLengthCm(value);
@@ -30,7 +30,8 @@ export function LengthField({ value, onChange, name, enterKeyHint, ...field }: L
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         onBlur={() => {
-          if (cm !== null) onChange(String(cm));
+          const settled = settledLength(value);
+          if (settled !== value) onChange(settled);
         }}
         suffix={kit.fields.lengthUnit}
         inputMode="decimal"

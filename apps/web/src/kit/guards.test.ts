@@ -176,6 +176,11 @@ export function findRawControl(src: string): Hit[] {
   return matchLines(stripComments(src), /<(?:button|input|select|textarea)(?![\w-])/);
 }
 
+/** Системный выбор даты и списка (правило 20): `type="date"`, `type="datetime-local"`, `<datalist>`, `<select>`. */
+export function findNativePicker(src: string): Hit[] {
+  return matchLines(stripComments(src), /\btype\s*[=:]\s*\{?\s*["'`](?:date|datetime-local)["'`]|<(?:datalist|select)(?![\w-])/);
+}
+
 /** Строки, где `push` / `replace` / `prefetch` берутся из `useRouter()` деструктуризацией (однострочной или многострочной). */
 function destructuredRouterPush(code: string): Hit[] {
   const hits: Hit[] = [];
@@ -1147,5 +1152,22 @@ describe("правило 19: _guides/runtime, HowItWorksSheet и scenarios — �
       "Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic, _guides/scenarios.ts — только из runtime.tsx (import type можно).",
       violations,
     );
+  });
+});
+
+describe("правило 20: дату и список выбирают только через DateField и Select", () => {
+  it("самопроверка", () => {
+    expect(findNativePicker('<TextField type="date" />')).toHaveLength(1);
+    expect(findNativePicker("<TextField type={'datetime-local'} />")).toHaveLength(1);
+    expect(findNativePicker('const props = { type: "date" };')).toHaveLength(1);
+    expect(findNativePicker('<datalist id="cities">')).toHaveLength(1);
+    expect(findNativePicker("<select>")).toHaveLength(1);
+    expect(findNativePicker('<Select options={o} /> <DateField name="date" />')).toHaveLength(0);
+    expect(findNativePicker('{/* <input type="date"> под кнопкой */}')).toHaveLength(0);
+  });
+  it("в src/app и src/kit нет системных полей выбора вне Select.tsx и DateField.tsx", () => {
+    const own = new Set(["src/kit/Select.tsx", "src/kit/DateField.tsx"]);
+    const files = collect(["kit", "app"]).filter((f) => !own.has(f.rel));
+    expectClean("Правило 20: дата — DateField, список — Select, город — CityField из @/kit.", scan(files, findNativePicker));
   });
 });

@@ -102,13 +102,7 @@ function Advanced({
             ["hardware", facts.hardware, HARDWARE_OPTIONS],
           ] as const
         ).map(([name, label, options]) => (
-          <Select key={name} label={label} name={name} value={state[name]} onChange={(e) => onChange({ [name]: e.target.value })} error={errors[name]}>
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
+          <Select key={name} label={label} name={name} options={options} value={state[name]} onChange={(value) => onChange({ [name]: value })} error={errors[name]} />
         ))}
         {calculator && <p className="text-body text-muted">{t.calculatorHint}</p>}
       </Stack>
@@ -128,8 +122,9 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
   // Несохранённый ввод шага переживает «Назад» и перезагрузку (sessionStorage).
   const [state, setState] = useStepMemory(base.draftId, "start", { type: initial.type, style: initial.style ?? "", advanced: initial.advanced });
   const { type, style, advanced } = state;
-  const setType = (next: typeof type) => setState((s) => ({ ...s, type: next }));
-  const setAdvanced = (next: AdvancedState) => setState((s) => ({ ...s, advanced: next }));
+  // Правка складывается внутри: выбранное до гидратации приходит из нескольких полей за один проход.
+  const setType = (patch: Partial<typeof type>) => setState((s) => ({ ...s, type: { ...s.type, ...patch } }));
+  const setAdvanced = (patch: Partial<AdvancedState>) => setState((s) => ({ ...s, advanced: { ...s.advanced, ...patch } }));
   const e = form.errors;
   const typeError = e.furnitureTypeId;
 
@@ -147,7 +142,7 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
             photo={photos[item.slug] ? { src: photos[item.slug] } : undefined}
             icon={<LayoutGrid aria-hidden className="size-10 text-muted" />}
             checked={type.main === item.id}
-            onChange={() => setType({ ...type, main: item.id })}
+            onChange={() => setType({ main: item.id })}
           />
         ))}
         <PhotoChoice
@@ -157,25 +152,19 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
           value={OTHER}
           icon={<LayoutGrid aria-hidden className="size-10 text-muted" />}
           checked={type.main === OTHER}
-          onChange={() => setType({ ...type, main: OTHER })}
+          onChange={() => setType({ main: OTHER })}
         />
       </PhotoChoiceGroup>
       {type.main === OTHER && (
         <Select
           label={t.otherLabel}
           name="furnitureTypeOther"
+          placeholder={t.otherPlaceholder}
+          options={[...rest.map((item) => ({ value: item.id, label: item.name })), { value: CUSTOM, label: t.custom }]}
           value={type.sub}
-          onChange={(event) => setType({ ...type, sub: event.target.value })}
+          onChange={(sub) => setType({ sub })}
           error={type.sub === CUSTOM ? undefined : typeError}
-        >
-          <option value="">{t.otherPlaceholder}</option>
-          {rest.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-          <option value={CUSTOM}>{t.custom}</option>
-        </Select>
+        />
       )}
       {type.main === OTHER && type.sub === CUSTOM && (
         <TextField
@@ -184,28 +173,21 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
           autoComplete="off"
           maxLength={LIMITS.customType}
           value={type.custom}
-          onChange={(event) => setType({ ...type, custom: event.target.value })}
+          onChange={(event) => setType({ custom: event.target.value })}
           error={e.customType ?? typeError}
         />
       )}
-      <Select label={t.styleLabel} name="style" value={style} onChange={(event) => setState((s) => ({ ...s, style: event.target.value }))} error={e.style}>
-        <option value="">{t.styleAny}</option>
-        {STYLE_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </Select>
+      <Select label={t.styleLabel} name="style" emptyLabel={t.styleAny} options={STYLE_OPTIONS} value={style} onChange={(next) => setState((s) => ({ ...s, style: next }))} error={e.style} />
       {/* Онлайн-замер: размеры обязательны — блок не сворачивается. */}
       {!selfMeasure && (
         <div>
-          <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ ...advanced, open: !advanced.open })}>
+          <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ open: !advanced.open })}>
             {advanced.open ? t.less : t.more}
           </Button>
         </div>
       )}
       {(advanced.open || selfMeasure) && (
-        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} selfMeasure={selfMeasure} calculator={calculator} />
+        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={setAdvanced} errors={e} selfMeasure={selfMeasure} calculator={calculator} />
       )}
     </WizardFrame>
   );

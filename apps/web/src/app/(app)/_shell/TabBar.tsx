@@ -97,8 +97,9 @@ export function TabBar({ items }: { items: readonly NavItem[] }) {
                 aria-label={iconsOnly ? item.label : undefined}
                 // py-1.5 (6 px) — мимо шкалы намеренно: иконка 24 px, зазор 4 px и подпись 13 px укладываются в
                 // плашку высотой с эталонную; с py-2 панель становится выше, с py-1 подпись прижата к краю.
+                // px-0.5 (2 px): с px-2 подписи не помещались (iconsOnly) уже при шрифте 120 %, а на 320 px — и при обычном.
                 className={cn(
-                  "relative isolate flex min-h-control w-full flex-col items-center justify-center gap-1 px-2 py-1.5 text-center no-underline",
+                  "relative isolate flex min-h-control w-full flex-col items-center justify-center gap-1 px-0.5 py-1.5 text-center no-underline",
                   "pressable rounded-chip group-data-icons-only/tabs:px-0",
                   active ? "text-ink" : "text-glass-secondary",
                 )}

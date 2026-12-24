@@ -7,6 +7,7 @@ import {
   ButtonLink,
   Card,
   Checkbox,
+  DateField,
   List,
   ListRow,
   Money,
@@ -27,6 +28,8 @@ import {
   TextField,
 } from "./index";
 import { hasClass, html, text } from "./test-utils";
+
+const CITY = [{ value: "a", label: "Астана" }];
 
 const NB = " ";
 const describedByPair = /aria-describedby="([^"]+)"[\s\S]*id="\1"|id="([^"]+)"[\s\S]*aria-describedby="\2"/;
@@ -226,13 +229,7 @@ describe("Поля", () => {
 
   it("TextArea, Select и Checkbox тоже связывают ошибку и не теряют свой describedby", () => {
     expect(html(<TextArea label="Описание" name="d" error="Коротко" />)).toMatch(describedByPair);
-    expect(
-      html(
-        <Select label="Город" name="c" error="Выберите">
-          <option value="a">Астана</option>
-        </Select>,
-      ),
-    ).toMatch(describedByPair);
+    expect(html(<Select label="Город" name="c" error="Выберите" options={CITY} />)).toMatch(describedByPair);
     expect(html(<Checkbox label="Согласен" name="ok" error="Нужно согласие" />)).toMatch(describedByPair);
     expect(html(<Checkbox label="Согласен" name="ok" error="Нужно" />)).toContain('aria-invalid="true"');
     expect(html(<Checkbox label="Согласен" name="ok" error="Нужно" aria-describedby="h" />)).toMatch(/aria-describedby="h [^"]+"/);
@@ -251,6 +248,9 @@ describe("Поля", () => {
     expect(out).toContain('role="alert"');
     expect(out.match(/Выберите способ/g)?.length).toBe(1);
     expect(out).toMatch(describedByPair);
+    // Ошибка — сразу под заголовком: под вариантами её закрывал бы док с кнопкой.
+    const order = ["</legend>", 'role="alert"', 'type="radio"'].map((part) => out.indexOf(part));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it("RadioGroup legendHidden: legend в разметке, но только для диктора (sr-only); ошибка видна как прежде", () => {
@@ -297,11 +297,8 @@ describe("Поля", () => {
     const outs = [
       html(<TextField label="Имя" name="a" />),
       html(<TextArea label="Описание" name="b" />),
-      html(
-        <Select label="Город" name="c">
-          <option value="a">Астана</option>
-        </Select>,
-      ),
+      html(<Select label="Город" name="c" options={CITY} />),
+      html(<DateField label="Дата" name="d" />),
     ];
     for (const out of outs) {
       const label = out.match(/<label[^>]*>/)?.[0] ?? "";
@@ -313,14 +310,7 @@ describe("Поля", () => {
   });
 
   it("Select: подсказка пустого выбора (option value=\"\") — muted, выбранное значение и список — ink", () => {
-    const select = html(
-      <Select label="Город" name="c" defaultValue="">
-        <option value="" disabled>
-          Выберите город
-        </option>
-        <option value="a">Астана</option>
-      </Select>,
-    ).match(/<select[^>]*>/)?.[0] ?? "";
+    const select = html(<Select label="Город" name="c" placeholder="Выберите город" options={CITY} />).match(/<select[^>]*>/)?.[0] ?? "";
     // React экранирует в атрибуте «&», «'» и «>».
     const attr = (cls: string) => cls.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/>/g, "&gt;");
     for (const cls of ["text-ink", "has-[option[value='']:checked]:text-muted", "[&>option]:text-ink"]) {

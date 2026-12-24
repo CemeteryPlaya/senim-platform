@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
-import { mount, type Mounted } from "@/kit/test-utils";
+import { hydrate, mount, type Mounted } from "@/kit/test-utils";
 
 vi.mock("./actions", () => ({ saveStepAction: vi.fn() }));
 vi.mock("../../_upload/actions", () => ({ createUploadAction: vi.fn(), finalizeUploadAction: vi.fn(), discardUploadAction: vi.fn() }));
@@ -61,5 +61,25 @@ describe("мастер заявки: цели подсказки", () => {
     mounted.unmount();
     mounted = mount(start());
     expect(mounted.container.querySelector('[data-guide="how-it-works"]')).toBeNull();
+  });
+});
+
+describe("мастер заявки: списки, выбранные до гидратации", () => {
+  it("несколько списков сразу — не теряется ни один", () => {
+    const open = { ...initial, advanced: { ...initial.advanced, open: true } };
+    const list = (name: string) => document.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+    const early: Record<string, string> = {};
+    mounted = hydrate(<WizardStart base={first} types={types} photos={{}} initial={open} />, () => {
+      for (const name of ["facade", "hardware", "style"]) {
+        list(name).selectedIndex = 2;
+        early[name] = list(name).value;
+      }
+    });
+    const sent = new FormData(document.querySelector("form")!);
+    for (const [name, value] of Object.entries(early)) {
+      expect(value, name).not.toBe("");
+      expect(sent.get(name), name).toBe(value);
+      expect(document.querySelector(`[data-field="${name}"]`)?.textContent, name).toBe(list(name).selectedOptions[0].text);
+    }
   });
 });

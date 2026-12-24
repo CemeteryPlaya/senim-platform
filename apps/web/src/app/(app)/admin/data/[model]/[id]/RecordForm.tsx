@@ -32,14 +32,14 @@ function EditableField({ field, value, error }: { field: AdminFieldInfo; value: 
     const options = field.enumValues ?? ["true", "false"];
     const caption = (option: string) => (field.enumValues ? option : option === "true" ? d.yes : d.no);
     return (
-      <Select label={label} name={name} defaultValue={value ?? ""} error={error}>
-        {!field.required && <option value="">{t.optional}</option>}
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {caption(option)}
-          </option>
-        ))}
-      </Select>
+      <Select
+        label={label}
+        name={name}
+        emptyLabel={field.required ? undefined : t.optional}
+        options={options.map((option) => ({ value: option, label: caption(option) }))}
+        defaultValue={value ?? ""}
+        error={error}
+      />
     );
   }
   if (field.type === "Int") return <TextField label={label} name={name} inputMode="numeric" autoComplete="off" defaultValue={value ?? ""} error={error} />;
