@@ -43,7 +43,7 @@ function ItemText({ item }: { item: MenuItem }) {
   if (!item.hint) return item.label;
   return (
     <span className="flex flex-col gap-1">
-      {item.label}
+      <span>{item.label}</span>
       <span className="text-sub text-muted">{item.hint}</span>
     </span>
   );

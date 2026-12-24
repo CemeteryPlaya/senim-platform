@@ -184,15 +184,31 @@ test("выход ведёт на вход v2", async ({ page }) => {
   await expect(heading(page, t.role.title)).toBeVisible();
 });
 
-test("перезагрузка на шаге кода: шаг номера, повторный запрос — снова шаг кода без отказа «слишком часто», действующий код впускает", async ({
-  page,
-}) => {
+test("перезагрузка на шаге кода: тот же шаг и тот же номер, код из SMS впускает; после входа номера во вкладке нет", async ({ page }) => {
   const phone = freshPhone();
   await open(page, "/login?step=phone");
   const code = await requestCode(page, phone.typed);
 
+  // Телефон выгрузил вкладку, пока человек читал SMS: номер заново вводить не нужно (sent-memory.ts).
   await page.reload();
   await page.waitForLoadState("networkidle");
+  await expect(heading(page, t.code.title)).toBeVisible();
+  await expect(page.getByText(t.code.sentTo(phone.typed))).toBeVisible();
+  expect(page.url()).not.toContain(phone.digits);
+  await expectScreenRules(page);
+
+  await page.getByLabel(t.code.label).fill(code);
+  // Код уходит сам после последней цифры (CodeField autoSubmit) — кнопку не нажимаем.
+  await expect(page).toHaveURL(/\/consent$/);
+  expect(await page.evaluate(() => JSON.stringify(window.sessionStorage))).not.toContain(phone.digits.slice(-10));
+});
+
+test("повторный запрос кода на тот же номер — снова шаг кода без отказа «слишком часто», действующий код впускает", async ({ page }) => {
+  const phone = freshPhone();
+  await open(page, "/login?step=phone");
+  const code = await requestCode(page, phone.typed);
+
+  await open(page, "/login?step=phone");
   await expect(heading(page, t.phone.title)).toBeVisible();
 
   await page.getByLabel(t.phone.label).fill(phone.typed);
