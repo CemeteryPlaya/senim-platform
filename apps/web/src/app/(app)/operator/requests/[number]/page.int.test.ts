@@ -160,6 +160,7 @@ describe("страница /operator/requests/[number]", () => {
     await operatorSession();
     const html = await render(filesPage(String(number)));
     expect(html).toContain(t.contentDraft);
+    expect(html).not.toContain(t.filesTitle);
     expect(html).not.toContain("Секретное пожелание");
   });
 

@@ -34,6 +34,8 @@ export type MasterDealInput = {
   consentMissing: boolean;
   /** Оплата уже у мастера, а банк ещё проводит остальные операции (`masterPaid`). */
   paid: boolean;
+  /** Ручной провайдер: покупатель пока только спросил, как перевести, — в банке подтверждать нечего. */
+  manual: boolean;
 };
 
 /** Встречная цена покупателя по моему предложению: торг идёт, ход мой. */
@@ -124,6 +126,7 @@ const WAITS: Partial<Record<NextAction, MasterWait>> = {
 function waitOf(d: MasterDealInput): MasterWait {
   if (d.hasOpenDispute) return "dispute";
   const wait = (d.next && WAITS[d.next.action]) ?? "unknown";
+  if (wait === "payPending" && d.manual) return "waitPay";
   return wait === "waitPayout" && d.paid ? "paid" : wait;
 }
 

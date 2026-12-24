@@ -91,7 +91,7 @@ function Content({ content }: { content: RequestContent | null }) {
  * Заявка для оператора: сверху — карточка (вид мебели, город, уровень, статус, покупатель с телефоном, дата), затем что он просит, ниже — дизайн-проект покупателя (фото и PDF по порядку, ссылки на 15 минут, в новой вкладке) — у каждого «Скрыть»
  * или «Вернуть». Скрытый файл не видят мастера и сделка, покупатель видит пометку. Сюда ведут номер и форма «Открыть заявку» на
  * «Заявках без откликов» и ссылка «Заявка и её файлы» в карточке сделки. Главной кнопки нет: кнопки файлов равноправны.
- * Вводная «как скрыть файл» — только когда файлы есть. Номер не число или заявки нет — 404.
+ * Вводная «как скрыть файл» — только когда файлы есть; у черновика раздела файлов нет. Номер не число или заявки нет — 404.
  */
 export default async function RequestFilesPage({ params }: Props) {
   const { number: raw } = await params;
@@ -106,29 +106,31 @@ export default async function RequestFilesPage({ params }: Props) {
       <PageTitle title={t.title(number)} back={{ href: to("/operator/requests"), label: t.back }} {...(files.length > 0 ? { lead: t.lead } : {})} />
       <Summary request={request} />
       <Content content={content} />
-      <Section title={t.filesTitle} id="files">
-        <DataTable
-          caption={t.tableCaption}
-          captionHidden
-          rows={files}
-          rowKey={(f) => f.id}
-          empty={t.empty}
-          columns={[
-            {
-              key: "file",
-              header: c.file,
-              rowHeader: true,
-              cell: (f) => (
-                <TextLink href={f.src} external>
-                  {label(f)}
-                </TextLink>
-              ),
-            },
-            { key: "state", header: c.state, cell: (f) => <StatusChip tone={f.hidden ? "warn" : "neutral"}>{f.hidden ? t.hidden : t.shown}</StatusChip> },
-            { key: "action", header: c.action, cell: (f) => <FileVisibilityForm fileId={f.id} hidden={f.hidden} file={label(f)} /> },
-          ]}
-        />
-      </Section>
+      {content && (
+        <Section title={t.filesTitle} id="files">
+          <DataTable
+            caption={t.tableCaption}
+            captionHidden
+            rows={files}
+            rowKey={(f) => f.id}
+            empty={t.empty}
+            columns={[
+              {
+                key: "file",
+                header: c.file,
+                rowHeader: true,
+                cell: (f) => (
+                  <TextLink href={f.src} external>
+                    {label(f)}
+                  </TextLink>
+                ),
+              },
+              { key: "state", header: c.state, cell: (f) => <StatusChip tone={f.hidden ? "warn" : "neutral"}>{f.hidden ? t.hidden : t.shown}</StatusChip> },
+              { key: "action", header: c.action, cell: (f) => <FileVisibilityForm fileId={f.id} hidden={f.hidden} file={label(f)} /> },
+            ]}
+          />
+        </Section>
+      )}
     </Stack>
   );
 }

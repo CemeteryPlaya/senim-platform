@@ -4,7 +4,7 @@ import type { OfferStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { ChipItem, StatusTone } from "@/kit";
 import type { IncomingListItem } from "@/modules/requests";
-import { cityKey } from "@/platform/city-key";
+import { cityId } from "@/platform/city-key";
 import { SEGMENT_NAMES } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
 
@@ -102,9 +102,9 @@ export const TYPE_CHIPS_FROM = 6;
  */
 export function incomingListView(list: readonly IncomingListItem[], search: IncomingSearch, now: Date = new Date(), myCity: string = ""): IncomingListView {
   const counts = incomingCounts(list);
-  const mine = cityKey(myCity);
-  const inMyCity = (r: IncomingListItem): boolean => cityKey(r.city) === mine;
-  const cityCount = new Set(list.map((r) => cityKey(r.city))).size > 1 ? list.filter(inMyCity).length : 0;
+  const mine = cityId(myCity);
+  const inMyCity = (r: IncomingListItem): boolean => cityId(r.city) === mine;
+  const cityCount = new Set(list.map((r) => cityId(r.city))).size > 1 ? list.filter(inMyCity).length : 0;
   const byAddress = selectedIncoming(search, list);
   const picked = byAddress.key === "all" && search.f === "city" && cityCount > 0 ? { key: "city", keep: inMyCity } : byAddress;
   const typeChips = counts.byType.length > 1 && list.length >= TYPE_CHIPS_FROM;

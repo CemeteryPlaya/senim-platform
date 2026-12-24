@@ -106,7 +106,7 @@ describe("вид списка мастеров", () => {
     expect(executorsListView({ ...list, fromCity: true }, search({ requestId: "r1" }), at).note).toBeNull();
     expect(executorsListView(list, search(), null).note).toBeNull();
     expect(executorsListView({ items: [], total: 0, fromCity: false }, search({ requestId: "r1" }), at).note).toBeNull();
-    expect(t.nobodyFromCity("Караганда")).toBe("Караганда: мастеров из этого города пока нет. Ниже — мастера из других городов, они могут отказаться.");
+    expect(t.nobodyFromCity("Караганда")).toBe("Караганда: мастеров нужного уровня здесь пока нет. Ниже — мастера из других городов, они могут отказаться.");
   });
 
   it("заявка в адресе, но не подошла (чужая, не открыта) — обычный список; ссылки страниц без неё", () => {

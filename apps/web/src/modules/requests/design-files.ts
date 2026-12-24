@@ -52,12 +52,12 @@ export async function getRequestContent(user: CurrentUser, requestNumber: number
   return { style: r.style, details: parseDetails(r.details), wishes: r.wishes, desiredDate: r.desiredDate, photos: await roomPhotos(r.photos) };
 }
 
-/** Файлы дизайн-проекта заявки по номеру — для оператора; заявки нет — «не найдено». */
+/** Файлы дизайн-проекта заявки по номеру — для оператора; заявки нет — «не найдено», черновик — без файлов (как и описание). */
 export async function getRequestDesignFiles(user: CurrentUser, requestNumber: number): Promise<{ requestId: string; number: number; files: DesignFileView[] }> {
   requireOperator(user);
-  const r = await db.request.findUnique({ where: { number: requestNumber }, select: { id: true, number: true } });
+  const r = await db.request.findUnique({ where: { number: requestNumber }, select: { id: true, number: true, publishedAt: true } });
   if (!r) return fail.notFound();
-  return { requestId: r.id, number: r.number, files: await designWithHidden(r.id) };
+  return { requestId: r.id, number: r.number, files: r.publishedAt === null ? [] : await designWithHidden(r.id) };
 }
 
 /**

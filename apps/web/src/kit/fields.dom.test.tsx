@@ -93,6 +93,15 @@ describe("CodeField: код не подошёл", () => {
     expect(selected(input)).toBe("222333");
   });
 
+  it("набраны не все цифры — не выделяется: недостающую дописывают", () => {
+    mounted = mount(show());
+    const input = visibleInput(mounted.container);
+    act(() => input.focus());
+    edit(input, "12345", { data: "5" });
+    rerender(show("Введите 6 цифр из SMS"));
+    expect(selected(input)).toBe("");
+  });
+
   it("поле открылось уже с ошибкой — фокус у страницы не отбирает", () => {
     mounted = mount(show("Введите 6 цифр"));
     expect(document.activeElement).not.toBe(visibleInput(mounted.container));

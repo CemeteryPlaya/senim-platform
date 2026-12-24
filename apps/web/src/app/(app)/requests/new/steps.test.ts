@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
-import { otherCity } from "@/platform/city-key";
+import { otherCity, otherCityTyped } from "@/platform/city-key";
 import {
   advancedFrom,
   CUSTOM,
@@ -291,7 +291,7 @@ describe("прямая заявка: расхождение с мастером"
     ["Алматы", true],
     ["Астана 2", true],
   ])("город «%s» при мастере из Астаны: другой — %s", (typed, other) => {
-    expect(otherCity(typed, "Астана")).toBe(other);
+    expect(otherCityTyped(typed, "Астана")).toBe(other);
   });
 
   it("«ё» и «е», лишние пробелы — тот же город; у мастера города нет — не предупреждаем", () => {
@@ -299,6 +299,23 @@ describe("прямая заявка: расхождение с мастером"
     expect(otherCity("Алматы", "")).toBe(false);
     expect(otherCity("Алматы", "г. Алматы")).toBe(false);
     expect(otherCity("город Астана", "Алматы")).toBe(true);
+  });
+
+  it.each([
+    ["Ақтау", "Актау"],
+    ["Усть Каменогорск", "г. Усть-Каменогорск"],
+    ["Өскемен", "Усть-Каменогорск"],
+    ["Қарағанды", "Караганда"],
+    ["Нур-Султан", "Астана"],
+  ])("«%s» и «%s» — один город", (a, b) => {
+    expect(otherCity(a, b)).toBe(false);
+    expect(otherCity(b, a)).toBe(false);
+    expect(otherCityTyped(a, b)).toBe(false);
+  });
+
+  it("«Темир» и «Темиртау» — разные города; пока город набирают, начало названия другим не считается", () => {
+    expect(otherCity("Темир", "Темиртау")).toBe(true);
+    expect(otherCityTyped("Темир", "Темиртау")).toBe(false);
   });
 
   it("вид мебели: мастер его не указал — другой; «свой вариант» и мастер без специализаций — нет", () => {

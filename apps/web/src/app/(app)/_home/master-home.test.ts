@@ -11,6 +11,7 @@ const deal = (over: Partial<MasterDealInput> = {}): MasterDealInput => ({
   next: { action: "submitReady", mine: true },
   consentMissing: false,
   paid: false,
+  manual: false,
   ...over,
 });
 const input = (over: Partial<MasterHomeInput> = {}): MasterHomeInput => ({ deals: [], counters: [], freshCount: 0, docs: null, ...over });
@@ -88,6 +89,10 @@ describe("главная мастера: ожидание по сделке — 
     expect(view.now).toMatchObject({ kind: "waiting", wait });
     expect(view.primary).toBeNull();
     expect(view.secondary?.href).toBe("/deals/d1");
+  });
+
+  it("ручной провайдер: покупатель только спросил, как перевести, — ждём оплату, а не «банк подтверждает»", () => {
+    expect(now({ status: "CREATED", next: { action: "waitPaymentConfirmation", mine: false }, manual: true }).now).toMatchObject({ kind: "waiting", wait: "waitPay" });
   });
 
   it("оплата уже у мастера — «paid», пока банк проводит остальное; на другие шаги не влияет", () => {

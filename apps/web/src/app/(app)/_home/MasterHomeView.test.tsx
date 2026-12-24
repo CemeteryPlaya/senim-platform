@@ -58,7 +58,7 @@ const SCREENS: { name: string; data: MasterHomeData; label: string | null; href?
   {
     name: "сделка ждёт запуска",
     data: data(
-      { deals: [{ id: "d1", title: "Кухня угловая", status: "PAID_HOLD", hasOpenDispute: false, needsPosition: false, next: { action: "startWork", mine: true }, consentMissing: false, paid: false }] },
+      { deals: [{ id: "d1", title: "Кухня угловая", status: "PAID_HOLD", hasOpenDispute: false, needsPosition: false, next: { action: "startWork", mine: true }, consentMissing: false, paid: false, manual: false }] },
       { deals: [{ item: dealItem(), next: { action: "startWork", mine: true }, consentMissing: false }], stats: { fresh: 0, earnedTiyn: 8_000_000n } },
     ),
     label: t.now.start.action,
@@ -74,7 +74,7 @@ const SCREENS: { name: string; data: MasterHomeData; label: string | null; href?
   {
     name: "покупатель открыл спор",
     data: data(
-      { deals: [{ id: "d1", title: "Кухня угловая", status: "PAID_HOLD", hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false }, consentMissing: false, paid: false }] },
+      { deals: [{ id: "d1", title: "Кухня угловая", status: "PAID_HOLD", hasOpenDispute: true, needsPosition: true, next: { action: "waitDispute", mine: false }, consentMissing: false, paid: false, manual: false }] },
       { deals: [{ item: dealItem(), next: { action: "waitDispute", mine: false }, consentMissing: false }] },
     ),
     label: ru.app.master.deal.now.dispute.position,
@@ -109,7 +109,7 @@ describe.each(["mobile", "desktop"] as const)("главная мастера (%s
   });
 
   it("ждём приёмку — слова карточки сделки, а не «идёт работа»; без героя название сделки — в тексте", () => {
-    const d = data({ deals: [{ id: "d1", title: "Кухня угловая", status: "READY", hasOpenDispute: false, needsPosition: false, next: { action: "waitAct", mine: false }, consentMissing: false, paid: false }] });
+    const d = data({ deals: [{ id: "d1", title: "Кухня угловая", status: "READY", hasOpenDispute: false, needsPosition: false, next: { action: "waitAct", mine: false }, consentMissing: false, paid: false, manual: false }] });
     const shown = text(<MasterHomeView data={d} name="Ерлан" device={device} />);
     expect(shown).toContain(ru.app.master.deal.now.waitAct.title);
     expect(shown).toContain("Сделка: Кухня угловая.");
@@ -117,7 +117,7 @@ describe.each(["mobile", "desktop"] as const)("главная мастера (%s
   });
 
   it("оплата уже у мастера — слова карточки сделки: «банк переводит» не показывается", () => {
-    const d = data({ deals: [{ id: "d1", title: "Кухня угловая", status: "ACCEPTED", hasOpenDispute: false, needsPosition: false, next: { action: "waitPayout", mine: false }, consentMissing: false, paid: true }] });
+    const d = data({ deals: [{ id: "d1", title: "Кухня угловая", status: "ACCEPTED", hasOpenDispute: false, needsPosition: false, next: { action: "waitPayout", mine: false }, consentMissing: false, paid: true, manual: false }] });
     const shown = text(<MasterHomeView data={d} name="Ерлан" device={device} />);
     expect(shown).toContain(ru.app.master.deal.now.paid.title);
     expect(shown).not.toContain(ru.app.master.deal.now.waitPayout.title);

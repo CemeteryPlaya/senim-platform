@@ -36,6 +36,19 @@ describe("RevealField: поле в несколько строк не пряче
     expect(scroll.mock.contexts[0]).toBe(document.querySelector("textarea"));
   });
 
+  it("поле сообщения стоит у нижнего края само — лента при касании не уезжает", () => {
+    mounted = mount(
+      <>
+        <RevealField />
+        <form data-action-dock="">
+          <textarea />
+        </form>
+      </>,
+    );
+    focus("textarea");
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("экран закрыт — слушателя не остаётся", () => {
     mounted = mount(<RevealField />);
     mounted.unmount();

@@ -6,7 +6,7 @@ import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { Button, CityField, DateField, handleActionError, Notice, toast, toastActionError } from "@/kit";
 import { LIMITS, SUGGESTED_CITIES } from "@/modules/requests/client";
 import { addDays, todayAstana } from "@/platform/astana";
-import { otherCity } from "@/platform/city-key";
+import { otherCityTyped } from "@/platform/city-key";
 import { outcomeOf } from "../../_shell/form";
 import { sendToAllAction } from "./actions";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
@@ -54,7 +54,7 @@ function ToAll({ draftId, target, city }: { draftId: string; target: PlaceTarget
       </p>
     );
   }
-  const reasons = [otherCity(city, target.city) && t.toAll.otherCity(target.city), target.otherType && t.toAll.otherType].filter((x): x is string => x !== false);
+  const reasons = [otherCityTyped(city, target.city) && t.toAll.otherCity(target.city), target.otherType && t.toAll.otherType].filter((x): x is string => x !== false);
   return (
     <div className="flex flex-col gap-2">
       <div role="status">{reasons.length > 0 && <Notice tone="warn">{[...reasons, t.toAll.advice].join(" ")}</Notice>}</div>

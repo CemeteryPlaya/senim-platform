@@ -48,6 +48,13 @@ describe("оператор: файлы дизайн-проекта заявки"
     ]);
   });
 
+  it("черновик — без файлов: до отправки их видит только покупатель", async () => {
+    const { client, requestId, number, operator } = await setup();
+    await file(requestId, client.id);
+    await db.request.update({ where: { id: requestId }, data: { status: "DRAFT", publishedAt: null } });
+    expect(await getRequestDesignFiles(operator, number)).toEqual({ requestId, number, files: [] });
+  });
+
   it("заявки с таким номером нет — NOT_FOUND", async () => {
     const operator = await makeOperator();
     await expect(getRequestDesignFiles(operator, 2_000_000_000)).rejects.toThrow(code("NOT_FOUND"));
