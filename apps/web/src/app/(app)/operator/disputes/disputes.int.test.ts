@@ -182,9 +182,19 @@ describe("экраны", () => {
     const f = await makeDispute();
     const html = await render(DisputesPage());
     expect(html).toContain(`href="/operator/disputes/${f.disputeId}"`);
-    expect(html).toContain(t.disputes.reasons.QUALITY);
+    expect(html).toContain(ru.app.deal.dispute.reasons.QUALITY);
     expect(html).toContain(t.disputes.status.OPEN);
     expect(html).toContain(`aria-label="${ru.app.kit.table.region(t.disputes.title)}"`);
+  });
+
+  it("причина — словами того, кто открыл спор: у мастера и у покупателя подписи разные, и в списке, и в карточке", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const { disputeId } = await openDispute(f.executor, { dealId: f.dealId, reason: "QUALITY", description: "Просит переделать то, чего нет в оферте" });
+    await operatorSession(1);
+    for (const html of [await render(DisputesPage()), await render(cardPage(disputeId))]) {
+      expect(html).toContain(ru.app.masterDispute.reasons.QUALITY);
+      expect(html).not.toContain(ru.app.deal.dispute.reasons.QUALITY);
+    }
   });
 
   it("карточка открытого спора: позиции сторон, форма решения, деньги заморожены; решённого — итог без формы", async () => {

@@ -29,7 +29,6 @@ export const operatorDisputes = {
     title: "Споры",
     empty: { title: "Споров нет", body: "Когда сторона откроет спор, он появится здесь." },
     status: { OPEN: "Открыт", RESOLVED: "Решён" },
-    reasons: { QUALITY: "Качество работы", DEADLINE: "Сроки", SCOPE: "Не по договору", PAYMENT: "Оплата", OTHER: "Другое" },
     outcomes: {
       CONTINUE: "Продолжить работу",
       FULL_REFUND: "Полный возврат покупателю",
@@ -73,7 +72,9 @@ export const operatorDisputes = {
       notReady: "Работа ещё не сдана",
       near: (m: number) => `У адреса заказа, ${m} м`,
       far: (m: number, radius: number) => `Сдано в ${m} м от адреса заказа, при норме ${radius} м`,
-      noGps: "Место сдачи не определено",
+      notMarked: "Мастер не отметил место сдачи",
+      /** Точку поставил, но сравнить не с чем: покупатель не показал адрес на карте. */
+      noAddressPoint: "Место отмечено, у адреса заказа нет точки на карте",
       readyPhoto: (n: number) => `Фото сдачи ${n}`,
       reports: "Отчёты мастера",
       noReports: "Отчётов о ходе работ нет",

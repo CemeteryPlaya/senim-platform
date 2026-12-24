@@ -11,10 +11,13 @@ import { assertOperator } from "./access";
 import { toAuditView } from "./audit-view";
 import type { ResolveDisputeFormInput } from "./schemas";
 
+/** Кто открыл спор — сторона этой сделки, а не активная роль человека. */
+const sideOf = (openedById: string, clientId: string): "CLIENT" | "EXECUTOR" => (openedById === clientId ? "CLIENT" : "EXECUTOR");
+
 /** Очередь споров: сначала открытые (по дате открытия), затем решённые. */
 export async function listDisputes(user: CurrentUser) {
   assertOperator(user);
-  return db.dispute.findMany({
+  const disputes = await db.dispute.findMany({
     orderBy: [{ status: "asc" }, { createdAt: "asc" }],
     select: {
       id: true,
@@ -24,9 +27,11 @@ export async function listDisputes(user: CurrentUser) {
       openedInStatus: true,
       createdAt: true,
       resolvedAt: true,
-      deal: { select: { id: true, number: true, title: true, priceTiyn: true } },
+      openedById: true,
+      deal: { select: { id: true, number: true, title: true, priceTiyn: true, clientId: true } },
     },
   });
+  return disputes.map(({ openedById, deal: { clientId, ...deal }, ...row }) => ({ ...row, deal, openedBySide: sideOf(openedById, clientId) }));
 }
 
 /**
@@ -76,7 +81,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
   if (!dispute) return fail.notFound();
   const { openedById, ...card } = dispute;
   // Сторона — по сделке: активная роль человека могла смениться (покупатель, который и сам мастер).
-  const openedBySide: "CLIENT" | "EXECUTOR" = openedById === dispute.deal.clientId ? "CLIENT" : "EXECUTOR";
+  const openedBySide = sideOf(openedById, dispute.deal.clientId);
   const [history, money, moneyItems] = await Promise.all([
     scopeHistory(`deal:${dispute.deal.id}`).then((events) => events.map(toAuditView)),
     moneyView(dispute.deal.id),

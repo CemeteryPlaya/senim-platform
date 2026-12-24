@@ -10,6 +10,7 @@ import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
+import { reasonText } from "../../../deals/[id]/dispute/dispute-view";
 import { ChatSection, loadChat } from "../../_parts/ChatSection";
 import { PhotoRow } from "../../_parts/PhotoRow";
 import { disputeMoney, disputeTone, historyTimeline, moneyTimeline, openedLine, workView, type WorkView } from "../dispute-view";
@@ -167,7 +168,7 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
               <Card>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusChip tone={disputeTone(d.status)}>{t.disputes.status[d.status]}</StatusChip>
-                  <StatusChip tone="neutral">{t.disputes.reasons[d.reason]}</StatusChip>
+                  <StatusChip tone="neutral">{reasonText(d.reason, d.openedBySide)}</StatusChip>
                   <StatusChip tone="neutral">{t.dealStatus[deal.status]}</StatusChip>
                 </div>
                 <p className="mt-3 text-body text-muted">{openedLine(d.createdAt, d.openedInStatus, deal.status)}</p>

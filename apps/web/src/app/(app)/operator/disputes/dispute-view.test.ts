@@ -41,9 +41,9 @@ describe("disputeMoney: блок денег по журналу", () => {
 describe("workView: сдача и ход работ", () => {
   const w = ru.app.operatorDisputes.card.work;
   const photo = (id: string) => ({ id, src: `/f/${id}.jpg` });
-  const ready = { at, photos: [photo("r1"), photo("r2")], distanceM: 40, withinRadius: true, radiusM: 300 };
+  const ready = { at, photos: [photo("r1"), photo("r2")], marked: true, distanceM: 40, withinRadius: true, radiusM: 300 };
 
-  it("сдано у адреса, далеко, без геолокации; фото с подписями", () => {
+  it("сдано у адреса, далеко, без расстояния; фото с подписями", () => {
     expect(workView(ready, []).ready).toEqual({
       line: w.ready(formatDateTime(at)),
       place: w.near(40),
@@ -54,7 +54,10 @@ describe("workView: сдача и ход работ", () => {
       ],
     });
     expect(workView({ ...ready, distanceM: 2500, withinRadius: false }, []).ready).toMatchObject({ place: w.far(2500, 300), far: true });
-    expect(workView({ ...ready, distanceM: null, withinRadius: null }, []).ready).toMatchObject({ place: w.noGps, far: false });
+    // Расстояния нет по двум причинам: мастер не отметил место или у адреса нет точки. Для решения спора это разное.
+    const blind = { ...ready, distanceM: null, withinRadius: null };
+    expect(workView({ ...blind, marked: false }, []).ready).toMatchObject({ place: "Мастер не отметил место сдачи", far: false });
+    expect(workView(blind, []).ready).toMatchObject({ place: "Место отмечено, у адреса заказа нет точки на карте", far: false });
     expect(workView(null, []).ready).toBeNull();
   });
 

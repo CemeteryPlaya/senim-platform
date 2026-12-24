@@ -80,7 +80,7 @@ export function historyTimeline(events: readonly AuditView[]): TimelineItem[] {
 }
 
 type Photo = { id: string; src: string };
-type ReadyInput = Pick<NonNullable<DealView["ready"]>, "at" | "photos" | "distanceM" | "withinRadius" | "radiusM">;
+type ReadyInput = Pick<NonNullable<DealView["ready"]>, "at" | "photos" | "marked" | "distanceM" | "withinRadius" | "radiusM">;
 type ReportInput = Pick<DealView["progressReports"][number], "id" | "text" | "createdAt" | "photos"> & { title: string | null };
 
 export type WorkView = {
@@ -95,11 +95,12 @@ export function workView(ready: ReadyInput | null, reports: readonly ReportInput
   const w = t.card.work;
   const labelled = (photos: readonly Photo[], alt: (n: number) => string) => photos.map((p, i) => ({ id: p.id, src: p.src, alt: alt(i + 1) }));
   const gps = ready && gpsVerdict(ready);
+  const unknown = ready?.marked ? w.noAddressPoint : w.notMarked;
   return {
     ready: ready &&
       gps && {
         line: w.ready(formatDateTime(ready.at)),
-        place: gps.kind === "unknown" ? w.noGps : gps.kind === "ok" ? w.near(gps.distanceM) : w.far(gps.distanceM, gps.radiusM),
+        place: gps.kind === "unknown" ? unknown : gps.kind === "ok" ? w.near(gps.distanceM) : w.far(gps.distanceM, gps.radiusM),
         far: gps.kind === "far",
         photos: labelled(ready.photos, w.readyPhoto),
       },
