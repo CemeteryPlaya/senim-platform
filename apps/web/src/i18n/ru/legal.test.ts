@@ -14,7 +14,7 @@ import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
 const textsOf = (d: LegalDocument): string[] => [d.title, ...(d.edition ? [d.edition] : []), ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
 const joined = (d: LegalDocument) => textsOf(d).join("\n");
 const BUILDERS = { offer: publicOffer, privacy: privacyPolicy } as const;
-const VERSIONS = { offer: "2026-11-30-r1", privacy: "2026-12-01-r1" } as const;
+const VERSIONS = { offer: "2026-12-24-r1", privacy: "2026-12-01-r1" } as const;
 
 describe("оферта и политика: форма документа", () => {
   it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (name, build) => {
@@ -97,6 +97,15 @@ describe("публичная оферта: деньги и Фаза 1", () => {
       expect(text).toContain("Деньги покупателя не поступают на счета ТОО");
       expect(text).toMatch(/одним платежом/u);
       expect(text).toMatch(/Авансов и оплаты по этапам нет/u);
+    }
+  });
+
+  it("вход и личные данные — как в продукте (ADR-018): после входа — согласие и имя, ФИО и ИИН — перед офертой сделки", () => {
+    for (const text of offers) {
+      expect(text).toMatch(/После первого входа пользователь даёт согласие на обработку персональных данных и указывает имя\./u);
+      expect(text).toMatch(/Фамилию, имя, отчество и ИИН покупатель указывает перед офертой сделки/u);
+      expect(text).toContain("подтверждает адрес электронной почты, а для выплаты указывает IBAN");
+      expect(text).toContain("Адрес электронной почты покупатель добавляет по желанию.");
     }
   });
 
