@@ -236,7 +236,7 @@ func TestStartEnrollmentReplayAfterSecretReplaced(t *testing.T) {
 	_, err := h.startTotp(token, oldKey)
 	h.wantRefusal(err, connect.CodeInvalidArgument, "idempotency_key_reused")
 
-	// mfa-reset удалил фактор: повтор по ключу текущего секрета — тоже отказ.
+	// mfa-reset закрыл сессию: повтор по ключу текущего секрета до ключа не доходит.
 	curKey := h.key()
 	if _, err := h.startTotp(token, curKey); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestStartEnrollmentReplayAfterSecretReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = h.startTotp(token, curKey)
-	h.wantRefusal(err, connect.CodeInvalidArgument, "idempotency_key_reused")
+	h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
 	if _, ok := h.factor(u.ID.String()); ok {
 		t.Fatal("отказ повтора создал фактор")
 	}
@@ -474,6 +474,7 @@ func TestMfaResetCommand(t *testing.T) {
 	u, token := h.operator()
 	h.enrolled(token)
 	other := h.session(u)
+	_, colleague := h.operator()
 	vars := map[string]string{"APP_ENV": "dev", "IDENTITY_APP_DSN": pgEnv.AppDSN("identity")}
 	src := func(k string) (string, bool) { v, ok := vars[k]; return v, ok }
 
@@ -499,8 +500,17 @@ func TestMfaResetCommand(t *testing.T) {
 	if strings.Contains(logs.String(), u.Phone) {
 		t.Fatal("телефон в логе")
 	}
-	// После сброса оператор подключает фактор заново.
-	h.mustStart(token)
+	// Закрыты все сессии сотрудника: потерянный телефон мог быть с открытым входом. Чужие сессии живы.
+	for _, tk := range []string{token, other} {
+		if s := h.sessionRow(tk); !s.RevokedAt.Valid {
+			t.Fatal("сессия осталась открытой")
+		}
+		_, err := h.startTotp(tk, h.key())
+		h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
+	}
+	h.mustAuth(colleague)
+	// Фактор подключается заново по новому входу.
+	h.enrolled(h.session(u))
 
 	// Фактора уже нет — ошибка, без события; неизвестный номер и без номера — тоже ошибка.
 	h2, _ := h.operator()

@@ -25,7 +25,7 @@ import (
 	"github.com/CemeteryPlaya/senim-platform/services/identity"
 )
 
-const usage = "использование: identity serve | identity migrate | identity healthcheck | identity mfa-reset --phone <E.164> | identity grant-admin --phone <E.164> | identity grant-operator --phone <E.164> | identity rewrap-pii [--batch 500]"
+const usage = "использование: identity serve | identity migrate | identity healthcheck | identity mfa-reset --phone <E.164> | identity grant-admin --phone <E.164> | identity grant-operator --phone <E.164> | identity rewrap-pii [--batch 500] | identity sms-check --phone <E.164>"
 
 // healthcheckTimeout — сколько ждать ответа пробы; docker compose сам ограничивает проверку сверху.
 const healthcheckTimeout = 3 * time.Second
@@ -38,7 +38,7 @@ const mfaResetTimeout = 30 * time.Second
 // через логгер; значения секретов в них не попадают.
 func Main(ctx context.Context, args []string, src config.Source, stderr io.Writer) int {
 	log := logging.New(stderr, ServiceID, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "mfa-reset" && args[0] != "grant-admin" && args[0] != "grant-operator" && args[0] != "rewrap-pii" && len(args) != 1) {
+	if len(args) == 0 || (args[0] != "mfa-reset" && args[0] != "grant-admin" && args[0] != "grant-operator" && args[0] != "rewrap-pii" && args[0] != "sms-check" && len(args) != 1) {
 		log.Error(usage)
 		return 2
 	}
@@ -58,6 +58,8 @@ func Main(ctx context.Context, args []string, src config.Source, stderr io.Write
 		err = GrantOperator(ctx, src, log, args[1:])
 	case "rewrap-pii":
 		err = RewrapPII(ctx, src, log, args[1:])
+	case "sms-check":
+		err = SMSCheck(ctx, src, log, args[1:])
 	default:
 		log.Error(usage, "command", args[0])
 		return 2
@@ -87,10 +89,10 @@ func Migrate(ctx context.Context, src config.Source, log *slog.Logger) error {
 }
 
 // MfaReset — подкоманда «identity mfa-reset --phone <E.164>»: владелец сбрасывает второй
-// фактор оператора или администратора (потерян телефон). Удаляет фактор, снимает отметку
-// второго фактора со всех сессий пользователя, пишет MfaReset и аудит (actor_kind "cli") в
-// одной транзакции. После сброса человек подключает TOTP заново при следующем входе. Работает рабочей
-// ролью (IDENTITY_APP_DSN); телефон в лог не пишется.
+// фактор оператора или администратора (потерян телефон). Удаляет фактор, закрывает все сессии
+// пользователя, пишет MfaReset и аудит (actor_kind "cli") в одной транзакции. После сброса человек
+// подключает TOTP заново при следующем входе. Работает рабочей ролью (IDENTITY_APP_DSN); телефон в
+// лог не пишется.
 func MfaReset(ctx context.Context, src config.Source, log *slog.Logger, args []string) error {
 	fs := flag.NewFlagSet("mfa-reset", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -192,10 +194,12 @@ func Healthcheck(ctx context.Context, src config.Source) error {
 
 // newSender выбирает отправителя кодов по IDENTITY_OTP_PROVIDER. Конфиг уже проверил значение,
 // но неизвестное не должно молча превратиться в мок.
-func newSender(provider string, log *slog.Logger) (OtpSender, error) {
+func newSender(provider string, smsc SMSCConfig, log *slog.Logger) (OtpSender, error) {
 	switch provider {
 	case "mock":
 		return mockSender{log: log}, nil
+	case "smsc":
+		return newSMSCSender(smsc, log), nil
 	default:
 		return nil, fmt.Errorf("IDENTITY_OTP_PROVIDER: нет отправителя для %q", provider)
 	}
@@ -241,7 +245,7 @@ func Serve(ctx context.Context, src config.Source, log *slog.Logger) error {
 	}
 	defer func() { _ = shutdownTelemetry(context.WithoutCancel(ctx)) }()
 
-	sender, err := newSender(cfg.OTPProvider, log)
+	sender, err := newSender(cfg.OTPProvider, cfg.SMSC, log)
 	if err != nil {
 		return err
 	}

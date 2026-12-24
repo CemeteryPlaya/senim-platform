@@ -742,8 +742,9 @@ export type RequestOtpResponse = Message<"senim.identity.v1.RequestOtpResponse">
   expiresAt?: Timestamp | undefined;
 
   /**
-   * Код для показа на экране: пуст, кроме IDENTITY_OTP_PROVIDER=mock (в prod мок запрещён
-   * конфигом); повтор по ключу возвращает его пустым.
+   * Код для показа на экране, когда SMS не уходит: при IDENTITY_OTP_PROVIDER=mock — у любого
+   * номера (в prod мок запрещён конфигом), при smsc — только у засеянных людей стенда. Иначе
+   * пуст; повтор по ключу возвращает его пустым.
    *
    * @generated from field: string shown_code = 4;
    */
@@ -2632,7 +2633,9 @@ export const RevocationStatusSchema: GenEnum<RevocationStatus> = /*@__PURE__*/
  *
  * Коды ошибок (senim.common.v1.ErrorDetail.code):
  *   invalid_phone, otp_too_often, otp_too_many_requests, otp_too_many_today,
- *   otp_global_limit, otp_expired, otp_wrong_code (params.left — осталось попыток),
+ *   otp_global_limit, otp_undeliverable (RequestOtp: номер не принимает SMS),
+ *   otp_send_failed (RequestOtp: SMS точно не отправлена, повторить можно сразу),
+ *   otp_expired, otp_wrong_code (params.left — осталось попыток),
  *   otp_attempts_exhausted, user_blocked, session_invalid, session_token_invalid,
  *   role_not_granted, role_forbidden, stand_disabled (SeedUsers, SeedConsents, ResetStand
  *   при APP_ENV=prod), user_not_found,
@@ -2659,6 +2662,12 @@ export const RevocationStatusSchema: GenEnum<RevocationStatus> = /*@__PURE__*/
  */
 export const IdentityService: GenService<{
   /**
+   * Выдаёт код и отправляет его после коммита. Успех — и тогда, когда исход отправки неизвестен:
+   * код действует, SMS могла дойти. SMS точно не отправлена — otp_undeliverable (InvalidArgument)
+   * или otp_send_failed (FailedPrecondition): выдача отменена, прежний код номера снова действует,
+   * пауза снята и ключ свободен, часовые и суточные лимиты засчитаны. Повтор ключа, пока SMS
+   * отправляется, получает сохранённый ответ; второй SMS нет.
+   *
    * @generated from rpc senim.identity.v1.IdentityService.RequestOtp
    */
   requestOtp: {

@@ -44,7 +44,7 @@ type RetentionConfig struct {
 	RetainRateLimits time.Duration
 	// RetainIdempotency — сколько хранятся сохранённые ответы идемпотентности.
 	RetainIdempotency time.Duration
-	// RetainOutbox — сколько хранятся записи outbox после публикации; неопубликованные не удаляются.
+	// RetainOutbox — сколько хранятся записи outbox после публикации; неопубликованные и записи аудита не удаляются.
 	RetainOutbox time.Duration
 	// Every — период запуска очистки.
 	Every time.Duration

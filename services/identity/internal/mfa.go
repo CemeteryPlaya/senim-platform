@@ -164,7 +164,7 @@ func (s *Service) StartTotpEnrollment(ctx context.Context, req *identityv1.Start
 	if err == nil && factor.ConfirmedAt.Valid {
 		return nil, mfaAlreadyEnrolled()
 	}
-	// Повтор по старому ключу после замены секрета (новый Start или mfa-reset): сохранённый
+	// Повтор по старому ключу после замены секрета (новый Start или mfa-reset между вызовами): сохранённый
 	// секрет уже не действует — отдать его значило бы подключить приложение к мёртвому
 	// секрету. Ключ принадлежит прошлому подключению: idempotency_key_reused.
 	if err != nil || factor.SecretEnc != stored.GetSecretBase32() {
@@ -388,8 +388,8 @@ func stepRefusal(ctx context.Context, q *store.Queries, enrolling bool, userID u
 }
 
 // resetMfa — тело identity mfa-reset: в одной транзакции удаляет фактор пользователя с
-// телефоном phone, снимает отметку второго фактора со всех его сессий, пишет MfaReset и
-// аудит (actor_kind "cli"). Ошибки не содержат телефона.
+// телефоном phone, закрывает все его сессии, пишет MfaReset и аудит (actor_kind "cli").
+// Ошибки не содержат телефона.
 func resetMfa(ctx context.Context, pool *pgxpool.Pool, phone string, now time.Time) (uuid.UUID, error) {
 	var userID uuid.UUID
 	err := dbx.InTx(ctx, pool, func(tx pgx.Tx) error {
@@ -416,6 +416,9 @@ func resetMfa(ctx context.Context, pool *pgxpool.Pool, phone string, now time.Ti
 			return err
 		}
 		if _, err := q.ClearUserSessionsMfa(ctx, user.ID); err != nil {
+			return err
+		}
+		if _, err := q.RevokeUserSessions(ctx, store.RevokeUserSessionsParams{UserID: user.ID, RevokedAt: ts(now)}); err != nil {
 			return err
 		}
 		if _, err := outbox.Add(ctx, tx, ServiceID, subjectMfaReset, "senim.events.v1.MfaReset", &eventsv1.MfaReset{UserId: user.ID.String()}); err != nil {

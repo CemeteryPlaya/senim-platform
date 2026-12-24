@@ -106,8 +106,8 @@ func prodVars() map[string]string {
 	v := serveVars()
 	v["APP_ENV"] = "prod"
 	v["IDENTITY_APP_DSN"] = "postgres://u@db:5432/identity?sslmode=verify-full"
-	// Допустим пока только mock, а в prod он запрещён: проверки ниже смотрят на имена
-	// переменных в ошибке, а не на успех всей загрузки.
+	// Мок в prod запрещён, а у почты других провайдеров нет: загрузка prod в тестах не проходит
+	// никогда, и проверки ниже смотрят на имена переменных в ошибке.
 	v["NATS_PASSWORD"] = b64(32, 'n')
 	v["IDENTITY_OTP_HMAC_KEY"] = b64(32, 'h')
 	v["IDENTITY_TOKEN_SIGNING_KEY"] = b64(32, 's')
@@ -128,7 +128,7 @@ func mustFailNaming(t *testing.T, vars map[string]string, names ...string) {
 			t.Errorf("error must name %s: %v", n, err)
 		}
 	}
-	secrets := []string{vars["IDENTITY_OTP_HMAC_KEY"], vars["IDENTITY_TOKEN_SIGNING_KEY"], vars["PII_INDEX_KEY"]}
+	secrets := []string{vars["IDENTITY_OTP_HMAC_KEY"], vars["IDENTITY_TOKEN_SIGNING_KEY"], vars["PII_INDEX_KEY"], vars["IDENTITY_SMSC_API_KEY"]}
 	for _, item := range strings.Split(vars["PII_KEKS"], ",") {
 		if _, key, ok := strings.Cut(item, ":"); ok {
 			secrets = append(secrets, key)
@@ -180,13 +180,92 @@ func TestProdRejectsMockEmail(t *testing.T) {
 	mustFailNaming(t, v, "IDENTITY_EMAIL_PROVIDER")
 }
 
-// Пустые провайдеры в prod: compose.prod.yaml передаёт пустую строку, пока владелец не заполнил stand.vars, — сервис не
-// стартует и называет обе переменные.
+// Пустые провайдеры в prod: сервис не стартует и называет обе переменные. Почту compose.prod.yaml передаёт пустой строкой,
+// пока владелец не заполнил stand.vars.
 func TestProdRejectsEmptyProviders(t *testing.T) {
 	v := prodVars()
 	v["IDENTITY_OTP_PROVIDER"] = ""
 	v["IDENTITY_EMAIL_PROVIDER"] = ""
 	mustFailNaming(t, v, "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER")
+}
+
+const testSMSCKey = "test-smsc-key-5f1c"
+
+// smscVars — vars с настоящими SMS.
+func smscVars(vars map[string]string, sender string) map[string]string {
+	vars["IDENTITY_OTP_PROVIDER"], vars["IDENTITY_SMSC_API_KEY"], vars["IDENTITY_SMSC_SENDER"] = "smsc", testSMSCKey, sender
+	return vars
+}
+
+// Настоящие SMS вне prod: стенд, на котором владелец проверяет отправку. Имя отправителя можно не задавать.
+func TestSMSCConfig(t *testing.T) {
+	for _, env := range []string{"dev", "staging"} {
+		for _, sender := range []string{"", "ARNA", "Arna Market", "777012345678901"} {
+			v := smscVars(prodVars(), sender)
+			v["APP_ENV"] = env
+			c, err := load(t, v)
+			if err != nil {
+				t.Fatalf("%s, имя %q: %v", env, sender, err)
+			}
+			if c.OTPProvider != "smsc" || c.SMSC.APIKey != testSMSCKey || c.SMSC.Sender != sender {
+				t.Errorf("%s, имя %q: провайдер %q, имя %q; ключ прочитан: %v", env, sender, c.OTPProvider, c.SMSC.Sender, c.SMSC.APIKey == testSMSCKey)
+			}
+		}
+	}
+}
+
+// В prod smsc допустим: загрузку останавливает только почта, у которой настоящего провайдера ещё нет.
+func TestProdAllowsSMSC(t *testing.T) {
+	_, err := load(t, smscVars(prodVars(), "ARNA"))
+	if err == nil || !strings.Contains(err.Error(), "IDENTITY_EMAIL_PROVIDER") {
+		t.Fatalf("ожидалась ошибка почты, получено: %v", err)
+	}
+	for _, name := range []string{"IDENTITY_OTP_PROVIDER", "IDENTITY_SMSC_"} {
+		if strings.Contains(err.Error(), name) {
+			t.Errorf("prod отверг %s: %v", name, err)
+		}
+	}
+}
+
+// Ошибка настройки SMSC — при старте, с именем переменной и без значения.
+func TestSMSCConfigRejected(t *testing.T) {
+	cases := map[string]struct{ key, sender, name string }{
+		"пустой ключ":                  {"", "ARNA", "IDENTITY_SMSC_API_KEY"},
+		"пробел в ключе":               {"test smsc key", "ARNA", "IDENTITY_SMSC_API_KEY"},
+		"перевод строки в ключе":       {testSMSCKey + "\n", "ARNA", "IDENTITY_SMSC_API_KEY"},
+		"имя длиннее 11 знаков":        {testSMSCKey, "ARNA Market1", "IDENTITY_SMSC_SENDER"},
+		"цифр больше 15":               {testSMSCKey, "7770123456789012", "IDENTITY_SMSC_SENDER"},
+		"имя кириллицей":               {testSMSCKey, "АРНА", "IDENTITY_SMSC_SENDER"},
+		"управляющий знак в имени":     {testSMSCKey, "AR\tNA", "IDENTITY_SMSC_SENDER"},
+		"перевод строки в конце имени": {testSMSCKey, "ARNA\n", "IDENTITY_SMSC_SENDER"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, env := range []string{"dev", "staging", "prod"} {
+				v := smscVars(prodVars(), c.sender)
+				v["APP_ENV"], v["IDENTITY_SMSC_API_KEY"] = env, c.key
+				mustFailNaming(t, v, c.name)
+				if _, err := load(t, v); c.name == "IDENTITY_SMSC_SENDER" && strings.Contains(err.Error(), c.sender) {
+					t.Errorf("%s: в ошибке значение переменной: %v", env, err)
+				}
+			}
+		})
+	}
+}
+
+// Стенд с моком: compose передаёт IDENTITY_SMSC_* всегда, пустыми. Они не нужны и не проверяются.
+func TestMockDoesNotReadSMSC(t *testing.T) {
+	for _, value := range []string{"", "не ключ и не имя"} {
+		v := serveVars()
+		v["IDENTITY_SMSC_API_KEY"], v["IDENTITY_SMSC_SENDER"] = value, value
+		c, err := load(t, v)
+		if err != nil {
+			t.Fatalf("mock с IDENTITY_SMSC_* = %q: %v", value, err)
+		}
+		if c.SMSC != (SMSCConfig{}) {
+			t.Error("настройки SMSC прочитаны при моке")
+		}
+	}
 }
 
 // Вне prod (staging со строгими секретами) моки SMS и почты допустимы: стенд стартует и

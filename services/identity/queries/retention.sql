@@ -26,10 +26,16 @@ WHERE window_start < sqlc.arg(cutoff)::timestamptz
 DELETE FROM idempotency
 WHERE (method, key) IN (SELECT i.method, i.key FROM idempotency i WHERE i.created_at < sqlc.arg(cutoff)::timestamptz LIMIT sqlc.arg(batch_size)::int);
 
--- Только опубликованные: неопубликованная запись ещё нужна релею, каким бы старым ни было cutoff.
+-- Только опубликованные: неопубликованная запись ещё нужна релею, каким бы старым ни было cutoff. Записи аудита остаются:
+-- получателя у них ещё нет (план 6), и outbox — единственное место, где они лежат. Условие — внутри подзапроса: снаружи
+-- пачка из одних записей аудита дала бы ноль удалённых строк и остановила чистку остальных.
 -- name: DeleteOldPublishedOutbox :execrows
 DELETE FROM outbox
-WHERE id IN (SELECT o.id FROM outbox o WHERE o.published_at IS NOT NULL AND o.published_at < sqlc.arg(cutoff)::timestamptz LIMIT sqlc.arg(batch_size)::int);
+WHERE id IN (
+    SELECT o.id FROM outbox o
+    WHERE o.published_at IS NOT NULL AND o.published_at < sqlc.arg(cutoff)::timestamptz AND o.subject <> 'senim.identity.audit'
+    LIMIT sqlc.arg(batch_size)::int
+);
 
 -- Сброс стенда (ResetStand): оставляет только запись самого вызова, чтобы его повтор был идемпотентным.
 -- name: DeleteIdempotencyExcept :execrows

@@ -1,13 +1,29 @@
--- name: RetireOtpCodes :exec
+-- name: RetireOtpCodes :many
 -- Перед выдачей нового кода гасит прежние непогашенные коды номера (в той же транзакции):
 -- у номера всегда не больше одного действующего кода, и после входа по последнему более
--- ранний код не оживает.
+-- ранний код не оживает. Погашенные id нужны возврату (ReviveOtpCodes), если SMS не ушла.
 UPDATE otp_codes SET consumed_at = sqlc.arg(now)::timestamptz
-WHERE phone = $1 AND consumed_at IS NULL;
+WHERE phone = $1 AND consumed_at IS NULL
+RETURNING id;
 
--- name: InsertOtpCode :exec
+-- name: InsertOtpCode :one
 INSERT INTO otp_codes (phone, code_hash, expires_at, created_at)
-VALUES ($1, $2, $3, $4);
+VALUES ($1, $2, $3, $4)
+RETURNING id;
+
+-- name: DeleteOtpCode :exec
+-- Код, SMS с которым точно не отправлена: войти по нему никто не сможет.
+DELETE FROM otp_codes WHERE id = $1;
+
+-- name: ReviveOtpCodes :execrows
+-- Возвращает в действие коды, погашенные выдачей, которая не состоялась: человек продолжает входить по прежней SMS.
+-- Истёкший код не оживает; если у номера уже есть действующий, второго не появится.
+UPDATE otp_codes SET consumed_at = NULL
+WHERE otp_codes.id = ANY(sqlc.arg(ids)::uuid[]) AND otp_codes.expires_at > sqlc.arg(now)::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM otp_codes active
+      WHERE active.phone = otp_codes.phone AND active.consumed_at IS NULL AND active.expires_at > sqlc.arg(now)::timestamptz
+  );
 
 -- name: GetActiveOtp :one
 -- Непогашенный и неистёкший код номера; RetireOtpCodes оставляет не больше одного.

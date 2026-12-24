@@ -28,7 +28,7 @@ import (
 
 const (
 	otpMaxAttempts = 5
-	// Лимиты проверки кода, перенесены из otp.ts: 20 проверок в сутки на номер, 50 в час с IP.
+	// Лимиты проверки кода: 20 попыток по действующим кодам в сутки на номер, 50 проверок в час с IP.
 	verifyPhoneDaily = 20
 	verifyIPHourly   = 50
 
@@ -51,8 +51,8 @@ func validSessionToken(token string) bool {
 //
 // Порядок: вызывающий, формат запроса, повтор по ключу (Lookup ждёт идущий вызов с тем же
 // ключом: повтор web после дедлайна получает ответ первого, а не otp_expired — код уже
-// погашен), лимиты, засчитывание попытки и сравнение кода (вне транзакции, как в otp.ts:
-// счётчики остаются и при откате), затем транзакция с гашением кода, пользователем,
+// погашен), лимиты, засчитывание попытки и сравнение кода (checkCode; вне транзакции, как в
+// otp.ts: счётчики остаются и при откате), затем транзакция с гашением кода, пользователем,
 // сессией и событиями.
 //
 // Отказы, возникшие до Do (лимиты, исчерпанные попытки, неверный или истёкший код),
@@ -145,9 +145,12 @@ func (s *Service) VerifyOtp(ctx context.Context, req *identityv1.VerifyOtpReques
 	return resp, nil
 }
 
-// checkCode применяет лимиты проверки, засчитывает попытку до сравнения (условным UPDATE:
-// параллельный перебор не обходит предел) и сравняет код за постоянное время. Возвращает
-// id строки кода, если он верный, иначе отказ.
+// checkCode засчитывает проверку адресу, находит действующий код, засчитывает попытку коду (условным
+// UPDATE до сравнения: параллельный перебор не обходит предел), затем номеру и сравнивает код за
+// постоянное время. Возвращает id строки кода, если он верный, иначе отказ.
+//
+// Номеру — только после кода с оставшимися попытками: иначе посторонний, зная один номер, исчерпал бы его
+// суточный предел проверками, которым нечего проверять, и закрыл бы владельцу вход.
 func (s *Service) checkCode(ctx context.Context, phone, ip, code string) (otpID uuid.UUID, refusal error) {
 	lim := limiter{now: s.now}
 	hit := func(key string, limit int, window time.Duration, reason string) error {
@@ -166,9 +169,6 @@ func (s *Service) checkCode(ctx context.Context, phone, ip, code string) (otpID 
 			return otpID, err
 		}
 	}
-	if err := hit("otp:verify:phone:"+phone+":day", s.cfg.OTPVerifyPhoneDailyLimit, day, "otp_too_many_today"); err != nil {
-		return otpID, err
-	}
 
 	q := store.New(s.pool)
 	otp, err := q.GetActiveOtp(ctx, store.GetActiveOtpParams{Phone: phone, Now: pgtype.Timestamptz{Time: s.now(), Valid: true}})
@@ -186,6 +186,9 @@ func (s *Service) checkCode(ctx context.Context, phone, ip, code string) (otpID 
 	if err != nil {
 		s.log.ErrorContext(ctx, "otp: засчитывание попытки", "err", err)
 		return otpID, internalError()
+	}
+	if err := hit("otp:verify:phone:"+phone+":day", s.cfg.OTPVerifyPhoneDailyLimit, day, "otp_too_many_today"); err != nil {
+		return otpID, err
 	}
 	if !hmac.Equal(otp.CodeHash, otpHash(s.cfg.OTPHMACKey, phone, strings.TrimSpace(code))) {
 		if left := otpMaxAttempts - int(attempts); left > 0 {

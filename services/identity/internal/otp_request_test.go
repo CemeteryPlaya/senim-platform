@@ -5,16 +5,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	eventsv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/events/v1"
 	identityv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/identity/v1"
+	"github.com/CemeteryPlaya/senim-platform/gen/go/senim/identity/v1/identityv1connect"
 	"github.com/CemeteryPlaya/senim-platform/pkg/config"
+	"github.com/CemeteryPlaya/senim-platform/pkg/idem"
+	"github.com/CemeteryPlaya/senim-platform/services/identity/internal/store"
 )
 
 var sixDigits = regexp.MustCompile(`^\d{6}$`)
@@ -53,8 +61,9 @@ func TestRequestStoresOnlyHMACFor5Min(t *testing.T) {
 	}
 }
 
-// Код на экране — только при мок-провайдере SMS, в любом окружении вне prod (в prod мок
-// запрещён конфигом: TestProdRejectsMockOTP). Настоящий провайдер — код не возвращается.
+// Код на экране — при мок-провайдере SMS, в любом окружении вне prod (в prod мок запрещён
+// конфигом: TestProdRejectsMockOTP). Настоящий провайдер — код не возвращается; исключение —
+// засеянные люди стенда (TestStandSmscSeededStaysOnScreen).
 func TestShownCodeOnlyWithMockProvider(t *testing.T) {
 	for _, env := range []config.AppEnv{config.Dev, config.Staging} {
 		h := newHarness(t, func(c *ServeConfig) { c.Env = env })
@@ -63,8 +72,8 @@ func TestShownCodeOnlyWithMockProvider(t *testing.T) {
 		}
 	}
 	for name, tune := range map[string]func(*ServeConfig){
-		"dev, не mock":     func(c *ServeConfig) { c.OTPProvider = "sms" },
-		"staging, не mock": func(c *ServeConfig) { c.Env, c.OTPProvider = config.Staging, "sms" },
+		"dev, не mock":     func(c *ServeConfig) { c.OTPProvider = "smsc" },
+		"staging, не mock": func(c *ServeConfig) { c.Env, c.OTPProvider = config.Staging, "smsc" },
 		// Вторая линия: даже если бы конфиг пропустил мок в prod, код не отдаётся.
 		"prod, mock":             func(c *ServeConfig) { c.Env = config.Prod },
 		"пустое окружение, mock": func(c *ServeConfig) { c.Env = "" },
@@ -481,24 +490,674 @@ func TestRequestOtpCallerMustBeWeb(t *testing.T) {
 	}
 }
 
-func TestSendFailureLeavesNoCodeAndKeyIsReusable(t *testing.T) {
-	h := newHarness(t, nil)
-	phone := newPhone()
-	req := &identityv1.RequestOtpRequest{Phone: phone, IdempotencyKey: "send-fails-1"}
-	h.sender.failWith(errors.New("provider down"))
-	_, err := h.callAs("web", req)
-	if code := connect.CodeOf(err); code != connect.CodeInternal {
-		t.Fatalf("код %v, want internal (после побочного эффекта Unavailable запрещён)", code)
+// smscProvider — настоящие SMS вместо мока: кода в ответе нет, его знает только отправитель.
+func smscProvider(c *ServeConfig) { c.OTPProvider = "smsc" }
+
+// Отправка — после коммита: код уже виден другим соединениям, а пул свободен. Внутри транзакции задержка SMSC заняла бы
+// пул и остановила весь identity.
+func TestCodeCommittedBeforeSend(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	conn := h.otherConn()
+	seen := make(chan error, 1)
+	h.sender.onSend(func(ctx context.Context, phone, code string) error {
+		seen <- func() error {
+			var codes, keys int
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM otp_codes WHERE phone = $1 AND code_hash = $2 AND consumed_at IS NULL`,
+				phone, wantHash(phone, code)).Scan(&codes); err != nil {
+				return err
+			}
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM idempotency`).Scan(&keys); err != nil {
+				return err
+			}
+			if codes != 1 || keys != 1 {
+				return fmt.Errorf("другое соединение видит кодов %d, ответов по ключу %d, want 1 и 1", codes, keys)
+			}
+			if busy := h.pool.Stat().AcquiredConns(); busy != 0 {
+				return fmt.Errorf("на время отправки занято соединений пула: %d", busy)
+			}
+			return nil
+		}()
+		return nil
+	})
+	h.mustRequest(newPhone(), "")
+	if err := <-seen; err != nil {
+		t.Fatal(err)
 	}
+}
+
+// Точный отказ отправителя, в том числе ошибкой, которой нет в договоре: выдачи как не было. Ключ свободен и пауза снята,
+// иначе немедленный повтор получил бы otp_too_often, а web ведёт по нему на шаг «Код уже отправлен» — тупик без кода.
+func TestSendFailureLeavesNoCodeAndKeyIsReusable(t *testing.T) {
+	for name, cause := range map[string]error{"код не отправлен": errOTPNotSent, "другая ошибка": errors.New("provider down")} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			phone := newPhone()
+			req := &identityv1.RequestOtpRequest{Phone: phone, IdempotencyKey: "send-fails-1"}
+			h.sender.failWith(cause)
+			_, err := h.callAs("web", req)
+			h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+			if h.codeRows(phone) != 0 {
+				t.Fatal("код остался после неудачной отправки")
+			}
+			h.sender.failWith(nil)
+			res, err := h.callAs("web", req)
+			if err != nil {
+				t.Fatalf("немедленный повтор того же ключа: %v", err)
+			}
+			if got := h.sender.sent(); len(got) != 1 || got[0].code != res.GetShownCode() || h.codeRows(phone) != 1 {
+				t.Fatalf("после повтора: отправок %d, кодов %d, want 1 и 1 с тем же кодом", len(got), h.codeRows(phone))
+			}
+		})
+	}
+}
+
+// Возврат снимает паузу вместе с началом её окна: отказ в T0, удачный повтор в T0+50 с — следующая SMS не раньше чем через
+// минуту после удачной, а не после отказа. Ключ паузы у возврата и у лимитов один, какой бы ни была приставка.
+func TestCooldownRestartsAfterRefusal(t *testing.T) {
+	for name, tune := range map[string]func(*ServeConfig){
+		"стенд, мок":  nil,
+		"стенд, SMSC": smscProvider,
+		"prod, SMSC":  func(c *ServeConfig) { c.Env, c.OTPProvider = config.Prod, "smsc" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tune)
+			phone := newPhone()
+			h.sender.failWith(errOTPNotSent)
+			_, err := h.request(phone, "")
+			h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+			h.sender.failWith(nil)
+			h.clock.advance(50 * time.Second)
+			h.mustRequest(phone, "")
+			h.clock.advance(20 * time.Second)
+			_, err = h.request(phone, "")
+			h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_often")
+			h.clock.advance(41 * time.Second)
+			h.mustRequest(phone, "")
+		})
+	}
+}
+
+func TestUndeliverable(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.sender.failWith(errOTPUndeliverable)
+	_, err := h.request(phone, "")
+	h.wantRefusal(err, connect.CodeInvalidArgument, "otp_undeliverable")
 	if h.codeRows(phone) != 0 {
-		t.Fatal("код остался после неудачной отправки")
+		t.Fatal("код остался, хотя SMS на номер не приходят")
 	}
 	h.sender.failWith(nil)
-	// Счётчики уже засчитаны: немедленный повтор того же ключа упирается в cooldown.
-	_, err = h.callAs("web", req)
-	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_often")
+	h.mustRequest(phone, "") // пауза снята: человек мог попросить оператора снять запрет
+}
+
+// Отказ при повторной отправке: у человека на руках прежняя SMS, и её код снова действует — сколько бы раз подряд ни
+// отказали.
+func TestRefusedResendRevivesPreviousCode(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.mustRequest(phone, "")
+	first := h.sender.lastTo(t, phone)
 	h.clock.advance(61 * time.Second)
-	if _, err := h.callAs("web", req); err != nil {
-		t.Fatalf("повтор того же ключа после сбоя: %v", err)
+	for _, cause := range []error{errOTPNotSent, errOTPUndeliverable} {
+		h.sender.failWith(cause)
+		if _, err := h.request(phone, ""); err == nil {
+			t.Fatalf("%v: ответ — успех", cause)
+		}
 	}
+	if n := h.codeRows(phone); n != 1 {
+		t.Fatalf("кодов %d, want 1: неотправленные должны исчезнуть", n)
+	}
+	if _, err := h.verify(phone, first, verifyIP); err != nil {
+		t.Fatalf("вход по прежнему коду: %v", err)
+	}
+}
+
+// Удачный повтор после отказа снова гасит прежний код: действует только последний отправленный.
+func TestResendAfterRefusalRetiresPreviousCode(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.mustRequest(phone, "")
+	first := h.sender.lastTo(t, phone)
+	h.clock.advance(61 * time.Second)
+	h.sender.failWith(errOTPNotSent)
+	_, err := h.request(phone, "")
+	h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+	h.sender.failWith(nil)
+	h.mustRequest(phone, "")
+	second := h.sender.lastTo(t, phone)
+	if n := h.count(`SELECT count(*) FROM otp_codes WHERE phone = $1 AND consumed_at IS NULL`, phone); n != 1 {
+		t.Fatalf("действующих кодов %d, want 1", n)
+	}
+	if first != second {
+		_, err = h.verify(phone, first, verifyIP)
+		h.wantRefusal(err, connect.CodeInvalidArgument, "otp_wrong_code")
+	}
+	if _, err := h.verify(phone, second, verifyIP); err != nil {
+		t.Fatalf("вход по последнему коду: %v", err)
+	}
+}
+
+// Возврат не оживляет истёкший код и код, по которому уже вошли.
+func TestExpiredCodeNotRevived(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	expired, used := newPhone(), newPhone()
+	h.mustRequest(expired, "")
+	h.mustRequest(used, "")
+	if _, err := h.verify(used, h.sender.lastTo(t, used), verifyIP); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.advance(otpTTL + time.Second)
+	h.sender.failWith(errOTPNotSent)
+	for name, phone := range map[string]string{"истёкший": expired, "использованный": used} {
+		_, err := h.request(phone, "")
+		h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+		if n := h.count(`SELECT count(*) FROM otp_codes WHERE phone = $1 AND consumed_at IS NULL`, phone); n != 0 {
+			t.Errorf("%s код ожил", name)
+		}
+		_, err = h.verify(phone, h.sender.lastTo(t, phone), verifyIP)
+		h.wantRefusal(err, connect.CodeInvalidArgument, "otp_expired")
+	}
+}
+
+// Пока SMS «в пути», номеру выдали ещё один код: возврат его не трогает и прежний не оживляет — действующий код у номера
+// всегда один.
+func TestRevertLeavesNewerCodeAlone(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.mustRequest(phone, "")
+	h.clock.advance(61 * time.Second)
+	h.sender.onSend(func(ctx context.Context, _, _ string) error {
+		h.sender.onSend(nil)
+		h.clock.advance(61 * time.Second)
+		if _, err := h.callWith(ctx, "web", &identityv1.RequestOtpRequest{Phone: phone, IdempotencyKey: "newer-code-1"}); err != nil {
+			t.Errorf("запрос во время отправки: %v", err)
+		}
+		return errOTPNotSent
+	})
+	_, err := h.request(phone, "")
+	h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+	if n := h.count(`SELECT count(*) FROM otp_codes WHERE phone = $1 AND consumed_at IS NULL`, phone); n != 1 {
+		t.Fatalf("действующих кодов %d, want 1", n)
+	}
+	if _, err := h.verify(phone, h.sender.lastTo(t, phone), verifyIP); err != nil {
+		t.Fatalf("вход по последнему коду: %v", err)
+	}
+}
+
+type otpResult struct {
+	res *identityv1.RequestOtpResponse
+	err error
+}
+
+// Повтор того же ключа, пока SMS «в пути» (web не дождался ответа): сохранённый ответ сразу, второй SMS нет.
+func TestReplayDuringSendDoesNotResend(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	h.sender.onSend(func(ctx context.Context, _, _ string) error {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	req := &identityv1.RequestOtpRequest{Phone: newPhone(), ClientIp: "203.0.113.7", IdempotencyKey: "replay-in-flight-1"}
+	first := make(chan otpResult, 1)
+	go func() {
+		res, err := h.callAs("web", req)
+		first <- otpResult{res, err}
+	}()
+	<-started
+	again, err := h.callAs("web", proto.Clone(req).(*identityv1.RequestOtpRequest))
+	close(release)
+	if err != nil {
+		t.Fatalf("повтор во время отправки: %v", err)
+	}
+	r := <-first
+	if r.err != nil {
+		t.Fatalf("первый вызов: %v", r.err)
+	}
+	if again.GetPhone() != req.GetPhone() || !again.GetExpiresAt().AsTime().Equal(r.res.GetExpiresAt().AsTime()) {
+		t.Fatalf("повтор вернул другой ответ: %v и %v", again, r.res)
+	}
+	if len(started) != 0 || len(h.sender.sent()) != 1 || h.codeRows(req.GetPhone()) != 1 {
+		t.Fatalf("отправок %d, кодов %d, want 1 и 1", len(h.sender.sent()), h.codeRows(req.GetPhone()))
+	}
+}
+
+// Вызов уже миновал первую проверку ключа, и только потом код по этому ключу выдал другой вызов: SMS отправляет тот, кто
+// выдал код, а не оба. Лимит к этому времени исчерпан — тоже сохранённый ответ, а не отказ.
+func TestReplayInsideTransactionDoesNotSend(t *testing.T) {
+	t.Run("лимит пропускает", func(t *testing.T) { replayInsideTransaction(t, false) })
+	t.Run("лимит исчерпан", func(t *testing.T) { replayInsideTransaction(t, true) })
+}
+
+func replayInsideTransaction(t *testing.T, limitSpent bool) {
+	h := newHarness(t, smscProvider)
+	ctx := context.Background()
+	const ip = "203.0.113.77"
+	req := &identityv1.RequestOtpRequest{Phone: newPhone(), ClientIp: ip, IdempotencyKey: "replay-inside-1"}
+
+	// Счётчик адреса держит чужая транзакция: вызов ждёт на лимитах, то есть уже после проверки ключа.
+	limits, err := h.otherConn().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = limits.Rollback(ctx) }()
+	if _, err := limits.Exec(ctx, `INSERT INTO rate_limits (key, window_start, count) VALUES ($1, $2, $3)`, "otp:sms:ip:"+ip, h.clock.now(), ipHourly); err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan otpResult, 1)
+	go func() {
+		res, err := h.callAs("web", req)
+		waiting <- otpResult{res, err}
+	}()
+	probe := h.otherConn()
+	h.eventually("вызов ждёт на счётчике адреса", func() bool {
+		var n int
+		if err := probe.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%rate_limits%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n > 0
+	})
+
+	saved := &identityv1.RequestOtpResponse{Phone: req.GetPhone(), ExpiresAt: timestamppb.New(h.clock.now().Add(time.Minute))}
+	issuer, err := h.otherConn().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idem.Do(ctx, issuer, identityv1connect.IdentityServiceRequestOtpProcedure, req.GetIdempotencyKey(), req, saved, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := issuer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	finish := limits.Rollback
+	if limitSpent {
+		finish = limits.Commit
+	}
+	if err := finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	r := <-waiting
+	if r.err != nil || !r.res.GetExpiresAt().AsTime().Equal(saved.GetExpiresAt().AsTime()) {
+		t.Fatalf("вернулся не сохранённый ответ: %v, %v", r.res, r.err)
+	}
+	if len(h.sender.sent()) != 0 || h.codeRows(req.GetPhone()) != 0 {
+		t.Fatalf("отправок %d, кодов %d, want 0", len(h.sender.sent()), h.codeRows(req.GetPhone()))
+	}
+}
+
+// Два запроса кода на один номер сразу (две вкладки): SMS одна, второй получает паузу.
+func TestParallelRequestsSendOneSMS(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	h.sender.onSend(func(ctx context.Context, _, _ string) error {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	first := make(chan otpResult, 1)
+	go func() {
+		res, err := h.request(phone, "")
+		first <- otpResult{res, err}
+	}()
+	<-started
+	_, err := h.request(phone, "")
+	close(release)
+	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_often")
+	if r := <-first; r.err != nil {
+		t.Fatal(r.err)
+	}
+	if len(h.sender.sent()) != 1 || h.codeRows(phone) != 1 {
+		t.Fatalf("отправок %d, кодов %d, want 1 и 1", len(h.sender.sent()), h.codeRows(phone))
+	}
+}
+
+// goneCaller вызывает RequestOtp и уходит, пока SMS «в пути»; outcome — чем кончилась отправка после его ухода.
+func (h *harness) goneCaller(phone string, outcome error) {
+	h.t.Helper()
+	started, gone := make(chan struct{}), make(chan struct{})
+	h.sender.onSend(func(ctx context.Context, _, _ string) error {
+		close(started)
+		<-gone
+		select {
+		case <-ctx.Done(): // отмена вызова оборвала бы отправку
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+			return outcome
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	returned := make(chan error, 1)
+	go func() {
+		_, err := h.callWith(ctx, "web", &identityv1.RequestOtpRequest{Phone: phone, IdempotencyKey: h.key()})
+		returned <- err
+	}()
+	<-started
+	cancel()
+	if err := <-returned; err == nil {
+		h.t.Fatal("вызов завершился раньше, чем вызывающий ушёл")
+	}
+	close(gone)
+}
+
+// Вызывающий ушёл во время отправки: SMS всё равно уходит, и код из неё действует.
+func TestCallerGoneStillSends(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.goneCaller(phone, nil)
+	h.eventually("SMS отправлена", func() bool { return len(h.sender.sent()) == 1 })
+	if _, err := h.verify(phone, h.sender.lastTo(t, phone), verifyIP); err != nil {
+		t.Fatalf("вход по коду из SMS: %v", err)
+	}
+}
+
+// Вызывающий ушёл, а отправитель отказал: возврат от его отмены не зависит, и прежний код снова действует.
+func TestCallerGoneStillReverts(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.mustRequest(phone, "")
+	first := h.sender.lastTo(t, phone)
+	h.clock.advance(61 * time.Second)
+	h.goneCaller(phone, errOTPNotSent)
+	h.eventually("выдача отменена", func() bool { return h.codeRows(phone) == 1 })
+	if _, err := h.verify(phone, first, verifyIP); err != nil {
+		t.Fatalf("вход по прежнему коду: %v", err)
+	}
+}
+
+// Отказ снимает только паузу: часовой счётчик растёт, и бесконечно дёргать провайдера нельзя.
+func TestHourlyLimitStaysAfterRefusal(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	h.sender.failWith(errOTPNotSent)
+	for range phoneHourly {
+		_, err := h.request(phone, "")
+		h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+	}
+	h.sender.failWith(nil)
+	_, err := h.request(phone, "")
+	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_requests")
+	if n := h.count(`SELECT count(*) FROM rate_limits WHERE key LIKE '%:day'`); n == 0 {
+		t.Fatal("суточные счётчики сброшены вместе с паузой")
+	}
+}
+
+// Не удался и возврат (строку кода держит чужая транзакция): ответ тот же и вовремя, в журнале — ERROR. Код, который
+// никому не отправлен, истечёт сам.
+func TestRevertFailureStillAnswers(t *testing.T) {
+	h := newHarness(t, smscProvider)
+	phone := newPhone()
+	conn := h.otherConn()
+	locked := make(chan pgx.Tx, 1)
+	h.sender.onSend(func(ctx context.Context, phone, _ string) error {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return nil // отправка «удалась»: тест упадёт на ожидании отказа
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM otp_codes WHERE phone = $1 FOR UPDATE`, phone); err != nil {
+			return nil
+		}
+		locked <- tx
+		return errOTPNotSent
+	})
+	start := time.Now()
+	_, err := h.request(phone, "")
+	took := time.Since(start)
+	h.wantRefusal(err, connect.CodeFailedPrecondition, "otp_send_failed")
+	if err := (<-locked).Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if took < revertBudget || took > 5*time.Second { // 5 с — дедлайн web
+		t.Errorf("ответ через %s: возврат должен ждать не дольше %s", took, revertBudget)
+	}
+	if h.codeRows(phone) != 1 {
+		t.Fatal("возврат удался: тест не проверяет сбой")
+	}
+	if !strings.Contains(h.logs.String(), `"level":"ERROR"`) {
+		t.Fatalf("сбой возврата не попал в журнал: %s", h.logs.String())
+	}
+}
+
+// Срок отправки — от дедлайна вызывающего по настоящим часам: после неё ещё нужно успеть отменить выдачу и ответить.
+func TestSendTimeout(t *testing.T) {
+	if got := sendTimeout(context.Background()); got != sendBudget {
+		t.Errorf("без дедлайна: %s, want %s", got, sendBudget)
+	}
+	for left, want := range map[time.Duration]time.Duration{
+		10 * time.Second:       sendBudget,
+		3 * time.Second:        3*time.Second - sendReserve,
+		500 * time.Millisecond: 500*time.Millisecond - sendReserve,
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), left)
+		got := sendTimeout(ctx)
+		cancel()
+		if got > want || got < want-time.Second {
+			t.Errorf("до дедлайна %s: %s, want около %s", left, got, want)
+		}
+	}
+}
+
+// Отправитель получает свой срок и не видит отмены вызывающего; времени не осталось — точный отказ без обращения к сети.
+func TestSendOtpContext(t *testing.T) {
+	sender := &fakeSender{}
+	svc := NewService(nil, ServeConfig{}, sender, nil, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	cancel()
+	left := make(chan time.Duration, 1)
+	sender.onSend(func(ctx context.Context, _, _ string) error {
+		deadline, _ := ctx.Deadline()
+		left <- time.Until(deadline)
+		return ctx.Err()
+	})
+	if err := svc.sendOtp(ctx, "+77001234567", "123456"); err != nil {
+		t.Fatalf("вызывающий ушёл: %v, want nil", err)
+	}
+	if got := <-left; got > sendBudget || got < sendBudget-time.Second {
+		t.Errorf("срок отправки %s, want около %s", got, sendBudget)
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), sendReserve/2)
+	defer cancel()
+	if err := svc.sendOtp(ctx, "+77001234567", "123456"); !errors.Is(err, errOTPNotSent) {
+		t.Fatalf("времени нет: %v, want errOTPNotSent", err)
+	}
+	if n := len(sender.sent()); n != 1 {
+		t.Fatalf("вызовов Send %d, want 1: без времени отправлять нечем", n)
+	}
+}
+
+// weakStandLimits — открытый стенд с настоящими SMS: его лимиты почти сняты, чтобы тестировщики не ждали.
+func weakStandLimits(c *ServeConfig) {
+	c.OTPProvider = "smsc"
+	c.OTPPhoneCooldown = time.Second
+	c.OTPPhoneHourlyLimit, c.OTPPhoneDailyLimit, c.OTPIPHourlyLimit = 100_000, 100_000, 100_000
+	c.OTPDailyPrefixLimit, c.OTPDailyGlobalLimit = 100_000, 100_000
+}
+
+// Номера засеянных людей могут принадлежать посторонним: SMS им не уходит, код — на экране, вход работает.
+func TestStandSmscSeededStaysOnScreen(t *testing.T) {
+	for _, env := range []config.AppEnv{config.Dev, config.Staging} {
+		t.Run(string(env), func(t *testing.T) {
+			h := newHarness(t, func(c *ServeConfig) { weakStandLimits(c); c.Env = env })
+			phone := h.seededUser(identityv1.Role_ROLE_CLIENT, identityv1.Role_ROLE_CLIENT).GetPhone()
+			code := h.mustRequest(phone, "").GetShownCode()
+			if !sixDigits.MatchString(code) {
+				t.Fatalf("shown_code = %q, want 6 цифр", code)
+			}
+			if n := len(h.sender.sent()); n != 0 {
+				t.Fatalf("отправок %d, want 0: SMS ушла бы постороннему", n)
+			}
+			if _, err := h.verify(phone, code, verifyIP); err != nil {
+				t.Fatalf("вход по коду с экрана: %v", err)
+			}
+		})
+	}
+}
+
+// Остальным — SMS, а кода на экране нет: иначе стенд пускал бы в аккаунт любого по номеру.
+func TestStandSmscUnknownGetsSMS(t *testing.T) {
+	for _, env := range []config.AppEnv{config.Dev, config.Staging} {
+		t.Run(string(env), func(t *testing.T) {
+			h := newHarness(t, func(c *ServeConfig) { weakStandLimits(c); c.Env = env })
+			for name, phone := range map[string]string{"нет в базе": newPhone(), "вошёл сам, не из сида": h.registered(newPhone())} {
+				if code := h.mustRequest(phone, "").GetShownCode(); code != "" {
+					t.Errorf("%s: код показан на экране", name)
+				}
+				if _, err := h.verify(phone, h.sender.lastTo(t, phone), verifyIP); err != nil {
+					t.Errorf("%s: вход по коду из SMS: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// Настоящие SMS оплачивает владелец: почти снятые лимиты стенда их не касаются — действуют умолчания.
+func TestStandSmscLimitsNotWeaker(t *testing.T) {
+	// Префикс свой у каждого случая: 770500, 770501…
+	phone := func(prefix, n int) string { return fmt.Sprintf("+7705%02d%05d", prefix, n) }
+	tooOften := func(h *harness, phone string) {
+		h.t.Helper()
+		_, err := h.request(phone, "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_often")
+	}
+	t.Run("пауза", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		h.mustRequest(phone(0, 1), "")
+		h.clock.advance(59 * time.Second)
+		tooOften(h, phone(0, 1))
+		h.clock.advance(2 * time.Second)
+		h.mustRequest(phone(0, 1), "")
+	})
+	t.Run("в час на номер", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		for range phoneHourly {
+			h.mustRequest(phone(1, 1), "")
+			h.clock.advance(61 * time.Second)
+		}
+		_, err := h.request(phone(1, 1), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_requests")
+	})
+	t.Run("в сутки на номер", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		for range phoneDaily {
+			h.mustRequest(phone(2, 1), "")
+			if _, err := h.pool.Exec(context.Background(), `DELETE FROM rate_limits WHERE key NOT LIKE '%:day'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := h.request(phone(2, 1), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_today")
+	})
+	t.Run("в час с адреса", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		for i := range ipHourly {
+			h.mustRequest(phone(3, i), "203.0.113.30")
+		}
+		_, err := h.request(phone(3, 99), "203.0.113.30")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_requests")
+	})
+	t.Run("в сутки на префикс", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		for i := range defaultDailyPrefixLimit {
+			h.mustRequest(phone(4, i), "")
+		}
+		_, err := h.request(phone(4, 99), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_global_limit")
+		h.mustRequest(phone(5, 1), "")
+	})
+	t.Run("в сутки всего", func(t *testing.T) {
+		h := newHarness(t, weakStandLimits)
+		if _, err := h.pool.Exec(context.Background(), `INSERT INTO rate_limits (key, window_start, count) VALUES ('otp:sms:global:day', $1, $2)`,
+			h.clock.now(), defaultDailyGlobalLimit-1); err != nil {
+			t.Fatal(err)
+		}
+		h.mustRequest(phone(6, 1), "")
+		_, err := h.request(phone(6, 2), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_global_limit")
+		// Оператору и журналу — предел, который сработал, а не почти снятый предел стенда.
+		events := outboxEvents(h, wantGlobalSubject, func() *eventsv1.OtpGlobalLimitReached { return &eventsv1.OtpGlobalLimitReached{} })
+		if len(events) == 0 {
+			t.Fatal("события об общем потолке нет")
+		}
+		if got := events[len(events)-1].GetLimit(); got != defaultDailyGlobalLimit {
+			t.Errorf("в событии предел %d, want %d", got, defaultDailyGlobalLimit)
+		}
+		if !strings.Contains(h.logs.String(), fmt.Sprintf(`"limit":%d`, defaultDailyGlobalLimit)) {
+			t.Errorf("в журнале нет действующего предела: %s", h.logs.String())
+		}
+	})
+	t.Run("более строгое из настроенного остаётся", func(t *testing.T) {
+		h := newHarness(t, func(c *ServeConfig) {
+			weakStandLimits(c)
+			c.OTPPhoneHourlyLimit = 2
+			c.OTPPhoneCooldown = 2 * time.Minute
+		})
+		h.mustRequest(phone(7, 1), "")
+		h.clock.advance(61 * time.Second)
+		tooOften(h, phone(7, 1))
+		h.clock.advance(60 * time.Second)
+		h.mustRequest(phone(7, 1), "")
+		h.clock.advance(121 * time.Second)
+		_, err := h.request(phone(7, 1), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_requests")
+	})
+}
+
+// Тестировщики входят засеянными людьми с одного адреса сколько угодно — настоящим SMS с него это не мешает, и наоборот.
+func TestStandSmscSeededDoNotSpendSmsLimits(t *testing.T) {
+	h := newHarness(t, weakStandLimits)
+	const ip = "203.0.113.31"
+	seeded := h.seededUser(identityv1.Role_ROLE_CLIENT, identityv1.Role_ROLE_CLIENT).GetPhone()
+	for range 30 {
+		h.mustRequest(seeded, ip)
+		h.clock.advance(2 * time.Second)
+	}
+	for i := range ipHourly {
+		h.mustRequest(fmt.Sprintf("+7706%07d", i), ip)
+	}
+	_, err := h.request("+77060000099", ip)
+	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_requests")
+	h.mustRequest(seeded, ip)
+}
+
+// В prod засеянных нет, и до лимитов база пользователей не читается: отказ по паузе приходит, даже когда таблица занята.
+func TestProdSmscDoesNotReadSeeded(t *testing.T) {
+	h := newHarness(t, func(c *ServeConfig) { c.Env, c.OTPProvider = config.Prod, "smsc" })
+	ctx := context.Background()
+	phone := newPhone()
+	if _, err := h.q.UpsertSeedUser(ctx, store.UpsertSeedUserParams{Phone: phone, Roles: []string{"CLIENT"}, DefaultRole: "CLIENT", Now: pgtype.Timestamptz{Time: h.clock.now(), Valid: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if code := h.mustRequest(phone, "").GetShownCode(); code != "" {
+		t.Fatal("в prod код показан на экране")
+	}
+	if len(h.sender.sent()) != 1 {
+		t.Fatal("в prod SMS не ушла")
+	}
+	owner, err := pgx.Connect(ctx, pgEnv.OwnerDSN("identity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(ctx) }()
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `LOCK TABLE users IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.request(phone, "")
+	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_often")
 }
