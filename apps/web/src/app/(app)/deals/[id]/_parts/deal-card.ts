@@ -446,7 +446,8 @@ export type MasterMoneyInput = {
  * покупателя в банке) — «Вы получите после приёмки» (цена по оферте − гарантия 6%), а состояние — пояснением;
  * спор — «Оплата вам приостановлена спором»; после раскрытия — его часть из журнала (`paidToMasterTiyn`: идёт или получена).
  * Строки — «Цена по оферте» и «Гарантия оплаты и клиента (6%)» с пояснением по факту (до приёмки — деньги в банке, после —
- * оплата); итог «Вы получите» — только в истории денег (на карточке он повторял бы главную сумму). Сумм покупателя (к оплате,
+ * оплата); итог «Вы получите» — только в истории денег (на карточке он повторял бы главную сумму) и не во время спора: сколько
+ * получит мастер, решит оператор. Сумм покупателя (к оплате,
  * остаток в банке) мастеру не показываем; полный возврат — «Вы получите по этой сделке: 0 ₸», без суммы. Раздел по спору —
  * исключение: возвращённое покупателю и гарантия — строками из журнала, иначе часть мастера не сходится с ценой.
  */
@@ -455,11 +456,8 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
   const card = place === "card";
   const operations = hasOperations(block);
   const priceRow = { label: m.price, amount: estimate.priceTiyn };
-  const offerRows = (youGet: bigint, label: string = m.youGet) => [
-    priceRow,
-    { label: m.guarantee, amount: estimate.extraTiyn, explain: true as const },
-    ...(card ? [] : [{ label, amount: youGet, total: true }]),
-  ];
+  const withoutTotal = [priceRow, { label: m.guarantee, amount: estimate.extraTiyn, explain: true as const }];
+  const offerRows = (youGet: bigint, label: string = m.youGet) => [...withoutTotal, ...(card ? [] : [{ label, amount: youGet, total: true }])];
   const explain = (body: string) => ({ title: m.explain.title, body });
   switch (block.kind) {
     case "awaiting": {
@@ -480,7 +478,7 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
         operations,
       };
     case "frozen":
-      return { tone: "frozen", title: m.frozen.title, amount: estimate.totalTiyn, rows: offerRows(estimate.totalTiyn), note: m.frozen.note, explain: explain(m.explain.body), operations };
+      return { tone: "frozen", title: m.frozen.title, amount: estimate.totalTiyn, rows: withoutTotal, note: m.frozen.note, explain: explain(m.explain.body), operations };
     case "completed": {
       const c = m.completed;
       // Раздел по спору: гарантия — от доли мастера, а не от сметы, поэтому обе суммы из журнала.

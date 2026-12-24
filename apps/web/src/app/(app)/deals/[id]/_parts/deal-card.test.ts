@@ -789,7 +789,7 @@ describe("masterMoneyView: блок денег мастера из журнал�
   const amounts = (v: ReturnType<typeof master>) => [v.amount, ...v.rows.map((r) => r.amount)];
 
   // Заголовок называет сумму мастера («Вы получите после приёмки», пока оплаты мастеру нет); состояние — первой фразой пояснения.
-  const CASES: { name: string; block: MoneyBlock; tone: string; title: string; amount: bigint; note?: string; total?: string }[] = [
+  const CASES: { name: string; block: MoneyBlock; tone: string; title: string; amount: bigint; note?: string; total?: string | null }[] = [
     { name: "ждём оплату покупателя", block: block({ kind: "awaiting", payment: "none" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.awaiting },
     { name: "оплата обрабатывается", block: block({ kind: "awaiting", payment: "PENDING" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.pending },
     { name: "оплата покупателя не прошла", block: block({ kind: "awaiting", payment: "FAILED" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.failed },
@@ -808,6 +808,8 @@ describe("masterMoneyView: блок денег мастера из журнал�
       title: md.frozen.title,
       amount: 96_000_00n,
       note: md.frozen.note,
+      // Сколько получит мастер, решит оператор: обещания «Вы получите» во время спора нет.
+      total: null,
     },
     {
       name: "банк переводит оплату",
@@ -833,7 +835,7 @@ describe("masterMoneyView: блок денег мастера из журнал�
     if (note) expect(v.note).toBe(note);
     // Состояние — первой фразой пояснения, а не заголовком: заголовок ни в одном случае не говорит о деньгах покупателя.
     expect(v.title).not.toMatch(/покупател/i);
-    expect(v.rows).toEqual(offerRows(amount, total));
+    expect(v.rows).toEqual(total === null ? offerRows(amount).slice(0, 2) : offerRows(amount, total));
     for (const sum of BUYER_SUMS) expect(amounts(v)).not.toContain(sum);
   });
 
