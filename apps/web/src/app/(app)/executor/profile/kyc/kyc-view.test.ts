@@ -9,6 +9,9 @@ const t = ru.app.masterCompany.kyc;
 describe("карточка «Сейчас / Дальше» документов", () => {
   it("не поданы, на проверке (с числом файлов), проверены, отказ с причиной и без", () => {
     expect(kycNow("NOT_SUBMITTED", null, 0).title).toBe(t.status.NOT_SUBMITTED);
+    expect(kycNow("NOT_SUBMITTED", null, 0).body).toContain("документ о регистрации");
+    // Самозанятый: тот же раздел назван документом о статусе — и в карточке, и в форме.
+    expect(kycNow("NOT_SUBMITTED", null, 0, { selfEmployed: true }).body).toContain("документ о статусе самозанятого");
     expect(kycNow("PENDING", null, 3).uploaded).toBe(t.now.PENDING.uploaded(3));
     expect(kycNow("PENDING", null, 0).uploaded).toBeNull();
     expect(kycNow("VERIFIED", null, 2).uploaded).toBeNull();

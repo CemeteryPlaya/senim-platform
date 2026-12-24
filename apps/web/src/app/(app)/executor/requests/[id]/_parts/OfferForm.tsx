@@ -37,7 +37,7 @@ const EMPTY = { price: "", days: "", warranty: "12", comment: "" };
  * в состоянии «ждём ответа покупателя». Введённое (цена, срок, гарантия, комментарий) — черновик в sessionStorage по id
  * заявки: уход и возвращение его не стирают, после отправки он забывается.
  */
-export function OfferForm({ requestId, device, terms }: { requestId: string; device: Device; terms?: OfferTerms }) {
+export function OfferForm({ requestId, device, terms, wantedBy }: { requestId: string; device: Device; terms?: OfferTerms; /** К какой дате нужно покупателю — готовой строкой с сервера. */ wantedBy: string | null }) {
   // Сценарий до оферты: условия замера и плата за выезд (как в форме v1) — в том же черновике, что цена и комментарий; по
   // умолчанию — из профиля мастера. На пути ТЗ полей нет.
   const [empty] = useState<Record<keyof typeof EMPTY | "terms" | "fee", string>>(() => ({ ...EMPTY, terms: terms?.terms ?? "FREE", fee: terms?.fee?.toString() ?? "" }));
@@ -80,7 +80,10 @@ export function OfferForm({ requestId, device, terms }: { requestId: string; dev
                   )
                 }
               />
-              <TextField label={t.form.days} name="days" inputMode="numeric" autoComplete="off" value={values.days} onChange={(e) => draft.set({ days: e.target.value })} error={form.fieldErrors.days} />
+              <Stack gap="tight">
+                <TextField label={t.form.days} name="days" inputMode="numeric" autoComplete="off" value={values.days} onChange={(e) => draft.set({ days: e.target.value })} error={form.fieldErrors.days} />
+                {wantedBy && <p className="text-sub text-muted">{t.form.wanted(wantedBy)}</p>}
+              </Stack>
               <TextField
                 label={t.form.warranty}
                 name="warranty"

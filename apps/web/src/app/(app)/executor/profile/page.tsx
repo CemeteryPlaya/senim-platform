@@ -5,6 +5,7 @@ import { ButtonLink, Card, Explain, List, ListRow, NowNext, PageTitle, Section, 
 import { getOwnProfile, listFurnitureTypes } from "@/modules/companies";
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
+import { isEnabled } from "@/platform/features";
 import { requireMaster } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 import { companyNow, initialValues, publicHref, sectionLinks, type CompanyProfile } from "./_parts/company-view";
@@ -79,7 +80,7 @@ function Now({ profile }: { profile: CompanyProfile }) {
 
 /**
  * «Компания» мастера: как его видят покупатели, разделы личного (документы, счёт для оплаты, портфолио — только у
- * неодобренного: одобренный пришёл с «Профиля», где они стоят) и форма (о себе, опыт, что делает, условия замера, адрес). Открыта и мастеру на проверке, и после отказа — компанию можно
+ * неодобренного: одобренный пришёл с «Профиля», где они стоят) и форма (о себе, опыт, что делает, город; условия замера — только со сценариями до оферты). Открыта и мастеру на проверке, и после отказа — компанию можно
  * заполнять до одобрения; нет профиля мастера — на регистрацию (там анкета и статус). «Назад» — «Профиль» у одобренного
  * (у неодобренного «Компания» — корневая вкладка). Телефон — «Сейчас» → «Как вас видят» → разделы → форма с главным
  * действием в доке; компьютер — форма слева, остальное справа.
@@ -99,7 +100,7 @@ export default async function CompanyPage() {
   const [profile, types] = read;
 
   const title = <PageTitle title={t.company.title} {...(status === "approved" ? { back: { href: to("/profile"), label: t.shared.backProfile } } : {})} />;
-  const form = <CompanyForm initial={initialValues(profile)} types={types.map(({ id, name }) => ({ id, name }))} device={device} />;
+  const form = <CompanyForm initial={initialValues(profile)} types={types.map(({ id, name }) => ({ id, name }))} measurement={isEnabled("preContractFlows")} device={device} />;
 
   if (device === "desktop") {
     return (

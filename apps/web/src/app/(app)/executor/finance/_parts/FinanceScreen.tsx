@@ -91,8 +91,22 @@ function Awaiting({ awaiting, device }: { awaiting: NonNullable<FinanceView["awa
   );
 }
 
+/** «Приостановлено спором» — отдельно от «до приёмки»: эти деньги мастер получит, только если спор решат в его пользу. */
+function Disputed({ disputed, device }: { disputed: NonNullable<FinanceView["disputed"]>; device: Device }) {
+  const d = t.disputed;
+  return (
+    <section className="flex min-w-0 flex-col gap-stack-group" aria-labelledby="fin-disputed">
+      <h2 id="fin-disputed" className="sr-only">
+        {d.label}
+      </h2>
+      <MoneyPanel tone="frozen" title={d.label} amount={disputed.totalTiyn} note={d.note} device={device} />
+      <Payments rows={disputed.rows} />
+    </section>
+  );
+}
+
 /**
- * «Финансы» мастера: «Ожидает после приёмки» героем (если есть), месяц со стрелками и «Получено за месяц», сразу под ним —
+ * «Финансы» мастера: «Ожидает после приёмки» героем и «Приостановлено спором» под ним (если есть), месяц со стрелками и «Получено за месяц», сразу под ним —
  * оплаты месяца списком (сделка, дата, сумма; заголовок списка — для диктора), последними — столбики «По месяцам» с месяца
  * первой оплаты (меньше двух месяцев — столбиков нет). Суммы — готовые из журнала денег. Нет ни одной оплаты и ничего в
  * ожидании — обучающий пустой экран. Телефон — колонкой; компьютер — слева деньги и оплаты, справа столбики (нет
@@ -127,9 +141,11 @@ export function FinanceScreen({ view, device }: { view: FinanceView; device: Dev
     </Section>
   );
   const awaiting = view.awaiting && <Awaiting awaiting={view.awaiting} device={device} />;
+  const disputed = view.disputed && <Disputed disputed={view.disputed} device={device} />;
   const main = (
     <Stack gap="section">
       {awaiting}
+      {disputed}
       {month}
     </Stack>
   );
@@ -154,6 +170,7 @@ export function FinanceScreen({ view, device }: { view: FinanceView; device: Dev
     <Stack gap="section">
       {title}
       {awaiting}
+      {disputed}
       {month}
       {chart}
     </Stack>

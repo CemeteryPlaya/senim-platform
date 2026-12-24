@@ -2,8 +2,10 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testBin, testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
+import { formatMoney } from "@/kit";
 import { count, hasClass, html } from "@/kit/test-utils";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
+import { computeDealMoney } from "@/modules/payments";
 import { AppError } from "@/platform/errors";
 import { SUPPORT_HREF } from "../../_shell/support";
 
@@ -102,7 +104,7 @@ async function page(step?: string): Promise<string> {
   return res.out;
 }
 
-/** Кнопка «Сначала заказать мебель» целиком (тег с подписью) или `null`. */
+/** Кнопка «Я хочу заказать мебель» целиком (тег с подписью) или `null`. */
 const orderFirstButton = (out: string): string | null =>
   out.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*${t.orderFirst}(?:(?!</button>).)*</button>`))?.[0] ?? null;
 
@@ -140,6 +142,16 @@ describe("регистрация мастера: кто что видит", () =
     expect(count(out, "data-primary-action")).toBe(1);
   });
 
+  it("гостю сказано заранее: понадобятся ИИН и почта; пример денег — с формулой гарантии, суммы — computeDealMoney", async () => {
+    h.user = null;
+    const out = await page();
+    expect(t.guest.steps[1]).toMatch(/ИИН.*почта/);
+    const money = computeDealMoney(200_000n * 100n);
+    for (const tiyn of [money.priceTiyn, money.guaranteeTiyn, money.payoutTiyn]) expect(out).toContain(formatMoney(tiyn));
+    expect(out).toContain(ru.app.masterDeal.card.money.guarantee);
+    expect(out).toContain(t.guest.money.note);
+  });
+
   it("нет ни имени, ни ФИО — сначала шаг имени с возвратом сюда", async () => {
     h.user = person({ fullName: null, iinLast4: null });
     expect(await open()).toEqual({ redirect: "/welcome?next=%2Fregister%2Fexecutor" });
@@ -173,10 +185,11 @@ describe("регистрация мастера: кто что видит", () =
     expect(out).not.toContain(t.orderFirst);
   });
 
-  it("покупатель, идущий к профилю мастера: на первом шаге «Назад» нет — выход «Сначала заказать мебель», тихая кнопка 48 px", async () => {
+  it("покупатель, идущий к профилю мастера: на первом шаге «Назад» нет — выход «Я хочу заказать мебель», тихая кнопка 48 px", async () => {
     h.chosen = "EXECUTOR";
     const out = await page();
     expect(out).not.toContain(t.backHome);
+    expect(out).not.toContain(t.form.keepsBuyer);
     expect(out).not.toContain('href="/"');
     const exit = orderFirstButton(out);
     expect(exit).not.toBeNull();
@@ -193,7 +206,7 @@ describe("регистрация мастера: кто что видит", () =
     expect(out).not.toContain(t.orderFirst);
   });
 
-  it("выхода «Сначала заказать мебель» нет: дальше первого шага, у мастера, после отказа", async () => {
+  it("выхода «Я хочу заказать мебель» нет: дальше первого шага, у мастера, после отказа", async () => {
     h.chosen = "EXECUTOR";
     const later = await page("place");
     expect(later).not.toContain(t.orderFirst);
@@ -218,6 +231,8 @@ describe("регистрация мастера: кто что видит", () =
     expectScreen(out);
     expect(h1(out)).toBe(t.status.title);
     expect(out).toContain(t.status.pending.now);
+    // Зачем документы — сказано, пока их нет; кому они нужны для допуска, экран не обещает.
+    expect(out).toContain(t.status.pending.documentsWhy);
     for (const item of t.status.pending.checks) expect(out).toContain(item);
     expect(count(out, "data-primary-action")).toBe(1);
     expect(out.slice(out.indexOf("data-action-dock"))).toContain('href="/executor/profile/kyc"');
@@ -260,6 +275,7 @@ describe("регистрация мастера: кто что видит", () =
     const out = await page();
     expect(count(out, "data-primary-action")).toBe(0);
     expect(out).toContain(t.status.pending.documentsState[state]);
+    expect(out).not.toContain(t.status.pending.documentsWhy);
     expect(out).toContain('href="/executor/profile/kyc"');
   });
 

@@ -17,9 +17,18 @@ export const metadata: Metadata = { title: t.metaTitle };
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
+function PriceLine({ label, tiyn }: { label: string; tiyn: bigint }) {
+  return (
+    <span className="text-body text-ink">
+      <span className="text-sub text-muted">{label}: </span>
+      <Money tiyn={tiyn} />
+    </span>
+  );
+}
+
 /**
- * Строка предложения — ссылка: заявка, статус (только где нужен ответ мастера или есть исход), цена («Ваша цена» — сумма
- * из предложения) и сведения. Сведения переносятся только между частями (« · »), часть не рвётся — без висячей точки.
+ * Строка предложения — ссылка: заявка, статус (только где нужен ответ мастера или есть исход), действующая цена мастера,
+ * встречная цена покупателя отдельной строкой и сведения. Сведения переносятся только между частями (« · »), часть не рвётся — без висячей точки.
  */
 function OfferRow({ card }: { card: OfferCardView }) {
   return (
@@ -29,10 +38,8 @@ function OfferRow({ card }: { card: OfferCardView }) {
         <span className="flex flex-col items-start gap-1">
           <span className="text-headline wrap-break-word text-ink">{card.title}</span>
           {card.status && <StatusChip tone={card.status.tone}>{card.status.text}</StatusChip>}
-          <span className="text-body text-ink">
-            <span className="text-sub text-muted">{t.card.price}: </span>
-            <Money tiyn={card.priceTiyn} />
-          </span>
+          {card.priceTiyn !== null && <PriceLine label={t.card.price} tiyn={card.priceTiyn} />}
+          {card.buyerPriceTiyn !== null && <PriceLine label={t.card.buyerPrice} tiyn={card.buyerPriceTiyn} />}
           <span className="flex flex-wrap gap-x-1 text-sub text-muted">
             {card.meta.map((part, index) => (
               <span key={part} className="whitespace-nowrap">

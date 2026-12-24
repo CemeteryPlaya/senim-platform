@@ -82,8 +82,14 @@ describe("ReadinessBlock", () => {
     expect(bar?.getAttribute("aria-label")).toBe(t.label(3, 5));
     const link = c.querySelector("a");
     expect(link?.getAttribute("href")).toBe("/executor/portfolio");
-    expect(link?.textContent).toBe(`${t.nextStep} ${t.items.works.action} — ${t.items.works.gain}`);
+    // Одна работа из трёх уже есть: зовём добавить оставшиеся две.
+    expect(link?.textContent).toBe(`${t.nextStep} Добавьте ещё 2 работы в портфолио — ${t.items.works.gain}`);
     expect(c.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("работ нет — «Добавьте 3 работы», две из трёх — «ещё 1 работу»", () => {
+    expect(view({ publishedWorks: 0 }).next?.text).toBe(`${t.nextStep} ${t.items.works.action} — ${t.items.works.gain}`);
+    expect(view({ publishedWorks: 2 }).next?.text).toBe(`${t.nextStep} Добавьте ещё 1 работу в портфолио — ${t.items.works.gain}`);
   });
 
   it("следующий шаг совпадает с главным действием экрана — строка без ссылки", () => {

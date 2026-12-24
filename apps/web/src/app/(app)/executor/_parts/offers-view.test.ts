@@ -51,8 +51,16 @@ describe("«Мои предложения»", () => {
   });
 
   it("покупатель назвал свою цену — «Ждёт вашего ответа» (ход мастера); своя цена ждёт покупателя — без плашки", () => {
-    expect(offerCard(offer({ buyerPriceOpen: true }), NOW).status).toEqual({ text: t.status.buyerPrice, tone: "warn" });
-    expect(offerCard(offer({ buyerPriceOpen: false }), NOW).status).toBeNull();
+    expect(offerCard(offer({ buyerPriceTiyn: 45_000_000n }), NOW)).toMatchObject({
+      status: { text: t.status.buyerPrice, tone: "warn" },
+      priceTiyn: 50_000_000n,
+      buyerPriceTiyn: 45_000_000n,
+    });
+    expect(offerCard(offer({ buyerPriceTiyn: null }), NOW)).toMatchObject({ status: null, buyerPriceTiyn: null });
+  });
+
+  it("свою цену отозвал — «Назовите новую цену», суммы нет", () => {
+    expect(offerCard(offer({ priceNeeded: true }), NOW)).toMatchObject({ status: { text: t.status.priceNeeded, tone: "warn" }, priceTiyn: null, buyerPriceTiyn: null });
   });
 
   it("пусто и пустой раздел", () => {

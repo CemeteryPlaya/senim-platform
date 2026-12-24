@@ -17,19 +17,28 @@ const profile: CompanyProfile = {
   measurementTerms: "FEE_IF_NO_DEAL",
   measurementFee: 10_000,
   city: "Астана",
+  segment: "COMFORT",
 };
 
 describe("карточка «Сейчас / Дальше» компании", () => {
   it("на проверке — что можно сделать пока; отказ — причина и ссылка на анкету; одобрен — как видят покупатели", () => {
-    expect(companyNow({ status: "PENDING", rejectReason: null })).toMatchObject({ title: t.now.PENDING.title });
-    const rejected = companyNow({ status: "REJECTED", rejectReason: "Не читается документ" });
+    expect(companyNow({ status: "PENDING", rejectReason: null, segment: null })).toMatchObject({ title: t.now.PENDING.title });
+    const rejected = companyNow({ status: "REJECTED", rejectReason: "Не читается документ", segment: null });
     expect(rejected.body).toBe(t.now.REJECTED.reason("Не читается документ"));
     expect(rejected.fixHref).toBe("/register/executor?step=form");
-    expect(companyNow({ status: "REJECTED", rejectReason: null }).body).toBe(t.now.REJECTED.noReason);
-    expect(companyNow({ status: "APPROVED", rejectReason: null }).title).toBe(t.now.APPROVED.title);
-    expect(companyNow({ status: "APPROVED", rejectReason: null }).fixHref).toBeUndefined();
+    expect(companyNow({ status: "REJECTED", rejectReason: null, segment: null }).body).toBe(t.now.REJECTED.noReason);
+    expect(companyNow({ status: "APPROVED", rejectReason: null, segment: null }).title).toBe(t.now.APPROVED.title);
+    expect(companyNow({ status: "APPROVED", rejectReason: null, segment: null }).fixHref).toBeUndefined();
     // Проверен — дальше ничего не ждёт: без «Дальше» (и без совета, как работает «Сохранить»).
-    expect(companyNow({ status: "APPROVED", rejectReason: null })).toEqual({ title: t.now.APPROVED.title, body: t.now.APPROVED.body });
+    expect(companyNow({ status: "APPROVED", rejectReason: null, segment: null })).toEqual({ title: t.now.APPROVED.title, body: t.now.APPROVED.body });
+  });
+});
+
+describe("уровень заявок в карточке «Сейчас»", () => {
+  it("назначен и мастер одобрен — «Вам приходят заявки уровня…»; не назначен или профиль на проверке — строки нет", () => {
+    expect(companyNow(profile).body).toBe("Покупатели видят вас в каталоге. Вам приходят заявки уровня «Комфорт».");
+    expect(companyNow({ ...profile, segment: null }).body).toBe(t.now.APPROVED.body);
+    expect(companyNow({ ...profile, status: "PENDING" }).body).toBe(t.now.PENDING.body);
   });
 });
 

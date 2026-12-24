@@ -184,6 +184,8 @@ export type MasterReadiness = {
   items: Record<ReadinessItem, boolean>;
   /** Первый невыполненный пункт; `href: null` — пункт совпадает с главным действием экрана (действие одно). */
   next: { item: ReadinessItem; href: string | null } | null;
+  /** Сколько опубликованных работ не хватает до `READINESS_MIN_WORKS`; 0 — хватает. */
+  worksLeft: number;
 };
 
 /**
@@ -208,6 +210,7 @@ export function masterReadiness({ docs, about, publishedWorks, offered, primaryH
     percent: Math.floor((done * 100) / READINESS_TOTAL),
     items,
     next: item === undefined ? null : { item, href: href === primaryHref ? null : href },
+    worksLeft: Math.max(0, READINESS_MIN_WORKS - publishedWorks),
   };
 }
 

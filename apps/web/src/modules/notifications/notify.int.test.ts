@@ -35,7 +35,7 @@ describe("notifyTemplate", () => {
     const client = await makeClient();
     await db.$transaction((tx) => notifyTemplate(tx, client.id, "offer.chosen", { requestId: "r1", requestTitle: "Шкаф-купе" }));
     const [n] = await db.notification.findMany({ where: { userId: client.id } });
-    expect(n).toMatchObject({ kind: "offer.chosen", title: "Отклик выбран", link: "/requests/r1", readAt: null });
+    expect(n).toMatchObject({ kind: "offer.chosen", title: "Мастер выбран", link: "/requests/r1", readAt: null });
     expect(n!.body).toContain("«Шкаф-купе»");
     expect(await db.job.count()).toBe(0); // без SMS
   });
@@ -66,7 +66,7 @@ describe("notifyTemplate", () => {
     const { id } = await db.notification.findFirstOrThrow();
     expect(sent[0]).toMatchObject({ phone: executor.phone, messageId: `notification-${id}` });
     expect(sent[0]!.messageId).toMatch(/^[A-Za-z0-9._-]{1,40}$/);
-    expect(sent[0]!.text).toMatch(/^ARNA: Ваш отклик выбран\. http.+\/executor\/requests\/r7$/);
+    expect(sent[0]!.text).toMatch(/^ARNA: Ваше предложение выбрано\. http.+\/executor\/requests\/r7$/);
   });
 
   it("повтор задачи после сбоя передаёт тот же номер сообщения", async () => {

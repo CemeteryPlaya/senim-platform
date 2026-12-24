@@ -283,7 +283,7 @@ describe("registerMasterAction: почта и свой ИИН в анкете", 
   });
 });
 
-describe("forgetMasterChoiceAction: «Сначала заказать мебель»", () => {
+describe("forgetMasterChoiceAction: «Я хочу заказать мебель»", () => {
   it("выбор «Я мастер» забыт, оболочка перерисована, дальше — главная покупателя", async () => {
     await run(chooseRoleAction({ role: "executor", next: "" }));
     const user = await buyer("+77000008610");

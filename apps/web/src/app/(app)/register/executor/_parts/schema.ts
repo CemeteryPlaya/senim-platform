@@ -90,7 +90,8 @@ function nameIssues(a: Answers, needsOwnIin: boolean): Issue[] {
   const bin = digitsOf(a.binIin);
   const binIssues: Issue[] = a.legalForm === "TOO" && !isValidBin(bin) ? [{ field: "binIin", message: bin ? t.bin : t.binRequired }] : [];
   // Длина наименования — первой: подписанта самозанятого по тому же полю проверять уже незачем.
-  const nameLength: Issue[] = legalName.length < 2 || legalName.length > 200 ? [{ field: "legalName", message: t.legalName }] : [];
+  const nameMessage = a.legalForm === "SELF_EMPLOYED" ? t.selfEmployedName : t.legalName;
+  const nameLength: Issue[] = legalName.length < 2 || legalName.length > 200 ? [{ field: "legalName", message: nameMessage }] : [];
   const signer = nameLength.length > 0 ? signerIssues(a).filter((issue) => issue.field !== "legalName") : signerIssues(a);
   return [...nameLength, ...ownIinIssues(a, needsOwnIin), ...binIssues, ...signer];
 }

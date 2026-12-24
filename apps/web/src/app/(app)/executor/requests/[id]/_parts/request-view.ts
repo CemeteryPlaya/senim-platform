@@ -2,7 +2,7 @@ import { formatDate, formatDateTime, formatDays, formatMonths, formatRelative } 
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import type { IncomingRequest, NegotiationView } from "@/modules/requests";
-import { addressHasCity } from "@/platform/city";
+import { addressHasCity, mapQuery } from "@/platform/city";
 import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../../../_shell/paths";
 import { designView, type DesignView } from "../../../../_parts/design-files";
@@ -249,12 +249,13 @@ export type DetailsInput = Pick<
  * Что нужно покупателю строками «подпись — значение»; пустое не показывается. Что за мебель — заголовок экрана, когда
  * опубликована — строка под ним: в разделе их нет. Место — город (ADR-016): адрес покупатель указывает в сделке, и модуль
  * отдаёт его только мастеру выбранного предложения — тогда строка «Адрес» со ссылками на карты, а город — только если адрес
- * с него не начинается. Подсказки «адрес скрыт» и строки точки нет. Длинное (размеры, описание, адрес, пожелания) — стопкой.
+ * с него не начинается. Подсказки «адрес скрыт» и строки точки нет. `sizeMissing` — что сказать, когда размеров нет (мастер
+ * ещё выбирает цену); без него строки нет. Длинное (размеры, описание, адрес, пожелания) — стопкой.
  */
-export function detailRows(r: DetailsInput): DetailRow[] {
+export function detailRows(r: DetailsInput, sizeMissing: string | null = null): DetailRow[] {
   const d = r.details;
   const unknown = new Set<string>(d.unknown ?? []);
-  const size = unknown.has("size") ? t.request.unknown : d.widthCm || d.heightCm || d.depthCm ? t.request.sizeValue(d.widthCm, d.heightCm, d.depthCm) : null;
+  const size = unknown.has("size") ? t.request.unknown : d.widthCm || d.heightCm || d.depthCm ? t.request.sizeValue(d.widthCm, d.heightCm, d.depthCm) : sizeMissing;
   const rows: [string, string | null | undefined, boolean?][] = [
     [t.request.segment, r.segment ? SEGMENT_NAMES[r.segment] : null],
     [t.request.style, r.style ? (STYLES[r.style as StyleKey]?.name ?? r.style) : null],
@@ -271,8 +272,8 @@ export function detailRows(r: DetailsInput): DetailRow[] {
     [t.request.address, r.address, true],
     [t.request.wishes, r.wishes, true],
   ];
-  // Ссылки на карты — под адресом; координаты на экране не показываются.
-  const map: DetailMap | null = r.address ? { point: r.location ?? null, address: r.address } : null;
+  // Ссылки на карты — под адресом; координаты на экране не показываются. Карту ищем с городом: без него дом находился в другом городе.
+  const map: DetailMap | null = r.address ? { point: r.location ?? null, address: mapQuery(r.city, r.address) } : null;
   return rows.flatMap(([label, value, stacked]) => (value ? [{ label, value, stacked: stacked === true, ...(map && label === t.request.address ? { map } : {}) }] : []));
 }
 
@@ -301,6 +302,7 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
   // Договориться уже нельзя (предложение отозвано или не выбрано): строки о контактах нет (они не откроются).
   const over = pre ? r.myOffer?.status === "WITHDRAWN" || r.myOffer?.status === "DECLINED" : state.kind === "closed" || state.kind === "unavailable";
   const dealt = pre ? pre.dealHref !== null : state.kind === "deal";
+  const site = siteRows(r.pre);
   const base = {
     state,
     title: r.title,
@@ -319,7 +321,8 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
     proposeDescription: buyerOpen === null ? t.propose.description : t.propose.buyerPrice(formatMoney(buyerOpen)),
     money: moneyOf(state, n),
     conditions: conditionsOf(state, r.myOffer),
-    details: [...detailRows(r), ...siteRows(r.pre)],
+    // Размеры могут быть в файлах дизайн-проекта и в замере помещения: тогда «не указаны» — неправда.
+    details: [...detailRows(r, state.kind === "form" && r.design.length === 0 && site.length === 0 ? t.request.sizeMissing : null), ...site],
     photos: photoView(r.photos),
     design: designView(r.design, t.request.design),
     chat: offerId ? { href: to(`/chats/${encodeURIComponent(offerId)}`), label: over ? t.actions.chatClosed : t.actions.chat } : null,

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { Chips, EmptyState, PageTitle, Stack, TextLink } from "@/kit";
+import { getOwnProfile } from "@/modules/companies";
 import { listIncomingRequests } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
 import { pageHref, requireMaster } from "../../../_shell/auth";
@@ -37,7 +38,7 @@ function Incoming({ view }: { view: IncomingListView }) {
 }
 
 /**
- * «Заявки» мастера: входящие — тендеры его уровня и прямые заявки ему. Раздел — чипом в адресе (`?f=new|direct`,
+ * «Заявки» мастера: входящие — тендеры его уровня и прямые заявки ему. Раздел — чипом в адресе (`?f=new|direct|city`,
  * `?type=<тип мебели>`), у каждой заявки: что нужно, город, сегмент, срок, метки «Новая» и «Прямая заявка вам». Покупатель
  * здесь не назван: его имя и контакты открываются только после оферты. Пусто — обучающий экран; неодобренный мастер —
  * экран статуса с одним следующим шагом.
@@ -46,13 +47,16 @@ export default async function IncomingPage({ searchParams }: Props) {
   const params = await searchParams;
   const { user, status } = await requireMaster(pageHref("/executor/requests", params));
   const device = await getDevice();
-  const read = await readForMaster(user, status, () => listIncomingRequests(user));
+  const read = await readForMaster(user, status, async () => {
+    const [list, profile] = await Promise.all([listIncomingRequests(user), getOwnProfile(user)]);
+    return { list, city: profile.city };
+  });
   if ("gate" in read) {
     if (read.gate === "none") redirect(REGISTER);
     return <MasterGate status={read.gate} title={t.title} device={device} back={GATE_BACK} />;
   }
 
-  const view = incomingListView(read.data, { f: one(params.f), type: one(params.type) });
+  const view = incomingListView(read.data.list, { f: one(params.f), type: one(params.type) }, new Date(), read.data.city);
   const title = <PageTitle title={t.title} />;
 
   if (view.empty === "none") {

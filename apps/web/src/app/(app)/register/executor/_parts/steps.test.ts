@@ -4,7 +4,26 @@ import { ru } from "@/i18n/ru";
 import { AppError } from "@/platform/errors";
 import { isAlreadyRegistered, v2Failure } from "./errors";
 import type { Answers } from "./schema";
-import { addEmailHref, backOf, guestLoginHref, initialAnswers, parseStep, persistable, prefillSigner, refreshAfterFailure, restoreAnswers, SECRET_FIELDS, stepHref, summaryRows } from "./steps";
+import {
+  addEmailHref,
+  afterStep,
+  backOf,
+  draftOf,
+  guestLoginHref,
+  initialAnswers,
+  numbersTyped,
+  parseStep,
+  persistable,
+  prefillSigner,
+  reachableStep,
+  refreshAfterFailure,
+  restoreAnswers,
+  retypeNotice,
+  SECRET_FIELDS,
+  stepHref,
+  summaryRows,
+  typedBefore,
+} from "./steps";
 
 const t = ru.app.masterRegister;
 const OWN_IIN = testIin("910803", 3, 21);
@@ -17,6 +36,7 @@ const too: Answers = {
   binIin: BIN,
   directorName: "Тулегенов Бауыржан",
   directorIin: DIRECTOR_IIN,
+  city: "Алматы",
   yearsExperience: "7",
 };
 
@@ -46,9 +66,30 @@ describe("адреса и «Назад»", () => {
   });
 });
 
+describe("почта — сразу после первого шага", () => {
+  it("адрес возврата закодирован целиком: второй «?» не теряется", () => {
+    expect(addEmailHref("name")).toBe("/email?next=%2Fregister%2Fexecutor%3Fstep%3Dname");
+    expect(addEmailHref("check")).toBe("/email?next=%2Fregister%2Fexecutor%3Fstep%3Dcheck");
+  });
+
+  it("«Дальше» с первого шага без почты — на экран почты, с почтой — на шаг 2; с других шагов — к следующему", () => {
+    expect(afterStep("form", false)).toBe(addEmailHref("name"));
+    expect(afterStep("form", true)).toBe(stepHref("name"));
+    expect(afterStep("name", false)).toBe(stepHref("place"));
+    expect(afterStep("place", true)).toBe(stepHref("check"));
+  });
+
+  it("без почты открыт только первый шаг (адресом или «Назад» её не обойти); с почтой — не дальше незаполненного", () => {
+    for (const wanted of [0, 1, 3]) expect(reachableStep(wanted, too, false, false)).toBe(0);
+    expect(reachableStep(3, too, false, true)).toBe(3);
+    expect(reachableStep(1, too, false, true)).toBe(1);
+    expect(reachableStep(3, { ...too, binIin: "" }, false, true)).toBe(1);
+  });
+});
+
 describe("начальные значения и черновик вкладки", () => {
-  it("пустая анкета — город по умолчанию; после отказа — прежние форма и наименование", () => {
-    expect(initialAnswers()).toMatchObject({ legalForm: "", legalName: "", city: t.place.defaultCity, yearsExperience: "" });
+  it("пустая анкета — город не подставлен; после отказа — прежние форма и наименование", () => {
+    expect(initialAnswers()).toMatchObject({ legalForm: "", legalName: "", city: "", yearsExperience: "" });
     expect(initialAnswers({ legalForm: "IP", legalName: "ИП «Дала»" })).toMatchObject({ legalForm: "IP", legalName: "ИП «Дала»" });
   });
 
@@ -79,8 +120,28 @@ describe("начальные значения и черновик вкладки
     expect(restoreAnswers(initialAnswers(), { ...JSON.parse(stored), ownIin: OWN_IIN })).toMatchObject({ legalName: "Сапаров Ерлан", ownIin: "" });
   });
 
-  it("почта — на экран почты с возвратом на шаг проверки", () => {
-    expect(addEmailHref()).toBe("/email?next=%2Fregister%2Fexecutor%3Fstep%3Dcheck");
+  it("номера вводили — в черновике только имена полей, без цифр; не вводили или черновик чужой — пусто", () => {
+    expect(numbersTyped(initialAnswers())).toEqual([]);
+    expect(numbersTyped({ ...initialAnswers(), ownIin: "9" }, ["binIin"])).toEqual(["ownIin", "binIin"]);
+    const saved: unknown = JSON.parse(JSON.stringify(draftOf(too)));
+    expect(JSON.stringify(saved)).not.toContain(BIN);
+    expect(typedBefore(saved)).toEqual(["binIin", "directorIin"]);
+    expect(restoreAnswers(initialAnswers(), saved)).toMatchObject({ legalName: "ТОО «Ағаш»", binIin: "" });
+    for (const other of [draftOf(initialAnswers()), persistable(too), null, "x", { typed: true }, { typed: ["city", 1] }]) expect(typedBefore(other)).toEqual([]);
+  });
+
+  it("«введите снова» — только про номер своей формы работы, который вводили и который пропал", () => {
+    const form = (legalForm: Answers["legalForm"]): Answers => ({ ...initialAnswers(), legalForm });
+    expect(retypeNotice(form("TOO"), ["binIin"], true)).toBe(t.name.numbersNotSaved);
+    expect(retypeNotice({ ...form("TOO"), binIin: BIN }, ["binIin"], true)).toBeNull();
+    expect(retypeNotice(form("TOO"), ["ownIin"], true)).toBeNull();
+    // БИН вводили как ТОО, потом выбрали другую форму: свой ИИН не вводили.
+    for (const other of ["SELF_EMPLOYED", "IP"] as const) {
+      expect(retypeNotice(form(other), ["binIin", "directorIin"], true)).toBeNull();
+      expect(retypeNotice(form(other), ["ownIin"], true)).toBe(t.name.ownIinNotSaved);
+      // ИИН личности уже записан: поля нет — вводить нечего.
+      expect(retypeNotice(form(other), ["ownIin"], false)).toBeNull();
+    }
   });
 
   it("испорченное и чужое в хранилище отбрасывается", () => {
@@ -105,12 +166,12 @@ describe("сводка последнего шага", () => {
   });
 
   it("самозанятый: ФИО и записанный ИИН личности (4 цифры); из места — только город; опыт словами", () => {
-    const rows = summaryRows({ ...initialAnswers(), legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан", yearsExperience: "1" }, "1234");
+    const rows = summaryRows({ ...initialAnswers(), legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан", city: "Шымкент", yearsExperience: "1" }, "1234");
     expect(rows).toEqual([
       { label: t.check.form, value: t.form.legalForms.SELF_EMPLOYED, step: "form" },
       { label: t.check.fullName, value: "Сапаров Ерлан", step: "name" },
       { label: t.check.ownIin, value: "•••• 1234", step: "name" },
-      { label: t.check.city, value: t.place.defaultCity, step: "place" },
+      { label: t.check.city, value: "Шымкент", step: "place" },
       { label: t.check.experience, value: "1 год", step: "place" },
     ]);
   });

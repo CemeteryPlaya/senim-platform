@@ -4,15 +4,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KycStatus } from "@/gen/senim/identity/v1/identity_pb";
 import { ru } from "@/i18n/ru";
-import { ABOUT_MAX_LENGTH, MASK, MEASUREMENT_FEE_MAX, MEASUREMENT_FEE_MIN } from "@/modules/companies";
-import { KYC_MAX_FILES } from "@/modules/identity";
+import { ABOUT_MAX_LENGTH, getOwnProfile, MASK, MEASUREMENT_FEE_MAX, MEASUREMENT_FEE_MIN } from "@/modules/companies";
+import { KYC_MAX_FILES, requireUser } from "@/modules/identity";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../../../test/factories";
 import { dealAt, makePhoto, signAct } from "../../../../../test/factories/deal";
-import { freshBrowser } from "../../../../../test/factories/identity";
+import { freshBrowser, setEnv } from "../../../../../test/factories/identity";
 import { signInAs } from "../../../../../test/factories/session";
 import { identityFake } from "../../../../../test/stubs/identity";
-import { ABOUT_MAX, FEE_MAX, FEE_MIN } from "./_parts/company-schema";
+import { ABOUT_MAX, FEE_MAX, FEE_MIN, toNumber } from "./_parts/company-schema";
+import { initialValues } from "./_parts/company-view";
 import { KYC_MAX } from "./kyc/kyc-view";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
@@ -140,6 +141,37 @@ describe("«Компания»", () => {
   });
 });
 
+describe("условия замера", () => {
+  const measurement = { measurementTerms: "FEE_IF_NO_DEAL", measurementFee: 15_000 } as const;
+  afterEach(() => setEnv({ FEATURE_PRE_CONTRACT_FLOWS: undefined }));
+
+  it("сценариев до оферты нет — экран условий не спрашивает; включены — спрашивает", async () => {
+    await master();
+    expect(await renderCompany()).not.toContain(m.company.form.measurement);
+    setEnv({ FEATURE_PRE_CONTRACT_FLOWS: "true" });
+    expect(await renderCompany()).toContain(m.company.form.measurement);
+  });
+
+  it("сохранение со скрытыми условиями их не меняет", async () => {
+    const executor = await master();
+    const id = executor.executor.id;
+    await db.executorProfile.update({ where: { id }, data: measurement });
+    const profile = await getOwnProfile(await requireUser("EXECUTOR"));
+    // То, что форма отправляет, не показывая: значения из профиля.
+    const values = initialValues(profile);
+    const res = await saveCompanyAction({
+      about: "Новый текст о работе",
+      yearsExperience: toNumber(values.years) ?? 0,
+      specializationIds: values.specializationIds,
+      measurementTerms: values.terms,
+      measurementFee: toNumber(values.fee),
+      city: values.city,
+    });
+    expect(res.ok).toBe(true);
+    expect(await db.executorProfile.findUniqueOrThrow({ where: { id } })).toMatchObject({ about: "Новый текст о работе", ...measurement });
+  });
+});
+
 describe("три экрана: гость и оператор", () => {
   const screens = [
     ["компания", () => CompanyPage()],
@@ -243,6 +275,15 @@ describe("«Проверка документов»", () => {
       expect(h1(out)).toBe(1);
       expect(primaries(out)).toBe(1);
     }
+  });
+
+  it("самозанятому второй раздел — документ о статусе", async () => {
+    const executor = await master({ status: "PENDING" });
+    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { legalForm: "SELF_EMPLOYED" } });
+    const out = await render(KycPage);
+    expect(out).toContain(m.kyc.form.registrationSelfEmployed);
+    expect(out).toContain(m.kyc.now.NOT_SUBMITTED.bodySelfEmployed);
+    expect(out).not.toContain(`>${m.kyc.form.registration}<`);
   });
 
   it("отправка: статус «на проверке», число файлов, формы нет; «заново» открывает её; повтор тех же файлов — отказ без второго вызова", async () => {

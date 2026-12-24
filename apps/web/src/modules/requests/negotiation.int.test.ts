@@ -71,6 +71,12 @@ describe("торг: раунды предложений", () => {
     ]);
     expect(await db.notification.count({ where: { userId: executor.id, kind: "price.proposed" } })).toBe(1);
     expect(await db.notification.count({ where: { userId: client.id, kind: "price.proposed" } })).toBe(1);
+    // Номер заявки — в тексте: у мастера таких заявок несколько, по «Кухня» их не различить.
+    const { number } = await db.request.findUniqueOrThrow({ where: { id: requestId } });
+    expect(await db.notification.findFirstOrThrow({ where: { userId: executor.id, kind: "price.proposed" } })).toMatchObject({
+      title: "Вам предложили цену",
+      body: expect.stringMatching(new RegExp(`^Кухня · №${number}: 420`)),
+    });
     expect(await db.auditEvent.count({ where: { action: "price.countered", scope: `request:${requestId}` } })).toBe(2);
     expect(await statusOf(requestId)).toBe("OPEN");
   });
@@ -82,7 +88,9 @@ describe("торг: раунды предложений", () => {
     await expect(withdrawPrice(client, { proposalId: opening.id })).rejects.toThrow(code("FORBIDDEN"));
     await withdrawPrice(executor, { proposalId: opening.id });
     await expect(withdrawPrice(executor, { proposalId: opening.id })).rejects.toThrow(code("CONFLICT"));
-    expect(await db.notification.count({ where: { userId: client.id, kind: "price.withdrawn" } })).toBe(1);
+    const { number } = await db.request.findFirstOrThrow({ where: { clientId: client.id } });
+    const withdrawn = await db.notification.findMany({ where: { userId: client.id, kind: "price.withdrawn" } });
+    expect(withdrawn.map((x) => x.body)).toEqual([expect.stringMatching(new RegExp(`^Кухня · №${number}: цена 500`))]);
 
     await proposePrice(client, { offerId, amountKzt: 430_000 });
     expect(await openProposal(offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 430_000_00n });

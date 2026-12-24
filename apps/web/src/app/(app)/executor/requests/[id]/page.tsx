@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { formatDate } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import {
   ActionDock,
@@ -269,7 +270,7 @@ export default async function MasterRequestPage({ params }: Props) {
   const secondary = <Secondary view={view} device={device} />;
   const money = view.money && <MasterMoney money={view.money} device={device} />;
   const terms = request.path !== TZ_PATH && request.pre ? { terms: request.defaults.measurementTerms, fee: request.defaults.measurementFee } : undefined;
-  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} {...(terms ? { terms } : {})} />;
+  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} wantedBy={request.desiredDate ? formatDate(request.desiredDate) : null} {...(terms ? { terms } : {})} />;
   const extras = view.pre && <PreExtras pre={view.pre} device={device} />;
   const step = view.pre && <PreStep block={view.pre.block} device={device} />;
   const flow = <PreFlow flow={view.flow} />;

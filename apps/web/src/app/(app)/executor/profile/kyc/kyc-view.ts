@@ -14,8 +14,8 @@ export type KycState = "NOT_SUBMITTED" | "PENDING" | "VERIFIED" | "REJECTED";
 
 export type KycNow = { title: string; body: string; next: string | null; uploaded: string | null };
 
-/** Что ещё влияет на карточку: режим «отправить заново» и указан ли счёт для оплаты (у проверенных). */
-export type KycNowOptions = { again?: boolean; payoutSet?: boolean };
+/** Что ещё влияет на карточку: режим «отправить заново», указан ли счёт для оплаты (у проверенных) и самозанятый ли мастер. */
+export type KycNowOptions = { again?: boolean; payoutSet?: boolean; selfEmployed?: boolean };
 
 /**
  * Карточка «Сейчас / Дальше» по состоянию проверки; число файлов — только у «на проверке». В режиме «заново» вместо «от вас
@@ -25,7 +25,12 @@ export type KycNowOptions = { again?: boolean; payoutSet?: boolean };
 export function kycNow(state: KycState, rejectReason: string | null, uploadedCount: number, options: KycNowOptions = {}): KycNow {
   switch (state) {
     case "NOT_SUBMITTED":
-      return { ...t.now.NOT_SUBMITTED, uploaded: null };
+      return {
+        title: t.now.NOT_SUBMITTED.title,
+        body: options.selfEmployed ? t.now.NOT_SUBMITTED.bodySelfEmployed : t.now.NOT_SUBMITTED.body,
+        next: t.now.NOT_SUBMITTED.next,
+        uploaded: null,
+      };
     case "PENDING":
       if (options.again) return { title: t.now.PENDING.title, body: t.now.PENDING.again, next: t.now.PENDING.againNext, uploaded: null };
       return { title: t.now.PENDING.title, body: t.now.PENDING.body, next: t.now.PENDING.next, uploaded: uploadedCount > 0 ? t.now.PENDING.uploaded(uploadedCount) : null };

@@ -12,7 +12,8 @@ import type { HowItWorksSheetProps } from "./HowItWorksSheet";
 /**
  * Где стоит кнопка (спека 2026-12-15, §4.4):
  * - `title` — телефон, строка заголовка корневого экрана вкладки рядом с колокольчиком (оболочка, `TitleBell`);
- * - `nav` — компьютер, шапка справа (оболочка);
+ * - `nav` — компьютер, шапка справа (оболочка): размер и значок — как у соседнего действия (`ShellAction`). Крупнее шапка
+ *   покупателя не помещалась в строку и вырастала вдвое;
  * - `compact` — телефон, вложенный экран со сценарием: справа в шапке экрана (`PageTitle trailing`, `WizardHeader
  *   action`, шапка чата). Только иконка. Кладёт сам экран; на компьютере не рисуется — там кнопка уже в шапке;
  * - `row` — пункт `HelpBlock` с подписью «Подсказки и знакомство с сервисом» (другое имя, чтобы на странице не было двух
@@ -107,7 +108,7 @@ export function HowItWorksButton({ variant }: { variant: HowItWorksVariant }) {
     );
   }
 
-  const icon = <CircleHelp aria-hidden className="size-6 shrink-0" strokeWidth={1.75} />;
+  const icon = variant === "nav" ? <CircleHelp aria-hidden className="size-4 shrink-0" strokeWidth={2} /> : <CircleHelp aria-hidden className="size-6 shrink-0" strokeWidth={1.75} />;
   if (variant === "compact") {
     return (
       <>
@@ -124,7 +125,7 @@ export function HowItWorksButton({ variant }: { variant: HowItWorksVariant }) {
       <Button
         ref={ref}
         variant="quiet"
-        size={variant === "nav" ? "md" : "sm"}
+        size="sm"
         aria-label={iconOnly ? text.button : undefined}
         aria-haspopup="dialog"
         data-guide="how-it-works"
@@ -132,7 +133,7 @@ export function HowItWorksButton({ variant }: { variant: HowItWorksVariant }) {
         className="group/how"
         onClick={openSheet}
       >
-        <span className="inline-flex items-center gap-2">
+        <span className="flex items-center gap-2">
           {icon}
           <span data-how-label className="group-data-icon-only/how:sr-only">
             {text.button}

@@ -43,7 +43,9 @@ describe("анкета мастера: проверка по формам раб
 
   it("самозанятый: наименование — его ФИО полностью", () => {
     expect(errors({ ...selfEmployed, legalName: "Ерлан" })).toEqual({ legalName: t.selfEmployedName });
-    expect(errors({ ...selfEmployed, legalName: " " })).toEqual({ legalName: t.legalName });
+    // Пустое ФИО — про фамилию и имя, а не про «наименование»: у самозанятого его нет.
+    expect(errors({ ...selfEmployed, legalName: " " })).toEqual({ legalName: t.selfEmployedName });
+    expect(errors({ ...ip, legalName: " " })).toEqual({ legalName: t.legalName });
   });
 
   it("ИП: нужен владелец; БИН и директор не спрашиваются", () => {

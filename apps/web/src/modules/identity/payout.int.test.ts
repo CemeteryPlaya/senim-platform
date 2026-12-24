@@ -64,7 +64,7 @@ describe("мастер указывает счёт для выплаты", () =>
     await setPayoutIban(executor, { iban: IBAN });
     await setPayoutIban(executor, { iban: OTHER });
     const notes = await db.notification.findMany({ where: { kind: "executor.payout_iban_changed" }, orderBy: { createdAt: "asc" } });
-    expect(notes.filter((x) => x.userId === executor.id).map((x) => x.title)).toEqual(["Счёт для выплаты указан", "Счёт для выплаты изменён"]);
+    expect(notes.filter((x) => x.userId === executor.id).map((x) => x.title)).toEqual(["Счёт для оплаты указан", "Счёт для оплаты изменён"]);
     expect(notes.filter((x) => x.userId === operator.id)).toHaveLength(2);
     const text = JSON.stringify(notes.map((x) => [x.title, x.body]));
     expect(text).toContain("KZ… 0100");
@@ -77,7 +77,7 @@ describe("мастер указывает счёт для выплаты", () =>
     await setPayoutIban(executor, { iban: SAME_LAST4 });
     await setPayoutIban(executor, { iban: SAME_LAST4 });
     const titles = (await db.notification.findMany({ where: { userId: executor.id, kind: "executor.payout_iban_changed" }, orderBy: { createdAt: "asc" } })).map((x) => x.title);
-    expect(titles).toEqual(["Счёт для выплаты указан", "Счёт для выплаты изменён"]);
+    expect(titles).toEqual(["Счёт для оплаты указан", "Счёт для оплаты изменён"]);
     expect(identityFake.partyNumbersOf(executor.id)?.payoutIban).toBe(SAME_LAST4);
   });
 

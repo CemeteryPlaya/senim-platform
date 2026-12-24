@@ -222,7 +222,8 @@ describe("requestView: экран заявки мастера", () => {
     expect(v.now).toEqual({ title: t.now.deal.title, body: t.now.deal.body(formatMoney(980_000_00n)) });
     expect(v.withdrawOffer).toBeNull();
     expect(v.money).toBeNull();
-    const map = { point: { lat: 51.1282, lng: 71.4304 }, address: "ул. Тестовая, 1" };
+    // Карта ищет с городом, на экране адрес — как написал покупатель (db-11).
+    const map = { point: { lat: 51.1282, lng: 71.4304 }, address: "Астана, ул. Тестовая, 1" };
     // Адрес без города — строка «Город» остаётся; адрес начинается с города — её нет.
     expect(v.details.map((row) => row.label)).toContain(t.request.city);
     const withCity = requestView(request({ status: "CONTRACTING", canOffer: false, address: "Астана, ул. Тестовая, 1", myOffer: myOffer({ status: "ACCEPTED" }) }), n, now);
@@ -255,6 +256,15 @@ describe("requestView: экран заявки мастера", () => {
     expect(v.details.map((r) => r.label)).not.toContain(t.request.address);
     expect([v.contactsNote, v.chat, v.primary]).toEqual([null, null, null]);
     expect(v.secondary).toEqual({ kind: "link", href: "/executor/requests", label: t.actions.toRequests });
+  });
+
+  it("размеров нет — сказано, что делать; только пока мастер выбирает цену и размеры негде взять", () => {
+    const size = (over: Partial<IncomingRequest>) => requestView(request({ details: {}, ...over }), null, now).details.find((r) => r.label === t.request.size)?.value;
+    expect(size({})).toBe(t.request.sizeMissing);
+    expect(size({ details: { unknown: ["size"] } })).toBe(t.request.unknown);
+    expect(size({ details: { widthCm: 240 } })).toBe(t.request.sizeValue(240));
+    expect(size({ design: [{ id: "d1", src: "/d1", contentType: "application/pdf" }] as unknown as IncomingRequest["design"] })).toBeUndefined();
+    expect(size({ canOffer: false })).toBeUndefined();
   });
 
   it("сводка: до выбора адреса нет — ни строки, ни пояснения (ADR-016), город — да; «не знаю» — «Покупатель не знает»; снимок без адреса пропущен; прямая заявка помечена", () => {

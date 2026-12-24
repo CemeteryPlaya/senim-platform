@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { Narrow, NowNext, PageTitle, Stack, TextLink } from "@/kit";
+import { getOwnProfile } from "@/modules/companies";
 import { getOwnKyc, getOwnPayout } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
@@ -30,16 +31,18 @@ export default async function KycPage({ searchParams }: Props) {
   const params = await searchParams;
   const { user, status } = await requireMaster(pageHref("/executor/profile/kyc", params));
   if (status === "none") redirect(REGISTER);
-  const kyc = await getOwnKyc(user).catch((e: unknown) => {
+  const read = await Promise.all([getOwnKyc(user), getOwnProfile(user)]).catch((e: unknown) => {
     if (isAppError(e) && e.code === "FORBIDDEN") return null;
     throw e;
   });
-  if (kyc === null) redirect(REGISTER);
+  if (read === null) redirect(REGISTER);
+  const [kyc, profile] = read;
+  const selfEmployed = profile.legalForm === "SELF_EMPLOYED";
 
   const again = params.again === "1";
   // Счёт читаем только у проверенных: от него зависит «Дальше».
   const payoutSet = kyc.state === "VERIFIED" ? (await getOwnPayout(user)).last4 !== null : false;
-  const now = kycNow(kyc.state, kyc.rejectReason, kyc.documents.id + kyc.documents.registration, { again, payoutSet });
+  const now = kycNow(kyc.state, kyc.rejectReason, kyc.documents.id + kyc.documents.registration, { again, payoutSet, selfEmployed });
   const device = await getDevice();
   return (
     <Narrow>
@@ -55,7 +58,7 @@ export default async function KycPage({ searchParams }: Props) {
           />
           {showAgainLink(kyc.state, kyc.canSubmit, again) && <TextLink href={`${to("/executor/profile/kyc")}?again=1`}>{t.again}</TextLink>}
         </Stack>
-        {showForm(kyc.state, kyc.canSubmit, again) && <KycForm device={device} />}
+        {showForm(kyc.state, kyc.canSubmit, again) && <KycForm selfEmployed={selfEmployed} device={device} />}
       </Stack>
     </Narrow>
   );

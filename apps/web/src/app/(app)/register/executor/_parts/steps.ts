@@ -1,7 +1,7 @@
 import { masterRegister } from "@/i18n/ru/app/master-register";
 import type { ActionResult } from "@/platform/action";
 import { to } from "../../../_shell/paths";
-import { digitsOf, STEPS, type AnswerField, type Answers, type LegalForm, type RegisterStep } from "./schema";
+import { digitsOf, firstInvalidStep, STEPS, type AnswerField, type Answers, type LegalForm, type RegisterStep } from "./schema";
 
 // Чистая логика экрана регистрации мастера (без React и браузера): адреса шагов, «Назад», начальные значения, что можно
 // хранить в браузере, сводка последнего шага. Проверяет steps.test.ts.
@@ -38,7 +38,7 @@ export function backOf(step: RegisterStep, origin: Origin, isHome = false): { hr
   return { href: stepHref(previous), label: t.steps[previous] };
 }
 
-/** Пустая анкета: город по умолчанию; после отказа — прежние форма работы и наименование. */
+/** Пустая анкета (город тоже: подставленный чужой город легко не заметить); после отказа — прежние форма работы и наименование. */
 export function initialAnswers(previous: { legalForm: LegalForm; legalName: string } | null = null): Answers {
   return {
     legalForm: previous?.legalForm ?? "",
@@ -48,7 +48,7 @@ export function initialAnswers(previous: { legalForm: LegalForm; legalName: stri
     ownerName: "",
     directorName: "",
     directorIin: "",
-    city: t.place.defaultCity,
+    city: "",
     yearsExperience: "",
   };
 }
@@ -66,17 +66,56 @@ export function prefillSigner(a: Answers, fullName: string | null): Answers {
 
 /**
  * Поля, которые не хранятся в браузере даже на время анкеты: свой ИИН, БИН и ИИН директора живут только в памяти
- * страницы. После перезагрузки (и после экрана почты) их вводят заново — зато полного номера нет ни в адресе, ни в
+ * страницы. После перезагрузки их вводят заново — зато полного номера нет ни в адресе, ни в
  * хранилище вкладки.
  */
 export const SECRET_FIELDS: readonly AnswerField[] = ["ownIin", "binIin", "directorIin"];
 
-/** «Добавить почту» на шаге проверки: экран почты, после подтверждения — снова шаг проверки. */
-export const addEmailHref = (): string => `${to("/email")}?${new URLSearchParams({ next: stepHref("check") })}`;
+/** Экран почты; после подтверждения (и по «Назад») — снова анкета на шаге `back`. */
+export const addEmailHref = (back: RegisterStep): string => `${to("/email")}?${new URLSearchParams({ next: stepHref(back) })}`;
+
+/**
+ * Куда ведёт «Дальше» с шага. Почта — условие отправки, поэтому её просят сразу после первого шага: номера ещё не введены,
+ * и после экрана почты вводить их второй раз не приходится.
+ */
+export function afterStep(step: Exclude<RegisterStep, "check">, emailVerified: boolean): string {
+  const next = STEPS[STEPS.indexOf(step) + 1];
+  return step === "form" && !emailVerified ? addEmailHref(next) : stepHref(next);
+}
+
+/**
+ * Какой шаг открыть по адресу: не дальше первого незаполненного, а без подтверждённой почты — только первый («Назад» с
+ * экрана почты возвращает сюда же, и почту так не обойти).
+ */
+export function reachableStep(wanted: number, a: Answers, needsOwnIin: boolean, emailVerified: boolean): number {
+  return emailVerified ? Math.min(wanted, firstInvalidStep(a, needsOwnIin)) : 0;
+}
 
 /** То, что можно положить в хранилище вкладки: анкета без номеров. */
 export function persistable(a: Answers): Partial<Answers> {
   return Object.fromEntries(Object.entries(a).filter(([key]) => !SECRET_FIELDS.includes(key as AnswerField))) as Partial<Answers>;
+}
+
+/** Какие номера уже вводили: сейчас или до перезагрузки (`before`). Только имена полей, без цифр. */
+export const numbersTyped = (a: Answers, before: readonly AnswerField[] = []): AnswerField[] => SECRET_FIELDS.filter((field) => a[field] !== "" || before.includes(field));
+
+/** Черновик вкладки: анкета без номеров и имена введённых (`typed`) — самих цифр в нём нет. */
+export const draftOf = (a: Answers, before: readonly AnswerField[] = []): Partial<Answers> & { typed: AnswerField[] } => ({ ...persistable(a), typed: numbersTyped(a, before) });
+
+/** Введённые номера из черновика; чужое и испорченное — пусто. */
+export function typedBefore(saved: unknown): AnswerField[] {
+  const typed: unknown = typeof saved === "object" && saved !== null && "typed" in saved ? saved.typed : null;
+  return Array.isArray(typed) ? SECRET_FIELDS.filter((field) => typed.includes(field)) : [];
+}
+
+/**
+ * «Введите номер снова» на шаге 2: только про номер, который человек вводил в этой форме работы, а после перезагрузки поле
+ * пустое. Сменил ТОО на «Самозанятый» — про ИИН, которого он не вводил, не говорим.
+ */
+export function retypeNotice(a: Answers, before: readonly AnswerField[], needsOwnIin: boolean): string | null {
+  const lost = (field: AnswerField) => before.includes(field) && a[field] === "";
+  if (a.legalForm === "TOO") return lost("binIin") || lost("directorIin") ? t.name.numbersNotSaved : null;
+  return needsOwnIin && lost("ownIin") ? t.name.ownIinNotSaved : null;
 }
 
 /** Сохранённое поверх начального: только известные поля-строки, кроме номеров; форма работы — только допустимая. */

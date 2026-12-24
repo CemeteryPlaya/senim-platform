@@ -9,7 +9,7 @@ import { to } from "../_shell/paths";
 import { guidesStateAction, markGuideAction, unmarkGuidesOffAction } from "./actions";
 import { useGuides } from "./GuideContext";
 import { GuideSafe } from "./GuideSafe";
-import type { GuideShow } from "./queue";
+import type { GuideRole, GuideShow } from "./queue";
 import type { GuideRuntimeProps } from "./runtime";
 
 export type HowItWorksSheetProps = {
@@ -23,7 +23,7 @@ export type HowItWorksSheetProps = {
  * Ручной запуск из листа: что показать и код `runtime`; `id` — новый показ (новый `key`), даже того же сценария; `at` —
  * адрес, где его запустили (переход его снимает).
  */
-type Launch = { id: number; at: string; show: GuideShow; Runtime: ComponentType<GuideRuntimeProps> };
+type Launch = { id: number; at: string; role: GuideRole; show: GuideShow; Runtime: ComponentType<GuideRuntimeProps> };
 
 /**
  * Лист «Как это работает» (спека 2026-12-15, §4.4, R10). Код листа грузится при первом нажатии на кнопку. Пункты:
@@ -79,10 +79,11 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
   const off: boolean | null = guides.offChoice ?? guides.screen?.off ?? fetchedOff;
   const scenario = guides.screen?.scenario ?? null;
 
-  const start = (show: GuideShow) => {
+  // Сценарий экрана — словами экрана, знакомство — роли человека: у идущего в мастера они разные.
+  const start = (show: GuideShow, role: GuideRole) => {
     onOpenChange(false);
     import("./runtime").then(
-      ({ GuideRuntime }) => setLaunch((was) => ({ id: (was?.id ?? 0) + 1, at: pathname, show, Runtime: GuideRuntime })),
+      ({ GuideRuntime }) => setLaunch((was) => ({ id: (was?.id ?? 0) + 1, at: pathname, role, show, Runtime: GuideRuntime })),
       (error: unknown) => logger.warn("guides.runtime.load_failed", { error }),
     );
   };
@@ -106,8 +107,8 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
 
   const body = (
     <List>
-      {scenario && <ListRow label={text.sheet.screen} onSelect={() => start({ kind: "scenario", scenario, manual: true })} />}
-      <ListRow label={text.sheet.intro} onSelect={() => start({ kind: "intro", role: guides.role, manual: true })} opensDialog />
+      {scenario && <ListRow label={text.sheet.screen} onSelect={() => start({ kind: "scenario", scenario, manual: true }, guides.screen?.role ?? guides.role)} />}
+      <ListRow label={text.sheet.intro} onSelect={() => start({ kind: "intro", role: guides.role, manual: true }, guides.role)} opensDialog />
       <ListRow label={text.sheet.help} href={to("/help")} />
       {off !== null && <ListRow label={off ? text.sheet.on : text.sheet.off} onSelect={() => void toggle()} chevron={false} />}
     </List>
@@ -118,7 +119,7 @@ export function HowItWorksSheet({ open, onOpenChange, returnFocusTo }: HowItWork
       {guides.device === "mobile" ? <Sheet {...common}>{body}</Sheet> : <Dialog {...common}>{body}</Dialog>}
       {launch && (
         <GuideSafe key={launch.id} where="launch">
-          <launch.Runtime device={guides.device} role={guides.role} show={launch.show} />
+          <launch.Runtime device={guides.device} role={launch.role} show={launch.show} />
         </GuideSafe>
       )}
     </>

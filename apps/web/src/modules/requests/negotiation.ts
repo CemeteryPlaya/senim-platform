@@ -147,7 +147,7 @@ export async function proposePrice(user: CurrentUser, input: ProposePriceInput):
         ...otherSide(offer, party),
         kind: "price.proposed",
         title: n.priceProposed.title,
-        body: n.priceProposed.body(requestTitle(offer.request), formatTiyn(amountTiyn)),
+        body: n.priceProposed.body(n.requestRef(requestTitle(offer.request), offer.request.number), formatTiyn(amountTiyn)),
       });
       return { proposalId: created.id };
     });
@@ -184,7 +184,7 @@ export async function withdrawPrice(user: CurrentUser, input: { proposalId: stri
       ...otherSide(offer, party),
       kind: "price.withdrawn",
       title: n.priceWithdrawn.title,
-      body: n.priceWithdrawn.body(requestTitle(offer.request), formatTiyn(proposal.amountTiyn)),
+      body: n.priceWithdrawn.body(n.requestRef(requestTitle(offer.request), offer.request.number), formatTiyn(proposal.amountTiyn)),
     });
   });
 }

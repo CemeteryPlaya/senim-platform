@@ -45,9 +45,9 @@ export function GuideMount({ device, scenario, role, marks, intro, milestones }:
   // Регистрация — по своему токену: экран, который пришёл следом, мог уже зарегистрировать свой сценарий.
   useEffect(() => {
     if (!register || !unregister) return;
-    register(token, { scenario, off: offFromScreen });
+    register(token, { scenario, role, off: offFromScreen });
     return () => unregister(token);
-  }, [register, unregister, token, scenario, offFromScreen]);
+  }, [register, unregister, token, scenario, role, offFromScreen]);
 
   // Очередь — один раз за загрузку экрана: не больше одного окна, следующее — при следующем открытии.
   useEffect(() => {

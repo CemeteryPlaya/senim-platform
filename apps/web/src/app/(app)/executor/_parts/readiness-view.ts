@@ -2,7 +2,7 @@ import "server-only";
 import { masterGuides } from "@/i18n/ru/app/master-guides";
 import type { GuideKey } from "@/modules/guides";
 import type { GuideMountProps } from "../../_guides/screen";
-import { READINESS_ITEMS, READINESS_TOTAL, type MasterReadiness } from "../../_home/master-home";
+import { READINESS_ITEMS, READINESS_MIN_WORKS, READINESS_TOTAL, type MasterReadiness } from "../../_home/master-home";
 
 const t = masterGuides.readiness;
 
@@ -26,12 +26,15 @@ export type ReadinessView = {
 export function readinessView(r: MasterReadiness): ReadinessView {
   const done = READINESS_ITEMS.filter((item) => r.items[item]).length;
   const item = r.next && t.items[r.next.item];
+  // Часть работ уже есть — говорим, сколько осталось: «добавьте 3» звучало бы так, будто их не засчитали.
+  const someWorks = r.next?.item === "works" && r.worksLeft < READINESS_MIN_WORKS;
+  const action = someWorks ? t.items.works.more(r.worksLeft) : item?.action;
   return {
     percent: r.percent,
     done,
     total: READINESS_TOTAL,
     label: t.label(done, READINESS_TOTAL),
-    next: r.next && item ? { text: `${t.nextStep} ${item.action} — ${item.gain}`, href: r.next.href } : null,
+    next: r.next && item ? { text: `${t.nextStep} ${action} — ${item.gain}`, href: r.next.href } : null,
   };
 }
 

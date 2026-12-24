@@ -36,6 +36,6 @@ export async function announceToExecutors(tx: Tx, r: RequestWithType, recipients
   const title = requestTitle(r);
   const [kind, text] = r.mode === "DIRECT" ? (["request.direct", n.directRequest] as const) : (["request.new", n.newRequest] as const);
   for (const userId of recipients) {
-    await notify(tx, { userId, kind, title: text.title, body: text.body(title), link: links.executor(r.id) });
+    await notify(tx, { userId, kind, title: text.title, body: text.body(title, r.number, r.city), link: links.executor(r.id) });
   }
 }

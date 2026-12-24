@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactNode } from "react";
+import { formatDate } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
@@ -114,6 +115,15 @@ describe("заявка мастера: состояния", () => {
     expectNoBuyer(out);
     expect(plain).not.toMatch(/2\s?%|защит[аыеу] сделки|комисси|эскроу|заказчик/i);
     expect(metadata).toEqual({ title: t.metaTitle });
+  });
+
+  it("дата покупателя — у срока в форме; даты нет — строки нет", async () => {
+    const { requestId } = await buyerRequest();
+    await master();
+    expect(text(await render(requestId))).not.toContain(t.form.wanted(""));
+    const desiredDate = new Date("2027-01-13T00:00:00Z");
+    await db.request.update({ where: { id: requestId }, data: { desiredDate } });
+    expect(text(await render(requestId))).toContain(t.form.wanted(formatDate(desiredDate)));
   });
 
   it.each(["mobile", "desktop"] as const)("%s цена покупателя: «Принять X», смета «Вы получите» без защиты и суммы к оплате покупателя", async (device) => {

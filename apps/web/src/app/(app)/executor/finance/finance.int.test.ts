@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
-import { getExecutorFinance, monthOf, processDealMoney } from "@/modules/deal-core";
+import { getExecutorFinance, monthOf, openDispute, processDealMoney } from "@/modules/deal-core";
 import { computeDealMoney } from "@/modules/payments";
 import { db } from "@/platform/db";
 import { makeExecutor } from "../../../../../test/factories";
@@ -63,6 +63,15 @@ describe("«Финансы» мастера: суммы из журнала де
     // Сумма на экране — ровно то, что отдаёт модуль.
     const finance = await getExecutorFinance(done.executor);
     expect(finance.receivedTiyn).toBe(money.payoutTiyn);
+  });
+
+  it("спор по сделке — «Приостановлено спором», а не «до приёмки»", async () => {
+    const { reserved } = await paidMaster();
+    await openDispute(reserved.client, { dealId: reserved.dealId, reason: "OTHER", description: "Фасады другого цвета, чем в оферте" });
+    const text = visible(await render());
+    expect(text).toContain(t.disputed.label);
+    expect(text).toContain(t.disputed.note);
+    expect(text).not.toContain(t.awaiting.label);
   });
 
   it("пустой месяц (раньше оплаты): сумма нулевая, оплат нет, стрелка «вперёд» ведёт к следующему", async () => {
