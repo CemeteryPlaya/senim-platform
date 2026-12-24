@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FilePurpose } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { DataTable, KeyValueList, Notice, PageTitle, QueueCard, StatusChip } from "@/kit";
+import { DataTable, KeyValueList, Notice, PageTitle, QueueCard, StatusChip, TextLink } from "@/kit";
 import { getDealShowcase, payForDeal, setDealShowcase } from "@/modules/deal-core";
 import { consentRevocationQueue, revokePdConsent, sessionCookieName, submitKycDocuments, type CurrentUser } from "@/modules/identity";
 import * as operatorModule from "@/modules/operator";
@@ -224,6 +224,17 @@ describe("документы мастеров /operator/kyc", () => {
     expect(await decisionsOf(operator)).toEqual([]);
   });
 
+  it("второй документ назван по форме мастера: у самозанятого — статус, у ИП и ТОО — регистрация", async () => {
+    const self = await makeExecutor();
+    const ip = await makeExecutor();
+    await db.executorProfile.update({ where: { id: self.executor.id }, data: { legalForm: "SELF_EMPLOYED" } });
+    for (const executor of [self, ip]) await submit(executor);
+    const operator = await makeOperator();
+    const cards = ofType<{ title: ReactNode; children: ReactNode }>(await as(operator, () => KycPage()), QueueCard);
+    const labels = cards.map((card) => ofType<{ children: ReactNode }>(card.children, TextLink).map((l) => l.children)[1]);
+    expect(labels).toEqual([q.kyc.selfEmployedStatus, q.kyc.purposes.KYC_REGISTRATION]);
+  });
+
   it("двойное решение — одно; отказ без причины — ошибка у поля; не оператор — FORBIDDEN", async () => {
     const executor = await makeExecutor();
     await submit(executor);
@@ -263,6 +274,27 @@ describe("отзывы согласий /operator/consents", () => {
     const titles = ofType<{ title: ReactNode }>(await as(operator, () => ConsentsPage()), QueueCard).map((p) => p.title);
     expect(titles).toHaveLength(3);
     expect(titles).toEqual(expect.arrayContaining(["Сапаров Ерлан", "Айгерим", q.consents.noName]));
+  });
+
+  it("в карточке — телефон и незавершённые сделки человека: и покупателя, и мастера; завершённые не считаются", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const done = await dealAt("SIGNED", { client: f.client });
+    await db.deal.update({ where: { id: done.dealId }, data: { status: "CANCELLED" } });
+    const free = await makeClient();
+    for (const person of [f.client, f.executor, free]) await as(person, () => revokePdConsent());
+    const operator = await makeOperator();
+    const { number } = await dealOf(f.dealId);
+
+    const byUser = new Map((await as(operator, () => operatorModule.revocationQueue(operator))).map((r) => [r.userId, r]));
+    for (const person of [f.client, f.executor]) {
+      const { phone } = await db.user.findUniqueOrThrow({ where: { id: person.id }, select: { phone: true } });
+      expect(byUser.get(person.id)).toMatchObject({ phone, openDeals: [{ id: f.dealId, number }] });
+    }
+    expect(byUser.get(free.id)?.openDeals).toEqual([]);
+
+    const page = await as(operator, () => ConsentsPage());
+    expect(ofType<{ href: string }>(page, TextLink).map((l) => l.href)).toEqual(expect.arrayContaining([`/operator/deals/${f.dealId}`]));
+    expect(ofType<{ openDeals: number }>(page, RevocationDecision).map((d) => d.openDeals).sort()).toEqual([0, 1, 1]);
   });
 
   it("исполнить — одно решение, повтор — CONFLICT; не оператор — FORBIDDEN", async () => {

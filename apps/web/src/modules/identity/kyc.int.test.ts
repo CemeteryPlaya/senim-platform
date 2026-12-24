@@ -230,6 +230,14 @@ describe("оператор проверяет документы", () => {
     ]);
     expect(queue[0]!.documents.every((d) => d.url.length > 0)).toBe(true);
     expect(await as(operator, () => kycQueueCount(operator))).toBe(1);
+
+    // Профиля в web нет — карточки в очереди не будет, и на панели его не считаем.
+    const lost = await submitted();
+    expect(await as(operator, () => kycQueueCount(operator))).toBe(2);
+    await db.storedFile.updateMany({ where: { executorProfileId: lost.executorId }, data: { executorProfileId: null } });
+    await db.executorProfile.delete({ where: { id: lost.executorId } });
+    expect(await as(operator, () => kycQueueCount(operator))).toBe(1);
+    expect(await queueOf(operator)).toHaveLength(1);
   });
 
   it("каждая выданная ссылка — событие аудита web pii.kyc_file_link_issued без значений; подсчёт для панели ссылок не выдаёт", async () => {

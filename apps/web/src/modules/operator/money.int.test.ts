@@ -151,9 +151,11 @@ describe("деньги в банке: кнопки провайдера manual",
     const id = await saveBankDocument(operator, PDF);
     expect(await db.storedFile.findUniqueOrThrow({ where: { id } })).toMatchObject({ purpose: "BANK_DOCUMENT", uploadedById: operator.id, contentType: "application/pdf" });
 
-    await expect(saveBankDocument(operator, new TextEncoder().encode("<html>не скан</html>"))).rejects.toMatchObject({ code: "VALIDATION" });
-    await expect(saveBankDocument(operator, new Uint8Array())).rejects.toMatchObject({ code: "VALIDATION" });
-    await expect(saveBankDocument(operator, new Uint8Array(4 * 1024 * 1024 + 1))).rejects.toMatchObject({ code: "VALIDATION" });
+    // Отказ — у поля «Скан»: с новым файлом он снимается, а форматы названы те же, что под полем.
+    const wrongType = ru.payments.validation.bankDocType;
+    await expect(saveBankDocument(operator, new TextEncoder().encode("<html>не скан</html>"))).rejects.toMatchObject({ code: "VALIDATION", message: wrongType, details: { fieldErrors: { scan: [wrongType] } } });
+    await expect(saveBankDocument(operator, new Uint8Array())).rejects.toMatchObject({ code: "VALIDATION", details: { fieldErrors: { scan: expect.any(Array) } } });
+    await expect(saveBankDocument(operator, new Uint8Array(4 * 1024 * 1024 + 1))).rejects.toMatchObject({ code: "VALIDATION", details: { fieldErrors: { scan: expect.any(Array) } } });
   });
 
   it("чужой скан не прикладывается: подтверждение отклоняется, операция ждёт", async () => {

@@ -196,10 +196,14 @@ async function listKycQueue() {
   }
 }
 
-/** Сколько мастеров ждут проверки — для панели оператора: без ссылок на документы и без записей о выдаче. */
+/**
+ * Сколько мастеров ждут проверки — для панели оператора: без ссылок на документы и без записей о выдаче. Считаются те же, кого
+ * покажет очередь: у кого есть профиль в web.
+ */
 export async function kycQueueCount(operator: CurrentUser): Promise<number> {
   requireOperator(operator);
-  return (await listKycQueue()).parties.length;
+  const { parties } = await listKycQueue();
+  return db.executorProfile.count({ where: { userId: { in: parties.map((p) => p.userId) } } });
 }
 
 type QueueFile = { id: string; purpose: string; contentType: string; createdAt: Date; provider: string; storageKey: string; executorProfileId: string | null };

@@ -37,8 +37,8 @@ const press = (label: string) => {
 };
 
 /** Нажатие «Отзыв исполнен» в карточке: кнопка отправляет свою форму. */
-async function complete(iinLast4: string | null = "1111"): Promise<void> {
-  mounted = mount(<RevocationDecision device="desktop" revocationId="r1" name="Сапаров Ерлан" iinLast4={iinLast4} />);
+async function complete(iinLast4: string | null = "1111", openDeals = 0): Promise<void> {
+  mounted = mount(<RevocationDecision device="desktop" revocationId="r1" name="Сапаров Ерлан" iinLast4={iinLast4} openDeals={openDeals} />);
   const button = [...mounted.container.querySelectorAll("button")].find((b) => b.textContent === t.complete);
   submit(button?.form as HTMLFormElement);
   await settle();
@@ -57,9 +57,17 @@ describe("«Отзыв исполнен» — необратимо", () => {
     expect(h.toast.mock.calls).toEqual([[t.completed]]);
   });
 
+  it("у человека идут сделки — окно говорит об этом до решения; сделок нет — строки нет", async () => {
+    await complete("1111", 2);
+    expect(dialog()?.textContent).toContain("У человека 2 незавершённые сделки.");
+    mounted?.unmount();
+    await complete("1111", 0);
+    expect(dialog()?.textContent).not.toContain("незаверш");
+  });
+
   it("«Не сейчас» — согласие не тронуто; ИИН неизвестен — в окне только имя", async () => {
     await complete(null);
-    expect(dialog()?.textContent).toContain(t.confirm.body("Сапаров Ерлан"));
+    expect(dialog()?.textContent).toContain(t.confirm.body("Сапаров Ерлан", null));
     press(t.confirm.cancel);
     await settle();
     expect(h.resolve).not.toHaveBeenCalled();

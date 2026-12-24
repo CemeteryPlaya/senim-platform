@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ru } from "@/i18n/ru";
 import { readLocalDownload } from "@/modules/files";
 
 const query = z.object({
@@ -6,6 +7,9 @@ const query = z.object({
   sig: z.string().regex(/^[0-9a-f]{64}$/),
   name: z.string().max(200).optional(),
 });
+
+/** Ссылка живёт минуты: вкладка, открытая заново, получает этот ответ — человеку понятно, что делать. Причину не уточняем. */
+const gone = () => new Response(ru.files.linkGone, { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
 /**
  * Скачивание из local-хранилища по подписанной ссылке (fileUrl). Сессия не нужна: подпись HMAC
@@ -15,9 +19,9 @@ const query = z.object({
 export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key } = await params;
   const parsed = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
-  if (!parsed.success) return new Response("Not found", { status: 404 });
+  if (!parsed.success) return gone();
   const file = await readLocalDownload({ key: key.join("/"), ...parsed.data });
-  if (!file) return new Response("Not found", { status: 404 });
+  if (!file) return gone();
 
   const maxAge = Math.max(0, Number(parsed.data.exp) - Math.floor(Date.now() / 1000));
   return new Response(new Blob([new Uint8Array(file.bytes)]), {

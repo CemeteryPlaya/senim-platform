@@ -127,6 +127,7 @@ export const payments = {
     bankDocNumber: "Укажите номер банковского документа",
     bankDocDate: "Укажите дату банковского документа",
     bankDocFile: "Приложите скан банковского документа",
+    bankDocType: "Приложите скан в формате PDF, JPEG или PNG",
     failReason: "Опишите причину — хотя бы 5 символов",
   },
 

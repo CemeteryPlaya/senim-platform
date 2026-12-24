@@ -50,7 +50,7 @@ export default async function KycQueuePage() {
                 {item.documents.map((d) => (
                   <li key={d.id}>
                     <TextLink href={d.url} external>
-                      {t.purposes[d.purpose]}
+                      {d.purpose === "KYC_REGISTRATION" && item.legalForm === "SELF_EMPLOYED" ? t.selfEmployedStatus : t.purposes[d.purpose]}
                     </TextLink>
                   </li>
                 ))}

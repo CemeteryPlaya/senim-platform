@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { formatDate, formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { DecisionQueue, Notice, PageTitle, QueueCard, Stack, StatusChip } from "@/kit";
-import { consentRevocationQueue, operatorNameOf } from "@/modules/identity";
+import { DecisionQueue, Notice, PageTitle, QueueCard, Stack, StatusChip, TextLink } from "@/kit";
+import { formatPhone, operatorNameOf } from "@/modules/identity";
+import { revocationQueue } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
@@ -16,11 +17,11 @@ export const metadata: Metadata = { title: t.metaTitle };
 /**
  * Отзывы согласия на обработку ПДн (A.7 P6): открытые заявки, ближний срок первым (порядок identity), поэтому заявки с
  * истёкшим сроком — в начале; над очередью — сколько их, у карточки — пометка «Срок истёк». ФИО и последние 4 цифры ИИН —
- * из identity. Решение — «Отзыв исполнен» или отказ с причиной; срок — 15 рабочих дней.
+ * из identity; телефон ссылкой «позвонить» и незавершённые сделки — из web: отзыв во время сделки сначала обсуждают. Решение — «Отзыв исполнен» или отказ с причиной; срок — 15 рабочих дней.
  */
 export default async function ConsentRevocationsPage() {
   const user = await requireOperator(to("/operator/consents"));
-  const [queue, device] = await Promise.all([queueOrNull(consentRevocationQueue(user)), getDevice()]);
+  const [queue, device] = await Promise.all([queueOrNull(revocationQueue(user)), getDevice()]);
   const now = new Date();
   const overdue = queue?.filter((item) => item.dueAt < now).length ?? 0;
 
@@ -50,7 +51,24 @@ export default async function ConsentRevocationsPage() {
                   </span>
                 }
               >
-                <RevocationDecision device={device} revocationId={item.id} name={operatorNameOf(item) ?? t.noName} iinLast4={item.iinLast4} />
+                {item.phone && (
+                  <TextLink href={`tel:${item.phone}`}>
+                    <span className="tabular-nums">{formatPhone(item.phone)}</span>
+                  </TextLink>
+                )}
+                {item.openDeals.length === 0 ? (
+                  <p className="text-body text-muted">{t.noOpenDeals}</p>
+                ) : (
+                  <p className="flex flex-wrap items-baseline gap-x-3 text-body text-ink">
+                    <span>{t.openDeals}:</span>
+                    {item.openDeals.map((deal) => (
+                      <TextLink key={deal.id} href={to(`/operator/deals/${encodeURIComponent(deal.id)}`)}>
+                        {t.openDeal(deal.number)}
+                      </TextLink>
+                    ))}
+                  </p>
+                )}
+                <RevocationDecision device={device} revocationId={item.id} name={operatorNameOf(item) ?? t.noName} iinLast4={item.iinLast4} openDeals={item.openDeals.length} />
               </QueueCard>
             ))}
           </DecisionQueue>
