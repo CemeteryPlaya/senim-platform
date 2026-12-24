@@ -42,6 +42,23 @@ it.each([
   expect(root.textContent).not.toMatch(/позици/i);
 });
 
+it("«Дополнить» — последнее на странице: раскрытая форма прокручивается к глазам и не остаётся под меню вкладок", async () => {
+  const seen: { target: Element; options: unknown }[] = [];
+  Element.prototype.scrollIntoView = function (this: Element, options) {
+    seen.push({ target: this, options });
+  };
+  mounted = mount(<SupplementPosition disputeId="s1" side="CLIENT" />);
+  await flush();
+  expect(seen).toEqual([]);
+  act(() => mounted?.container.querySelector("button")?.click());
+  await flush();
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.options).toEqual({ block: "nearest" });
+  expect(seen[0]?.target.querySelector("textarea")).not.toBeNull();
+  // Запас снизу — панель вкладок и подложка: без него «ближайший край» — под меню.
+  expect(seen[0]?.target.className.split(" ")).toContain("mobile:above-dock");
+});
+
 it("тот, чьей позиции ждут, видит форму позиции", () => {
   mounted = mount(<PositionForm disputeId="s1" side="CLIENT" />);
   expect(mounted.container.textContent).toContain(ru.app.deal.dispute.open.positionForm.label);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ActionDock, Button, Card, Stack, TextArea, toast } from "@/kit";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
@@ -13,10 +13,23 @@ const FORM = "position-form";
 
 type Props = { disputeId: string; side: DealSide };
 
-/** «Дополнить» открывшего спор: форма раскрывается по нажатию, отправка — вторичная кнопка (по спору от него ничего не ждут). */
+/**
+ * «Дополнить» открывшего спор: форма раскрывается по нажатию, отправка — вторичная кнопка (по спору от него ничего не ждут).
+ * Кнопка — последняя на странице: без прокрутки форма раскрылась бы под меню вкладок (фокус показывает только курсор).
+ */
 export function SupplementPosition(props: Props) {
   const [open, setOpen] = useState(false);
-  if (open) return <PositionForm {...props} quiet />;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) box.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+  if (open) {
+    return (
+      <div ref={box} className="mobile:above-dock">
+        <PositionForm {...props} quiet />
+      </div>
+    );
+  }
   return (
     <div>
       <Button variant="secondary" onClick={() => setOpen(true)}>
