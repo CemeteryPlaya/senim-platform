@@ -89,7 +89,7 @@ export default async function OperatorDealsPage({ searchParams }: { searchParams
             width: "mid",
             cell: (d) => (
               <span className="flex flex-col items-start gap-1">
-                <StatusChip tone="neutral">{t.dealStatus[d.status]}</StatusChip>
+                <StatusChip tone="neutral">{d.awaitsBank ? t.settledByDispute : t.dealStatus[d.status]}</StatusChip>
                 {d.disputeOpen && <StatusChip tone="danger">{t.list.disputeOpen}</StatusChip>}
                 {d.pendingOperations > 0 && <StatusChip tone="warn">{t.list.pending(d.pendingOperations)}</StatusChip>}
                 {d.isTest && <StatusChip tone="neutral">{t.testMark}</StatusChip>}

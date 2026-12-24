@@ -1,12 +1,14 @@
 import type { DealStatus, MoneyTransactionStatus, MoneyTransactionType, PaymentProviderKind } from "@/generated/prisma/enums";
 import { fileUrl } from "@/modules/files";
 import { operatorNameOf, parsePhone, type CurrentUser } from "@/modules/identity";
-import { isTestProvider, moneyView, type MoneyBlock } from "@/modules/payments";
+import { isTestProvider, moneyView, type MoneyBlock, type Split } from "@/modules/payments";
 import { db, Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
+import { KAZAKH_LETTERS, PLAIN_LETTERS, plainLetters } from "@/platform/plain-letters";
 import { assertOperator } from "./access";
 import { isManualType, type ManualOperationType } from "./money";
 import type { DealFilterInput, DealSearchInput } from "./schemas";
+import { awaitsBankAfterDispute, settlementOf } from "./settlement";
 
 /**
  * Сделки глазами оператора: блок денег и журнал денег (только чтение журнала), ждущие операции manual,
@@ -22,6 +24,8 @@ export type OperatorDealRow = {
   /** Сделка на тестовом провайдере (мок, песочница): операции её журнала — isTest. Пометку видит только оператор. */
   isTest: boolean;
   disputeOpen: boolean;
+  /** Спор решён разделом или возвратом, банк ещё не подтвердил: статус сделки прежний, но работа уже не идёт. */
+  awaitsBank: boolean;
   pendingOperations: number;
   priceTiyn: bigint;
   clientName: string | null;
@@ -44,7 +48,8 @@ async function dealRows(where: Prisma.DealWhereInput, take: number): Promise<Ope
       createdAt: true,
       client: { select: { fullName: true, displayName: true } },
       executor: { select: { legalName: true } },
-      _count: { select: { disputes: { where: { status: "OPEN" } }, transactions: { where: { status: "PENDING", provider: "MANUAL" } } } },
+      disputes: { select: { status: true, outcome: true } },
+      _count: { select: { transactions: { where: { status: "PENDING", provider: "MANUAL" } } } },
     },
   });
   return deals.map((d) => ({
@@ -54,7 +59,8 @@ async function dealRows(where: Prisma.DealWhereInput, take: number): Promise<Ope
     status: d.status,
     provider: d.paymentProvider,
     isTest: isTestProvider(d.paymentProvider),
-    disputeOpen: d._count.disputes > 0,
+    disputeOpen: d.disputes.some((x) => x.status === "OPEN"),
+    awaitsBank: awaitsBankAfterDispute(d.status, d.disputes),
     pendingOperations: d._count.transactions,
     priceTiyn: d.priceTiyn,
     clientName: operatorNameOf(d.client),
@@ -63,37 +69,50 @@ async function dealRows(where: Prisma.DealWhereInput, take: number): Promise<Ope
   }));
 }
 
+/** Больше в ответ на поиск не нужно: имя уточняют. */
+const SEARCH_LIMIT = 50;
+
 /** Список сделок: новые сверху; отбор — точный номер и статус (в адресе страницы, поэтому без имён и телефонов). */
 export async function listOperatorDeals(operator: CurrentUser, filter: DealFilterInput = {}): Promise<OperatorDealRow[]> {
   assertOperator(operator);
   return dealRows({ number: filter.deal, status: filter.status }, 200);
 }
 
-/** Знаки шаблона LIKE в запросе — буквы: Prisma их не экранирует, и «%» нашёл бы все сделки. */
+/** Знаки шаблона LIKE в запросе — буквы: иначе «%» нашёл бы все сделки. */
 const literal = (q: string) => q.replace(/[\\%_]/g, "\\$&");
 
-/**
- * Написания слова с «е» и «ё»: «Семенов» находит «Семёнов» и наоборот. Вариант с «ё» — по одному на каждую «е»: двух «ё»
- * в одном имени не бывает.
- */
-function spellings(word: string): string[] {
-  const plain = word.replace(/ё/gi, "е");
-  return [plain, ...Array.from(plain.matchAll(/е/gi), ({ index }) => `${plain.slice(0, index)}ё${plain.slice(index + 1)}`)];
+const LETTERS = KAZAKH_LETTERS + KAZAKH_LETTERS.toUpperCase();
+const LETTERS_PLAIN = PLAIN_LETTERS + PLAIN_LETTERS;
+
+/** Имя в базе — тем же написанием, что даёт `plainLetters`: без регистра и без различий казахской и русской раскладки. */
+const plainName = (column: Prisma.Sql) => Prisma.sql`translate(lower(coalesce(${column}, '')), ${LETTERS}, ${LETTERS_PLAIN})`;
+
+/** Сделки, у которых все слова запроса — в одном имени: покупателя, владельца профиля мастера или самой компании. */
+async function dealIdsByName(q: string, take: number): Promise<string[]> {
+  const words = plainLetters(q).split(" ").map((word) => `%${literal(word)}%`);
+  const names = [Prisma.sql`c."fullName"`, Prisma.sql`c."displayName"`, Prisma.sql`m."fullName"`, Prisma.sql`m."displayName"`, Prisma.sql`p."legalName"`];
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT d."id"
+    FROM "Deal" d
+    JOIN "User" c ON c."id" = d."clientId"
+    JOIN "ExecutorProfile" p ON p."id" = d."executorId"
+    JOIN "User" m ON m."id" = p."userId"
+    WHERE ${Prisma.join(names.map((name) => Prisma.sql`${plainName(name)} LIKE ALL (${words}::text[])`), " OR ")}
+    ORDER BY d."number" DESC
+    LIMIT ${take}`;
+  return rows.map((r) => r.id);
 }
 
 /**
- * Поиск сделки по имени любой стороны (слова в любом порядке, но все — в одном имени) или по телефону (целиком, в любой записи) — по всей базе, не среди строк списка.
+ * Поиск сделки по имени любой стороны (слова в любом порядке, но все — в одном имени; «Нұрлан» и «Нурлан», «Семёнов» и
+ * «Семенов» — одно имя) или по телефону (целиком, в любой записи) — по всей базе, не среди строк списка.
  * Запрос — персональные данные: приходит только POST-ом и в журнал не пишется.
  */
 export async function searchOperatorDeals(operator: CurrentUser, { q }: DealSearchInput): Promise<OperatorDealRow[]> {
   assertOperator(operator);
   const phone = parsePhone(q);
-  const words = q.split(" ").map((word) => spellings(word).map((s) => ({ contains: literal(s), mode: "insensitive" as const })));
-  const person: Prisma.UserWhereInput = phone
-    ? { phone }
-    : { OR: [{ AND: words.map((w) => ({ OR: w.map((fullName) => ({ fullName })) })) }, { AND: words.map((w) => ({ OR: w.map((displayName) => ({ displayName })) })) }] };
-  const company: Prisma.ExecutorProfileWhereInput = { AND: words.map((w) => ({ OR: w.map((legalName) => ({ legalName })) })) };
-  return dealRows({ OR: [{ client: person }, { executor: { user: person } }, ...(phone ? [] : [{ executor: company }])] }, 50);
+  const where: Prisma.DealWhereInput = phone ? { OR: [{ client: { phone } }, { executor: { user: { phone } } }] } : { id: { in: await dealIdsByName(q, SEARCH_LIMIT) } };
+  return dealRows(where, SEARCH_LIMIT);
 }
 
 const signatureSelect = {
@@ -180,6 +199,10 @@ export type OperatorDeal = {
   pending: { id: string; type: ManualOperationType; amountTiyn: bigint; createdAt: Date }[];
   documents: DealDocument[];
   openDisputeId: string | null;
+  /** Суммы по решению спора (раздел, полный возврат); спор деньги не менял — `null`: действуют суммы оферты. */
+  settlement: Split | null;
+  /** Спор решён разделом или возвратом, банк ещё не подтвердил. */
+  awaitsBank: boolean;
   releasePackage: ReleasePackage | null;
 };
 
@@ -225,7 +248,7 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
       executor: { select: { publicNumber: true, legalName: true, user: { select: { phone: true } } } },
       request: { select: { number: true } },
       documents: { orderBy: [{ createdAt: "asc" }, { version: "asc" }], select: documentSelect },
-      disputes: { where: { status: "OPEN" }, select: { id: true } },
+      disputes: { orderBy: { createdAt: "asc" }, select: { id: true, status: true, outcome: true, masterShareTiyn: true } },
       transactions: { orderBy: { seq: "asc" }, include: { bankDocFile: { select: { provider: true, storageKey: true } } } },
     },
   });
@@ -275,7 +298,9 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
     journal,
     pending,
     documents: deal.documents,
-    openDisputeId: deal.disputes[0]?.id ?? null,
+    openDisputeId: deal.disputes.find((d) => d.status === "OPEN")?.id ?? null,
+    settlement: settlementOf(deal.priceTiyn, deal.disputes),
+    awaitsBank: awaitsBankAfterDispute(deal.status, deal.disputes),
     releasePackage: releasePackageOf(journal, deal.documents),
   };
 }

@@ -5,7 +5,7 @@ import { ru } from "@/i18n/ru";
 import { operatorNameOf } from "@/modules/identity";
 import { getDealView } from "@/modules/deal-core";
 import { Card, Disclosure, DisclosureList, KeyValueList, List, ListRow, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
-import { getDisputeCard } from "@/modules/operator";
+import { awaitsBankAfterDispute, getDisputeCard } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
@@ -156,7 +156,8 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
   const { deal } = d;
   const work = await getDealView(user, deal.id);
   const chat = await loadChat(user, work.offerId);
-  const money = disputeMoney(d.money);
+  const masterRejected = d.moneyHistory.filter((m) => m.type === "SPLIT_MASTER").at(-1)?.status === "FAILED";
+  const money = disputeMoney(d.money, masterRejected);
 
   return (
     <Stack gap="section">
@@ -169,7 +170,7 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusChip tone={disputeTone(d.status)}>{t.disputes.status[d.status]}</StatusChip>
                   <StatusChip tone="neutral">{reasonText(d.reason, d.openedBySide)}</StatusChip>
-                  <StatusChip tone="neutral">{t.dealStatus[deal.status]}</StatusChip>
+                  <StatusChip tone="neutral">{awaitsBankAfterDispute(deal.status, [d]) ? t.settledAwaitsBank : t.dealStatus[deal.status]}</StatusChip>
                 </div>
                 <p className="mt-3 text-body text-muted">{openedLine(d.createdAt, d.openedInStatus, deal.status)}</p>
               </Card>

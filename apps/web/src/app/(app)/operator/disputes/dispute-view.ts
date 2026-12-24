@@ -27,7 +27,7 @@ export type DisputeMoney = {
  * внизу всегда остаток на счёте сделки по журналу. Тестовую сделку называет одна строка — «Провайдер оплаты: Тестовый
  * (mock)» в «Сторонах»: провайдер у всех операций сделки один, пометки в панели и у каждой операции её повторяли.
  */
-export function disputeMoney(money: MoneyBlock): DisputeMoney {
+export function disputeMoney(money: MoneyBlock, masterRejected = false): DisputeMoney {
   const m = t.money;
   const balance = [{ label: m.bankBalance, amount: money.bankBalanceTiyn }];
   const base = (() => {
@@ -39,7 +39,7 @@ export function disputeMoney(money: MoneyBlock): DisputeMoney {
       case "frozen":
         return { tone: "frozen" as const, title: m.frozen, amount: money.amountTiyn };
       case "completed":
-        return { tone: "completed" as const, title: money.settled ? m.completed : m.completedPending, amount: money.paidToMasterTiyn };
+        return { tone: "completed" as const, title: money.settled ? m.completed : masterRejected ? m.completedRejected : m.completedPending, amount: money.paidToMasterTiyn };
       case "refunded":
         return { tone: "refunded" as const, title: money.settled ? m.refunded : m.refundedPending, amount: money.amountTiyn };
     }

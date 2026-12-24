@@ -21,6 +21,8 @@ const dealStatus = {
 
 export const operatorDisputes = {
   dealStatus,
+  /** Вместо статуса сделки: спор решён разделом или возвратом, банк ещё не провёл деньги. */
+  settledAwaitsBank: "Ждёт банка",
   deal: (n: number) => `Сделка №${n}`,
   none: "—",
 
@@ -107,6 +109,7 @@ export const operatorDisputes = {
     frozen: "Выплата заморожена до решения спора",
     completed: "Выплачено мастеру",
     completedPending: "Мастеру к выплате: ждёт подтверждения банка",
+    completedRejected: "Выплата мастеру отклонена банком",
     refunded: "Возвращено покупателю",
     refundedPending: "Возврат покупателю: ждёт подтверждения банка",
     types: {

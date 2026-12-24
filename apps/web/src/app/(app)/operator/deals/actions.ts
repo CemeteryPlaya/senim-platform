@@ -12,5 +12,5 @@ import { action } from "@/platform/action";
 export const searchDealsAction = action("app.operator.searchDeals", z.unknown().pipe(dealSearchSchema), async (input) => {
   const user = await requireUser("OPERATOR");
   const deals = await searchOperatorDeals(user, input);
-  return deals.map(({ id, number, title, status, clientName, executorName }) => ({ id, number, title, status, clientName, executorName }));
+  return deals.map(({ id, number, title, status, awaitsBank, clientName, executorName }) => ({ id, number, title, status, awaitsBank, clientName, executorName }));
 });

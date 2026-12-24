@@ -36,6 +36,8 @@ const moneyStatus = { PENDING: "ждёт банка", SUCCEEDED: "подтвер
 
 export const operatorDeals = {
   dealStatus,
+  /** Вместо статуса сделки: решение спора принято, банк ещё не провёл выплату или возврат. */
+  settledByDispute: "Спор решён, ждёт банка",
   providers,
   moneyTypes,
   moneyStatus,
@@ -96,6 +98,8 @@ export const operatorDeals = {
     buyerTotal: "Покупатель вносит",
     payout: "Мастеру к выплате (минус 6%)",
     platformIncome: "Доход платформы",
+    /** Вместо двух строк выше, когда спор решён разделом или возвратом. */
+    settlement: { payout: "Мастеру по решению спора", refund: "Покупателю по решению спора", platformIncome: "Доход платформы по решению спора" },
     provider: "Провайдер оплаты",
     audit: "История в журнале аудита",
     /** Ссылка в карточку спора (в плашке под блоком денег). */
@@ -120,6 +124,7 @@ export const operatorDeals = {
     frozen: "Выплата заморожена до решения спора",
     completed: "Выплачено мастеру",
     completedPending: "Мастеру к выплате: ждёт подтверждения банка",
+    completedRejected: "Выплата мастеру отклонена банком",
     refunded: "Возвращено покупателю",
     refundedPending: "Возврат покупателю: ждёт подтверждения банка",
     bankBalance: "Остаток на счёте сделки по журналу",

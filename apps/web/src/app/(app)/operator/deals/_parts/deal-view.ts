@@ -17,9 +17,10 @@ export type DealMoney = {
 /**
  * Панель денег карточки сделки оператора. Главная сумма — то, что называет блок (остаток под защитой, выплата мастеру,
  * возврат); внизу всегда остаток на счёте сделки по журналу. Примечания о тестовых деньгах нет: тестовую сделку называют
- * чип «тестовая» рядом, провайдер и пометка у операций журнала.
+ * чип «тестовая» рядом, провайдер и пометка у операций журнала. `masterRejected` — последнюю выплату мастеру банк отклонил:
+ * «ждёт подтверждения» была бы неправдой, операцию надо повторить.
  */
-export function dealMoney(money: MoneyBlock): DealMoney {
+export function dealMoney(money: MoneyBlock, masterRejected = false): DealMoney {
   const m = t.money;
   const rows = [{ label: m.bankBalance, amount: money.bankBalanceTiyn }];
   const base = (() => {
@@ -31,7 +32,7 @@ export function dealMoney(money: MoneyBlock): DealMoney {
       case "frozen":
         return { tone: "frozen" as const, title: m.frozen, amount: money.amountTiyn };
       case "completed":
-        return { tone: "completed" as const, title: money.settled ? m.completed : m.completedPending, amount: money.paidToMasterTiyn };
+        return { tone: "completed" as const, title: money.settled ? m.completed : masterRejected ? m.completedRejected : m.completedPending, amount: money.paidToMasterTiyn };
       case "refunded":
         return { tone: "refunded" as const, title: money.settled ? m.refunded : m.refundedPending, amount: money.amountTiyn };
     }

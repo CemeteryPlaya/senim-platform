@@ -55,6 +55,9 @@ describe("поиск по имени и телефону", () => {
     expect(shown()).toContain(t.list.search.found(1));
     expect(mounted.container.querySelector('a[href="/operator/deals/d1"]')?.textContent).toContain(t.dealStatus.READY);
 
+    await find("Раушан", { ok: true, data: [{ ...DEAL, awaitsBank: true }] });
+    expect(mounted.container.querySelector('a[href="/operator/deals/d1"]')?.textContent).toContain(t.settledByDispute);
+
     await find("9456", { ok: true, data: [] });
     expect(mounted.container.querySelector('a[href="/operator/deals/d1"]')).toBeNull();
     expect(mounted.container.querySelector('[role="status"]')?.textContent).toBe(t.list.search.none);

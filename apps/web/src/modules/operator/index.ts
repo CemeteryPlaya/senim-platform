@@ -3,9 +3,10 @@ import "server-only";
 // Публичный API модуля operator. Каждая функция сервиса проверяет роль OPERATOR сама;
 // экраны дополнительно вызывают requireUser("OPERATOR").
 export { searchAudit, type AuditRow } from "./audit-log";
-export { decideConsentRevocation } from "./consents";
+export { decideConsentRevocation, revocationQueue, type RevocationCard } from "./consents";
 export type { AuditView } from "./audit-view";
 export { getOperatorDeal, listOperatorDeals, searchOperatorDeals, type DealDocument, type JournalRow, type OperatorDeal, type OperatorDealRow, type ReleasePackage } from "./deals";
+export { awaitsBankAfterDispute } from "./settlement";
 export { getDisputeCard, listDisputes, previewDisputeSplit, resolveDispute } from "./disputes";
 export { addExecutor, changeSegment, getExecutorCard, listExecutors, listRegistrationQueue, reviewRegistration } from "./executors";
 export {

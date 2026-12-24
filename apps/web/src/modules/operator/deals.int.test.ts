@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { computeSplit } from "@/modules/payments";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makeDeal, PRICE } from "../../../test/factories/deal";
-import { listOperatorDeals, searchOperatorDeals } from "./deals";
+import { makeDispute } from "../../../test/factories/operator";
+import { getOperatorDeal, listOperatorDeals, searchOperatorDeals } from "./deals";
+import { resolveDispute } from "./disputes";
 import { dealSearchSchema } from "./schemas";
 
 /** Сделка с известными именами и телефоном сторон. */
@@ -56,6 +59,33 @@ describe("список сделок оператора", () => {
     for (const q of ["Алёна Семёнова", "Семёнова Алёна", "семенова алена", "АЛЁНА СЕМЕН", "Арман кухни"]) expect(await found(q), q).toEqual([a.dealId]);
     // Слова из имён разных людей — не совпадение.
     expect(await found("Семёнова Арман")).toEqual([]);
+  });
+
+  it("поиск по имени: казахские и русские буквы — одно имя, в обе стороны", async () => {
+    const operator = await makeOperator();
+    const a = await namedDeal({ client: "Нұрлан Қасымов", master: "ИП «Әсем жиһаз»" });
+    const b = await namedDeal({ client: "Гулнар Омарова", master: "ТОО «Шкаф»" });
+    const found = async (q: string) => (await searchOperatorDeals(operator, dealSearchSchema.parse({ q }))).map((d) => d.id);
+
+    for (const q of ["Нурлан", "нұрлан", "НУРЛАН КАСЫМОВ", "ҚАСЫМОВ", "асем жихаз", "Әсем"]) expect(await found(q), q).toEqual([a.dealId]);
+    expect(await found("Гүлнар Омарова")).toEqual([b.dealId]);
+  });
+
+  it("спор решён разделом — ждёт банка, в карточке суммы решения, а не оферты; «продолжить работу» — как было", async () => {
+    const operator = await makeOperator();
+    const split = await makeDispute({ provider: "manual" });
+    const kept = await makeDispute();
+    const flags = async () => new Map((await listOperatorDeals(operator)).map((d) => [d.id, [d.disputeOpen, d.awaitsBank]]));
+    expect(await flags()).toEqual(new Map([[split.dealId, [true, false]], [kept.dealId, [true, false]]]));
+    expect(await getOperatorDeal(operator, split.dealId)).toMatchObject({ settlement: null, awaitsBank: false, openDisputeId: split.disputeId });
+
+    const share = PRICE / 4n;
+    await resolveDispute(operator, { disputeId: split.disputeId, outcome: "PARTIAL_SPLIT", masterShareTiyn: share, rationale: "Часть работ сделана" });
+    await resolveDispute(operator, { disputeId: kept.disputeId, outcome: "CONTINUE", rationale: "Дефект устранён на месте" });
+
+    expect(await flags()).toEqual(new Map([[split.dealId, [false, true]], [kept.dealId, [false, false]]]));
+    expect(await getOperatorDeal(operator, split.dealId)).toMatchObject({ settlement: computeSplit(PRICE, share), awaitsBank: true, openDisputeId: null });
+    expect(await getOperatorDeal(operator, kept.dealId)).toMatchObject({ settlement: null, awaitsBank: false });
   });
 
   it("пустой запрос не ищет всё подряд", () => {

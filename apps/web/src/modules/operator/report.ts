@@ -94,7 +94,7 @@ export async function buildIncomeCsv(user: CurrentUser, period: IncomePeriod): P
 async function csvRows(user: CurrentUser, input: { kind: CsvKind; staleDays: number }): Promise<CsvCell[][]> {
   switch (input.kind) {
     case "deals":
-      return (await db.deal.findMany({ orderBy: { number: "asc" } })).map((d) => [
+      return (await db.deal.findMany({ orderBy: { number: "asc" }, include: { transactions: { where: { type: "SPLIT_MASTER", status: "SUCCEEDED" }, select: { amountTiyn: true } } } })).map((d) => [
         d.number,
         d.title,
         t.dealStatus[d.status],
@@ -102,6 +102,8 @@ async function csvRows(user: CurrentUser, input: { kind: CsvKind; staleDays: num
         csvTiyn(d.priceTiyn),
         csvTiyn(d.buyerTotalTiyn),
         csvTiyn(d.payoutTiyn),
+        // Факт — из журнала денег: по решению спора мастеру уходит не та сумма, что по оферте. Выплаты не было — пусто.
+        d.transactions.length > 0 ? csvTiyn(d.transactions.reduce((sum, m) => sum + m.amountTiyn, 0n)) : "",
         csvDateTime(d.createdAt),
         csvDateTime(d.completedAt),
       ]);

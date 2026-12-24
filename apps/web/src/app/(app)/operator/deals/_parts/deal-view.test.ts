@@ -19,6 +19,7 @@ describe("dealMoney: блок денег по журналу", () => {
     expect(dealMoney(block({ kind: "frozen", amountTiyn: 9_600_000n }))).toMatchObject({ tone: "frozen", title: t.money.frozen, amount: 9_600_000n });
     expect(dealMoney(block({ kind: "completed", settled: true, paidToMasterTiyn: 9_600_000n }))).toMatchObject({ tone: "completed", title: t.money.completed, amount: 9_600_000n });
     expect(dealMoney(block({ kind: "completed", settled: false, paidToMasterTiyn: 9_600_000n }))).toMatchObject({ title: t.money.completedPending });
+    expect(dealMoney(block({ kind: "completed", settled: false, paidToMasterTiyn: 9_600_000n }), true)).toMatchObject({ title: t.money.completedRejected, amount: 9_600_000n });
     expect(dealMoney(block({ kind: "refunded", settled: true, amountTiyn: 10_200_000n }))).toMatchObject({ tone: "refunded", title: t.money.refunded });
     expect(dealMoney(block({ kind: "refunded", settled: false, amountTiyn: 10_200_000n }))).toMatchObject({ title: t.money.refundedPending });
   });

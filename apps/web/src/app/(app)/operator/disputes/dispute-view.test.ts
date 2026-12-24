@@ -33,6 +33,12 @@ describe("disputeMoney: блок денег по журналу", () => {
     expect(disputeMoney(block)).toMatchObject({ ...expected, rows: [{ label: m.bankBalance, amount: 12_000_00n }] });
   });
 
+  it("выплату мастеру банк отклонил — «отклонена», а не «ждёт подтверждения»; деньги дошли — отказ прежней попытки не важен", () => {
+    const paid = (settled: boolean): MoneyBlock => ({ kind: "completed", paidToMasterTiyn: 1n, protectionTiyn: 0n, refundedTiyn: 0n, settled, completedAt: null, ...bank });
+    expect(disputeMoney(paid(false), true).title).toBe(m.completedRejected);
+    expect(disputeMoney(paid(true), true).title).toBe(m.completed);
+  });
+
   it("тестовые деньги — без примечания в панели: тестовую сделку называет провайдер в «Сторонах»", () => {
     expect(disputeMoney({ kind: "frozen", amountTiyn: 1n, frozenAt: at, bankBalanceTiyn: 1n, isTest: true })).not.toHaveProperty("note");
   });

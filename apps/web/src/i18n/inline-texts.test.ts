@@ -13,10 +13,10 @@ const USER_TEXT = /(fail\.[a-zA-Z]+\(|\berror: |\breason: |\?\? |\.(?:min|max)\(
 const PLATFORM_TEXT = /^(?!\s*(?:\/\/|\*|\/\*)).*["`][^"`]*[А-Яа-яЁё]/;
 /**
  * Тексты не для пользователя: проверка env и настройки mesh (rpc.ts), внутренние ошибки, метка скрытых секретов в журнале,
- * отказ старта по режиму базы (deployment-mode.ts: журнал сервера и вывод сида). city.ts и city-key.ts — не тексты, а ключи
+ * отказ старта по режиму базы (deployment-mode.ts: журнал сервера и вывод сида). city.ts, city-key.ts и plain-letters.ts — не тексты, а ключи
  * справочника городов и разбор адреса.
  */
-const PLATFORM_NOT_USER_FACING = ["src/platform/city.ts", "src/platform/city-key.ts", "src/platform/env.ts", "src/platform/crypto.ts", "src/platform/deployment-mode.ts", "src/platform/kz-id.ts", "src/platform/logger.ts", "src/platform/rpc.ts", "src/platform/jobs/"];
+const PLATFORM_NOT_USER_FACING = ["src/platform/city.ts", "src/platform/city-key.ts", "src/platform/plain-letters.ts", "src/platform/env.ts", "src/platform/crypto.ts", "src/platform/deployment-mode.ts", "src/platform/kz-id.ts", "src/platform/logger.ts", "src/platform/rpc.ts", "src/platform/jobs/"];
 
 async function sources(dir: string): Promise<string[]> {
   const root = path.join(process.cwd(), dir);

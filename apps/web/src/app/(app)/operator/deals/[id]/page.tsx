@@ -88,7 +88,18 @@ function Party({ name, phone }: { name: string; phone: string }) {
   );
 }
 
-function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
+function Summary({ deal, settlement }: Pick<OperatorDeal, "deal" | "settlement">) {
+  // Спор решён разделом или возвратом: суммы оферты уже не действуют и рядом с журналом читались бы как ошибка.
+  const amounts = settlement
+    ? [
+        { label: c.settlement.payout, value: <Money tiyn={settlement.masterTiyn} /> },
+        { label: c.settlement.refund, value: <Money tiyn={settlement.refundTiyn} /> },
+        { label: c.settlement.platformIncome, value: <Money tiyn={settlement.platformTiyn} /> },
+      ]
+    : [
+        { label: c.payout, value: <Money tiyn={deal.payoutTiyn} /> },
+        { label: c.platformIncome, value: <Money tiyn={deal.platformIncomeTiyn} /> },
+      ];
   return (
     <Section title={c.summary} id="summary">
       <Card padded={false}>
@@ -100,8 +111,7 @@ function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
             { label: c.price, value: <Money tiyn={deal.priceTiyn} /> },
             // ADR-015: покупатель платит ровно цену — строка повторяла бы её. Остаётся у старых сделок с защитой сделки 2 %.
             ...(deal.buyerTotalTiyn !== deal.priceTiyn ? [{ label: c.buyerTotal, value: <Money tiyn={deal.buyerTotalTiyn} /> }] : []),
-            { label: c.payout, value: <Money tiyn={deal.payoutTiyn} /> },
-            { label: c.platformIncome, value: <Money tiyn={deal.platformIncomeTiyn} /> },
+            ...amounts,
             { label: c.provider, value: t.providers[deal.provider] },
           ]}
         />
@@ -123,7 +133,7 @@ export default async function OperatorDealPage({ params }: Props) {
   const [card, device] = await Promise.all([load(user, id), getDevice()]);
   const { deal } = card;
   const chat = await loadChat(user, deal.offerId);
-  const money = dealMoney(card.money);
+  const money = dealMoney(card.money, card.releasePackage?.masterRejected);
 
   return (
     <Stack gap="section">
@@ -133,7 +143,7 @@ export default async function OperatorDealPage({ params }: Props) {
           <Stack gap="section">
             <Section title={c.now} id="money">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusChip tone="neutral">{t.dealStatus[deal.status]}</StatusChip>
+                <StatusChip tone="neutral">{card.awaitsBank ? t.settledByDispute : t.dealStatus[deal.status]}</StatusChip>
                 {deal.isTest && <StatusChip tone="neutral">{t.testMark}</StatusChip>}
               </div>
               <MoneyPanel tone={money.tone} title={money.title} amount={money.amount} rows={money.rows} device={device} />
@@ -167,7 +177,7 @@ export default async function OperatorDealPage({ params }: Props) {
         }
         aside={
           <Stack gap="section">
-            <Summary deal={deal} />
+            <Summary deal={deal} settlement={card.settlement} />
             <Section title={c.documents} id="documents">
               <DealDocuments documents={card.documents} />
             </Section>

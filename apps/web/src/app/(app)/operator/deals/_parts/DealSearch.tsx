@@ -48,7 +48,7 @@ export function DealSearch({ nameNotSet }: { nameNotSet: string }) {
                 href={to(`/operator/deals/${encodeURIComponent(deal.id)}`)}
                 label={t.dealShort(deal.number, deal.title)}
                 detail={t.parties(deal.clientName ?? nameNotSet, deal.executorName)}
-                value={operatorDeals.dealStatus[deal.status]}
+                value={deal.awaitsBank ? operatorDeals.settledByDispute : operatorDeals.dealStatus[deal.status]}
               />
             ))}
           </List>
