@@ -1,4 +1,5 @@
 import "server-only";
+import { cityKey } from "./city-key";
 import type { GeoPoint } from "./geo";
 
 /**
@@ -32,11 +33,6 @@ const CITY_CENTERS: ReadonlyMap<string, GeoPoint> = new Map([
   ["уральск", { lat: 51.2333, lng: 51.3667 }],
   ["усть-каменогорск", { lat: 49.9481, lng: 82.6275 }],
 ]);
-
-/** Название города для сравнения: без «г.» и «город» впереди, лишних пробелов и регистра, «ё» = «е». Годится и для адреса. */
-export function cityKey(city: string): string {
-  return city.trim().toLowerCase().replace(/ё/g, "е").replace(/^(?:г\.\s*|г\s+|город\s+)/, "");
-}
 
 /** Центр города из справочника; незнакомый город — null. */
 export function cityCenter(city: string): GeoPoint | null {

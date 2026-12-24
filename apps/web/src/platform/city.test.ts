@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressHasCity, cityCenter, cityKey, isCityCenter, mapQuery } from "./city";
+import { addressHasCity, cityCenter, isCityCenter, mapQuery } from "./city";
+import { cityKey } from "./city-key";
 
 /** Байтерек: дом в центре Астаны, но не сама точка «центр города». */
 const BAITEREK = { lat: 51.128207, lng: 71.430411 };

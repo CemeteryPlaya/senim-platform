@@ -13,6 +13,7 @@ import {
   type StepFormInput,
   type WizardScreen,
 } from "@/modules/requests/client";
+import { cityKey } from "@/platform/city-key";
 import { todayAstana } from "@/platform/astana";
 import { COUNTERTOPS, FACADES, HARDWARE, POPULAR_FURNITURE_TYPES, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
@@ -307,13 +308,11 @@ export function segmentPriceNote(prices: Readonly<Record<Segment, PriceHint | nu
 
 // ─── прямая заявка и заявка заново ─────────────────────────────────────────────────────────────────────────────────
 
-/** Без регистра и лишних пробелов, «ё» как «е». */
-const cityWord = (city: string): string => city.trim().replace(/\s+/g, " ").toLowerCase().replace(/\u0451/g, "\u0435");
-
 /** Введён другой город, чем у мастера. Недописанное название его города («Аст…») — ещё не другой город. */
 export function otherCity(typed: string, master: string): boolean {
-  const word = cityWord(typed);
-  return word !== "" && cityWord(master) !== "" && !cityWord(master).startsWith(word);
+  const word = cityKey(typed);
+  const own = cityKey(master);
+  return word !== "" && own !== "" && !own.startsWith(word);
 }
 
 /** Вида мебели нет среди указанных мастером. Мастер ничего не указал или это «свой вариант» — сравнивать не с чем. */

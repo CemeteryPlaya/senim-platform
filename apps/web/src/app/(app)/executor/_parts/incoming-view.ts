@@ -4,7 +4,7 @@ import type { OfferStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { ChipItem, StatusTone } from "@/kit";
 import type { IncomingListItem } from "@/modules/requests";
-import { cityKey } from "@/platform/city";
+import { cityKey } from "@/platform/city-key";
 import { SEGMENT_NAMES } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
 
