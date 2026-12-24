@@ -12,6 +12,8 @@ import { Sheet } from "./Sheet";
 
 export type MenuItem = {
   label: string;
+  /** Вторая строка под подписью, когда по одной подписи не понять, что пункт ещё и решает («Нужно что-то изменить?…»). */
+  hint?: string;
   /** Переход на другой экран (ссылка). */
   href?: string;
   /** Действие на экране. Если задан и `href`, срабатывает ссылка. */
@@ -35,6 +37,17 @@ export type MenuProps = {
 const ITEM_BASE = "flex w-full items-center text-left text-body no-underline";
 
 const toneClass = (tone: MenuItem["tone"]): string => (tone === "danger" ? "text-danger" : "text-ink");
+
+/** Подпись пункта и, если есть, пояснение под ней вторичным текстом. */
+function ItemText({ item }: { item: MenuItem }) {
+  if (!item.hint) return item.label;
+  return (
+    <span className="flex flex-col gap-1">
+      {item.label}
+      <span className="text-sub text-muted">{item.hint}</span>
+    </span>
+  );
+}
 
 /**
  * Кнопка «три точки» — круг 48 px без своего материала на обоих устройствах, при наведении — заливка fill. Она стоит в
@@ -74,7 +87,7 @@ export function Menu({ label, items, device, triggerRef }: MenuProps) {
               <li key={`${index}-${item.label}`}>
                 {item.href ? (
                   <Link href={item.href} className={className} onClick={() => setOpen(false)}>
-                    {item.label}
+                    <ItemText item={item} />
                   </Link>
                 ) : (
                   <button
@@ -85,7 +98,7 @@ export function Menu({ label, items, device, triggerRef }: MenuProps) {
                       item.onSelect?.();
                     }}
                   >
-                    {item.label}
+                    <ItemText item={item} />
                   </button>
                 )}
               </li>
@@ -104,7 +117,7 @@ export function Menu({ label, items, device, triggerRef }: MenuProps) {
           <DropdownMenu.Portal forceMount>
             <DropdownMenu.Content forceMount asChild align="end" side="bottom" sideOffset={8} collisionPadding={16} aria-label={label}>
               <motion.div
-                className="glass-thick z-50 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-card p-2 text-body text-ink outline-none"
+                className="glass-thick z-50 max-w-80 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-card p-2 text-body text-ink outline-none"
                 {...presence(reduced, { scale: 0.96 })}
               >
                 {items.map((item, index) => {
@@ -119,11 +132,11 @@ export function Menu({ label, items, device, triggerRef }: MenuProps) {
                     >
                       {item.href ? (
                         <Link href={item.href} className={className}>
-                          {item.label}
+                          <ItemText item={item} />
                         </Link>
                       ) : (
                         <button type="button" className={className}>
-                          {item.label}
+                          <ItemText item={item} />
                         </button>
                       )}
                     </DropdownMenu.Item>

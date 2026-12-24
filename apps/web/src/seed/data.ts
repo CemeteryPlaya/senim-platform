@@ -190,7 +190,7 @@ export const EXECUTORS = {
     fee: FEE,
     yearsExperience: 6,
     about:
-      "Детская и корпусная мебель. Материалы класса E0.5, закруглённые кромки, мягкие доводчики. Выезд на замер — 10 000 ₸, только если сделка не состоится.",
+      "Детская и корпусная мебель. Материалы класса E0.5, закруглённые кромки, мягкие доводчики. Замер включён в цену заказа.",
     specializations: ["kids-room", "wardrobe", "office"],
     portfolio: [
       { key: "kim-kids", file: "kids-window-sofa", type: "kids-room", style: "scandi", title: "Детская с диваном у окна", description: "Диван-скамья с ящиками вдоль окна, открытые полки с подсветкой, закрытые шкафы внизу.", priceFrom: 650_000, place: "Астана", featured: true },

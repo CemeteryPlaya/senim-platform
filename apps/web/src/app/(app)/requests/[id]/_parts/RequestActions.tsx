@@ -40,7 +40,7 @@ export function RequestActions({ requestId, offersCount, direct, device }: { req
 
   return (
     <>
-      <Menu label={t.menu} device={device} triggerRef={menuButton} items={[{ label: t.cancel, tone: "danger", onSelect: () => setOpen(true) }]} />
+      <Menu label={t.menu} device={device} triggerRef={menuButton} items={[{ label: t.cancel, hint: t.cancelHint, tone: "danger", onSelect: () => setOpen(true) }]} />
       <ConfirmDialog
         device={device}
         tone="danger"

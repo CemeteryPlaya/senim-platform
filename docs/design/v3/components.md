@@ -264,7 +264,9 @@
 | `autoComplete` | `"off" \| "address-level2"` | По умолчанию — город самого человека (WCAG 1.3.5); `off` — где это место доставки: автозаполнение легло бы поверх подсказок |
 | `maxLength` | `number?` | Предел длины |
 
-По мере набора под рамкой — до пяти городов, у которых слово начинается с набранного («ё» = «е»); фокус остаётся в поле. ↑ ↓ выделяют, Enter выбирает выделенный, без выделенного — отправляет форму. Стрелка справа открывает весь список тем же окном, что `Select`.
+По мере набора под рамкой — до пяти городов, у которых слово начинается с набранного («ё» = «е», казахские буквы — как похожие русские: «Қара» находит Караганду); фокус остаётся в поле. ↑ ↓ выделяют, Enter выбирает выделенный, без выделенного — отправляет форму. Стрелка справа открывает весь список тем же окном, что `Select`.
+
+Обрывок («Кар») и опечатку («Кораганда») поле не запрещает, а переспрашивает строкой под собой — «Возможно, Караганда?» (`suggestCity`); нажатие подставляет город. Правило общее с почтой (`useFixHint`): строка появляется после паузы в наборе, а первая отправка формы, если человек её ещё не видел, останавливается и показывает её; вторая уходит как есть.
 
 ```tsx
 <Select label={t.type} name="type" placeholder={t.chooseType} options={types.map((x) => ({ value: x.id, label: x.name }))} value={type} onChange={setType} error={errors.type} />
@@ -686,7 +688,7 @@ const guides = await guideProps(user, {
 
 | Компонент | Особенности |
 |---|---|
-| `CodeField` | `length?: number` (6), `defaultValue?`. Ширина под код (`max-w-code`, 10 rem), а не вся форма; подпись и ошибка у поля. Одно поле: цифровая клавиатура (`inputmode="numeric"`), `autocomplete="one-time-code"`, `maxlength` = длина × 2 (вставка «123 456» не теряет цифру), цифры одной ширины с разрядкой (`tabular-nums`, `tracking-code`). Нецифровые символы убирает схема действия: `z.string().transform(digitsOnly)` (`digitsOnly` из `@/platform/digits`), она же проверяет длину |
+| `CodeField` | `length?: number` (6), `defaultValue?`. Ширина под код (`max-w-code`, 10 rem), а не вся форма; подпись и ошибка у поля. Одно поле: цифровая клавиатура (`inputmode="numeric"`), `autocomplete="one-time-code"`, `maxlength` = длина × 2 (вставка «123 456» не теряет цифру), цифры одной ширины с разрядкой (`tabular-nums`, `tracking-code`). Нецифровые символы убирает схема действия: `z.string().transform(digitsOnly)` (`digitsOnly` из `@/platform/digits`), она же проверяет длину. Код не подошёл (`error`) — весь введённый код выделяется: следующая цифра заменяет его |
 | `PhoneField` | `defaultValue?`. `type="tel"`, `autocomplete="tel"`, подсказка формата из `ru.app.kit.fields.phonePlaceholder` |
 
 ### `Chips`
@@ -838,7 +840,7 @@ const { pending, error, fieldErrors, onSubmit } = useActionForm(requestCodeActio
 | Проп | Тип | Смысл |
 |---|---|---|
 | `label` | `string` | Имя кнопки для диктора и заголовок шторки |
-| `items` | `{ label: string; href?: string; onSelect?: () => void; tone?: "danger" }[]` | `href` — переход, `onSelect` — действие; `danger` — цвет `danger` (необратимое подтверждайте через `ConfirmDialog`) |
+| `items` | `{ label: string; hint?: string; href?: string; onSelect?: () => void; tone?: "danger" }[]` | `hint` — вторая строка, когда по подписи не понять, что пункт решает ещё; `href` — переход, `onSelect` — действие; `danger` — цвет `danger` (необратимое подтверждайте через `ConfirmDialog`) |
 | `device` | `"mobile" \| "desktop"` | Какое окно показать |
 | `triggerRef` | `RefObject<HTMLButtonElement \| null>?` | Ссылка на кнопку «три точки»; передаётся в `returnFocusTo` окна подтверждения, открытого пунктом меню |
 
