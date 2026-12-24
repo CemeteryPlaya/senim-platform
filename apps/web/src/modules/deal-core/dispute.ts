@@ -56,7 +56,7 @@ export async function openDispute(
         after: { reason: input.reason, openedInStatus: deal.status },
       });
       await freezePayout(tx, deal, dispute.id, user.id);
-      await notifyParty(tx, deal, otherParty(who), "dispute.opened", { title: t.disputeOpened.title, body: t.disputeOpened.body(orderOf(deal)) });
+      await notifyParty(tx, deal, otherParty(who), "dispute.opened", { title: t.disputeOpened.title, body: t.disputeOpened.body(orderOf(deal), t.side[who]) });
       const { title, body } = t.operators.disputeOpened;
       await notifyOperators(tx, { kind: "dispute.opened", title, body: body(orderOf(deal)), link: `/operator/disputes/${dispute.id}` });
       return { disputeId: dispute.id };

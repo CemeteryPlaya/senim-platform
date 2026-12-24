@@ -11,6 +11,7 @@ import { guideProps } from "../../_guides/screen";
 import { buyerIdentityOf } from "../../_parts/buyer-identity";
 import { pageHref, requireBuyer } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
+import { seenNotices } from "../../_shell/seen-notices";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
 import { detailRows, draftHref, invitationRows, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
@@ -59,7 +60,8 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   const scenario = offersGuide(request.status);
   // Фото помещения и мастер прямой заявки приходят от модуля вместе с «черновиком» (то же чтение своей заявки); действующие
   // цены и состояние предложений — лёгким чтением `myOfferStates` (цена торга или сделки, а не первая цена отклика).
-  const [offers, own, states, invitations, guides] = await Promise.all([
+  const [seen, offers, own, states, invitations, guides] = await Promise.all([
+    seenNotices(user.id, `/requests/${id}`),
     orNotFound(listOffers(user, { requestId: id, sort })),
     orNotFound(getDraft(user, id)),
     orNotFound(myOfferStates(user, { requestId: id })),
@@ -121,6 +123,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   return (
     <>
       <RequestCardView view={view} device={device} identity={buyerIdentityOf(user)} />
+      {seen}
       {guides && <GuideMount {...guides} />}
     </>
   );

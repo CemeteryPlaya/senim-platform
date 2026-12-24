@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
-import { unreadCount } from "@/modules/notifications";
+import { hasUnreadAbout, unreadCount, wasNotifiedAbout } from "@/modules/notifications";
 import { db } from "@/platform/db";
 import { makeClient } from "../../../../test/factories";
 import { freshBrowser } from "../../../../test/factories/identity";
@@ -18,7 +18,7 @@ vi.mock("@/app/(app)/_shell/auth", async (original) => ({
 }));
 
 const { default: NotificationsPage } = await import("./page");
-const { markAllReadForm, openNotificationForm } = await import("./actions");
+const { markAllReadForm, markReadAboutAction, openNotificationForm } = await import("./actions");
 
 const t = ru.app.chat.notifications;
 const primaryCount = (html: string) => html.split("data-primary-action").length - 1;
@@ -143,6 +143,34 @@ describe("уведомления: действия", () => {
     expect(await unreadCount(me.id)).toBe(0);
     expect(await unreadCount(other.id)).toBe(1);
     expect(h.revalidated).toEqual([["/(app)", "layout"]]);
+  });
+});
+
+describe("уведомления: открыта карточка — её уведомления прочитаны", () => {
+  it("гаснут свои об этой заявке и о том, что под ней; о других экранах, похожих адресах и чужие — остаются", async () => {
+    const me = await makeClient();
+    const other = await makeClient();
+    await signInAs(me);
+    await notify(me.id, { link: "/requests/r1" });
+    await notify(me.id, { link: "/requests/r1/offers/o1" });
+    const kept = [await notify(me.id, { link: "/requests/r12" }), await notify(me.id, { link: "/deals/r1" }), await notify(other.id, { link: "/requests/r1" })];
+    expect(await hasUnreadAbout(me.id, "/requests/r1")).toBe(true);
+    expect((await markReadAboutAction({ path: "/requests/r1" })).ok).toBe(true);
+    expect(await hasUnreadAbout(me.id, "/requests/r1")).toBe(false);
+    expect(await db.notification.count({ where: { id: { in: kept.map((n) => n.id) }, readAt: null } })).toBe(3);
+    expect(h.revalidated).toEqual([["/(app)", "layout"]]);
+    // Прочитанное уведомление по-прежнему говорит, что о заявке писали.
+    expect(await wasNotifiedAbout(me.id, "/requests/r1")).toBe(true);
+    expect(await wasNotifiedAbout(me.id, "/requests/r2")).toBe(false);
+  });
+
+  it("не карточка сделки или заявки, без входа — отказ, ничего не прочитано", async () => {
+    const me = await makeClient();
+    await notify(me.id, { link: "/deals/d1" });
+    expect((await markReadAboutAction({ path: "/deals/d1" })).ok).toBe(false);
+    await signInAs(me);
+    for (const path of ["/deals", "/deals/d1/pay", "//evil.example/x", "/operator/disputes/d1"]) expect((await markReadAboutAction({ path })).ok).toBe(false);
+    expect(await unreadCount(me.id)).toBe(1);
   });
 });
 

@@ -56,9 +56,10 @@ export const notifications = {
       title: "Прямая заявка вам",
       body: `Покупатель хочет похожее на вашу работу «${portfolioTitle}».`,
     }),
-    requestInvited: (requestTitle: string): Text => ({
+    /** `request` — «Кухня · №46 · Караганда»: одинаковых заявок у мастера бывает несколько. */
+    requestInvited: (request: string): Text => ({
       title: "Вас приглашают к заказу",
-      body: `Покупатель приглашает вас по заказу «${requestTitle}». Посмотрите заказ и предложите цену или откажитесь.`,
+      body: `${request}. Посмотрите заказ и предложите цену или откажитесь.`,
     }),
     invitationDeclined: (requestTitle: string, who: string, reason: string): Text => ({
       title: "Мастер отказался от приглашения",

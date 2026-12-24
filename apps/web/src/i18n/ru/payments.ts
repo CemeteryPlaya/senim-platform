@@ -69,7 +69,7 @@ export const payments = {
     HOLD: {
       SUCCEEDED: {
         CLIENT: (order: string, amount: string) => ({ title: "Деньги под защитой банка", body: `${order}: ${amount} зарезервированы в банке.` }),
-        EXECUTOR: (order: string, amount: string) => ({ title: "Деньги зарезервированы", body: `${order}: покупатель внёс ${amount}. Можно начинать работу.` }),
+        EXECUTOR: (order: string, amount: string) => ({ title: "Деньги в банке под защитой", body: `${order}: покупатель внёс ${amount}. Можно начинать работу.` }),
       },
       FAILED: {
         CLIENT: (order: string) => ({ title: "Оплата не прошла", body: `${order}: деньги не списаны. Попробуйте ещё раз.` }),

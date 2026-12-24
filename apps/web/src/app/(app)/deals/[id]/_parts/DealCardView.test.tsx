@@ -264,7 +264,7 @@ it("после сдачи обложка — фото сдачи: по нажа�
   const out = html(<DealCardView view={view(over, held, { next: { action: "signAct", mine: true }, actId: "a1" })} device="mobile" />);
   for (const src of ["/f/p8.jpg", "/f/p9.jpg", "/f/p1.jpg"]) expect(count(out, `src="${src}"`)).toBe(1);
   expect(out.slice(0, out.indexOf("photo-capsule"))).toContain('aria-haspopup="dialog"');
-  expect(out).toContain(t.delivery.noGps);
+  expect(out).toContain(t.delivery.noGps.CLIENT);
 });
 
 it("фото-герой: обложка сразу под заголовком с шагом на стекле, сумма сразу под обложкой, «Ход работ» выше хода и «Заказа»", () => {

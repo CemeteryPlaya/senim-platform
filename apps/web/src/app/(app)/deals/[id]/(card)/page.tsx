@@ -15,6 +15,7 @@ import { pendingMilestones } from "../../../_guides/milestones";
 import { guideProps } from "../../../_guides/screen";
 import { pageHref, requireV2User } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
+import { seenNotices } from "../../../_shell/seen-notices";
 import type { DealSide } from "../../../_shell/side";
 import { cardCover } from "../../../_parts/deal-cover";
 import { designView } from "../../../_parts/design-files";
@@ -122,7 +123,8 @@ export default async function DealPage({ params, searchParams }: Props) {
   // Сделку уже прочитали ворота (layout.tsx) — то же чтение из `cache`, второго запроса нет.
   const { deal, side } = await partyDealOnce(user, id);
   const device = await getDevice();
-  const [documents, subject, contacts, bank, place, showcase, flow, portfolio, guides] = await Promise.all([
+  const [seen, documents, subject, contacts, bank, place, showcase, flow, portfolio, guides] = await Promise.all([
+    seenNotices(user.id, `/deals/${deal.id}`),
     readDealDocuments(user, deal.id),
     readDealSubject(user, deal.id),
     dealContacts(user, deal.id),
@@ -160,6 +162,7 @@ export default async function DealPage({ params, searchParams }: Props) {
   return (
     <>
       <DealCardView view={{ ...view, flow: flowView(flow), portfolio: step }} device={device} />
+      {seen}
       {guides && <GuideMount {...guides} />}
     </>
   );
@@ -287,7 +290,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
       chatHref,
       buyerName: deal.buyerName,
     },
-    delivery: deliveryView(deal.ready),
+    delivery: deliveryView(deal.ready, side),
     reports: master ? reportsBlock(deal, now.kind === "ready" ? null : hrefs.progress) : buyerReports(deal),
     review: reviewRows(deal.review),
     // До ответа строки нет: «Изменить» нечего, тот же выбор ждёт на экране отзыва.

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/modules/identity";
-import { markAllRead, openNotification } from "@/modules/notifications";
+import { markAllRead, markReadAbout, openNotification } from "@/modules/notifications";
 import { action } from "@/platform/action";
 import { notificationTarget } from "../_shell/notification-target";
 import { to } from "../_shell/paths";
@@ -22,6 +22,16 @@ const open = action("app.notifications.open", z.strictObject({ id: z.string().mi
 const markAll = action("app.notifications.markAllRead", z.strictObject({}), async () => {
   const user = await requireUser();
   await markAllRead(user.id);
+  revalidatePath("/(app)", "layout");
+});
+
+/** Экран сделки или заявки, о котором бывают уведомления: чужой путь отметит только свои же уведомления. */
+const aboutSchema = z.strictObject({ path: z.string().max(200).regex(/^\/(deals|requests|executor\/requests)\/[\w-]+$/) });
+
+/** Открыта карточка сделки или заявки (`MarkRead`): её уведомления прочитаны, число на колокольчике — новое. */
+export const markReadAboutAction = action("app.notifications.markReadAbout", aboutSchema, async ({ path }) => {
+  const user = await requireUser();
+  await markReadAbout(user.id, path);
   revalidatePath("/(app)", "layout");
 });
 

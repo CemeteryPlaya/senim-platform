@@ -209,6 +209,21 @@ describe("заявка мастера: доступ", () => {
     await expect(render("no-such-request")).rejects.toMatchObject(notFound);
   });
 
+  it("о заявке приходило уведомление, а её уже закрыли — экран «Заявка закрыта» с выходом к заявкам, без подробностей; уведомление гаснет", async () => {
+    const { client, requestId } = await buyerRequest();
+    const executor = await master();
+    await db.notification.create({ data: { userId: executor.id, kind: "test", title: "Новая заявка", body: "", link: `/executor/requests/${requestId}` } });
+    await cancelRequest(client, { requestId });
+    const page = await MasterRequestPage({ params: Promise.resolve({ id: requestId }) });
+    const out = renderToStaticMarkup(page);
+    expect(text(out)).toContain(t.now.gone.title);
+    expect(text(out)).toContain(t.now.gone.body);
+    expect(count(out, "<h1")).toBe(1);
+    expect(primaries(out)).toEqual([t.actions.toRequests]);
+    expect(out).toContain('href="/executor/requests"');
+    expectNoBuyer(out);
+  });
+
   it("неодобренный мастер — экран статуса со ссылкой на регистрацию, а не ошибка", async () => {
     const { requestId } = await buyerRequest();
     await master({ segment: "COMFORT", status: "PENDING" });

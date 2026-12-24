@@ -111,7 +111,8 @@ export const documents = {
 
   notify: {
     signedByParty: {
-      title: (kind: string) => `${kind}: вторая сторона подписала`,
+      /** Кто подписал — словом получателя: мастеру «покупатель», покупателю «мастер». */
+      title: (kind: string, by: "CLIENT" | "EXECUTOR") => `${kind}: ${by === "CLIENT" ? "покупатель" : "мастер"} подписал`,
       body: (order: string, number: string) => `${order}: документ № ${number} ждёт вашей подписи.`,
     },
   },

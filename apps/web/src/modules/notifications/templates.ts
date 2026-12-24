@@ -36,8 +36,8 @@ export const TEMPLATES = {
     ...t.requestDirect(p.portfolioTitle),
     link: links.executorRequest(p.requestId),
   })),
-  "request.invited": template<{ requestId: string; requestTitle: string }>(true, (p) => ({
-    ...t.requestInvited(p.requestTitle),
+  "request.invited": template<{ requestId: string; request: string }>(true, (p) => ({
+    ...t.requestInvited(p.request),
     link: links.executorRequest(p.requestId),
   })),
   "request.invitation_declined": template<{ requestId: string; requestTitle: string; who: string; reason: string }>(false, (p) => ({

@@ -10,9 +10,10 @@ import {
   List,
   ListRow,
   MapLink,
+  Narrow,
   NowNext,
   PageTitle,
-  PhotoSlot,
+  PhotoGallery,
   Section,
   Split,
   Stack,
@@ -21,6 +22,7 @@ import {
   Timeline,
 } from "@/kit";
 import type { CurrentUser } from "@/modules/identity";
+import { wasNotifiedAbout } from "@/modules/notifications";
 import { getIncomingRequest, getNegotiation, TZ_PATH, type IncomingRequest, type NegotiationView } from "@/modules/requests";
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
@@ -29,6 +31,7 @@ import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import { guideProps } from "../../../_guides/screen";
 import { requireMaster } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
+import { seenNotices } from "../../../_shell/seen-notices";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import { readForMaster, REGISTER } from "../../_parts/approved";
 import { GATE_BACK, MasterGate } from "../../_parts/MasterGate";
@@ -47,16 +50,17 @@ type Props = { params: Promise<{ id: string }> };
 
 /**
  * Заявка и торг по своему предложению. Чужая и несуществующая заявка (модуль: не видна мастеру и своего предложения нет)
- * — 404. Торг читается на пути ТЗ, когда своё предложение есть и форма не нужна; у заявки сценария до оферты (флаг
+ * — 404, а если о ней приходило уведомление — `null`: её закрыли или отдали другому, и «не найдена» выглядело бы поломкой. Торг читается на пути ТЗ, когда своё предложение есть и форма не нужна; у заявки сценария до оферты (флаг
  * preContractFlows) торга нет — её шаги (залог, замер, проект) приходят в `request.pre` и `myOffer.measurement`.
  */
-async function load(user: CurrentUser, id: string): Promise<{ request: IncomingRequest; negotiation: NegotiationView | null }> {
+async function load(user: CurrentUser, id: string): Promise<{ request: IncomingRequest; negotiation: NegotiationView | null } | null> {
   let request: IncomingRequest;
   try {
     request = await getIncomingRequest(user, id);
   } catch (e) {
-    if (isAppError(e) && e.code === "NOT_FOUND") notFound();
-    throw e;
+    if (!isAppError(e) || e.code !== "NOT_FOUND") throw e;
+    if (await wasNotifiedAbout(user.id, `/executor/requests/${id}`)) return null;
+    notFound();
   }
   const composing = request.canOffer && (!request.myOffer || request.retryAllowed);
   const offer = request.myOffer;
@@ -156,13 +160,8 @@ function Request({ view }: { view: RequestViewModel }) {
         <Card>
           <Stack>
             <h3 className="text-sub text-muted">{t.request.photos}</h3>
-            <ul className="grid grid-cols-3 gap-2">
-              {view.photos.map((photo) => (
-                <li key={photo.id}>
-                  <PhotoSlot ratio="1/1" src={photo.src} alt={photo.alt} />
-                </li>
-              ))}
-            </ul>
+            {/* По снимку называют цену: он нажимается и открывается на весь экран, как в отчётах сделки. */}
+            <PhotoGallery layout="strip" label={t.request.photos} photos={view.photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: t.request.photos }))} />
           </Stack>
         </Card>
       )}
@@ -237,6 +236,21 @@ function Title({ view, device }: { view: RequestViewModel; device: Device }) {
   );
 }
 
+/** О заявке приходило уведомление, но она уже закрыта или отдана другому: ни названия, ни подробностей. */
+function Gone() {
+  return (
+    <Narrow>
+      <Stack gap="section">
+        <PageTitle title={t.gateTitle} back={{ href: to("/executor/requests"), label: t.back }} />
+        <NowNext now={t.now.gone} />
+        <ActionDock>
+          <ButtonLink href={to("/executor/requests")}>{t.actions.toRequests}</ButtonLink>
+        </ActionDock>
+      </Stack>
+    </Narrow>
+  );
+}
+
 /**
  * Заявка глазами мастера (`/executor/requests/<id>`): что нужно покупателю, форма предложения с живым расчётом
  * «Вы получите», затем торг цены зеркально экрану покупателя (принять цену покупателя — сделка с офертой; своя цена;
@@ -260,11 +274,26 @@ export default async function MasterRequestPage({ params }: Props) {
     return <MasterGate status={read.gate} title={t.gateTitle} device={device} back={GATE_BACK} />;
   }
 
-  const [{ request, negotiation }, guideRead] = read.data;
+  const [loaded, guideRead] = read.data;
+  const seen = await seenNotices(user.id, `/executor/requests/${id}`);
+  if (loaded === null) {
+    return (
+      <>
+        {seen}
+        <Gone />
+      </>
+    );
+  }
+  const { request, negotiation } = loaded;
   const view = requestView(request, negotiation);
   // Сценарий говорит о форме цены: нет формы — нет и подсказки.
   const guides = view.primary?.kind === "send" ? guideRead : null;
-  const mount = guides && <GuideMount {...guides} />;
+  const mount = (
+    <>
+      {seen}
+      {guides && <GuideMount {...guides} />}
+    </>
+  );
   const title = <Title view={view} device={device} />;
   const now = <NowNext now={view.now} {...(view.next ? { next: view.next } : {})} />;
   const secondary = <Secondary view={view} device={device} />;

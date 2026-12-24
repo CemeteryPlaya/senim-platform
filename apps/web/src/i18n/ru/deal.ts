@@ -155,6 +155,8 @@ export const deal = {
    */
   notify: {
     order: (title: string, n: number) => `${title}, сделка №${n}`,
+    /** Кто это сделал — словом экранов, а не «другая сторона». */
+    side: { CLIENT: "покупатель", EXECUTOR: "мастер" },
     offerReady: {
       title: "Оферта готова к подписи",
       body: (order: string) => `${order}: проверьте условия и подпишите оферту.`,
@@ -175,10 +177,10 @@ export const deal = {
       EXECUTOR: { title: "Акт приёмки подписан", body: (order: string) => `${order}: банк переводит оплату вам.` },
     },
     completed: { title: "Сделка завершена", body: (order: string) => `${order}: деньги переведены, сделка закрыта.` },
-    cancelled: { title: "Сделка отменена", body: (order: string) => `${order}: сделку отменила другая сторона.` },
+    cancelled: { title: "Сделка отменена", body: (order: string, by: string) => `${order}: сделку отменил ${by}.` },
     refundRequested: { title: "Покупатель отменил сделку", body: (order: string) => `${order}: деньги возвращаются покупателю.` },
     progress: { title: "Новый отчёт о ходе работ", body: (order: string) => `${order}: мастер добавил отчёт.` },
-    disputeOpened: { title: "Открыт спор", body: (order: string) => `${order}: другая сторона открыла спор. Отправьте свою позицию.` },
+    disputeOpened: { title: "Открыт спор", body: (order: string, by: string) => `${order}: ${by} открыл спор. Отправьте свою позицию.` },
     disputeResolved: { title: "Спор решён", body: (order: string) => `${order}: оператор принял решение — оно в сделке.` },
     review: { title: "Новый отзыв", body: (order: string, rating: number) => `${order}: покупатель поставил оценку ${rating} из 5.` },
     /** Операторам. */

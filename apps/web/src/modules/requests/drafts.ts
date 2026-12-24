@@ -341,9 +341,9 @@ async function cancel(user: CurrentUser, input: { requestId: string; reason?: st
       after: { status: to },
       meta: { reason: input.reason ?? "" },
     });
-    const title = requestTitle(r);
+    const request = n.requestLine(requestTitle(r), r.number, r.city);
     for (const o of affected) {
-      await notify(tx, { userId: o.executor.userId, kind: "request.cancelled", title: n.cancelled.title, body: n.cancelled.body(title), link: links.executor(r.id) });
+      await notify(tx, { userId: o.executor.userId, kind: "request.cancelled", title: n.cancelled.title, body: n.cancelled.body(request), link: links.executor(r.id) });
     }
   });
 }

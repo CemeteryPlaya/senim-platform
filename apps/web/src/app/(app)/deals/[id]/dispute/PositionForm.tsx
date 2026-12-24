@@ -45,30 +45,28 @@ export function PositionForm({ disputeId, side, quiet = false }: Props & { quiet
   const t = quiet ? o.supplementForm : o.positionForm;
   const router = useRouter();
   const [position, setPosition] = useState("");
-  const [local, setLocal] = useState<string | undefined>();
+  // Форма — хуку: ошибка поля прокручивается к глазам и снимается, как только его правят.
+  const formRef = useRef<HTMLFormElement>(null);
   const form = useActionForm(submitPositionAction, {
+    formRef,
     toInput: () => ({ disputeId, position }),
     onSuccess: () => {
       toast(t.sent);
       router.refresh();
     },
   });
-  const error = local ?? form.fieldErrors.position;
+  const error = form.fieldErrors.position;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!textValid(position)) {
-      setLocal(t.tooShort);
-      return;
-    }
-    setLocal(undefined);
+    if (!textValid(position)) return form.reject({ position: t.tooShort });
     void form.submit(new FormData());
   }
 
   return (
     <>
       <Card>
-        <form id={FORM} method="post" onSubmit={submit} noValidate>
+        <form id={FORM} ref={formRef} method="post" onSubmit={submit} noValidate>
           <Stack>
             <p className="text-sub text-muted">{t.lead}</p>
             <TextArea label={t.label} name="position" value={position} onChange={(event) => setPosition(event.target.value)} maxLength={TEXT_MAX} rows={5} autoFocus={quiet} {...(error ? { error } : {})} />

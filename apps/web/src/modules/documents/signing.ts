@@ -120,7 +120,7 @@ async function afterSignature(tx: Tx, doc: LoadedDocument, user: CurrentUser, pa
     const mine = missingOf(doc.kind, flags, party, have);
     if (!mine.hand && !mine.ecp) {
       const order = ru.deal.notify.order(doc.deal.title, doc.deal.number);
-      await notify(tx, { userId: otherUserId, kind: "document.signed_by_party", title: t.notify.signedByParty.title(kind), body: t.notify.signedByParty.body(order, doc.number), link });
+      await notify(tx, { userId: otherUserId, kind: "document.signed_by_party", title: t.notify.signedByParty.title(kind, party), body: t.notify.signedByParty.body(order, doc.number), link });
     }
     return { fullySigned: false };
   }

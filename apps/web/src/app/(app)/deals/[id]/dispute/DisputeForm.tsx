@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ActionDock, Button, Card, ConfirmDialog, Explain, Narrow, PageTitle, RadioCard, RadioGroup, Stack, TextArea, toast, Uploader } from "@/kit";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
@@ -31,12 +31,14 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
   const router = useRouter();
   const [reason, setReason] = useState<DisputeReason | null>(null);
   const [description, setDescription] = useState("");
-  const [errors, setErrors] = useState<{ reason?: string; description?: string }>({});
+  // Форма — хуку: ошибка поля прокручивается к глазам и снимается, как только его правят.
+  const formRef = useRef<HTMLFormElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(false);
   const uploads = usePhotoUploads("DISPUTE", [], t.photoName);
   const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
   const form = useActionForm(openDisputeAction, {
+    formRef,
     // Значения держит состояние формы; схема действия на сервере проверяет причину и тексты.
     // Причина выбрана: «Открыть спор» сперва проверяет поля. Запасное значение не достигается; схему на сервере это не обходит.
     toInput: () => ({ dealId, reason: reason ?? DisputeReason.OTHER, description, photoIds: uploads.fileIds }),
@@ -46,7 +48,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
       router.replace(backHref);
     },
   });
-  const fieldErrors = { ...errors, ...form.fieldErrors };
+  const { fieldErrors } = form;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,7 +58,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
     }
     if (uploads.blocked === "failed") return refusePhotos();
     const next = { ...(reason ? {} : { reason: t.errors.reason }), ...(textValid(description) ? {} : { description: t.errors.description }) };
-    setErrors(next);
+    form.reject(next);
     if (Object.keys(next).length === 0) setConfirm(true);
   }
 
@@ -70,7 +72,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
       <Stack gap="section">
         <PageTitle title={t.title} back={{ href: backHref, label: dealTitle }} lead={t.lead} />
         <Card>
-          <form id={FORM} method="post" onSubmit={submit} noValidate>
+          <form id={FORM} ref={formRef} method="post" onSubmit={submit} noValidate>
             <Stack gap="section">
               <RadioGroup legend={t.reasonLegend} {...(fieldErrors.reason ? { error: fieldErrors.reason } : {})}>
                 {REASONS.map((key) => (

@@ -288,7 +288,7 @@ export async function cancelDeal(user: CurrentUser, raw: { dealId: string; reaso
       await moveDeal(tx, deal, { to: "CANCELLED", who, actor: actorOf(user), action: "deal.cancelled", data: { cancelledAt: new Date() }, meta });
       await documents().withdrawContract(tx, deal.id);
       await requests().onDealCancelled(tx, deal.id);
-      await notifyParty(tx, deal, otherParty(who), "deal.cancelled", { title: t.cancelled.title, body: t.cancelled.body(orderOf(deal)) });
+      await notifyParty(tx, deal, otherParty(who), "deal.cancelled", { title: t.cancelled.title, body: t.cancelled.body(orderOf(deal), t.side[who]) });
       return { status: "CANCELLED" };
     }
     if (deal.status !== "PAID_HOLD") return fail.conflict(e.cancelOnlyDispute);

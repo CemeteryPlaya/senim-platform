@@ -233,13 +233,14 @@ function buyerNow(i: NowInput): NowView {
       return openDispute(i, n);
     case "leaveReview":
       if (review && i.cancelled) return row("cancelled", n.cancelled, review, again);
-      return review ? row("review", n.review, review) : row("done", n.done);
+      // Деньги вернулись: мебели нет, заявка закрыта — заказать снова можно отсюда же, как после отмены до оплаты.
+      return review ? row("review", n.review, review, i.refundAll ? again : null) : row("done", n.done);
     case "done":
       return row("done", n.done);
     case "cancelled":
       return row("cancelled", n.cancelled, null, again);
     case "refunded":
-      return row("refunded", n.refunded);
+      return row("refunded", n.refunded, null, again);
     // Шаги мастера и оператора: покупателю их не показывает модуль; на всякий случай — без кнопки.
     case "waitPayment":
     case "startWork":
@@ -708,14 +709,14 @@ export type DeliveryView = { time: string; photos: { id: string; src: string; al
  * В радиусе — просто «у адреса заказа» (метры — в акте); дальше — предупреждение с метрами (`far`); место отмечено, но
  * сравнить не с чем, или не отмечено — так и сказано. Не сдано — `null`.
  */
-export function deliveryView(ready: ReadyInput): DeliveryView | null {
+export function deliveryView(ready: ReadyInput, side: DealSide = "CLIENT"): DeliveryView | null {
   if (!ready) return null;
   const d = t.delivery;
   const place =
     ready.distanceM === null || ready.withinRadius === null
       ? ready.marked
         ? d.marked
-        : d.noGps
+        : d.noGps[side]
       : ready.withinRadius
         ? d.near
         : d.far(String(ready.distanceM), String(ready.radiusM));

@@ -107,6 +107,23 @@ export async function markAllRead(userId: string) {
   await db.notification.updateMany({ where: { userId, readAt: null }, data: { readAt: new Date() } });
 }
 
+/** Приходило ли человеку уведомление, ведущее на этот экран. */
+export async function wasNotifiedAbout(userId: string, path: string): Promise<boolean> {
+  return (await db.notification.findFirst({ where: { userId, link: path }, select: { id: true } })) !== null;
+}
+
+/** Уведомления об этом экране и о том, что под ним (`/requests/1` — и `/requests/1/offers/2`). */
+const about = (userId: string, path: string) => ({ userId, readAt: null, OR: [{ link: path }, { link: { startsWith: `${path}/` } }] });
+
+export async function hasUnreadAbout(userId: string, path: string): Promise<boolean> {
+  return (await db.notification.findFirst({ where: about(userId, path), select: { id: true } })) !== null;
+}
+
+/** Человек открыл сделку или заявку — её уведомления прочитаны: иначе «оплатите» висело бы и после завершения сделки. */
+export async function markReadAbout(userId: string, path: string): Promise<void> {
+  await db.notification.updateMany({ where: about(userId, path), data: { readAt: new Date() } });
+}
+
 /** Открыть своё уведомление: отметить прочитанным (повтор безопасен) и вернуть, куда перейти. */
 export async function openNotification(user: CurrentUser, notificationId: string): Promise<string> {
   const notification = await db.notification.findFirst({ where: { id: notificationId, userId: user.id } });

@@ -369,7 +369,7 @@ export const requests = {
       title: "Ваше предложение выбрано",
       body: (title: string) => `Покупатель выбрал вас по заявке «${title}». Договоритесь о замере в чате и назначьте время.`,
     },
-    offerDeclined: { title: "Покупатель выбрал другое предложение", body: (title: string) => `По заявке «${title}» выбран другой мастер.` },
+    offerDeclined: { title: "Покупатель выбрал другое предложение", body: (request: string) => `${request}: выбран другой мастер.` },
     measurementScheduled: { title: "Замер назначен", body: (title: string) => `Мастер назначил замер по заявке «${title}».` },
     measurementDone: {
       title: "Замер выполнен",
@@ -380,8 +380,9 @@ export const requests = {
       body: (title: string) => `По заявке «${title}» сделка не состоялась. Плата за выезд, если она была в условиях, оплачивается напрямую мастеру.`,
     },
     contracting: { title: "Покупатель согласен на сделку", body: (title: string) => `По заявке «${title}» готовится оферта.` },
-    cancelled: { title: "Заявка отменена", body: (title: string) => `Покупатель отменил заявку «${title}».` },
+    cancelled: { title: "Заявка отменена", body: (request: string) => `${request}: покупатель отменил заявку.` },
     requestRef,
+    requestLine,
     /** Цена другой стороны; `request` — заявка с номером (`requestRef`). */
     priceProposed: { title: "Вам предложили цену", body: (request: string, amount: string) => `${request}: ${amount}` },
     priceWithdrawn: { title: "Цену отозвали", body: (request: string, amount: string) => `${request}: цена ${amount} больше не действует` },

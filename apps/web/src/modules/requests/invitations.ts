@@ -57,7 +57,7 @@ export async function inviteExecutor(user: CurrentUser, raw: { requestId: string
         entity: { type: "invitation", id: invitation.id },
         after: { executorId: executor.id, status: "INVITED" },
       });
-      await notifyTemplate(tx, executor.userId, "request.invited", { requestId: r.id, requestTitle: requestTitle(r) });
+      await notifyTemplate(tx, executor.userId, "request.invited", { requestId: r.id, request: ru.requests.notify.requestLine(requestTitle(r), r.number, r.city) });
       return { invitationId: invitation.id, created: true };
     });
   } catch (err) {

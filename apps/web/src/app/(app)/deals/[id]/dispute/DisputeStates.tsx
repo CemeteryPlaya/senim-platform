@@ -67,6 +67,7 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
               <ListRow label={o.otherPosition} value={positions.other} stacked />
             </List>
           </Card>
+          <p className="text-sub text-muted">{mine || canSupplement(side, dispute) ? o.settled.here : o.settled.support}</p>
           {canSupplement(side, dispute) && <SupplementPosition disputeId={dispute.id} side={side} />}
         </Section>
         {mine && <PositionForm disputeId={dispute.id} side={side} />}

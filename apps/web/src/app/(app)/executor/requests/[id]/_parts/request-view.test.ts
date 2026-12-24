@@ -150,6 +150,13 @@ describe("requestView: экран заявки мастера", () => {
     expect(v.lead).toEqual({ number: t.numberLine(18), published: t.published(formatRelative(at, now)), direct: null, invited: null, sizes: null });
   });
 
+  it("прямая заявка: написано, что покупатель обратился только к мастеру; новая попытка — свой текст", () => {
+    expect(requestView(request({ mode: "DIRECT" }), null, now).now).toEqual({ title: t.now.form.title, body: t.now.form.direct });
+    expect(requestView(request(), null, now).now.body).toBe(t.now.form.body);
+    const retry = request({ mode: "DIRECT", retryAllowed: true, myOffer: myOffer({ status: "DECLINED" }) });
+    expect(requestView(retry, null, now).now.body).toBe(t.now.retry.body);
+  });
+
   it("цена покупателя: «Принять X» с подтверждением и суммой «Вы получите» из partyEstimate(\"EXECUTOR\"); своя цена — второстепенное", () => {
     const n = negotiation([round("a", "EXECUTOR", 1_050_000, "SUPERSEDED"), round("b", "CLIENT", 980_000, "PROPOSED")]);
     const v = requestView(request({ canOffer: false, myOffer: myOffer() }), n, now);

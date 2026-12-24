@@ -62,7 +62,7 @@ describe("inviteView: что показать покупателю на стра
       kind: "context",
       label: t.action(7),
       requestId: "a",
-      doubt: "Мастер работает в другом городе: Астана. Среди работ, которые указал мастер, нет такой мебели. Он может отказаться.",
+      doubt: "Мастер работает в другом городе: Астана. Среди работ, которые указал мастер, нет такой мебели. Он может не ответить.",
     });
     const near = own({ id: "b", number: 8, city: "г. Астана", furniture: null });
     const view = inviteView({ executor: master, buyer: true, context: null, own: [{ ...far, furniture: "kitchen" }, near] });
@@ -70,7 +70,7 @@ describe("inviteView: что показать покупателю на стра
       kind: "pick",
       label: t.pick,
       options: [
-        { requestId: "a", label: t.sheet.option(7, "Кухня"), doubt: "Мастер работает в другом городе: Астана. Он может отказаться." },
+        { requestId: "a", label: t.sheet.option(7, "Кухня"), doubt: "Мастер работает в другом городе: Астана. Он может не ответить." },
         { requestId: "b", label: t.sheet.option(8, "Кухня") },
       ],
     });

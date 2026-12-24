@@ -197,6 +197,13 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("leaveReview", true, { cancelled: true })).toMatchObject({ body: "Деньги не списывались.", link: again });
   });
 
+  it("деньги вернулись: «Заказать мебель снова»; работа сделана и оплачена — ссылки нет", () => {
+    const again = { label: "Заказать мебель снова", href: "/requests/new" };
+    expect(now("refunded", false).link).toEqual(again);
+    expect(now("leaveReview", true, { refundAll: true }).link).toEqual(again);
+    expect(now("leaveReview", true, { refundAll: false }).link).toBeNull();
+  });
+
   it("спор: ждут мою позицию — «Мастер открыл спор» и кнопка без второй ссылки; не ждут — «Посмотреть спор»", () => {
     const mine = now("waitDispute", false, { needsPosition: true });
     expect(mine).toMatchObject({ title: "Мастер открыл спор", link: null });
@@ -367,12 +374,12 @@ describe("cancelText: последствия отмены по факту cancel
   });
   it("после онлайн-оплаты — вся зарезервированная сумма вернётся на карту, включая защиту", () => {
     expect(cancelText({ side: "CLIENT", canCancel: true, status: "PAID_HOLD", block: protectedBlock, manual: false })).toBe(
-      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся на вашу карту.`,
+      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся на вашу карту. Заявка тоже закроется.`,
     );
   });
   it("после перевода по реквизитам — «вернутся вам», не «на карту»", () => {
     expect(cancelText({ side: "CLIENT", canCancel: true, status: "PAID_HOLD", block: protectedBlock, manual: true })).toBe(
-      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся вам.`,
+      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся вам. Заявка тоже закроется.`,
     );
   });
   it("отмена недоступна — пункта нет", () => {
@@ -952,6 +959,7 @@ describe("deliveryView: блок «Сдача работы» — фото и м�
 
   it("мастер место не отметил — так и сказано, без догадки о причине; не сдано — блока нет", () => {
     expect(deliveryView({ ...ready, marked: false, distanceM: null, withinRadius: null })?.place).toBe("Мастер не отметил место сдачи");
+    expect(deliveryView({ ...ready, marked: false, distanceM: null, withinRadius: null }, "EXECUTOR")?.place).toBe("Вы не отметили место сдачи");
     expect(deliveryView(null)).toBeNull();
   });
 });

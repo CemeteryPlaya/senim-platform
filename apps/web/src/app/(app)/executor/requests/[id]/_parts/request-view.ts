@@ -124,11 +124,11 @@ export type RequestViewModel = {
   flow: FlowView | null;
 };
 
-function nowOf(state: MasterState, n: NegotiationView | null): Pick<RequestViewModel, "now" | "next"> {
+function nowOf(state: MasterState, n: NegotiationView | null, direct: boolean): Pick<RequestViewModel, "now" | "next"> {
   switch (state.kind) {
     case "form": {
       const s = state.retry ? t.now.retry : t.now.form;
-      return { now: { title: s.title, body: s.body }, next: s.next };
+      return { now: { title: s.title, body: direct && !state.retry ? t.now.form.direct : s.body }, next: s.next };
     }
     case "unavailable":
       return { now: { ...t.now.unavailable } };
@@ -313,7 +313,7 @@ export function requestView(r: IncomingRequest, n: NegotiationView | null, now: 
       sizes: sizesBadge(r.pre),
     },
     back: { href: to("/executor/requests"), label: t.back },
-    ...nowOf(state, n),
+    ...nowOf(state, n, r.mode === "DIRECT"),
     ...actionsOf(state, n),
     declineInvitation: r.invitation === "INVITED" && r.status === "OPEN" ? { requestId: r.id } : null,
     withdrawOffer: live && r.myOffer ? { offerId: r.myOffer.id } : null,
