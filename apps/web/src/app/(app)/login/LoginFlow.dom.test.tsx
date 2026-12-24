@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { count, mount, type Mounted } from "@/kit/test-utils";
 import type { ActionResult } from "@/platform/action";
 
 const actions = vi.hoisted(() => ({ requestCodeAction: vi.fn(), verifyCodeAction: vi.fn(), chooseRoleAction: vi.fn(), haveAccountAction: vi.fn() }));
 vi.mock("./actions", () => actions);
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { CodeStep, LoginFlow } from "./LoginFlow";
 
@@ -78,5 +79,60 @@ describe("шаг кода: «Отправить ещё раз»", () => {
     expect(field(mounted.container)?.disabled).toBe(false);
     await press(mounted.container, t.code.resend);
     expect(actions.requestCodeAction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("шаг кода после перезагрузки: телефон выгрузил вкладку, пока человек читал SMS", () => {
+  const KEY = "senim.login-sent";
+  const PHONE = "+7 700 000 66 01";
+  const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
+  const minutesAgo = (m: number) => window.sessionStorage.setItem(KEY, JSON.stringify({ phone: PHONE, retryAt: NOW - m * 60_000 + 60_000 }));
+  const flow = (step: "phone" | "code") => <LoginFlow step={step} role="client" next={null} device="mobile" />;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("код ещё живёт — тот же шаг и тот же номер: код вводят, а не просят новый", () => {
+    minutesAgo(2);
+    mounted = mount(flow("code"));
+    expect(mounted.container.textContent).toContain(t.code.sentTo(PHONE));
+    expect(mounted.container.querySelector<HTMLInputElement>('input[name="phone"]')?.value).toBe(PHONE);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("StrictMode повторяет эффекты — шаг тот же", () => {
+    minutesAgo(2);
+    mounted = mount(<StrictMode>{flow("code")}</StrictMode>);
+    expect(mounted.container.textContent).toContain(t.code.sentTo(PHONE));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(KEY)).toContain(PHONE);
+  });
+
+  it.each([
+    ["код истёк", () => minutesAgo(5)],
+    ["памяти нет", () => {}],
+    ["память испорчена", () => window.sessionStorage.setItem(KEY, "{")],
+    ["в памяти чужое", () => window.sessionStorage.setItem(KEY, JSON.stringify({ phone: 7, retryAt: NOW }))],
+  ])("%s — шаг номера", (_name, prepare) => {
+    prepare();
+    mounted = mount(flow("code"));
+    expect(mounted.container.textContent).toContain(t.phone.submit);
+    expect(router.replace).toHaveBeenCalledWith("/login?step=phone");
+  });
+
+  it("номер запоминается с отправкой кода, самого кода в памяти нет; уход с экрана входа всё стирает", async () => {
+    actions.requestCodeAction.mockResolvedValue({ ok: true, data: { phone: PHONE, shownCode: "123456", alreadySent: false } });
+    mounted = mount(flow("phone"));
+    await press(mounted.container, t.phone.submit);
+    expect(JSON.parse(window.sessionStorage.getItem(KEY) ?? "null")).toEqual({ phone: PHONE, retryAt: NOW + 60_000 });
+
+    mounted.unmount();
+    mounted = null;
+    expect(window.sessionStorage.getItem(KEY)).toBeNull();
   });
 });

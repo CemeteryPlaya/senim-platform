@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Hammer, Sofa } from "lucide-react";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { kit as kitTexts } from "@/i18n/ru/app/kit";
 import { login as loginTexts } from "@/i18n/ru/app/login";
 import { stand } from "@/i18n/ru/stand";
@@ -27,6 +27,7 @@ import { ResendCode } from "../_shell/ResendCode";
 import { ShownCode } from "../_shell/ShownCode";
 import { chooseRoleAction, haveAccountAction, requestCodeAction, verifyCodeAction } from "./actions";
 import type { RolePhotos } from "./role-photos";
+import { forgetSent, recallSent, rememberSent } from "./sent-memory";
 import { loginStepHref, RESEND_SECONDS, type LoginRole, type LoginStep } from "./steps";
 
 const t = loginTexts;
@@ -67,9 +68,10 @@ type Props = {
 };
 
 /**
- * Три шага входа. Шаг задаёт адрес (`step`), а номер и сведения об отправленном коде живут только здесь, в памяти
- * страницы: переход между шагами — по адресу той же страницы, состояние клиентского компонента при этом сохраняется,
- * а номер (ПДн) не попадает ни в адрес, ни в cookie. Шаг кода без отправленного кода (перезагрузка) — снова шаг номера.
+ * Три шага входа. Шаг задаёт адрес (`step`), а номер и сведения об отправленном коде живут здесь, в памяти страницы:
+ * переход между шагами — по адресу той же страницы, состояние клиентского компонента при этом сохраняется, а номер (ПДн)
+ * не попадает ни в адрес, ни в cookie. Перезагрузка на шаге кода возвращает на него, пока код живёт (`sent-memory.ts`);
+ * шаг кода без отправленного кода — снова шаг номера.
  * При смене шага фокус переходит на первое поле нового шага.
  */
 export function LoginFlow({ step: requested, role, next, device, rolePhotos }: Props) {
@@ -77,9 +79,24 @@ export function LoginFlow({ step: requested, role, next, device, rolePhotos }: P
   const [sent, setSent] = useState<Sent | null>(null);
   const step: LoginStep = requested === "code" && sent === null ? "phone" : requested;
 
+  const restore = useEffectEvent(() => {
+    const saved = recallSent(Date.now());
+    if (saved) setSent({ ...saved, shownCode: null, notice: "none" });
+    else router.replace(loginStepHref("phone", next));
+  });
+  // Память спрашивают один раз на приход к шагу кода: StrictMode повторяет эффект, стерев её между повторами.
+  const asked = useRef(false);
   useEffect(() => {
-    if (requested === "code" && sent === null) router.replace(loginStepHref("phone", next));
-  }, [requested, sent, next, router]);
+    if (requested !== "code") asked.current = false;
+    if (requested !== "code" || sent !== null || asked.current) return;
+    asked.current = true;
+    restore();
+  }, [requested, sent]);
+  useEffect(() => {
+    if (sent) rememberSent(sent);
+  }, [sent]);
+  // Уход с экрана входа (вошли, передумали) забывает номер; перезагрузка — нет: она эффекты не завершает.
+  useEffect(() => forgetSent, []);
 
   const root = useRef<HTMLDivElement>(null);
   const focusField = () => root.current?.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.focus();
@@ -266,7 +283,7 @@ export function CodeStep({
 
   // Публичная оферта принимается входом и пользованием сервисом: тихая строка у «Войти» (на телефоне — над доком, на
   // компьютере — сразу под ним). Ссылка — 48 px по высоте, как все ссылки; страница оферты открыта без входа — в новой
-  // вкладке: номер и отправленный код живут только в памяти этой страницы, уход с неё их бы стёр.
+  // вкладке: номер и отправленный код живут только на экране входа, уход с него их бы стёр.
   const terms = (
     <p data-login-terms className="text-sub text-muted">
       {t.code.terms.before}
