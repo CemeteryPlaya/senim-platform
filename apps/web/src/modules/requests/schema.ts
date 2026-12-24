@@ -219,6 +219,9 @@ export const saveDraftSchema = z.strictObject({
 export type SaveDraftInput = z.output<typeof saveDraftSchema>;
 
 export const requestRefSchema = z.strictObject({ requestId: id });
+/** «Отправить заново с изменениями»: отменённая заявка и ключ повтора (двойное нажатие — тот же черновик). */
+export const repeatRequestSchema = z.strictObject({ requestId: id, clientKey: z.uuid() });
+export type RepeatRequestInput = z.output<typeof repeatRequestSchema>;
 export const cancelRequestSchema = z.strictObject({ requestId: id, reason: optionalText(300) });
 export const offerRefSchema = z.strictObject({ offerId: id });
 

@@ -53,6 +53,8 @@ export type UploaderProps = {
 
 /** Превью: заглушка `line` и фото поверх; адрес из хранилища или blob:, оптимизатор изображений не нужен. */
 function Preview({ item, className, showName = true }: { item: UploaderItem; className: string; showName?: boolean }) {
+  // Ссылка хранилища живёт недолго, а форма помнит файл дольше: на истёкшей — заглушка, а не значок битой картинки.
+  const [broken, setBroken] = useState<string | null>(null);
   if (item.kind === "document") {
     return (
       <div className={cn("flex flex-col items-center justify-center gap-1 overflow-hidden rounded-field bg-line p-2 text-muted", className)}>
@@ -68,9 +70,9 @@ function Preview({ item, className, showName = true }: { item: UploaderItem; cla
   }
   return (
     <div className={cn("relative overflow-hidden rounded-field bg-line", className)}>
-      {item.previewUrl && (
+      {item.previewUrl && item.previewUrl !== broken && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={item.previewUrl} alt={item.name} loading="lazy" decoding="async" className="size-full object-cover" />
+        <img src={item.previewUrl} alt={item.name} loading="lazy" decoding="async" onError={() => setBroken(item.previewUrl ?? null)} className="size-full object-cover" />
       )}
     </div>
   );

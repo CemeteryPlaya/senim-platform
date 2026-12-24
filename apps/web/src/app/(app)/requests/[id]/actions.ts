@@ -15,6 +15,8 @@ import {
   noDealSchema,
   OFFER_SORTS,
   projectRefSchema,
+  repeatRequest,
+  repeatRequestSchema,
   requestProjectChanges,
   requestProjectChangesSchema,
   type OfferSort,
@@ -23,6 +25,7 @@ import { action } from "@/platform/action";
 import { isAppError } from "@/platform/errors";
 import { bothOrNeither, identityFields } from "../../_parts/buyer-identity";
 import { forBuyer, identityInput } from "../../_parts/identity-input";
+import { repeatedHref } from "../new/steps";
 import { sortHref } from "./_parts/card-view";
 import { preFailure } from "./_parts/pre-failure";
 
@@ -33,6 +36,13 @@ import { preFailure } from "./_parts/pre-failure";
 export const cancelRequestAction = action("requests.card.cancel", cancelRequestSchema, async (input) => {
   const user = await requireUser("CLIENT");
   await cancelRequest(user, input);
+});
+
+/** «Отправить заново с изменениями»: черновик с ответами отменённой заявки и переход к нему; повтор — тот же черновик. */
+export const repeatRequestAction = action("requests.card.repeat", repeatRequestSchema, async (input) => {
+  const user = await requireUser("CLIENT");
+  const { requestId, ...marks } = await repeatRequest(user, input);
+  redirect(repeatedHref(requestId, marks));
 });
 
 const sortSchema = z.strictObject({ requestId: cancelRequestSchema.shape.requestId, sort: z.enum(OFFER_SORTS) });

@@ -9,7 +9,7 @@ import type { ActionResult } from "@/platform/action";
 import { FormError } from "../../../_shell/FormError";
 import { outcomeOf } from "../../../_shell/form";
 import { wizardHref } from "../steps";
-import { forgetStep } from "../wizard-memory";
+import { forgetRoomDescription, forgetStep } from "../wizard-memory";
 import { applyAssistAction, assistAction } from "./actions";
 import { assistSteps, pickFields, previewRows, type PreviewKey } from "./ai-view";
 
@@ -31,7 +31,7 @@ const here = () => ({ pathname: window.location.pathname, search: window.locatio
 /**
  * «Опишите своими словами» (флаг `ai`, как `DescribeAssistant` + `AssistantApply` v1): текст → поля заявки на проверку →
  * перенос отмеченных полей шагами модуля requests. После переноса первый шаг открывается заново с новыми значениями
- * (новая метка `assisted` в адресе: несохранённый ввод шага забывается, иначе он перекрыл бы перенесённое). Свои кнопки —
+ * (новая метка `assisted` в адресе: память переписанных полей стирается, иначе она перекрыла бы перенесённое). Свои кнопки —
  * второстепенные: главное действие шага («Дальше») одно, в доке.
  */
 export function DescribeAssistant({ draftId, types, applied }: DescribeAssistantProps) {
@@ -64,14 +64,18 @@ export function DescribeAssistant({ draftId, types, applied }: DescribeAssistant
 
   const submit = () => void run(() => assistAction({ requestId: draftId, text }), (result) => setView({ kind: "preview", result }));
 
-  const apply = (draft: RequestDraft) =>
+  const apply = (draft: RequestDraft) => {
+    const steps = assistSteps(draft, types);
     void run(
-      () => applyAssistAction({ requestId: draftId, steps: assistSteps(draft, types) }),
+      () => applyAssistAction({ requestId: draftId, steps }),
       () => {
         forgetStep(draftId, "start");
+        // Пожелания помощник пишет в описание шага «Комната».
+        if (steps.some((step) => step.screen === "materials")) forgetRoomDescription(draftId);
         router.replace(`${wizardHref({ draft: draftId, step: "start" })}&assisted=${Date.now().toString(36)}`);
       },
     );
+  };
 
   return (
     <Section title={t.title}>

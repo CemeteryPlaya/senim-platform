@@ -141,7 +141,7 @@ test("прямая заявка без предложений: обучающи�
   await page.locator("main a[href^='/requests/']").filter({ hasText: list.direct }).first().click();
   await page.waitForURL(/\/requests\/[^/?]+$/);
   await expect(page.getByRole("heading", { level: 2, name: t.now.waitingDirect.title })).toBeVisible();
-  // Пустой карточки-заглушки нет: что предложение придёт и что пришлём уведомление, говорит «Сейчас / Дальше».
+  // Пустой карточки-заглушки нет: что предложение придёт и где оно появится, говорит «Сейчас / Дальше».
   await expect(page.getByText(t.now.waitingDirect.next)).toBeVisible();
   await expect(page.locator("[data-primary-action]")).toHaveCount(0);
   await expect(page.locator("main")).toContainText(/Заявка для\s*Исполнитель №\d+/);

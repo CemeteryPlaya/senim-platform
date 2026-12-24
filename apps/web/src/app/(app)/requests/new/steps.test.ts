@@ -7,7 +7,11 @@ import {
   designItems,
   nextScreen,
   OTHER,
+  otherCity,
+  otherType,
   parseExecutorNumber,
+  parseRepeated,
+  repeatedHref,
   readStep,
   segmentOptions,
   segmentPriceNote,
@@ -240,16 +244,16 @@ describe("сводка", () => {
   it("каждая строка ведёт на свой шаг; материалы — только указанные", () => {
     const rows = summaryRows(draft);
     const s = t.send;
-    expect(rows.map((r) => [r.label, r.value, r.href.split("step=")[1]])).toEqual([
-      [s.type, "Кухня", "start"],
-      [s.style, "Лофт", "start"],
-      [s.size, s.sizeValue(300, undefined, 60), "start"],
-      [s.facade, "ЛДСП", "start"],
-      [s.segment, "Комфорт", "segment"],
-      [s.photos, s.photosCount(1), "room"],
-      [s.description, "до потолка", "room"],
-      [s.city, "Астана", "place"],
-      [s.missing.label, "Дата", "place"],
+    expect(rows.map((r) => [r.key, r.label, r.value, r.href.split("step=")[1]])).toEqual([
+      ["type", s.type, "Кухня", "start"],
+      ["style", s.style, "Лофт", "start"],
+      ["size", s.size, s.sizeValue(300, undefined, 60), "start"],
+      ["facade", s.facade, "ЛДСП", "start"],
+      ["segment", s.segment, "Комфорт", "segment"],
+      ["photos", s.photos, s.photosCount(1), "room"],
+      ["description", s.description, "до потолка", "room"],
+      ["city", s.city, "Астана", "place"],
+      ["missing-place", s.missing.label, "Дата", "place"],
     ]);
   });
 
@@ -258,13 +262,15 @@ describe("сводка", () => {
     expect(summaryRows(draft).map((r) => r.label)).not.toContain("Адрес");
   });
 
-  it("неуказанное — одной строкой «Не указано: …» последней; ведёт на первый такой шаг", () => {
+  it("неуказанное — последними строками «Не указано: …», по одной на шаг; каждая ведёт на свой", () => {
     const rows = summaryRows({ ...draft, style: null, details: {}, photos: [] });
     for (const label of [t.send.size, t.send.style, t.send.photos, t.send.date]) expect(rows.some((r) => r.label === label)).toBe(false);
-    const last = rows.at(-1);
-    expect(last?.label).toBe(t.send.missing.label);
-    expect(last?.value).toBe("Стиль, размеры, фото, дата");
-    expect(last?.href.split("step=")[1]).toBe("start");
+    expect(rows.slice(-3).map((r) => [r.key, r.label, r.value, r.href.split("step=")[1]])).toEqual([
+      ["missing-start", t.send.missing.label, "Стиль, размеры", "start"],
+      ["missing-room", t.send.missing.label, "Фото", "room"],
+      ["missing-place", t.send.missing.label, "Дата", "place"],
+    ]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
     // Всё указано — строки «Не указано» нет.
     const full = summaryRows({ ...draft, desiredDate: new Date("2026-12-20T00:00:00Z") });
     expect(full.some((r) => r.label === t.send.missing.label)).toBe(false);
@@ -273,6 +279,48 @@ describe("сводка", () => {
   it("сноска: прямой заявке — кто её увидит, тендеру — мастера уровня", () => {
     expect(sendFootnote("COMFORT", null)).toBe(t.send.footnote("Комфорт"));
     expect(sendFootnote("COMFORT", "Исполнитель №17")).toBe(t.send.footnoteDirect("Исполнитель №17"));
+  });
+});
+
+describe("прямая заявка: расхождение с мастером", () => {
+  it.each([
+    ["Астана", false],
+    [" астана ", false],
+    ["Аст", false],
+    ["", false],
+    ["Алматы", true],
+    ["Астана 2", true],
+  ])("город «%s» при мастере из Астаны: другой — %s", (typed, other) => {
+    expect(otherCity(typed, "Астана")).toBe(other);
+  });
+
+  it("«ё» и «е», лишние пробелы — тот же город; у мастера города нет — не предупреждаем", () => {
+    expect(otherCity("Семёновка  Южная", "семеновка южная")).toBe(false);
+    expect(otherCity("Алматы", "")).toBe(false);
+  });
+
+  it("вид мебели: мастер его не указал — другой; «свой вариант» и мастер без специализаций — нет", () => {
+    expect(otherType("k", [{ id: "t" }])).toBe(true);
+    expect(otherType("k", [{ id: "t" }, { id: "k" }])).toBe(false);
+    expect(otherType("k", [])).toBe(false);
+    expect(otherType(null, [{ id: "t" }])).toBe(false);
+  });
+});
+
+describe("заявка заново: пометки в адресе черновика", () => {
+  it.each([
+    [{ toAll: false, designLeft: false }],
+    [{ toAll: true, designLeft: false }],
+    [{ toAll: false, designLeft: true }],
+    [{ toAll: true, designLeft: true }],
+  ])("%o", (marks) => {
+    const url = new URL(repeatedHref("d1", marks), "https://example.com");
+    expect([url.pathname, url.searchParams.get("draft"), url.searchParams.get("step")]).toEqual(["/requests/new", "d1", null]);
+    expect(parseRepeated(url.searchParams.get("repeated") ?? undefined)).toEqual(marks);
+  });
+
+  it("пометки нет — плашки нет", () => {
+    expect(parseRepeated(undefined)).toBeNull();
   });
 });
 

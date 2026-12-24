@@ -22,6 +22,8 @@ vi.mock("@/modules/requests", () => ({
   projectRefSchema: {},
   requestProjectChanges: async () => undefined,
   requestProjectChangesSchema: {},
+  repeatRequest: async () => undefined,
+  repeatRequestSchema: {},
 }));
 vi.mock("@/platform/action", () => ({ action: () => async () => ({ ok: true }) }));
 
@@ -34,6 +36,7 @@ const offer = (id: string, price: bigint, over: Partial<OfferInput> = {}): Offer
   status: "SENT",
   live: true,
   withDeal: false,
+  open: { party: "EXECUTOR", amountTiyn: price },
   createdAt: new Date("2026-11-01T10:00:00Z"),
   priceTiyn: price,
   durationDays: 20,
@@ -50,6 +53,8 @@ function view(over: Partial<CardView> = {}, offers: OfferInput[] = [offer("3", 1
     number: 18,
     sent: null,
     now: nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: offers.length > 0 ? "choose" : "waiting", liveOffers: offers.length }, dealId: null, chosenOfferId: null }),
+    repeat: false,
+    push: false,
     invitations: [],
     offers: offersView(request, offers, "price"),
     details: [{ label: "Город", value: "Астана", stacked: false }],
@@ -113,7 +118,27 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
     expect(html(<RequestCardView view={view({ now: direct })} device={device} identity={IDENTITY} />)).not.toContain("/executors");
   });
 
-  it("пусто: только «Сейчас / Дальше» со сроком и уведомлением, без второй карточки-заглушки и без кнопки", () => {
+  it("отменённая: главное одно — «Отправить заново с изменениями»", () => {
+    const now = nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: "cancelled", liveOffers: 0 }, dealId: null, chosenOfferId: null });
+    const out = html(<RequestCardView view={view({ now, repeat: true, cancel: null }, [])} device={device} identity={IDENTITY} />);
+    expect(count(out, "data-primary-action")).toBe(1);
+    expect(out).toContain(t.now.cancelled.action);
+    expect(out).toContain('id="request-repeat"');
+  });
+
+  it("«Включить уведомления» — тихой ссылкой под «Сейчас», только когда их можно включить", () => {
+    const out = html(<RequestCardView view={view({ push: true }, [])} device={device} identity={IDENTITY} />);
+    expect(out).toContain(`href="/notifications">${t.now.push}</a>`);
+    expect(count(out, "data-primary-action")).toBe(0);
+    expect(html(<RequestCardView view={view({}, [])} device={device} identity={IDENTITY} />)).not.toContain(t.now.push);
+  });
+
+  it("своя цена в торге — строкой у предложения", () => {
+    const out = html(<RequestCardView view={view({}, [offer("3", 2n, { open: { party: "CLIENT", amountTiyn: 98_000_000n } })])} device={device} identity={IDENTITY} />);
+    expect(out.replace(/\s/g, " ")).toContain("Вы предложили 980 000 ₸ — ждём ответа");
+  });
+
+  it("пусто: только «Сейчас / Дальше» со сроком и местом, без второй карточки-заглушки и без кнопки", () => {
     const out = html(<RequestCardView view={view({}, [])} device={device} identity={IDENTITY} />);
     expect(out).toContain(t.now.waiting.body);
     expect(out).toContain(t.now.waiting.next);

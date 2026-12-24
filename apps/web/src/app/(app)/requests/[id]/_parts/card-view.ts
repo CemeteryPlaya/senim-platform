@@ -1,5 +1,5 @@
 import type { MeasurementTerms, OfferStatus, RequestStatus, Segment } from "@/generated/prisma/enums";
-import { formatDays, formatDeals, formatMonths } from "@/features/format/format";
+import { formatDate, formatDays, formatMonths } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney, type StatusTone } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
@@ -104,13 +104,13 @@ function nowState(i: NowInput): Omit<NowView, "secondary"> {
     case "done":
       return { kind: "done", title: t.now.done.title, body: t.now.done.body, primary: dealAction(t.now.deal.action) };
     case "cancelled":
-      return { kind: "cancelled", ...t.now.cancelled, primary: null };
+      // Главное действие — «Отправить заново»: оно не ссылка, его рисует `RepeatRequest`.
+      return { kind: "cancelled", title: t.now.cancelled.title, body: t.now.cancelled.body, next: t.now.cancelled.next, primary: null };
   }
 }
 
 /** Плашка «Заявка отправлена мастерам» — разово, после отправки из мастера, пока предложений нет. */
 export function sentNotice(sent: boolean, status: RequestStatus, mode: "TENDER" | "DIRECT", offersCount: number): { title: string; text: string } | null {
-  // «Когда придёт первое предложение…» верно, только пока предложений нет.
   if (!sent || offersCount > 0 || (status !== "OPEN" && status !== "PLATFORM_MEASURING")) return null;
   return { title: mode === "DIRECT" ? t.sent.titleDirect : t.sent.title, text: t.sent.text };
 }
@@ -127,6 +127,8 @@ export type OfferInput = {
   priceTiyn: bigint;
   /** По предложению создана сделка: цена подписывается «Цена сделки». */
   withDeal: boolean;
+  /** Открытая цена торга и чья она (`myOfferStates.open`); `null` — на столе цены нет. */
+  open: { party: "CLIENT" | "EXECUTOR"; amountTiyn: bigint } | null;
   durationDays: number;
   warrantyMonths: number;
   createdAt: Date;
@@ -144,8 +146,10 @@ export type OfferRow = {
   /** Подпись к цене: «Цена сделки» у предложения со сделкой; у остальных — без подписи (цена мастера). */
   priceLabel: string | null;
   rating: { value: number | null; count: number };
-  /** «Срок: 30 дней», «Гарантия: 24 месяца», «12 сделок в сервисе»: каждая часть не переносится внутри себя. */
+  /** «Срок: 30 дней», «Гарантия: 24 месяца», «Завершено сделок: 12»: каждая часть не переносится внутри себя. */
   terms: string[];
+  /** Чего ждёт торг: «Вы предложили … — ждём ответа» или «Цена сейчас не действует»; иначе — `null`. */
+  bargain: string | null;
   /** Условия замера строкой под условиями (сценарий до оферты, как `OfferCard` v1); иначе — `null`. */
   measurement: string | null;
   chip: { tone: StatusTone; text: string } | null;
@@ -162,10 +166,17 @@ function measurementText(terms: MeasurementTerms, fee: number | null | undefined
   return terms === "FEE_IF_NO_DEAL" ? w.FEE_IF_NO_DEAL(formatMoney(kztToTiyn(fee ?? 0))) : w[terms];
 }
 
+/** Состояние торга строкой; у сценария до оферты торга нет, хотя предложение действует. */
+function bargainText(o: OfferInput, pre: boolean): string | null {
+  if (pre || !o.live) return null;
+  if (o.open === null) return t.offers.noPrice;
+  return o.open.party === "CLIENT" ? t.offers.mine(formatMoney(o.open.amountTiyn)) : null;
+}
+
 /** `pre` — сценарий до оферты (флаг preContractFlows): цена предварительная («Предварительная цена»), строка условий замера. */
 export function offerRow(requestId: string, o: OfferInput, pre = false): OfferRow {
   const parts = [t.offers.term(formatDays(o.durationDays)), t.offers.warranty(formatMonths(o.warrantyMonths))];
-  if (o.executor.completedDeals > 0) parts.push(t.offers.deals(formatDeals(o.executor.completedDeals)));
+  if (o.executor.completedDeals > 0) parts.push(t.offers.deals(o.executor.completedDeals));
   return {
     id: o.id,
     href: `${requestHref(requestId)}/offers/${encodeURIComponent(o.id)}`,
@@ -175,6 +186,7 @@ export function offerRow(requestId: string, o: OfferInput, pre = false): OfferRo
     measurement: pre && o.measurementTerms ? measurementText(o.measurementTerms, o.measurementFee) : null,
     rating: { value: o.executor.reviewsCount > 0 ? o.executor.ratingAvg : null, count: o.executor.reviewsCount },
     terms: parts,
+    bargain: bargainText(o, pre),
     chip: CHIPS[o.status] ?? null,
   };
 }
@@ -235,6 +247,7 @@ export type DetailsInput = {
   segment: Segment | null;
   details: RequestDetails;
   city: string | null;
+  desiredDate: Date | null;
   wishes: string | null;
   /** Заявка для одного мастера: подпись «Исполнитель №N». */
   directLabel: string | null;
@@ -268,6 +281,7 @@ export function detailRows(i: DetailsInput): DetailRow[] {
     [t.details.extras, d.extras?.length ? d.extras.map((x) => ru.requests.extras[x]).join(", ") : null],
     [t.details.description, d.description, true],
     [t.details.city, i.city],
+    [t.details.desiredDate, i.desiredDate ? formatDate(i.desiredDate) : null],
     [t.details.wishes, i.wishes, true],
   ];
   return rows.flatMap(([label, value, stacked]) => (value ? [{ label, value, stacked: stacked === true }] : []));
@@ -288,13 +302,17 @@ export type InvitationInput = { publicNumber: number; label: string; status: "IN
 
 export type InvitationRow = { key: string; label: string; href: string; status: string };
 
-/** Мастер — ссылкой на его страницу; статус по ответу: «Ждём ответа», «Отказался: причина», «Прислал предложение». */
-export function invitationRows(list: readonly InvitationInput[]): InvitationRow[] {
+/**
+ * Мастер — ссылкой на его страницу; статус по ответу: «Ждём ответа», «Отказался: причина», «Прислал предложение». Заявка
+ * больше не открыта — ответа не ждём: «Приглашение снято».
+ */
+export function invitationRows(list: readonly InvitationInput[], request: RequestStatus): InvitationRow[] {
   const s = t.invitations;
+  const waiting = request === "OPEN" ? s.status.INVITED : s.revoked;
   return list.map((x) => ({
     key: String(x.publicNumber),
     label: x.label,
     href: to(`/executors/${x.publicNumber}`),
-    status: x.status === "DECLINED" ? (x.reason?.trim() ? s.declined(x.reason.trim()) : s.declinedNoReason) : s.status[x.status],
+    status: x.status === "DECLINED" ? (x.reason?.trim() ? s.declined(x.reason.trim()) : s.declinedNoReason) : x.status === "INVITED" ? waiting : s.status.OFFERED,
   }));
 }

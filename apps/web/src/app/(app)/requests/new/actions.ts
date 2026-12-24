@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/modules/identity";
-import { getDraft, publishRequest, saveDraftSchema, saveDraftStep, WIZARD_SCREENS } from "@/modules/requests";
+import { deleteDraft, getDraft, publishRequest, requestRefSchema, saveDraftSchema, saveDraftStep, sendToAll, WIZARD_SCREENS } from "@/modules/requests";
 import { action } from "@/platform/action";
 import { AppError, isAppError } from "@/platform/errors";
 import { to } from "../../_shell/paths";
@@ -40,7 +40,7 @@ export const saveStepAction = action("app.requests.saveStep", saveStepSchema, as
  * ту же карточку. Отказ при черновике (мастер прямой заявки больше не принимает заявки, не все шаги) — текст экрана.
  * Дальше — карточка заявки с отметкой «отправлена» (`?sent=1`, как в v1).
  */
-export const submitRequestAction = action("app.requests.submit", z.strictObject({ requestId: z.string().min(1).max(64) }), async ({ requestId }) => {
+export const submitRequestAction = action("app.requests.submit", requestRefSchema, async ({ requestId }) => {
   const user = await requireUser("CLIENT");
   try {
     await saveDraftStep(user, { requestId, step: { screen: "send" } });
@@ -51,3 +51,19 @@ export const submitRequestAction = action("app.requests.submit", z.strictObject(
   redirect(`${to(`/requests/${encodeURIComponent(requestId)}`)}?sent=1`);
 });
 
+
+/** «Показать заявку всем мастерам»: прямой черновик становится заявкой для всех; повтор — успех (проверяет модуль). */
+export const sendToAllAction = action("app.requests.sendToAll", requestRefSchema, async (input) => {
+  const user = await requireUser("CLIENT");
+  await sendToAll(user, input).catch((e: unknown) => {
+    throw inV2Words(e);
+  });
+});
+
+/** «Удалить черновик»: заявку, которую уже отправили (другая вкладка), не отменяет — отказ модуля. */
+export const deleteDraftAction = action("app.requests.deleteDraft", requestRefSchema, async (input) => {
+  const user = await requireUser("CLIENT");
+  await deleteDraft(user, input).catch((e: unknown) => {
+    throw inV2Words(e);
+  });
+});

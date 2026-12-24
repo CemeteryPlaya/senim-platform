@@ -3,12 +3,14 @@ import { notFound, redirect } from "next/navigation";
 import type { RequestStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
+import { pushPublicKey } from "@/modules/notifications";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { GuideMount } from "../../_guides/GuideMount";
 import { guideProps } from "../../_guides/screen";
 import { buyerIdentityOf } from "../../_parts/buyer-identity";
 import { pageHref, requireBuyer } from "../../_shell/auth";
+import { to } from "../../_shell/paths";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
 import { detailRows, draftHref, invitationRows, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
@@ -48,6 +50,8 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   const user = await requireBuyer(pageHref(`/requests/${encodeURIComponent(id)}`, sp));
   const request = await orNotFound(getClientRequest(user, id));
   if (request.status === "DRAFT") redirect(draftHref(id));
+  // Удалённый черновик («назад» браузера после удаления): отменённой заявкой он не был, и отправить его заново нельзя.
+  if (request.status === "CANCELLED" && request.publishedAt === null) redirect(to("/requests"));
 
   const sort = parseSort(one(sp.sort));
   const device = await getDevice();
@@ -70,7 +74,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   const stateOf = new Map(live.map((s) => [s.offerId, s]));
   const inputs: OfferInput[] = offers.map((o) => {
     const st = stateOf.get(o.id);
-    return { ...o, live: st?.live ?? false, priceTiyn: st?.priceTiyn ?? o.priceTiyn, withDeal: (st?.deal ?? null) !== null };
+    return { ...o, live: st?.live ?? false, priceTiyn: st?.priceTiyn ?? o.priceTiyn, withDeal: (st?.deal ?? null) !== null, open: st?.open ?? null };
   });
   // Одно состояние заявки на всех экранах: «Пришло N предложений» — только действующие (торг по ним идёт).
   const state = requestState({ status: request.status, offers: live });
@@ -91,7 +95,9 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     number: request.number,
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
     now,
-    invitations: invitationRows(invitations),
+    repeat: state.kind === "cancelled",
+    push: state.kind === "waiting" && pushPublicKey() !== null,
+    invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
     details: [
       ...detailRows({
@@ -99,6 +105,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
         segment: request.segment,
         details: request.details,
         city: request.city,
+        desiredDate: own.desiredDate,
         wishes: request.wishes,
         directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
       }),

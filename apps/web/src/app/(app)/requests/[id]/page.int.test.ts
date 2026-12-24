@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ru } from "@/i18n/ru";
-import { cancelRequest, declineInvitation, inviteExecutor, sendOffer } from "@/modules/requests";
+import { cancelRequest, declineInvitation, deleteDraft, inviteExecutor, proposePrice, sendOffer, withdrawPrice } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeClient } from "../../../../../test/factories";
 import { freshBrowser } from "../../../../../test/factories/identity";
@@ -9,8 +9,9 @@ import { makeAccepted, makeDraft, makeExecutorWithTerms, makeOpenRequest, offerI
 import { signInAs } from "../../../../../test/factories/session";
 import RequestCardPage from "./page";
 
-const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
+const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop", push: null as string | null }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
+vi.mock("@/modules/notifications", async (importActual) => ({ ...(await importActual<typeof import("@/modules/notifications")>()), pushPublicKey: () => h.push }));
 vi.mock("next/headers", async () => (await import("../../../../../test/factories/identity")).nextHeadersMock);
 // Клиентское меню берёт роутер приложения, которого в статическом рендере нет; остальное (notFound, redirect) — настоящее.
 vi.mock("next/navigation", async (importActual) => ({ ...(await importActual<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
@@ -20,6 +21,7 @@ const t = ru.app.requestCard;
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
   h.device = "mobile";
+  h.push = null;
 });
 
 async function buyer(fullName = "Сапаров Ерлан Ержанович") {
@@ -151,8 +153,25 @@ describe("/requests/[id]: отклонённые предложения не с�
   });
 });
 
+describe("/requests/[id]: торг и дата", () => {
+  it("своя цена — «Вы предложили … — ждём ответа», отозвана — «Цена сейчас не действует»; срок — строкой сводки", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client, { segment: "COMFORT" });
+    await db.request.update({ where: { id: requestId }, data: { desiredDate: new Date("2027-01-15T00:00:00Z") } });
+    const { offerId } = await sendOffer(await makeExecutorWithTerms("COMFORT"), offerInput(requestId, 990_000));
+    await signInAs(client);
+    const plain = async () => (await render(requestId)).replace(/\s/g, " ");
+    expect(await plain()).toContain("15 января 2027");
+    expect(await plain()).not.toContain("ждём ответа");
+    const { proposalId } = await proposePrice(client, { offerId, amountKzt: 980_000 });
+    expect(await plain()).toContain("Вы предложили 980 000 ₸ — ждём ответа");
+    await withdrawPrice(client, { proposalId });
+    expect(await plain()).toContain(t.offers.noPrice);
+  });
+});
+
 describe("/requests/[id]: без предложений", () => {
-  it("«Ждём предложений» со сроком и уведомлением в «Сейчас / Дальше», без карточки-заглушки и без кнопки", async () => {
+  it("«Ждём предложений» со сроком и местом в «Сейчас / Дальше», без карточки-заглушки и без кнопки", async () => {
     const client = await buyer();
     const requestId = await makeOpenRequest(client);
     await signInAs(client);
@@ -162,6 +181,19 @@ describe("/requests/[id]: без предложений", () => {
     expect(out).not.toContain(t.offers.section(0));
     expect(primaries(out)).toEqual([]);
     expect(out).not.toContain("aria-pressed");
+  });
+});
+
+describe("/requests/[id]: ссылка на уведомления", () => {
+  it("push на сервере настроен — есть, пока ждём предложений; не настроен — нет", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await signInAs(client);
+    expect(await render(requestId)).not.toContain(t.now.push);
+    h.push = "key";
+    const out = await render(requestId);
+    expect(out).toContain(t.now.push);
+    expect(out).toContain('href="/notifications"');
   });
 });
 
@@ -177,7 +209,7 @@ describe("/requests/[id]: сделка и отмена", () => {
     expect(out).not.toContain(`aria-label="${t.actions.menu}"`);
   });
 
-  it("отменена: «Заявка отменена», действия нет, меню нет", async () => {
+  it("отменена: «Заявка отменена», главное — «Отправить заново с изменениями», меню нет", async () => {
     const client = await buyer();
     const requestId = await makeOpenRequest(client);
     await cancelRequest(client, { requestId });
@@ -185,6 +217,8 @@ describe("/requests/[id]: сделка и отмена", () => {
     const out = await render(requestId);
     expect(out).toContain(t.now.cancelled.title);
     expect(primaries(out)).toEqual([]);
+    expect(out).toContain(t.now.cancelled.action);
+    expect(count(out, "data-primary-action")).toBe(1);
     expect(out).not.toContain(`aria-label="${t.actions.menu}"`);
     expect(out).not.toContain(t.offers.section(0));
   });
@@ -218,6 +252,16 @@ describe("/requests/[id]: доступ", () => {
   });
 });
 
+describe("/requests/[id]: удалённый черновик", () => {
+  it("ведёт в «Мои заявки»: отменённой заявкой, которую можно отправить заново, он не был", async () => {
+    const client = await buyer();
+    const draftId = await makeDraft(client);
+    await deleteDraft(client, { requestId: draftId });
+    await signInAs(client);
+    expect(await outcome(draftId)).toMatch(/^NEXT_REDIRECT;\w+;\/requests;/);
+  });
+});
+
 describe("/requests/[id]: приглашённые мастера", () => {
   it("раздел только при приглашениях: мастер ссылкой, статусы «Ждём ответа», «Отказался: причина», «Прислал предложение»", async () => {
     const client = await buyer();
@@ -239,5 +283,12 @@ describe("/requests/[id]: приглашённые мастера", () => {
     expect(section).toContain(t.invitations.status.INVITED);
     expect(section).toContain(t.invitations.declined("Занят до весны"));
     expect(section).toContain(t.invitations.status.OFFERED);
+
+    // Отменили — ответа не ждём; отказ и предложение остаются.
+    await cancelRequest(client, { requestId });
+    const after = await render(requestId);
+    expect(after).toContain(t.invitations.revoked);
+    expect(after).not.toContain(t.invitations.status.INVITED);
+    expect(after).toContain(t.invitations.declined("Занят до весны"));
   });
 });

@@ -11,6 +11,7 @@ import { chooseOfferSort } from "../actions";
 import { sortOptions, type DetailRow, type InvitationRow, type NowView, type OffersView } from "./card-view";
 import { PreFlow, PreSecondary, PreSections, PreStep } from "./PreContract";
 import type { BuyerPreView } from "./pre-view";
+import { RepeatRequest } from "./RepeatRequest";
 import { RequestActions } from "./RequestActions";
 import { SentNotice } from "./SentNotice";
 
@@ -24,6 +25,10 @@ export type CardView = {
   sent: { title: string; text: string; href: string } | null;
   /** «Сейчас / Дальше»: состояние заявки говорит она — плашки в шапке нет (повторяла бы её). */
   now: NowView;
+  /** Заявка отменена: главное действие — «Отправить заново с изменениями». */
+  repeat: boolean;
+  /** Ждём предложений, и уведомления в браузере можно включить: ссылка туда, где они включаются. */
+  push: boolean;
   offers: OffersView;
   /** Приглашённые мастера; пусто — раздела нет. */
   invitations: InvitationRow[];
@@ -37,13 +42,15 @@ export type CardView = {
   pre: BuyerPreView | null;
 };
 
-/** Второстепенное действие открытой заявки («Посмотреть мастеров»): тихая ссылка по левой линии. */
+/** Второстепенное действие открытой заявки («Посмотреть мастеров», «Включить уведомления»): тихая ссылка по левой линии. */
 function Secondary({ link }: { link: NowView["secondary"] }) {
   if (!link) return null;
   return (
-    <ButtonLink href={link.href} variant="quiet" flush>
-      {link.label}
-    </ButtonLink>
+    <div>
+      <ButtonLink href={link.href} variant="quiet" flush>
+        {link.label}
+      </ButtonLink>
+    </div>
   );
 }
 
@@ -91,6 +98,7 @@ function Offers({ view }: { view: CardView }) {
                         </span>
                       ))}
                     </span>
+                    {row.bargain && <span className="text-sub wrap-break-word text-ink">{row.bargain}</span>}
                     {row.measurement && <span className="text-sub wrap-break-word text-muted">{row.measurement}</span>}
                     {row.chip && (
                       <span>
@@ -169,7 +177,7 @@ function Details({ view }: { view: CardView }) {
 
 /**
  * Карточка заявки покупателя. Телефон — одна колонка: «Сейчас» → предложения → «Что в заявке»; главное действие
- * (сделка или выбранное предложение) — в `ActionDock` последним. Компьютер — `Split`: слева «Сейчас» (действие под ним) и
+ * (сделка, выбранное предложение, у отменённой — «Отправить заново») — в `ActionDock` последним. Компьютер — `Split`: слева «Сейчас» (действие под ним) и
  * предложения, справа «Что в заявке». Второстепенное действие открытой заявки («Посмотреть мастеров») — тихой кнопкой-ссылкой
  * под списком предложений, а пока их нет — под «Сейчас». Плашки состояния в шапке нет: его называет «Сейчас». Сценарий до
  * оферты (флаг preContractFlows): под «Сейчас» — блоки шага (итог замера, итоговая стоимость, проект), этапы заявки и
@@ -178,10 +186,14 @@ function Details({ view }: { view: CardView }) {
  */
 export function RequestCardView({ view, device, identity }: { view: CardView; device: Device; identity: BuyerIdentity }) {
   const { now } = view;
-  const action = now.primary && (
-    <ActionDock>
-      <ButtonLink href={now.primary.href}>{now.primary.label}</ButtonLink>
-    </ActionDock>
+  const action = view.repeat ? (
+    <RepeatRequest requestId={view.id} />
+  ) : (
+    now.primary && (
+      <ActionDock>
+        <ButtonLink href={now.primary.href}>{now.primary.label}</ButtonLink>
+      </ActionDock>
+    )
   );
   return (
     <Stack gap="section">
@@ -208,7 +220,7 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
         {view.cancel && <RequestActions requestId={view.id} offersCount={view.cancel.offersCount} direct={view.cancel.direct} device={device} />}
       </div>
       {view.sent && (
-        <SentNotice title={view.sent.title} text={view.sent.text} href={view.sent.href} />
+        <SentNotice requestId={view.id} title={view.sent.title} text={view.sent.text} href={view.sent.href} />
       )}
       <Split
         main={
@@ -216,6 +228,7 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
             <Stack>
               <NowNext now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }} {...(now.next ? { next: now.next } : {})} />
               {!view.offers.shown && <Secondary link={now.secondary} />}
+              {view.push && <Secondary link={{ label: t.now.push, href: to("/notifications") }} />}
               {/* Сначала главное действие (компьютер — под «Сейчас»), затем второстепенное «Сделка не состоится». */}
               {device === "desktop" && action}
               {device === "desktop" && view.pre && <PreStep pre={view.pre} device={device} identity={identity} />}

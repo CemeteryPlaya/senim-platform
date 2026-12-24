@@ -5,6 +5,7 @@
 import { DealStatus, MoneyTransactionType, RegistrationStatus, RequestStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
+import { DELETED_DRAFT } from "@/modules/requests";
 import { astanaMonthStart } from "@/platform/astana";
 import { db, type Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
@@ -69,7 +70,8 @@ export async function adminStats(user: CurrentUser, period: AdminPeriod, now: Da
   };
 
   const [requests, deals, masters, operations, funnel] = await Promise.all([
-    db.request.groupBy({ by: ["status"], where: created, _count: { _all: true } }),
+    // Удалённый черновик — не отменённая заявка: его никто, кроме автора, не видел.
+    db.request.groupBy({ by: ["status"], where: { ...created, NOT: DELETED_DRAFT }, _count: { _all: true } }),
     db.deal.groupBy({ by: ["status"], where: created, _count: { _all: true } }),
     db.executorProfile.groupBy({ by: ["status"], where: created, _count: { _all: true } }),
     db.moneyTransaction.groupBy({ by: ["type"], where: { status: "SUCCEEDED", ...(since ? { settledAt: since } : {}) }, _sum: { amountTiyn: true } }),

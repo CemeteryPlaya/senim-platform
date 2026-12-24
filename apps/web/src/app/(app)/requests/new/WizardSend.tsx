@@ -7,7 +7,6 @@ import { Card, List, ListRow, PhotoSlot } from "@/kit";
 import { useActionForm } from "../../_shell/form";
 import { submitRequestAction } from "./actions";
 import { WizardFrame, type WizardBase, type WizardForm } from "./WizardFrame";
-import { forgetDraft } from "./wizard-memory";
 import type { SummaryRow } from "./steps";
 
 const t = requestsApp.wizard;
@@ -27,13 +26,8 @@ type Props = {
  * отметкой «отправлена». Повторное нажатие гасит форма, повтор запроса — действие (та же заявка).
  */
 export function WizardSend({ base, rows, photos, footnote }: Props) {
-  const action = useActionForm(submitRequestAction, {
-    toInput: () => {
-      // Заявка уходит целиком: несохранённый ввод её шагов больше не нужен.
-      forgetDraft(base.draftId);
-      return { requestId: base.draftId };
-    },
-  });
+  // Память шагов стирает карточка отправленной заявки (`SentNotice`): при отказе ввод должен остаться.
+  const action = useActionForm(submitRequestAction, { toInput: () => ({ requestId: base.draftId }) });
   const form: WizardForm = { pending: action.pending, error: action.error, errors: NO_ERRORS, onSubmit: action.onSubmit };
   const direct = base.direct !== null;
   const summaryId = useId();
@@ -54,12 +48,12 @@ export function WizardSend({ base, rows, photos, footnote }: Props) {
           <List>
             {rows.map((row) => (
               <ListRow
-                key={row.label}
+                key={row.key}
                 stacked
                 href={row.href}
                 label={row.label}
                 value={
-                  row.label === t.send.photos && photos.length > 0 ? (
+                  row.key === "photos" && photos.length > 0 ? (
                     <span className="flex flex-col gap-2">
                       <span>{row.value}</span>
                       <span className="grid grid-cols-4 gap-2">

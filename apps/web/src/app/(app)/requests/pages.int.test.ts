@@ -14,6 +14,8 @@ import { makeDraft, makeFurnitureType, makeOpenRequest, offerInput } from "../..
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop", user: null as CurrentUser | null, asked: [] as string[] }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 vi.mock("next/headers", async () => (await import("../../../../test/factories/identity")).nextHeadersMock);
+// Роутера приложения в статическом рендере нет; остальное (notFound, redirect) — настоящее.
+vi.mock("next/navigation", async (importActual) => ({ ...(await importActual<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined, replace: () => undefined }) }));
 vi.mock("@/app/(app)/_shell/auth", async (original) => ({
   ...(await original<object>()),
   requireBuyer: async (next: string) => {
@@ -100,6 +102,47 @@ describe("мастер заявки", () => {
     expect(html).toContain(w.send.title);
     expect(html).toContain(w.submit);
     expect(html).toContain(`href="/requests/new?draft=${draft}&amp;step=place"`);
+  });
+
+  it("«Город и срок»: до этого шага город пуст, «Астана» из базы не подставляется", async () => {
+    const draft = await makeDraft(h.user!);
+    await db.request.update({ where: { id: draft }, data: { wizardStep: 3, city: "Астана" } });
+    const city = async () => (await render(NewRequestPage, { draft, step: "place" })).html?.match(/<input[^>]*name="city"[^>]*>/)?.[0];
+    expect(await city()).toContain('value=""');
+    await db.request.update({ where: { id: draft }, data: { wizardStep: 4 } });
+    expect(await city()).toContain('value="Астана"');
+  });
+
+  it("черновик: «Удалить черновик» на каждом шаге; до черновика кнопки нет", async () => {
+    const draft = await makeDraft(h.user!);
+    for (const step of ["start", "segment", "room", "place", "send"]) {
+      const { html } = await render(NewRequestPage, { draft, step });
+      expect(html, step).toContain(w.remove.action);
+      expect(primaryCount(html!), step).toBe(1);
+    }
+    expect((await render(NewRequestPage)).html).not.toContain(w.remove.action);
+  });
+
+  it("черновик из отменённой заявки (repeated): что перенеслось и что сделать", async () => {
+    const draft = await makeDraft(h.user!);
+    const { html } = await render(NewRequestPage, { draft, repeated: "all,design" });
+    for (const line of [w.repeated.title, w.repeated.toAll, w.repeated.design]) expect(html).toContain(line);
+    const plain = await render(NewRequestPage, { draft, repeated: "1" });
+    expect(plain.html).toContain(w.repeated.title);
+    expect(plain.html).not.toContain(w.repeated.toAll);
+    expect((await render(NewRequestPage, { draft })).html).not.toContain(w.repeated.title);
+  });
+
+  it("прямая заявка: на шаге места — «Показать заявку всем мастерам», при другом городе — предупреждение", async () => {
+    const executor = await makeExecutor();
+    const draft = await makeDraft(h.user!);
+    await db.request.update({ where: { id: draft }, data: { mode: "DIRECT", targetExecutorId: executor.executor.id, city: "Костанай" } });
+    const all = w.place.toAll;
+    const { html } = await render(NewRequestPage, { draft, step: "place" });
+    expect(html).toContain(all.action);
+    expect(html).toContain(all.otherCity("Астана"));
+    await db.request.update({ where: { id: draft }, data: { mode: "TENDER", targetExecutorId: null } });
+    expect((await render(NewRequestPage, { draft, step: "place" })).html).not.toContain(all.action);
   });
 
   it("чужой и несуществующий черновик — 404; отправленный — на свою карточку", async () => {

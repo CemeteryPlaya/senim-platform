@@ -5,7 +5,7 @@ import type { CurrentUser } from "@/modules/identity";
 import type { ActionResult } from "@/platform/action";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../../test/factories";
-import { makeDraft, makeFurnitureType } from "../../../../../test/factories/requests";
+import { makeDraft, makeFurnitureType, makeOpenRequest } from "../../../../../test/factories/requests";
 
 const session = vi.hoisted(() => ({ user: null as CurrentUser | null }));
 vi.mock("@/modules/identity", async (original) => {
@@ -20,7 +20,7 @@ vi.mock("@/modules/identity", async (original) => {
   };
 });
 
-const { saveStepAction, submitRequestAction } = await import("./actions");
+const { deleteDraftAction, saveStepAction, sendToAllAction, submitRequestAction } = await import("./actions");
 
 /** Ответ действия или адрес, куда оно увело (redirect). */
 async function run<T>(p: Promise<ActionResult<T>>): Promise<{ redirect: string } | ActionResult<T>> {
@@ -153,5 +153,36 @@ describe("submitRequestAction", () => {
     // Текст отказа — словами экрана v2 («мастер», без «исполнителя»).
     expect(await run(submitRequestAction({ requestId: id }))).toMatchObject({ ok: false, code: "CONFLICT", error: ru.app.requests.wizard.errors.targetUnavailable });
     expect((await db.request.findUniqueOrThrow({ where: { id } })).status).toBe("DRAFT");
+  });
+});
+
+describe("sendToAllAction и deleteDraftAction", () => {
+  it("прямой черновик показан всем, затем удалён; без входа, мастеру и чужому — отказ", async () => {
+    const executor = await makeExecutor();
+    const client = await makeClient();
+    session.user = client;
+    await run(saveStepAction({ requestId: null, executor: executor.executor.publicNumber, step: start((await makeFurnitureType()).id) }));
+    const { id: requestId, mode } = await db.request.findFirstOrThrow({ where: { clientId: client.id } });
+    expect(mode).toBe("DIRECT");
+    for (const act of [sendToAllAction, deleteDraftAction]) {
+      session.user = null;
+      expect(await act({ requestId })).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+      session.user = executor;
+      expect(await act({ requestId })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+      session.user = await makeClient();
+      expect(await act({ requestId })).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    }
+    session.user = client;
+    expect(await sendToAllAction({ requestId })).toMatchObject({ ok: true });
+    expect(await db.request.findUniqueOrThrow({ where: { id: requestId } })).toMatchObject({ status: "DRAFT", mode: "TENDER", targetExecutorId: null });
+    expect(await deleteDraftAction({ requestId })).toMatchObject({ ok: true });
+    expect((await db.request.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("CANCELLED");
+  });
+
+  it("удалить отправленную — отказ словами экрана, заявка остаётся", async () => {
+    session.user = await makeClient();
+    const requestId = await makeOpenRequest(session.user);
+    expect(await deleteDraftAction({ requestId })).toMatchObject({ ok: false, code: "CONFLICT", error: ru.app.requests.wizard.errors.notDraft });
+    expect((await db.request.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("OPEN");
   });
 });

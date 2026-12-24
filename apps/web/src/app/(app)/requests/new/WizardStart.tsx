@@ -1,11 +1,11 @@
 "use client";
 
-import { LayoutGrid } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown, LayoutGrid } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
 import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { requests as requestsTexts } from "@/i18n/ru/requests";
-import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
+import { Button, Card, cn, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
 import { HowItWorksButton } from "../../_guides/HowItWorksButton";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
@@ -125,6 +125,15 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
   // Правка складывается внутри: выбранное до гидратации приходит из нескольких полей за один проход.
   const setType = (patch: Partial<typeof type>) => setState((s) => ({ ...s, type: { ...s.type, ...patch } }));
   const setAdvanced = (patch: Partial<AdvancedState>) => setState((s) => ({ ...s, advanced: { ...s.advanced, ...patch } }));
+  const more = useRef<HTMLDivElement>(null);
+  // Раскрыл человек: блок поднимается к верху экрана — на телефоне он открывается под доком кнопки. Сохранённый и
+  // восстановленный блок открыт сразу, страницу он не двигает.
+  const byPress = useRef(false);
+  useEffect(() => {
+    if (!advanced.open || !byPress.current) return;
+    byPress.current = false;
+    more.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [advanced.open]);
   const e = form.errors;
   const typeError = e.furnitureTypeId;
 
@@ -180,9 +189,21 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
       <Select label={t.styleLabel} name="style" emptyLabel={t.styleAny} options={STYLE_OPTIONS} value={style} onChange={(next) => setState((s) => ({ ...s, style: next }))} error={e.style} />
       {/* Онлайн-замер: размеры обязательны — блок не сворачивается. */}
       {!selfMeasure && (
-        <div>
-          <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ open: !advanced.open })}>
-            {advanced.open ? t.less : t.more}
+        <div ref={more} className="below-top-bar">
+          <Button
+            variant="quiet"
+            flush
+            aria-expanded={advanced.open}
+            aria-controls={advanced.open ? ADVANCED_ID : undefined}
+            onClick={() => {
+              byPress.current = !advanced.open;
+              setAdvanced({ open: !advanced.open });
+            }}
+          >
+            <span className="inline-flex items-center gap-2">
+              {advanced.open ? t.less : t.more}
+              <ChevronDown aria-hidden className={cn("size-5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", advanced.open && "rotate-180")} />
+            </span>
           </Button>
         </div>
       )}

@@ -410,6 +410,65 @@ describe("мои заявки", () => {
   });
 });
 
+describe("удаление черновика", () => {
+  it("DRAFT → CANCELLED: файлы открепляются (их заберёт чистка), в «Моих заявках» черновика нет; отменённая после отправки остаётся", async () => {
+    const client = await makeClient();
+    const upload = (purpose: "REQUEST_ROOM" | "REQUEST_DESIGN") =>
+      db.storedFile.create({ data: { storageKey: `test/del-${client.id}-${purpose}`, provider: "local", purpose, contentType: "image/jpeg", size: 1, sha256: "x", uploadedById: client.id } });
+    const [photo, design] = [await upload("REQUEST_ROOM"), await upload("REQUEST_DESIGN")];
+    const room = { screen: "room" as const, photoFileIds: [photo.id], designFileIds: [design.id], designContactsConfirmed: true, description: "" };
+    const draft = await makeDraft(client);
+    await saveDraftStep(client, { requestId: draft, step: room });
+
+    await cancelRequest(client, { requestId: draft });
+
+    expect(await db.storedFile.findMany({ where: { id: { in: [photo.id, design.id] } }, select: { requestId: true } })).toEqual([{ requestId: null }, { requestId: null }]);
+    expect(await listMyRequests(client)).toEqual([]);
+
+    const sent = await makeDraft(client);
+    await saveDraftStep(client, { requestId: sent, step: room });
+    await publishRequest(client, { requestId: sent });
+    await cancelRequest(client, { requestId: sent });
+    expect(await db.storedFile.count({ where: { requestId: sent } })).toBe(2);
+    expect((await listMyRequests(client)).map((r) => r.id)).toEqual([sent]);
+  });
+});
+
+describe("город черновика до шага «Город и срок»", () => {
+  const start = async (client: Awaited<ReturnType<typeof makeClient>>) => {
+    const type = await makeFurnitureType();
+    return (await saveDraftStep(client, { requestId: null, step: { screen: "start", furnitureTypeId: type.id, customType: null, style: null, advanced: null } })).requestId;
+  };
+
+  it("прошлых заявок нет — пусто; есть — город последней отправленной; шаг пройден — свой", async () => {
+    const client = await makeClient();
+    const requestId = await start(client);
+    expect((await getDraft(client, requestId)).city).toBe("");
+
+    const { id: typeId } = await makeFurnitureType();
+    for (const [city, day] of [["Тараз", "2026-01-02"], ["Караганда", "2026-01-03"], ["Семей", "2026-01-01"]] as const) {
+      const id = await makeOpenRequest(client, { typeId });
+      await db.request.update({ where: { id }, data: { city, publishedAt: new Date(day) } });
+    }
+    // Чужая заявка и свой неотправленный черновик не в счёт.
+    await makeOpenRequest(await makeClient(), { typeId });
+    await makeDraft(client, { typeId });
+    expect((await getDraft(client, requestId)).city).toBe("Караганда");
+
+    for (const step of [segmentStep(), { screen: "room" as const, photoFileIds: [], description: "" }, { screen: "place" as const, city: "Актау", desiredDate: null }]) {
+      await saveDraftStep(client, { requestId, step });
+    }
+    expect((await getDraft(client, requestId)).city).toBe("Актау");
+  });
+
+  it("у отправленной заявки город — её собственный при любом числе шагов", async () => {
+    const client = await makeClient();
+    const id = await makeOpenRequest(client);
+    await db.request.update({ where: { id }, data: { wizardStep: 0 } });
+    expect((await getDraft(client, id)).city).toBe("Астана");
+  });
+});
+
 describe("черновик заявки: повтор первого шага с ключом", () => {
   const first = (furnitureTypeId: string) => ({ screen: "type" as const, furnitureTypeId, customType: null });
 
