@@ -1,7 +1,7 @@
 {
   "temporary": true,
   "note": "Временные снимки экранов v2 со стенда после пересмотра вида (покупатель +77000000101, телефон 390×844, светлая тема).",
-  "shotAt": "2026-11-15",
+  "shotAt": "2026-12-24",
   "screens": [
     {
       "key": "request-new",
@@ -9,8 +9,8 @@
       "route": "/requests/new",
       "width": 600,
       "height": 1298,
-      "size": 42018,
-      "sha256": "bfe059af1127468ecfc419997e09d5fdd80e003acd96eaa3b54926ae899e0172"
+      "size": 50284,
+      "sha256": "fe5d9b6b2545d445605709d37150af1ca72e53cfdde8fb5c0e62021f79d0b7c7"
     },
     {
       "key": "request-offers",
@@ -18,8 +18,8 @@
       "route": "/requests/[id]",
       "width": 600,
       "height": 1298,
-      "size": 35272,
-      "sha256": "0916415428c5f98c015790c1d660b0f87b71cff62e17fa56890bfef84e62e863"
+      "size": 43540,
+      "sha256": "b8013b643fa5b10bfc784a93ca9637f1c2dcaf082480c890b577a438c8a621d7"
     },
     {
       "key": "deal-money",
@@ -27,8 +27,8 @@
       "route": "/deals/[id]",
       "width": 600,
       "height": 1298,
-      "size": 43446,
-      "sha256": "bbfc99a77c5dd7162717935c80b8af08aad7c788bd1ec74a7d625f0aaeec2f06"
+      "size": 45600,
+      "sha256": "254ae311a0ff64f0e725b9fc2bf8ed555cacf1c5901253e90c3f73d4524c5ffa"
     }
   ]
 }
