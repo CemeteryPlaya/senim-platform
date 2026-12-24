@@ -1,5 +1,6 @@
 import type { LegalForm } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
+import type { Prisma } from "@/platform/db";
 
 /**
  * Маскирование контактов в тексте чата и публичных описаниях (ADR-003).
@@ -81,6 +82,9 @@ export type ExecutorNameSource = {
   /** Профиль владельца учётной записи (User). */
   user: { fullName: string | null; displayName?: string | null };
 };
+
+/** Выборка этих сведений: только для maskPublicText, в публичные представления не попадают. */
+export const NAME_MASK_SELECT = { legalForm: true, legalName: true, signerFullName: true, user: { select: { fullName: true, displayName: true } } } as const satisfies Prisma.ExecutorProfileSelect;
 
 /**
  * ФИО подписанта договора — его слова скрываются по отдельности: ТОО — директор, ИП и самозанятый — владелец

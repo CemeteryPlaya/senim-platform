@@ -3,7 +3,7 @@ import type { Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { db, type Prisma } from "@/platform/db";
 import { EXECUTOR_DISPLAY_SELECT } from "./anonymity";
-import { NAME_MASK_SELECT, VISIBLE_EXECUTOR, VISIBLE_ITEM } from "./catalog";
+import { VISIBLE_EXECUTOR, VISIBLE_ITEM } from "./catalog";
 import { executorStats, type ExecutorStats } from "./deal-stats";
 import { executorDisplay } from "./display";
 import { highlightCovers, type Mask } from "./highlights";
@@ -34,7 +34,6 @@ export type ExecutorListItem = {
 const LIST_SELECT = {
   id: true,
   ...EXECUTOR_DISPLAY_SELECT,
-  ...NAME_MASK_SELECT,
   segment: true,
   ratingAvg: true,
   reviewsCount: true,

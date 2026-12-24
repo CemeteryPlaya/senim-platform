@@ -3,8 +3,7 @@ import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
 import type { Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
-import { NAME_MASK_SELECT } from "./catalog";
-import { maskPublicText } from "./mask";
+import { maskPublicText, NAME_MASK_SELECT } from "./mask";
 import { isKnownCity } from "./public-city";
 
 /** Исполнитель, действующий над своим профилем и портфолио. Подтверждения оператора не требуется: профиль заполняют до проверки. */

@@ -4,7 +4,10 @@ import { MASK } from "./mask";
 
 const source: ExecutorIdentitySource = {
   publicNumber: 17,
+  legalForm: "TOO",
   legalName: "ТОО «Мебель Сити»",
+  signerFullName: "Жумабаев Ерлан",
+  user: { fullName: null, displayName: "Динара" },
   city: "Астана",
 };
 
@@ -44,11 +47,13 @@ describe("executorDisplay", () => {
     expect(executorDisplay({ ...source, city: "" }, "SHOWN").address).toBe("");
   });
 
-  it("город — свободный текст: контакты и наименование в нём скрыты в любом режиме", () => {
+  it("город — свободный текст: контакты, наименование и ФИО в нём скрыты в любом режиме", () => {
     const cases: [city: string, shown: string][] = [
       ["Алматы 8 701 234 56 78", `Алматы ${MASK}`],
       ["Алматы, instagram dala_mebel", `Алматы, ${MASK}`],
       ["Алматы, Мебель Сити", `Алматы, ${MASK}`],
+      ["Жумабаев Ерлан", MASK],
+      ["Алматы, Динара", `Алматы, ${MASK}`],
       ["Усть-Каменогорск", "Усть-Каменогорск"],
       ["с. Жана-Арка", "с. Жана-Арка"],
     ];

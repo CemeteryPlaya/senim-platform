@@ -7,9 +7,9 @@ import { actorOf, type CurrentUser } from "@/modules/identity";
 import { db, isUniqueViolation, transaction, type Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
-import { NAME_MASK_SELECT, VISIBLE_EXECUTOR } from "./catalog";
+import { VISIBLE_EXECUTOR } from "./catalog";
 import { ENDED_DEAL, isEndedSigned } from "./deal-stats";
-import { maskPublicText } from "./mask";
+import { maskPublicText, NAME_MASK_SELECT } from "./mask";
 import { requireExecutor } from "./own";
 import { DEAL_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
 

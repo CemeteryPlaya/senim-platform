@@ -4,7 +4,7 @@ import { db } from "@/platform/db";
 import { makeExecutor, makeOperator } from "../../../test/factories";
 import { makeDealWithReport, makePortfolioItem } from "../../../test/factories/companies";
 import { makeDeal, type Executor } from "../../../test/factories/deal";
-import { listExecutors, MASK, setExecutorIdentityMode, setHighlights } from "./index";
+import { executorDisplayOf, listExecutors, MASK, setExecutorIdentityMode, setHighlights } from "./index";
 
 /** Рейтинг и число отзывов — как их хранит профиль (пересчёт отзывов здесь не проверяется). */
 async function rated(executor: Executor, ratingAvg: number, reviewsCount: number) {
@@ -101,10 +101,16 @@ describe("общий список мастеров", () => {
     expect((await listExecutors({ page: 1 })).items[0].label).toBe("ИП Секретный");
   });
 
-  it("город — свободный текст: телефон в нём гость не увидит", async () => {
+  it("город — свободный текст: телефона и ФИО мастера в нём гость не увидит", async () => {
     const executor = await makeExecutor();
-    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { city: "Алматы 8 701 234 56 78" } });
-    expect((await listExecutors({ page: 1 })).items[0].city).toBe(`Алматы ${MASK}`);
+    const cityOf = async (city: string) => {
+      await db.executorProfile.update({ where: { id: executor.executor.id }, data: { city, signerFullName: "Жумабаев Ерлан" } });
+      return (await listExecutors({ page: 1 })).items[0].city;
+    };
+    expect(await cityOf("Алматы 8 701 234 56 78")).toBe(`Алматы ${MASK}`);
+    // В анкете ФИО в поле города проходит: оно из одних букв. Скрывает его показ.
+    expect(await cityOf("Алматы, Ерлан Жумабаев")).toBe(`Алматы, ${MASK}`);
+    expect((await executorDisplayOf(db, executor.executor.id)).address).toBe(`Алматы, ${MASK}`);
   });
 
   it("обложка: первая лучшая работа с фото; без витрины — последняя опубликованная работа вне площадки с фото", async () => {

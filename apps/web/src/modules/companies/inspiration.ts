@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
 import { db, type Prisma } from "@/platform/db";
 import { EXECUTOR_DISPLAY_SELECT } from "./anonymity";
-import { CARD_SELECT, DEAL_CHOICE_SELECT, NAME_MASK_SELECT, publicPlaceOf, toCard, VISIBLE_ITEM } from "./catalog";
+import { CARD_SELECT, DEAL_CHOICE_SELECT, publicPlaceOf, toCard, VISIBLE_ITEM } from "./catalog";
 import { executorDisplay } from "./display";
 import { getExecutorIdentityMode } from "./identity-mode";
 import type { InspirationFilter } from "./inspiration-filter";
@@ -41,7 +41,7 @@ const TILE_SELECT = {
   furnitureType: { select: { slug: true, name: true } },
   photos: { ...OWN_PHOTOS, take: 1 },
   dealPhotos: { ...DEAL_PHOTOS, take: 1 },
-  executor: { select: { ...EXECUTOR_DISPLAY_SELECT, ...NAME_MASK_SELECT } },
+  executor: { select: EXECUTOR_DISPLAY_SELECT },
 } satisfies Prisma.PortfolioItemSelect;
 
 /** Сначала подборка площадки, затем новые. */
