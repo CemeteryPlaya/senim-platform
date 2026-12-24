@@ -28,6 +28,9 @@ export const DEAL_PHOTOS = {
   orderBy: { sortOrder: "asc" },
 } satisfies Prisma.PortfolioItem$dealPhotosArgs;
 
+/** У работы есть хоть один снимок: свой или фото сдачи её сделки (то же, что показывает `itemFiles`). */
+export const HAS_PHOTOS = { OR: [{ photos: { some: {} } }, { dealPhotos: { some: {} } }] } satisfies Prisma.PortfolioItemWhereInput;
+
 /** Все фото работы по порядку: сначала итоговые фото сделки, затем загруженные. Первое — обложка. */
 export function itemFiles(row: { photos: readonly FileRow[]; dealPhotos: readonly { file: FileRow }[] }): FileRow[] {
   return [...row.dealPhotos.map((p) => p.file), ...row.photos];

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { MASK } from "@/modules/companies";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
+import { makePortfolioItem } from "../../../test/factories/companies";
 import {
   makeChosen,
   makeDraft,
@@ -122,9 +123,7 @@ describe("черновик заявки", () => {
     const client = await makeClient();
     const executor = await makeExecutor({ segment: "PREMIUM" });
     const type = await makeFurnitureType("Стол");
-    const item = await db.portfolioItem.create({
-      data: { executorId: executor.executor.id, furnitureTypeId: type.id, style: "scandi", title: "Стол из карагача" },
-    });
+    const item = await makePortfolioItem(executor, { furnitureTypeId: type.id, style: "scandi", title: "Стол из карагача" });
 
     const requestId = await makeDraft(client, { like: item.id, typeId: type.id });
 
@@ -142,7 +141,7 @@ describe("черновик заявки", () => {
     const blocked = await makeExecutor();
     await db.user.update({ where: { id: blocked.id }, data: { blockedAt: new Date() } });
     for (const ex of [rejected, blocked]) {
-      const item = await db.portfolioItem.create({ data: { executorId: ex.executor.id, furnitureTypeId: type.id, style: "scandi", title: "Комод" } });
+      const item = await makePortfolioItem(ex, { furnitureTypeId: type.id, style: "scandi", title: "Комод" });
       await expect(makeDraft(client, { like: item.id, typeId: type.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(likeTarget(item.id, client)).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
@@ -153,7 +152,7 @@ describe("черновик заявки", () => {
     const client = await makeClient();
     const executor = await makeExecutor();
     const type = await makeFurnitureType("Шкаф");
-    const item = await db.portfolioItem.create({ data: { executorId: executor.executor.id, furnitureTypeId: type.id, style: "scandi", title: "Шкаф", published: true } });
+    const item = await makePortfolioItem(executor, { furnitureTypeId: type.id, style: "scandi", title: "Шкаф" });
     await db.furnitureType.update({ where: { id: type.id }, data: { active: false } });
 
     await expect(likeTarget(item.id, client)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -260,7 +259,7 @@ describe("отправка заявки DRAFT → OPEN", () => {
     const client = await makeClient();
     const executor = await makeExecutor();
     const type = await makeFurnitureType();
-    const item = await db.portfolioItem.create({ data: { executorId: executor.executor.id, furnitureTypeId: type.id, style: "modern", title: "Кухня" } });
+    const item = await makePortfolioItem(executor, { furnitureTypeId: type.id });
     const requestId = await makeDraft(client, { like: item.id, typeId: type.id });
 
     await publishRequest(client, { requestId });
@@ -274,7 +273,7 @@ describe("отправка заявки DRAFT → OPEN", () => {
     const client = await makeClient();
     const executor = await makeExecutor();
     const type = await makeFurnitureType();
-    const item = await db.portfolioItem.create({ data: { executorId: executor.executor.id, furnitureTypeId: type.id, style: "modern", title: "Кухня" } });
+    const item = await makePortfolioItem(executor, { furnitureTypeId: type.id });
     const requestId = await makeDraft(client, { like: item.id, typeId: type.id });
     // Пока заказчик заполнял черновик, исполнителю отказали.
     await db.executorProfile.update({ where: { id: executor.executor.id }, data: { status: "REJECTED" } });

@@ -36,6 +36,12 @@ describe("список работ", () => {
     expect(workRow(item({ priceFrom: null, photos: [] })).details).toBe("Кухня · Лофт");
   });
 
+  it("опубликованная без фото: строка говорит, что покупатели её не видят, а не молчит; со скрытой и с фото — подсказки нет", () => {
+    expect(workRow(item({ photos: [] })).hint).toBe(t.list.noPhotos);
+    expect(workRow(item({ photos: [], published: false })).hint).toBeNull();
+    expect(workRow(item()).hint).toBeNull();
+  });
+
   it("область изображения: есть хоть одно настоящее фото — у всех slot, иначе none; счётчика работ нет", () => {
     expect(workListView([item(), item({ id: "w2", photos: [] })]).media).toBe("slot");
     expect(workListView([item({ photos: [] })])).toEqual({ rows: [workRow(item({ photos: [] }))], media: "none" });

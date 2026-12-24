@@ -202,14 +202,14 @@ export async function highlightCovers(executorIds: readonly string[], maskOf: (e
 }
 
 /**
- * Кандидаты мастера: свои опубликованные работы без сделки и оконченные сделки с «фото: да», с пометкой выбора.
+ * Кандидаты мастера: свои опубликованные работы с фото без сделки и оконченные сделки с «фото: да», с пометкой выбора.
  * `hiddenDeals` — свои оконченные сделки с офертой, где покупатель не разрешил показ фото (в кандидатах их нет).
  */
 export async function listHighlightCandidates(user: CurrentUser): Promise<{ items: HighlightCandidate[]; hiddenDeals: number }> {
   const executorId = requireApprovedExecutor(user);
   const [executor, works, deals, chosen, hiddenDeals] = await Promise.all([
     db.executorProfile.findUniqueOrThrow({ where: { id: executorId }, select: NAME_MASK_SELECT }),
-    db.portfolioItem.findMany({ where: { executorId, published: true, dealId: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: WORK_SELECT }),
+    db.portfolioItem.findMany({ where: { executorId, published: true, dealId: null, photos: { some: {} } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: WORK_SELECT }),
     db.deal.findMany({ where: { executorId, ...ENDED_SHOWN }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: DEAL_SELECT }),
     db.executorHighlight.findMany({ where: { executorId }, select: { portfolioItemId: true, dealId: true, position: true } }),
     db.deal.count({ where: { executorId, status: { in: [...ENDED_DEAL] }, signedAt: { not: null }, NOT: { showcase: { photos: true } } } }),

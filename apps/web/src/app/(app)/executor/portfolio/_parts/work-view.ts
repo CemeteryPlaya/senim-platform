@@ -15,6 +15,8 @@ export type WorkRow = {
   title: string;
   /** «Скрыта» — в `StatusChip`; опубликованную (обычный случай) не подписываем — `null`. */
   status: string | null;
+  /** Опубликована, но без фото: покупатели её не видят — что сделать. */
+  hint: string | null;
   /** Вторая строка: «Тип · стиль». */
   details: string;
   published: boolean;
@@ -26,6 +28,9 @@ export type WorkListView = { rows: WorkRow[]; media: "none" | "slot" };
 
 export const workHref = (id: string): string => to(`/executor/portfolio/${id}`);
 
+/** Опубликованная работа без снимков покупателям не видна (`VISIBLE_ITEM` модуля companies): подсказка мастеру. */
+export const photoHint = (item: Pick<OwnPortfolioItem, "published" | "photos">): string | null => (item.published && item.photos.length === 0 ? t.list.noPhotos : null);
+
 export function workRow(item: OwnPortfolioItem): WorkRow {
   const cover = item.photos.find((p) => p.src !== null);
   return {
@@ -33,6 +38,7 @@ export function workRow(item: OwnPortfolioItem): WorkRow {
     href: workHref(item.id),
     title: item.title,
     status: item.published ? null : t.list.hidden,
+    hint: photoHint(item),
     details: [item.furnitureType.name, item.style.name].join(" · "),
     published: item.published,
     // Ноль — «цена не указана», а не «бесплатно».

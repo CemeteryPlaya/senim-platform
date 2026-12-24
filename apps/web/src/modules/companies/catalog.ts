@@ -7,7 +7,7 @@ import type { ExecutorIdentityMode } from "./display";
 import { publicHighlights } from "./highlights";
 import { getExecutorIdentityMode } from "./identity-mode";
 import { maskPublicText, NAME_MASK_SELECT, type ExecutorNameSource } from "./mask";
-import { DEAL_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
+import { DEAL_PHOTOS, HAS_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
 import { styleView } from "./portfolio";
 import { placeOf } from "./showcase-place";
 import type { PortfolioCard, PublicExecutorPage, PublicExecutorView, PublicReview } from "./types";
@@ -25,13 +25,17 @@ export const VISIBLE_EXECUTOR = { status: "APPROVED", user: { blockedAt: null } 
 /**
  * Работа из сделки (dealId) — только если покупатель сделки разрешил показать фото сдачи (DealShowcase.photos, спека
  * 2026-11-17, 3.5; прежнее согласие Deal.portfolioConsentAt перенесено туда миграцией): без этого — черновик исполнителя.
+ * Работа без единого снимка покупателям не видна: в каталоге она стояла бы пустой плиткой (мастер видит подсказку «Добавьте фото»).
  * Единственное правило видимости: каталог, страница исполнителя, «Вдохновение» и «Хочу похожее» берут его отсюда.
  */
 export const VISIBLE_ITEM = {
   published: true,
   executor: VISIBLE_EXECUTOR,
   furnitureType: { active: true },
-  OR: [{ dealId: null }, { deal: { showcase: { photos: true } } }],
+  OR: [
+    { dealId: null, ...HAS_PHOTOS },
+    { deal: { showcase: { photos: true } }, ...HAS_PHOTOS },
+  ],
 } satisfies Prisma.PortfolioItemWhereInput;
 
 /**

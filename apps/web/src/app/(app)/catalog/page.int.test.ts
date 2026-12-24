@@ -24,8 +24,8 @@ async function seed({ realPhoto = false }: { realPhoto?: boolean } = {}) {
   await db.executorProfile.update({ where: { id: executor.executor.id }, data: { city: "Астана", district: "Есильский район", streetAddress: SECRETS.street } });
   await db.user.update({ where: { id: executor.id }, data: { phone: SECRETS.phone, instagram: SECRETS.instagram } });
   const kitchen = await makeFurnitureType({ slug: "kitchen", name: "Кухня" });
-  // Фото сида (статичная иллюстрация) в карточку не идёт; настоящее — добавляем ниже.
-  const item = await makePortfolioItem(executor, { furnitureTypeId: kitchen.id, title: "Светлая кухня", priceFrom: 1_200_000, photo: false });
+  // Без фото работа в каталог не попадает: снимок сида или настоящий файл — добавляем ниже.
+  const item = await makePortfolioItem(executor, { furnitureTypeId: kitchen.id, title: "Светлая кухня", priceFrom: 1_200_000, photo: !realPhoto });
   if (realPhoto) {
     await db.portfolioItem.update({
       where: { id: item.id },

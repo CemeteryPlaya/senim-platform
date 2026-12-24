@@ -22,6 +22,7 @@ describe("каталог работ", () => {
     const offType = await makeFurnitureType({ active: false });
     const visible = await makePortfolioItem(approved, { title: "Видна" });
     await makePortfolioItem(approved, { title: "Черновик", published: false });
+    await makePortfolioItem(approved, { title: "Без фото", photo: false });
     await makePortfolioItem(pending, { title: "Не подтверждён" });
     await makePortfolioItem(approved, { title: "Тип выключен", furnitureTypeId: offType.id });
 

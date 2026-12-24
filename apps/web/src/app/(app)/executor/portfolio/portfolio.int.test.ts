@@ -95,7 +95,7 @@ describe("экраны портфолио", () => {
 
   it("правка: форма со значениями работы, статус и действия, «Назад» — «Портфолио»", async () => {
     const executor = await master();
-    const item = await makePortfolioItem(executor, { title: "Прихожая", photo: false });
+    const item = await makePortfolioItem(executor, { title: "Прихожая" });
     for (const device of ["mobile", "desktop"] as const) {
       h.device = device;
       const out = await render(EditWorkPage({ params: Promise.resolve({ id: item.id }) }));
@@ -106,6 +106,14 @@ describe("экраны портфолио", () => {
       expect(primaries(out)).toBe(1);
       expect((out.match(/<h1/g) ?? []).length).toBe(1);
     }
+  });
+
+  it("опубликованная без фото: покупатели её не видят — вместо «Опубликована» подсказка добавить фото", async () => {
+    const executor = await master();
+    const item = await makePortfolioItem(executor, { photo: false });
+    const out = await render(EditWorkPage({ params: Promise.resolve({ id: item.id }) }));
+    expect(out).toContain(m.list.noPhotos);
+    expect(out).not.toContain(m.list.published);
   });
 });
 

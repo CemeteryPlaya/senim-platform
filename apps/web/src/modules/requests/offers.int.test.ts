@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../test/factories";
+import { makePortfolioItem } from "../../../test/factories/companies";
 import {
   makeAccepted,
   makeDraft,
@@ -47,7 +48,7 @@ describe("видимость заявок исполнителю", () => {
     const target = await makeExecutor({ segment: "PREMIUM" });
     const sameSegment = await makeExecutor({ segment: "COMFORT" });
     const type = await makeFurnitureType();
-    const item = await db.portfolioItem.create({ data: { executorId: target.executor.id, furnitureTypeId: type.id, style: "modern", title: "Кухня" } });
+    const item = await makePortfolioItem(target, { furnitureTypeId: type.id });
     const requestId = await makeOpenRequest(client, { like: item.id, typeId: type.id, segment: "COMFORT" });
 
     expect((await listIncomingRequests(target)).map((r) => ({ id: r.id, mode: r.mode }))).toEqual([{ id: requestId, mode: "DIRECT" }]);
