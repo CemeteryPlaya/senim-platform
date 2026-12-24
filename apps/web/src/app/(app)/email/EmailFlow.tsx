@@ -108,7 +108,8 @@ export function EmailFlow({ step: requested, next, back, change = false, device 
           email={sent?.email}
           onSent={(data) => {
             setSent((previous) => sentAfter(previous, data, false, Date.now()));
-            router.push(emailStepHref("code", next));
+            // Шаг кода — на месте шага адреса: после подтверждения «Назад» браузера не вернёт на экран почты.
+            router.replace(emailStepHref("code", next));
           }}
         />
       )}

@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
 import {
@@ -58,7 +58,7 @@ export const requestEmailCodeAction = action(
     }
     if (sent.alreadyVerified) {
       if (user.emailVerified) throw new AppError("VALIDATION", c.sameAddress, { fieldErrors: { email: [c.sameAddress] } });
-      redirect(emailDoneHref(safeNext(next), "verified"));
+      redirect(emailDoneHref(safeNext(next), "verified"), RedirectType.replace);
     }
     return { email: address, shownCode: sent.shownCode, alreadySent: false };
   },
@@ -72,6 +72,7 @@ export const requestEmailCodeAction = action(
  * «Изменить» один адрес, по параметру не отличить): не было подтверждённой — «Почта подтверждена», была — «Почта изменена».
  * Повтор того же кода из второй вкладки (код уже погашен, «устарел»): если этот адрес и есть подтверждённая почта — тоже
  * дальше, без тоста (его показала первая вкладка).
+ * Все переходы отсюда — replace: экран почты уходит из истории, и «Назад» браузера не открывает его заново («Новая почта»).
  */
 export const verifyEmailCodeAction = action(
   "app.email.verifyCode",
@@ -86,9 +87,9 @@ export const verifyEmailCodeAction = action(
     try {
       await verifyEmailCode(user, code, email);
     } catch (e) {
-      if (user.emailVerified && isEmailCodeExpired(e) && (await getOwnContacts(user)).email === email.toLowerCase()) redirect(emailDoneHref(back, null));
+      if (user.emailVerified && isEmailCodeExpired(e) && (await getOwnContacts(user)).email === email.toLowerCase()) redirect(emailDoneHref(back, null), RedirectType.replace);
       throw e;
     }
-    redirect(emailDoneHref(back, user.emailVerified ? "changed" : "verified"));
+    redirect(emailDoneHref(back, user.emailVerified ? "changed" : "verified"), RedirectType.replace);
   },
 );
