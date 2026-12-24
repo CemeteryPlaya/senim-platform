@@ -137,6 +137,20 @@ export async function listPublicPortfolio(executorId: string, limit = PUBLIC_PAG
   return Promise.all(rows.map((row) => toCard(row, mode)));
 }
 
+/**
+ * Виды мебели, которые делает мастер: указал сам или показал работой, видимой покупателям. Не указал ничего — пусто:
+ * по одним работам не сказать, чего он не делает.
+ */
+export async function furnitureMadeBy(executorId: string): Promise<{ id: string; slug: string }[]> {
+  const kind = { select: { id: true, slug: true } } as const;
+  const [profile, works] = await Promise.all([
+    db.executorProfile.findUnique({ where: { id: executorId }, select: { specializations: kind } }),
+    db.portfolioItem.findMany({ where: { ...VISIBLE_ITEM, executorId }, distinct: ["furnitureTypeId"], select: { furnitureType: kind } }),
+  ]);
+  const named = profile?.specializations ?? [];
+  return named.length === 0 ? [] : [...named, ...works.map((w) => w.furnitureType)];
+}
+
 /** Отзывы об исполнителе: оценка, текст без контактов, дата. Автор не показывается. Страница v1 и карточка отклика. */
 export async function listExecutorReviews(executorId: string, limit = REVIEWS_LIMIT): Promise<PublicReview[]> {
   const [rows, profile] = await Promise.all([

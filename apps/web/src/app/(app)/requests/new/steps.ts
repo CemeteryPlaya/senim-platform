@@ -307,9 +307,9 @@ export function segmentPriceNote(prices: Readonly<Record<Segment, PriceHint | nu
 
 // ─── прямая заявка и заявка заново ─────────────────────────────────────────────────────────────────────────────────
 
-/** Вида мебели нет среди указанных мастером. Мастер ничего не указал или это «свой вариант» — сравнивать не с чем. */
-export function otherType(furnitureTypeId: string | null, specializations: readonly { id: string }[]): boolean {
-  return furnitureTypeId !== null && specializations.length > 0 && !specializations.some((s) => s.id === furnitureTypeId);
+/** Вида мебели нет среди тех, что делает мастер (`furnitureMadeBy`). Мастер ничего не указал или это «свой вариант» — сравнивать не с чем. */
+export function otherType(furnitureTypeId: string | null, furniture: readonly { id: string }[]): boolean {
+  return furnitureTypeId !== null && furniture.length > 0 && !furniture.some((s) => s.id === furnitureTypeId);
 }
 
 /** Черновик из отменённой заявки: прямая стала заявкой всем; файлы проекта нужно приложить заново. */

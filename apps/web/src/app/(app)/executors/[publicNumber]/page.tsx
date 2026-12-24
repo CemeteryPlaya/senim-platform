@@ -23,6 +23,7 @@ import {
   StatusChip,
   WorkCard,
 } from "@/kit";
+import { furnitureMadeBy } from "@/modules/companies";
 import { getDevice, type Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { pageHref, userPastOnboarding } from "../../_shell/auth";
@@ -286,7 +287,7 @@ export default async function ExecutorPage({ params, searchParams }: Props) {
   const { requestId, offerId } = parseExecutorsSearch(search);
   const invite = await loadInvite(
     user,
-    { publicNumber: page.view.publicNumber, segment: page.view.segment, city: page.view.address, specializations: page.view.specializations.map((s) => s.slug) },
+    { publicNumber: page.view.publicNumber, segment: page.view.segment, city: page.view.address, furniture: (user ? await furnitureMadeBy(page.view.id) : []).map((f) => f.slug) },
     { requestId, offerId },
   );
   const view = executorView(page, {

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Segment } from "@/generated/prisma/enums";
-import { executorDisplayOf, findAddressableExecutor, findLikeablePortfolioItem, maskContacts } from "@/modules/companies";
+import { executorDisplayOf, findAddressableExecutor, findLikeablePortfolioItem, furnitureMadeBy, maskContacts } from "@/modules/companies";
 import { attachFiles } from "@/modules/files";
 import type { CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
@@ -383,10 +383,10 @@ export async function getDraft(user: CurrentUser, requestId: string) {
     select: { id: true, provider: true, storageKey: true },
   });
   const target = r.targetExecutorId
-    ? await db.executorProfile.findUnique({ where: { id: r.targetExecutorId }, select: { publicNumber: true, segment: true, specializations: { select: { id: true } } } })
+    ? await db.executorProfile.findUnique({ where: { id: r.targetExecutorId }, select: { publicNumber: true, segment: true } })
     : null;
-  // Подпись и город мастера прямой заявки — какими их видит покупатель (companies: режим показа имени, город без контактов).
-  const shown = r.targetExecutorId ? await executorDisplayOf(db, r.targetExecutorId) : null;
+  // Подпись, город и виды мебели мастера прямой заявки — какими их видит покупатель (companies: режим показа имени, город без контактов).
+  const [shown, furniture] = r.targetExecutorId ? await Promise.all([executorDisplayOf(db, r.targetExecutorId), furnitureMadeBy(r.targetExecutorId)]) : [null, []];
   return {
     id: r.id,
     number: r.number,
@@ -407,7 +407,7 @@ export async function getDraft(user: CurrentUser, requestId: string) {
     photos: await roomPhotos(photos),
     design: await designWithHidden(r.id),
     designConfirmed: r.designConfirmedAt !== null,
-    target: target && shown && { ...target, city: shown.address },
+    target: target && shown && { ...target, city: shown.address, furniture },
     targetLabel: shown?.label ?? null,
   };
 }

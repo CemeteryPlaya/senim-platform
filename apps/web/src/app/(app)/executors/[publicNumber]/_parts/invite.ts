@@ -37,8 +37,8 @@ export type InviteView =
   | { kind: "pick"; label: string; options: { requestId: string; label: string; doubt?: string }[] };
 
 export type InviteInput = {
-  /** `specializations` — ключи видов мебели, которые указал мастер. */
-  executor: { publicNumber: number; segment: Segment | null; city: string; specializations: readonly string[] };
+  /** `furniture` — ключи видов мебели, которые делает мастер (`furnitureMadeBy`: указал сам или показал работой). */
+  executor: { publicNumber: number; segment: Segment | null; city: string; furniture: readonly string[] };
   /** Вошёл покупатель; гость и мастер приглашать не могут. */
   buyer: boolean;
   /** Свой подходящий заказ из `?request=`; нет — выбор из `own`. */
@@ -70,7 +70,7 @@ function otherSegment(master: Segment | null, wanted: Segment | null | undefined
 
 /** Почему мастер может отказаться от заказа; причин нет — пустой объект. Мастер не указал ни одного вида мебели — сравнивать не с чем. */
 function doubtOf(master: InviteInput["executor"], r: OwnInvitable): { doubt?: string } {
-  const otherType = r.furniture !== null && master.specializations.length > 0 && !master.specializations.includes(r.furniture);
+  const otherType = r.furniture !== null && master.furniture.length > 0 && !master.furniture.includes(r.furniture);
   const reasons = [otherCity(r.city, master.city) && doubts.otherCity(master.city), otherType && doubts.otherType].filter((x): x is string => x !== false);
   return reasons.length > 0 ? { doubt: [...reasons, doubts.advice].join(" ") } : {};
 }

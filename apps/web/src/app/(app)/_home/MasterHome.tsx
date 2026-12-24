@@ -13,6 +13,7 @@ import { guideProps } from "../_guides/screen";
 import type { MasterStatus } from "../_shell/auth";
 import { to } from "../_shell/paths";
 import { dealCover } from "../_parts/deal-cover";
+import { masterPaid } from "../_parts/deal-summary";
 import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
 import { MasterGate } from "../executor/_parts/MasterGate";
@@ -73,7 +74,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
   const missing = await consentMissingOf(user, nexts);
   const fresh = incoming.filter(isFreshIncoming);
   const input: MasterHomeInput = {
-    deals: mine.map((d) => ({ id: d.id, title: d.title, status: d.status, hasOpenDispute: d.hasOpenDispute, needsPosition: d.needsPosition, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id) })),
+    deals: mine.map((d) => ({ id: d.id, title: d.title, status: d.status, hasOpenDispute: d.hasOpenDispute, needsPosition: d.needsPosition, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id), paid: masterPaid(d.money) })),
     counters,
     freshCount: fresh.length,
     docs: ready.docs,

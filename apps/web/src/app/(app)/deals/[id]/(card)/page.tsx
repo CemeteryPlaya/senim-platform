@@ -19,7 +19,7 @@ import { seenNotices } from "../../../_shell/seen-notices";
 import type { DealSide } from "../../../_shell/side";
 import { cardCover } from "../../../_parts/deal-cover";
 import { designView } from "../../../_parts/design-files";
-import { dealChip, dealStepsView, masterConsentMissing, neverPaid, payWaitsMaster } from "../../../_parts/deal-summary";
+import { dealChip, dealStepsView, masterConsentMissing, masterPaid, neverPaid, payWaitsMaster } from "../../../_parts/deal-summary";
 import {
   cancelText,
   dealEnded,
@@ -208,6 +208,12 @@ function actNeedsHand(documents: CardInput["documents"], actId: string | null): 
   return mine ? mine.required.hand && mine.hand === null : false;
 }
 
+/** Покупатель уже поставил на оферте все свои подписи — мастеру не говорят «когда покупатель подпишет». */
+function buyerSigned(documents: CardInput["documents"], contractId: string | null): boolean {
+  const buyer = documents.find((d) => d.id === contractId)?.parties.find((p) => p.party === "CLIENT");
+  return buyer !== undefined && (!buyer.required.hand || buyer.hand !== null) && (!buyer.required.ecp || buyer.ecp !== null);
+}
+
 /** Вид карточки по стороне: таблица «что сейчас», блок денег, другая сторона, ход работ и история — свои у каждой стороны. */
 function cardView({ deal, side, documents, subject, contacts, bank, place, showcase, all, device }: CardInput): CardView {
   const master = side === "EXECUTOR";
@@ -229,6 +235,8 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     contractId: deal.contract?.id ?? null,
     actId: deal.act?.id ?? null,
     actByHand: master && actNeedsHand(documents, deal.act?.id ?? null),
+    buyerSigned: master && buyerSigned(documents, deal.contract?.id ?? null),
+    paid: master && masterPaid(deal.moneyBlock),
     payTiyn: master ? 0n : money.amount,
     manual,
     bank,

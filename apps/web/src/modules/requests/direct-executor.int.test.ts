@@ -63,7 +63,15 @@ describe("прямая заявка по номеру мастера", () => {
       targetExecutorId: target.executor.id,
       portfolioItemId: null,
     });
-    expect((await getDraft(client, requestId)).target).toEqual({ publicNumber: target.executor.publicNumber, segment: "COMFORT", city: "Астана", specializations: [] });
+    expect((await getDraft(client, requestId)).target).toEqual({ publicNumber: target.executor.publicNumber, segment: "COMFORT", city: "Астана", furniture: [] });
+
+    // Указал один вид, а показал работой другой — делает оба: предупреждать о «нет такой мебели» по ним нельзя.
+    const kitchen = await makeFurnitureType();
+    const shown = await makeFurnitureType();
+    await makePortfolioItem(target, { furnitureTypeId: shown.id });
+    await db.executorProfile.update({ where: { id: target.executor.id }, data: { specializations: { connect: { id: kitchen.id } } } });
+    const furniture = (await getDraft(client, requestId)).target?.furniture.map((f) => f.id);
+    expect(furniture?.sort()).toEqual([kitchen.id, shown.id].sort());
 
     await publishRequest(client, { requestId });
 

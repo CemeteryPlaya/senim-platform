@@ -23,6 +23,7 @@ const WAIT_TEXT: Record<MasterWait, { title: string; body: string; next?: string
   payPending: card.payPending,
   waitAct: card.waitAct,
   waitPayout: card.waitPayout,
+  paid: card.paid,
   dispute: card.dispute,
   settlement: t.now.settlement,
   unknown: t.now.unknown,

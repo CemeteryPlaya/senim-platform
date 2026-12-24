@@ -1,6 +1,7 @@
 // Тексты зоны «notifications»: страница уведомлений, колокольчик, шаблоны in-app и SMS.
 // Деньги и даты приходят уже отформатированными (formatMoney, formatDateTime).
 import { brand } from "@/config/brand";
+import { sentence } from "./phrase";
 
 type Text = { title: string; body: string };
 
@@ -119,7 +120,7 @@ export const notifications = {
     }),
     registrationRejected: (reason: string): Text => ({
       title: "Регистрация отклонена",
-      body: `${reason} Исправьте данные и отправьте анкету снова.`,
+      body: `${sentence(reason)} Исправьте данные и отправьте анкету снова.`,
     }),
   },
 } as const;

@@ -5,7 +5,7 @@ import { inviteView, masterOffer, type OwnInvitable } from "./invite";
 const t = ru.app.guest.executor.invite;
 
 const own = (over: Partial<OwnInvitable> & { id: string; number: number }): OwnInvitable => ({ title: "Кухня", segment: "COMFORT", city: "Астана", furniture: "kitchen", invitation: null, ...over });
-const master = { publicNumber: 9, segment: "COMFORT" as const, city: "Астана", specializations: ["kitchen", "wardrobe"] };
+const master = { publicNumber: 9, segment: "COMFORT" as const, city: "Астана", furniture: ["kitchen", "wardrobe"] };
 
 describe("inviteView: что показать покупателю на странице мастера", () => {
   it("не покупатель (гость, мастер) — ничего", () => {
@@ -62,7 +62,7 @@ describe("inviteView: что показать покупателю на стра
       kind: "context",
       label: t.action(7),
       requestId: "a",
-      doubt: "Мастер работает в другом городе: Астана. Среди работ, которые указал мастер, нет такой мебели. Он может не ответить.",
+      doubt: "Мастер работает в другом городе: Астана. Среди работ мастера нет такой мебели. Он может не ответить.",
     });
     const near = own({ id: "b", number: 8, city: "г. Астана", furniture: null });
     const view = inviteView({ executor: master, buyer: true, context: null, own: [{ ...far, furniture: "kitchen" }, near] });

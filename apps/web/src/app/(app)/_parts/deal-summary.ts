@@ -81,6 +81,9 @@ export function paymentWait(deal: { status: DealStatus; money: MoneyBlock; payme
   return deal.paymentProvider === "MANUAL" ? "transfer" : "online";
 }
 
+/** Оплата уже у мастера — даже если остальные операции банка по сделке ещё идут. */
+export const masterPaid = (m: MoneyBlock): boolean => m.kind === "completed" && (m.settled || m.masterPaid === true);
+
 /** Спор решён разделом денег (журнал: выплата проведена частично, остаток возвращён покупателю). */
 const splitByDispute = (m: MoneyBlock): boolean => m.kind === "completed" && m.refundedTiyn > 0n;
 
@@ -92,7 +95,7 @@ export type DealChip = { text: string; tone: DealTone };
  * или непонятно, чей ход.
  */
 const QUIET_CHIPS: ReadonlySet<string> = new Set(
-  [ru.app.deal.status, ru.app.master.deal.status].flatMap((s) => [s.protected, s.inWork, s.finishing, s.offer, s.handedOver]),
+  [ru.app.master.deal.status.paid, ...[ru.app.deal.status, ru.app.master.deal.status].flatMap((s) => [s.protected, s.inWork, s.finishing, s.offer, s.handedOver])],
 );
 
 /** Плашка для списка и главной: `null`, если это обычный ход сделки. */
@@ -198,7 +201,7 @@ function masterByAction(i: DealChipInput): DealChip | null {
     case "waitAct":
       return chip(t.waitAct, "neutral");
     case "waitPayout":
-      return chip(t.finishing, "neutral");
+      return chip(masterPaid(i.money) ? t.paid : t.finishing, "neutral");
     case "waitRefund":
       return chip(t.refunding, "neutral");
     case "waitDispute":
@@ -319,7 +322,7 @@ function masterMoneyLine(m: MoneyBlock, estimate: { totalTiyn: bigint }): DealMo
     case "frozen":
       return { amountTiyn: null, label: l.frozen };
     case "completed":
-      return { amountTiyn: m.paidToMasterTiyn, label: m.settled ? l.payoutDone : l.payoutPending };
+      return { amountTiyn: m.paidToMasterTiyn, label: masterPaid(m) ? l.payoutDone : l.payoutPending };
     case "refunded":
       return { amountTiyn: null, label: m.settled ? l.refundDone : l.refundPending };
   }

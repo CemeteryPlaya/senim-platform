@@ -1,5 +1,6 @@
 // Тексты зоны «identity»: вход по SMS, регистрация исполнителя, выход, пароль стенда.
 import { brand } from "@/config/brand";
+import { sentence } from "./phrase";
 const legalForms = {
   SELF_EMPLOYED: "Самозанятый",
   IP: "ИП",
@@ -195,7 +196,7 @@ export const identity = {
       approvedTitle: "Профиль подтверждён",
       approvedBody: "Оператор подтвердил регистрацию. Теперь вам доступны заявки покупателей.",
       rejectedTitle: "Регистрация отклонена",
-      rejectedBody: (reason: string) => `Причина: ${reason}. Исправьте данные и отправьте анкету ещё раз.`,
+      rejectedBody: (reason: string) => `${sentence(`Причина: ${reason}`)} Исправьте данные и отправьте анкету ещё раз.`,
     },
   },
   /** Контакты пользователя: Instagram видит другая сторона сделки только после оферты (ТЗ п. 3). */
@@ -225,7 +226,7 @@ export const identity = {
       VERIFIED: "Документы проверены",
       REJECTED: "Документы отклонены",
     },
-    rejectReason: (reason: string) => `Причина: ${reason}. Загрузите документы ещё раз.`,
+    rejectReason: (reason: string) => `${sentence(`Причина: ${reason}`)} Загрузите документы ещё раз.`,
     uploaded: (count: number) => `Загружено файлов: ${count}`,
     submit: "Отправить на проверку",
     submitted: "Документы отправлены на проверку",
@@ -249,7 +250,7 @@ export const identity = {
       verifiedTitle: "Документы проверены",
       verifiedBody: "Оператор подтвердил ваши документы.",
       rejectedTitle: "Документы отклонены",
-      rejectedBody: (reason: string) => `Причина: ${reason}. Загрузите документы ещё раз.`,
+      rejectedBody: (reason: string) => `${sentence(`Причина: ${reason}`)} Загрузите документы ещё раз.`,
     },
   },
   /** Реквизиты выплаты мастера: KZ IBAN, в интерфейсе — последние 4 символа. */

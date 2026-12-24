@@ -32,6 +32,8 @@ export type MasterDealInput = {
   next: { action: NextAction; mine: boolean } | null;
   /** Оферта заключена, а согласия мастера для банка нет (`masterConsentMissing`): оплату закрывает он. */
   consentMissing: boolean;
+  /** Оплата уже у мастера, а банк ещё проводит остальные операции (`masterPaid`). */
+  paid: boolean;
 };
 
 /** Встречная цена покупателя по моему предложению: торг идёт, ход мой. */
@@ -49,7 +51,7 @@ export type MasterHomeInput = {
 };
 
 /** Чего ждём по сделке; `unknown` — «что дальше» не прочиталось или шаг не из известных. */
-export type MasterWait = "waitOffer" | "waitPay" | "payPending" | "waitAct" | "waitPayout" | "settlement" | "dispute" | "unknown";
+export type MasterWait = "waitOffer" | "waitPay" | "payPending" | "waitAct" | "waitPayout" | "paid" | "settlement" | "dispute" | "unknown";
 
 export type MasterNowKind =
   | "position"
@@ -119,7 +121,11 @@ const WAITS: Partial<Record<NextAction, MasterWait>> = {
   waitRefund: "settlement",
   waitDispute: "dispute",
 };
-const waitOf = (d: MasterDealInput): MasterWait => (d.hasOpenDispute ? "dispute" : ((d.next && WAITS[d.next.action]) ?? "unknown"));
+function waitOf(d: MasterDealInput): MasterWait {
+  if (d.hasOpenDispute) return "dispute";
+  const wait = (d.next && WAITS[d.next.action]) ?? "unknown";
+  return wait === "waitPayout" && d.paid ? "paid" : wait;
+}
 
 /** Идущие сделки мастера: завершённые, отменённые и с возвратом в «Сейчас» не попадают. */
 export const runningDeals = (deals: readonly MasterDealInput[]): MasterDealInput[] => deals.filter((d) => ACTIVE_DEAL.has(d.status));

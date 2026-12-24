@@ -151,6 +151,8 @@ export type MoneyView =
       protectionTiyn: bigint;
       refundedTiyn: bigint;
       settled: boolean;
+      /** Мастеру банк уже заплатил, а остальные операции (доход платформы, возврат остатка) ещё идут; всё проведено — `settled`. */
+      masterPaid?: true;
       completedAt: Date | null;
       /** Сколько заплатил покупатель: подтверждённая оплата (`HOLD`) из журнала, цена по оферте (без доплат, ADR-015). Нет — оплаты в журнале нет. */
       paidTiyn?: bigint;
@@ -175,14 +177,15 @@ function viewOf(facts: MoneyFacts, list: LedgerEntry[], priceTiyn: bigint): Mone
   const { releaseEntry: release, refundEntry: refund } = facts;
   if (release) {
     const parts = partsOf(list, release);
-    const masterTiyn = parts.find((e) => e.type === "SPLIT_MASTER")?.amountTiyn ?? 0n;
+    const master = parts.find((e) => e.type === "SPLIT_MASTER");
     const platform = parts.find((e) => e.type === "SPLIT_PLATFORM");
     return {
       kind: "completed",
-      paidToMasterTiyn: masterTiyn,
+      paidToMasterTiyn: master?.amountTiyn ?? 0n,
       protectionTiyn: protectionOf(release, priceTiyn),
       refundedTiyn: refund?.amountTiyn ?? 0n,
       settled: facts.payoutSettled,
+      ...(!facts.payoutSettled && master?.status === "SUCCEEDED" ? { masterPaid: true as const } : {}),
       ...(facts.heldEntry ? { paidTiyn: facts.heldEntry.amountTiyn } : {}),
       ...(platform ? { platformTiyn: platform.amountTiyn } : {}),
       completedAt: facts.payoutSettled ? [release, ...parts, ...(refund ? [refund] : [])].map(at).reduce((a, b) => (a > b ? a : b)) : null,

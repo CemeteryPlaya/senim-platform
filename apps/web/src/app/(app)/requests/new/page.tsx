@@ -171,7 +171,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
           key={key}
           base={base}
           initial={{ city: draft.city, desiredDate: draft.desiredDate ? draft.desiredDate.toISOString().slice(0, 10) : "" }}
-          target={draft.target && { city: draft.target.city, otherType: otherType(draft.furnitureTypeId, draft.target.specializations) }}
+          target={draft.target && { city: draft.target.city, otherType: otherType(draft.furnitureTypeId, draft.target.furniture) }}
         />
       );
     case "send":

@@ -241,6 +241,15 @@ describe("повторы после отказа банка — по после�
     expect(moneyFacts([hold(), release, failed, platform]).payoutSettled).toBe(false);
   });
 
+  it("мастеру уже заплачено, а доход платформы банк ещё проводит — это видно отдельно от завершения", () => {
+    const [release, master, platform] = payout();
+    const waiting = { ...platform, status: "PENDING" as const, settledAt: null };
+    expect(view([hold(), release, master, waiting])).toMatchObject({ kind: "completed", settled: false, masterPaid: true, paidToMasterTiyn: money.payoutTiyn });
+    expect(view([hold(), ...payout("PENDING")])).not.toHaveProperty("masterPaid");
+    expect(view([hold(), ...payout("FAILED")])).not.toHaveProperty("masterPaid");
+    expect(view([hold(), ...payout()])).not.toHaveProperty("masterPaid");
+  });
+
   it("раскрытие отклонено и повторено целиком — завершение по новому раскрытию и его частям", () => {
     const first = entry("RELEASE", money.buyerTotalTiyn, "FAILED");
     const firstParts = [entry("SPLIT_MASTER", money.payoutTiyn, "FAILED", { parentId: first.id }), entry("SPLIT_PLATFORM", money.platformIncomeTiyn, "FAILED", { parentId: first.id })];

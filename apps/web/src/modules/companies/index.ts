@@ -23,6 +23,7 @@ export {
   getPublicExecutorPage,
   listCatalog,
   listExecutorReviews,
+  furnitureMadeBy,
   listPublicPortfolio,
   type PortfolioForRequest,
   VISIBLE_EXECUTOR,

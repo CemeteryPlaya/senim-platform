@@ -168,6 +168,7 @@ describe("сторона мастера: плашка, ход, строка де
     bankBalanceTiyn: 0n,
     isTest: false,
   });
+  const paidToMaster = { ...completed(0n), masterPaid: true } as MoneyBlock;
   const refundedBlock = (settled: boolean): MoneyBlock => ({ kind: "refunded", amountTiyn: 102_000_00n, settled, refundedAt: null, bankBalanceTiyn: 0n, isTest: false });
 
   type Row = [string, DealStatus, NextAction | null, boolean, MoneyBlock, { dispute?: boolean; needsPosition?: boolean; consentMissing?: boolean; provider?: string }, string, DealChip["tone"]];
@@ -185,6 +186,7 @@ describe("сторона мастера: плашка, ход, строка де
     ["работа сдана, подпишите акт", "READY", "signActEcp", true, protectedBlock, {}, ms.signAct, "warn"],
     ["акт подписан мной, ждём приёмку", "READY", "waitAct", false, protectedBlock, {}, ms.waitAct, "neutral"],
     ["банк переводит оплату", "ACCEPTED", "waitPayout", false, completed(0n), {}, ms.finishing, "neutral"],
+    ["оплата у мастера, банк заканчивает остальное", "ACCEPTED", "waitPayout", false, paidToMaster, {}, ms.paid, "neutral"],
     ["завершена", "SPLIT_PAYOUT", "done", false, completed(0n, true), {}, ms.done, "accent"],
     ["отмена после оплаты, деньги возвращаются покупателю", "PAID_HOLD", "waitRefund", false, protectedBlock, {}, ms.refunding, "neutral"],
     ["спор открыт", "IN_PROGRESS", "waitDispute", false, frozen, { dispute: true }, ms.dispute, "warn"],
@@ -266,6 +268,7 @@ describe("сторона мастера: плашка, ход, строка де
       ["деньги в банке — вы получите, а не сумма покупателя в банке", protectedBlock, { amountTiyn: 96_000_00n, label: l.protected }],
       ["спор — без суммы", frozen, { amountTiyn: null, label: l.frozen }],
       ["банк переводит — его часть из журнала", completed(0n), { amountTiyn: 96_000_00n, label: l.payoutPending }],
+      ["получено, а банк ещё проводит остальное", paidToMaster, { amountTiyn: 96_000_00n, label: l.payoutDone }],
       ["получено", completed(0n, true), { amountTiyn: 96_000_00n, label: l.payoutDone }],
       ["возврат покупателю — без суммы", refundedBlock(false), { amountTiyn: null, label: l.refundPending }],
       ["возвращено покупателю — без суммы", refundedBlock(true), { amountTiyn: null, label: l.refundDone }],
@@ -296,6 +299,7 @@ describe("quietChip: плашки обычного хода в списке и �
     expect(quietChip({ text: st.inWork, tone: "neutral" })).toBeNull();
     expect(quietChip({ text: st.protected, tone: "accent" })).toBeNull();
     expect(quietChip({ text: ru.app.master.deal.status.inWork, tone: "neutral" })).toBeNull();
+    expect(quietChip({ text: ru.app.master.deal.status.paid, tone: "neutral" })).toBeNull();
     for (const text of [st.processing, st.transfer, st.waitAct, st.waitMasterBank]) {
       expect(quietChip({ text, tone: "neutral" })).toEqual({ text, tone: "neutral" });
     }

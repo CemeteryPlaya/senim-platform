@@ -682,6 +682,16 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("waitAct", false)).toMatchObject({ body: mn.waitAct.body, link: null });
   });
 
+  it("оплата уже у мастера, а банк проводит остальное — «оплата получена», а не «банк переводит»", () => {
+    expect(master("waitPayout", false, { paid: true })).toMatchObject({ kind: "wait-payout", title: mn.paid.title, body: mn.paid.body, primary: null });
+    expect(master("waitPayout", false, { paid: false }).title).toBe(mn.waitPayout.title);
+  });
+
+  it("оферта: что дальше — по тому, подписал ли её покупатель", () => {
+    expect(master("signContract", true).next).toBe(mn.signOffer.next);
+    expect(master("signContract", true, { buyerSigned: true }).next).toBe(mn.signOffer.nextBuyerSigned);
+  });
+
   it("мастеру — ни «мастер ещё не начал», ни «срок был»: это строки покупателя", () => {
     const late = { today: "2027-02-01", paidAt: new Date("2026-12-07T06:00:00Z"), plannedReadyAt: new Date("2026-12-21T06:00:00Z"), canDispute: true };
     expect(master("startWork", true, late)).toMatchObject({ title: mn.start.title, body: mn.start.body, link: null });
@@ -691,6 +701,7 @@ describe("nowView: таблица «что сейчас» мастера", () =>
 
   it("решённый спор: текст по деньгам — идёт или завершено", () => {
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.pending);
+    expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT", paid: true }).body).toBe(mn.disputeSplit.paid);
     expect(master("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.done);
     expect(master("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(mn.disputeRefund.bodyDone);
   });
@@ -878,6 +889,16 @@ describe("masterMoneyView: блок денег мастера из журнал�
     expect(amounts(pending)).not.toContain(68_000_01n);
     const done = master(block({ kind: "completed", paidToMasterTiyn: 31_999_99n, protectionTiyn: 666_67n, refundedTiyn: 68_000_01n, settled: true, completedAt: reservedAt }));
     expect(done).toMatchObject({ title: md.completed.splitDone, note: md.completed.splitNote });
+  });
+
+  it("оплата уже у мастера, а банк проводит остальное — «Вы получили»; возврат покупателю — ещё «вернётся»", () => {
+    const paid = master(block({ kind: "completed", paidToMasterTiyn: 96_000_00n, protectionTiyn: 0n, refundedTiyn: 0n, settled: false, masterPaid: true, completedAt: null, paidTiyn: 100_000_00n }));
+    expect(paid).toMatchObject({ title: md.completed.done, amount: 96_000_00n });
+    expect(paid.rows.at(-1)).toEqual({ label: md.youGot, amount: 96_000_00n, total: true });
+    expect(paid.explain?.body).toBe(md.explain.paid);
+    const split = master(block({ kind: "completed", paidToMasterTiyn: 47_000_00n, protectionTiyn: 0n, refundedTiyn: 50_000_00n, platformTiyn: 3_000_00n, settled: false, masterPaid: true, completedAt: null }));
+    expect(split).toMatchObject({ title: md.completed.splitDone, note: md.completed.splitNotePending });
+    expect(split.rows.map((r) => r.label)).toContain(md.refundingRow);
   });
 
   it("возврат покупателю: «Вы получите по этой сделке» — 0 ₸, строка цены, состояние в пояснении; сумма возврата не показывается", () => {

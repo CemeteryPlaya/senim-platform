@@ -8,7 +8,7 @@ import type { BankConsentState, NextStep } from "@/modules/deal-core";
 import { readyOverdue, startLate } from "@/modules/deal-core/client";
 import type { MoneyBlock } from "@/modules/payments";
 import { mapQuery } from "@/platform/city";
-import type { DisputeOutcome } from "../../../_parts/deal-summary";
+import { masterPaid, type DisputeOutcome } from "../../../_parts/deal-summary";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
 
@@ -101,6 +101,10 @@ export type NowInput = {
   refundAll: boolean;
   /** Исход решённого спора (последний спор); открыт или не было — `null`. */
   disputeOutcome: DisputeOutcome | null;
+  /** Мастер: покупатель оферту уже подписал. */
+  buyerSigned?: boolean;
+  /** Мастер: оплата уже у него, а банк ещё проводит остальные операции (`masterPaid`). */
+  paid?: boolean;
   /** Мастер подписывает акт ещё и от руки (флаг executorHandSignsAct: так требует модуль для этого акта). */
   actByHand?: boolean;
   /** Сегодня по Астане (`YYYY-MM-DD`): от неё — «мастер ещё не начал» и «срок был». */
@@ -260,7 +264,8 @@ function masterResolvedDispute(i: NowInput): NowView | null {
   const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
   if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done")) {
-    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, null, decision);
+    const pending = i.paid ? n.disputeSplit.paid : n.disputeSplit.pending;
+    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? pending : n.disputeSplit.done }, null, decision);
   }
   if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded")) {
     const done = action === "refunded";
@@ -288,7 +293,8 @@ function masterNow(i: NowInput): NowView {
     case "signContract": {
       if (!mine || !i.contractId) return row("unknown", n.unknown);
       const body = i.bank?.mine ? n.signOffer.bodyConsentGiven : n.signOffer.body;
-      return row("sign-offer", { ...n.signOffer, body }, { label: n.signOffer.action, href: h.sign(i.contractId) });
+      const next = i.buyerSigned ? n.signOffer.nextBuyerSigned : n.signOffer.next;
+      return row("sign-offer", { title: n.signOffer.title, body, next }, { label: n.signOffer.action, href: h.sign(i.contractId) });
     }
     case "waitContractSignature":
       return row("wait-offer", n.waitOffer);
@@ -315,7 +321,7 @@ function masterNow(i: NowInput): NowView {
         ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, { label: t.actions.dispute, href: h.openDispute })
         : row("wait-act", n.waitAct);
     case "waitPayout":
-      return row("wait-payout", n.waitPayout);
+      return row("wait-payout", i.paid ? n.paid : n.waitPayout);
     case "waitRefund":
       return i.refundAll ? row("wait-refund", n.waitRefund) : row("wait-settlement", n.waitSettlement);
     case "waitDispute":
@@ -482,6 +488,8 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
       return { tone: "frozen", title: m.frozen.title, amount: estimate.totalTiyn, rows: withoutTotal, note: m.frozen.note, explain: explain(m.explain.body), operations };
     case "completed": {
       const c = m.completed;
+      // Своя оплата уже у мастера — «Вы получили», даже если банк ещё проводит остальные операции.
+      const paid = masterPaid(block);
       // Раздел по спору: гарантия — от доли мастера, а не от сметы, поэтому обе суммы из журнала.
       if (block.refundedTiyn > 0n) {
         // Со сбором покупателя (сделки до ADR-015) части не складываются в цену — остаток только словами.
@@ -491,7 +499,7 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
             : [{ label: block.settled ? m.refundedRow : m.refundingRow, amount: block.refundedTiyn }, ...(block.platformTiyn === undefined ? [] : [{ label: m.guarantee, amount: block.platformTiyn }])];
         return {
           tone: "completed",
-          title: block.settled ? c.splitDone : c.splitPending,
+          title: paid ? c.splitDone : c.splitPending,
           amount: block.paidToMasterTiyn,
           rows: [priceRow, ...parts],
           note: block.settled ? c.splitNote : c.splitNotePending,
@@ -501,10 +509,10 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
       // Оплата получена — итог в прошедшем времени («Вы получили»); пока банк переводит — «Вы получите».
       return {
         tone: "completed",
-        title: block.settled ? c.done : c.pending,
+        title: paid ? c.done : c.pending,
         amount: block.paidToMasterTiyn,
-        rows: offerRows(block.paidToMasterTiyn, block.settled ? m.youGot : m.youGet),
-        explain: explain(block.settled ? m.explain.paid : m.explain.paying),
+        rows: offerRows(block.paidToMasterTiyn, paid ? m.youGot : m.youGet),
+        explain: explain(paid ? m.explain.paid : m.explain.paying),
         operations,
       };
     }
