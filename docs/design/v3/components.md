@@ -35,7 +35,7 @@
 Правила 14–17 (спека 2026-12-15, §3.1–3.2) читают весь `src` без тестов:
 
 14. Текст сбоя связи — только через `handleActionError`: вызовы `failureOf(` и `networkFailureText(` есть лишь в `kit/network.ts` и `kit/stale-action.ts`.
-15. Каждый клиентский файл, который импортирует модуль `"use server"`, разбирает сбой действия: `handleActionError`, `isStaleAction`, `useActionForm` или `ConfirmDialog` в самом файле, обёртка из `HANDLED_BY` или запись в `ERROR_BOUNDARY_ONLY` с причиной. Сторож смотрит файл, а не вызов: вызовы, которые проходят за счёт соседнего и уходят в границу ошибок, перечислены в комментарии у `HANDLES_ACTION_ERROR`.
+15. Каждый клиентский файл, который импортирует модуль `"use server"`, разбирает сбой действия: `handleActionError`, `isStaleAction`, `useActionForm` или `ConfirmDialog` в самом файле, обёртка из `HANDLED_BY` или запись с причиной в `ERROR_BOUNDARY_ONLY` либо `BACKGROUND_ONLY` (вызов без участия человека, например `MarkRead`). Сторож смотрит файл, а не вызов: вызовы, которые проходят за счёт соседнего и уходят в границу ошибок, перечислены в комментарии у `HANDLES_ACTION_ERROR`.
 16. `next/link` импортируют только kit и оболочка `_shell`: экран берёт `IntentLink` или ссылку kit (`ButtonLink`, `BackLink`, `ListRow`, `TextLink`). `useLinkStatus` и типы — можно.
 17. `unstable_isUnrecognizedActionError` упоминает только модуль с `"use client"` (`kit/stale-action.ts`): `next/navigation` запрещает его в графе серверных компонентов, а `check` проект не собирает. Чистая проверка для серверной отрисовки (`isStaleText`) — в модуле без директивы (`kit/network.ts`).
 
@@ -300,7 +300,7 @@
 | Проп | Тип | Смысл |
 |---|---|---|
 | `label` | `ReactNode` | Подпись: `muted`, если есть значение; у строки-ссылки без значения — `ink` (это и есть её содержимое) |
-| `value` | `ReactNode?` | Значение справа, `ink`. Сумма — `<Money>`, оценка — `<Rating>` (корень — `span`, годится значением) |
+| `value` | `ReactNode?` | Значение справа, `ink`; длинное переносится внутри строки. Сумма — `<Money>`, оценка — `<Rating>` (корень — `span`, годится значением) |
 | `href` | `string?` | Есть адрес — вся строка ссылка, справа шеврон (через `to()`) |
 | `chevron` | `boolean?` | `true` по умолчанию; `false` — без шеврона у якоря на этой же странице (оглавление) |
 | `stacked` | `boolean?` | Подпись над значением (подпись 15 px `muted`, значение 17 px `ink`, переносится) — для длинных значений: адрес, описание |
