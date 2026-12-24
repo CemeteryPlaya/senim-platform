@@ -34,8 +34,9 @@ export function Timeline({ items, label }: TimelineProps) {
             {index !== last && <span className="min-h-4 w-px flex-1 bg-line" />}
           </span>
           <div className={index !== last ? "flex min-w-0 flex-1 flex-col gap-1 pb-4" : "flex min-w-0 flex-1 flex-col gap-1"}>
-            <div className="flex items-baseline justify-between gap-4">
-              <p className="min-w-0 text-body font-medium wrap-break-word text-ink">{item.title}</p>
+            {/* Не помещаются рядом — сумма уходит на свою строку: иначе узкий экран с крупным шрифтом рвал слова названия. */}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <p className="min-w-0 grow basis-40 text-body font-medium wrap-break-word text-ink">{item.title}</p>
               {item.amount !== undefined && (
                 <span className="shrink-0 text-body">
                   <Money tiyn={item.amount} />

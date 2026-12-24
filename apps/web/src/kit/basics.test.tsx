@@ -52,7 +52,11 @@ describe("Button", () => {
       expect(hasClass(flat, "min-h-control")).toBe(true);
       expect(hasClass(flat, "hover:not-disabled:underline")).toBe(true);
       expect(hasClass(flat, "hover:not-disabled:bg-fill")).toBe(false);
+      // Подпись в две строки — по той же левой линии, а не по центру.
+      expect(hasClass(flat, "text-left")).toBe(true);
+      expect(hasClass(flat, "text-center")).toBe(false);
     }
+    expect(hasClass(html(<Button variant="quiet">Ок</Button>), "text-center")).toBe(true);
     expect(hasClass(html(<Button variant="quiet">Ок</Button>), "px-6")).toBe(true);
     expect(hasClass(html(<Button variant="quiet" size="sm">Ок</Button>), "px-4")).toBe(true);
     expect(

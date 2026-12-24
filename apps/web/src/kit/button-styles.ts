@@ -31,7 +31,8 @@ type Extras = {
   pending?: boolean;
   /**
    * Только у `quiet`: без боковых отступов — подпись стоит по левой линии содержимого, как текст и `TextLink` рядом;
-   * высота касания прежняя (48 px на телефоне), наведение — подчёркивание вместо подложки. У других вариантов не действует.
+   * высота касания прежняя (48 px на телефоне), подпись в две строки — тоже по левой линии, наведение — подчёркивание
+   * вместо подложки. У других вариантов не действует.
    */
   flush?: boolean;
 };
@@ -90,7 +91,8 @@ export function lookClasses({
 }: { variant?: ButtonVariant; size?: ButtonSize } & Extras): string {
   const flat = flush && variant === "quiet";
   return cn(
-    "relative inline-flex min-w-0 max-w-full items-center justify-center gap-2 rounded-control text-center font-semibold no-underline",
+    "relative inline-flex min-w-0 max-w-full items-center justify-center gap-2 rounded-control font-semibold no-underline",
+    flat ? "text-left" : "text-center",
     "aria-disabled:cursor-not-allowed",
     SIZES[size],
     !flat && PADDING[size],

@@ -85,6 +85,8 @@ describe("Timeline", () => {
     expect(text(<Timeline items={[{ title: "A", time: "t", amount: 20_400_000n }]} />)).toContain(`204${NB}000${NB}₸`);
     expect(out).toContain("Деньги под защитой");
     expect(out).toContain("text-muted");
+    // Узкий экран и крупный шрифт: сумма уходит на свою строку, а название не рвётся посреди слова.
+    expect(out).toMatch(/<div class="[^"]*flex-wrap[^"]*"><p class="[^"]*basis-40[^"]*"/);
   });
 
   it("ссылка в строке: внутренняя — с шевроном; внешняя — в новой вкладке со значком и скрытым пояснением; без ссылки её нет", () => {
