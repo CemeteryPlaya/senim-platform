@@ -51,7 +51,16 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
   return (
     <RegisterWizard
       step={step}
-      initial={initialAnswers(rejected ? { legalForm: registration.legalForm, legalName: registration.legalName } : null)}
+      initial={initialAnswers(
+        rejected
+          ? {
+              legalForm: registration.legalForm,
+              legalName: registration.legalName,
+              city: registration.city,
+              yearsExperience: String(registration.yearsExperience),
+            }
+          : null,
+      )}
       origin={rejected ? "status" : "home"}
       rejectReason={registration?.rejectReason ?? null}
       ownIinLast4={user.iinLast4}

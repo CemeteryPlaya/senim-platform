@@ -38,8 +38,11 @@ export function backOf(step: RegisterStep, origin: Origin, isHome = false): { hr
   return { href: stepHref(previous), label: t.steps[previous] };
 }
 
-/** Пустая анкета (город тоже: подставленный чужой город легко не заметить); после отказа — прежние форма работы и наименование. */
-export function initialAnswers(previous: { legalForm: LegalForm; legalName: string } | null = null): Answers {
+/** Что человек уже писал в прошлой анкете: после отказа второй раз не вводит. Номера (ИИН, БИН) не подставляются. */
+export type PreviousAnswers = { legalForm: LegalForm } & Partial<Pick<Answers, "legalName" | "city" | "yearsExperience">>;
+
+/** Пустая анкета (город тоже: подставленный чужой город легко не заметить); после отказа — прежние ответы. */
+export function initialAnswers(previous: PreviousAnswers | null = null): Answers {
   return {
     legalForm: previous?.legalForm ?? "",
     legalName: previous?.legalName ?? "",
@@ -48,8 +51,8 @@ export function initialAnswers(previous: { legalForm: LegalForm; legalName: stri
     ownerName: "",
     directorName: "",
     directorIin: "",
-    city: "",
-    yearsExperience: "",
+    city: previous?.city ?? "",
+    yearsExperience: previous?.yearsExperience ?? "",
   };
 }
 

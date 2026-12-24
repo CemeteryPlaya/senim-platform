@@ -88,9 +88,10 @@ describe("почта — сразу после первого шага", () => {
 });
 
 describe("начальные значения и черновик вкладки", () => {
-  it("пустая анкета — город не подставлен; после отказа — прежние форма и наименование", () => {
+  it("пустая анкета — город не подставлен; после отказа — прежние форма, наименование, город и опыт", () => {
     expect(initialAnswers()).toMatchObject({ legalForm: "", legalName: "", city: "", yearsExperience: "" });
-    expect(initialAnswers({ legalForm: "IP", legalName: "ИП «Дала»" })).toMatchObject({ legalForm: "IP", legalName: "ИП «Дала»" });
+    const previous = { legalForm: "IP" as const, legalName: "ИП «Дала»", city: "Караганда", yearsExperience: "0" };
+    expect(initialAnswers(previous)).toMatchObject({ ...previous, ownIin: "", binIin: "" });
   });
 
   it("ФИО личности — в наименование самозанятого и владельца ИП, только в пустое поле", () => {

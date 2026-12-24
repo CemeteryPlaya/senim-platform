@@ -8,6 +8,7 @@ import { db, transaction, type Tx } from "@/platform/db";
 import { AppError, expectOneUpdated, fail } from "@/platform/errors";
 import { enforceRateLimit } from "@/platform/rate-limit";
 import type { ReviewExecutorRegistration } from "./index";
+import { rejectKycWithRegistration } from "./kyc";
 import { identityRequired, isPersonError, recordPersonIdentity } from "./person-identity";
 import { legalFormToProto, ownParty, partyColumns, projectParty, projectUser, type PartyColumns } from "./projection";
 import { identity } from "./remote";
@@ -209,6 +210,9 @@ export type MyRegistration = {
   legalForm: ExecutorRegistrationInput["legalForm"];
   legalName: string;
   binIinLast4: string;
+  /** Город и опыт прошлой анкеты: после отказа их не вводят второй раз. */
+  city: string;
+  yearsExperience: number;
   rejectReason: string | null;
 };
 
@@ -217,17 +221,20 @@ export async function getMyRegistration(user: CurrentUser): Promise<MyRegistrati
   if (!user.executor) return null;
   return db.executorProfile.findUnique({
     where: { id: user.executor.id },
-    select: { status: true, legalForm: true, legalName: true, binIinLast4: true, rejectReason: true },
+    select: { status: true, legalForm: true, legalName: true, binIinLast4: true, city: true, yearsExperience: true, rejectReason: true },
   });
 }
 
-/** operator → identity: подтверждение (с сегментом) или отказ (с причиной) регистрации в статусе PENDING. */
+/**
+ * operator → identity: подтверждение (с сегментом) или отказ (с причиной) регистрации в статусе PENDING. С отказом
+ * отклоняются и документы, которые ждут проверки (`rejectKycWithRegistration`): иначе исправить анкету нельзя.
+ */
 export const reviewExecutorRegistration: ReviewExecutorRegistration = async (operator, profileId, decision) => {
   if (operator.role !== "OPERATOR") fail.forbidden();
   const reason = decision.approve ? null : decision.reason.trim();
   if (reason === "") fail.validation(t.errors.rejectReason);
 
-  await transaction(async (tx) => {
+  const owner = await transaction(async (tx) => {
     const profile = await tx.executorProfile.findUnique({ where: { id: profileId }, select: { userId: true, segment: true } });
     if (!profile) return fail.notFound();
 
@@ -251,5 +258,7 @@ export const reviewExecutorRegistration: ReviewExecutorRegistration = async (ope
         ? { userId: profile.userId, kind: "registration.approved", title: t.notifyExecutor.approvedTitle, body: t.notifyExecutor.approvedBody, link: "/executor/requests" }
         : { userId: profile.userId, kind: "registration.rejected", title: t.notifyExecutor.rejectedTitle, body: t.notifyExecutor.rejectedBody(reason ?? ""), link: EXECUTOR_REGISTRATION_PATH },
     );
+    return profile.userId;
   });
+  if (reason !== null) await rejectKycWithRegistration(operator, owner, reason);
 };

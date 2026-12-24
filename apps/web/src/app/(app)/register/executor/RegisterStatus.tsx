@@ -25,7 +25,7 @@ function Summary({ registration }: { registration: RegistrationView }) {
       <Card padded={false}>
         <List>
           <ListRow label={s.form} value={t.form.legalForms[registration.legalForm]} />
-          <ListRow label={s.legalName} value={registration.legalName} stacked />
+          <ListRow label={registration.legalForm === "SELF_EMPLOYED" ? s.fullName : s.legalName} value={registration.legalName} stacked />
           <ListRow label={registration.legalForm === "TOO" ? s.bin : s.iin} value={s.masked(registration.binIinLast4)} />
         </List>
       </Card>

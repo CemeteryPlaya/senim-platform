@@ -83,6 +83,8 @@ const registration = (status: "PENDING" | "APPROVED" | "REJECTED", over: Record<
   legalForm: "TOO",
   legalName: "ТОО «Ағаш»",
   binIinLast4: BIN.slice(-4),
+  city: "Караганда",
+  yearsExperience: 7,
   rejectReason: null,
   ...over,
 });
@@ -292,6 +294,15 @@ describe("регистрация мастера: кто что видит", () =
     const out = await page();
     expect(out).toContain(`>${t.status.iin}<`);
     expect(out).not.toContain(`>${t.status.bin}<`);
+  });
+
+  it("у самозанятого строка — «ФИО», у ИП и ТОО — «Наименование»", async () => {
+    h.registration = registration("PENDING", { legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан" });
+    const own = await page();
+    expect(own).toContain(`>${t.status.fullName}<`);
+    expect(own).not.toContain(`>${t.status.legalName}<`);
+    h.registration = registration("PENDING");
+    expect(await page()).toContain(`>${t.status.legalName}<`);
   });
 
   it("вошедший при недоступном identity — не экран гостя, а ошибка (граница ошибок оболочки)", async () => {
