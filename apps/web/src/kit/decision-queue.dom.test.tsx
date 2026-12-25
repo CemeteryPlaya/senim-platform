@@ -10,11 +10,11 @@ afterEach(() => {
   mounted = null;
 });
 
-/** Кнопка решения внутри карточки: как форма после успешного ответа — сообщает очереди итог и откуда он. */
+/** Кнопка решения внутри карточки: как форма после успешного ответа — сообщает очереди, откуда решение. */
 function Decide({ id }: { id: string }) {
   const decided = useQueueDecision();
   return (
-    <span data-decide={id} onClick={(event) => decided?.(`Решено: ${id}`, event.currentTarget)}>
+    <span data-decide={id} onClick={(event) => decided?.(event.currentTarget)}>
       {id}
     </span>
   );
@@ -39,15 +39,14 @@ const click = (container: HTMLElement, id: string) =>
 
 const rerender = (ids: string[]) => act(() => mounted?.root.render(<Queue ids={ids} />));
 
-describe("DecisionQueue в браузере: фокус и объявление после решения", () => {
-  it("решена средняя — итог в role=status, фокус на заголовок карточки, вставшей на её место", () => {
+describe("DecisionQueue в браузере: фокус после решения", () => {
+  it("решена средняя — фокус на заголовок карточки, вставшей на её место", () => {
     mounted = mount(<Queue ids={["a", "b", "c"]} />);
     const { container } = mounted;
-    const status = container.querySelector('[role="status"]') as HTMLElement;
-    expect(status.textContent).toBe("");
+    // Итог говорит тост со своей живой областью: второй области у очереди нет, иначе диктор прочтёт его дважды.
+    expect(container.querySelector('[role="status"]')).toBeNull();
 
     click(container, "b");
-    expect(status.textContent).toBe("Решено: b");
     // Экран обновился (router.refresh): карточки «b» больше нет.
     rerender(["a", "c"]);
     expect(document.activeElement?.textContent).toBe("Операция c");
@@ -61,43 +60,30 @@ describe("DecisionQueue в браузере: фокус и объявление 
     expect(document.activeElement?.textContent).toBe("Операция a");
   });
 
-  it("очередь опустела — фокус на заголовок пустого состояния, итог остаётся объявленным", () => {
+  it("очередь опустела — фокус на заголовок пустого состояния", () => {
     mounted = mount(<Queue ids={["a"]} />);
     click(mounted.container, "a");
     rerender([]);
     expect(document.activeElement?.textContent).toBe("Очередь пуста");
-    expect(mounted.container.querySelector('[role="status"]')?.textContent).toBe("Решено: a");
     expect(mounted.container.querySelector("[data-queue]")).toBeNull();
   });
 
-  it("тот же итог подряд объявляется снова: в области статуса — новый узел", () => {
-    function Same({ ids }: { ids: string[] }) {
-      return (
-        <DecisionQueue count={ids.length} label="Операции" empty={{ title: "Очередь пуста", body: "—" }}>
-          {ids.map((id) => (
-            <QueueCard key={id} title={`Операция ${id}`}>
-              <SameText id={id} />
-            </QueueCard>
-          ))}
-        </DecisionQueue>
-      );
-    }
-    function SameText({ id }: { id: string }) {
-      const decided = useQueueDecision();
-      return (
-        <span data-decide={id} onClick={(event) => decided?.("Операция подтверждена", event.currentTarget)}>
-          {id}
-        </span>
-      );
-    }
-    mounted = mount(<Same ids={["a", "b"]} />);
-    const status = mounted.container.querySelector('[role="status"]') as HTMLElement;
+  it("раздел исчез вместе с очередью после решения — фокус на h1 экрана; без решения фокус не трогаем", () => {
+    const Page = ({ ids }: { ids: string[] }) => (
+      <>
+        <h1>Деньги в банке</h1>
+        {ids.length > 0 && <Queue ids={ids} />}
+      </>
+    );
+    mounted = mount(<Page ids={["a"]} />);
     click(mounted.container, "a");
-    const first = status.firstElementChild;
-    act(() => mounted?.root.render(<Same ids={["b"]} />));
-    click(mounted.container, "b");
-    expect(status.textContent).toBe("Операция подтверждена");
-    expect(status.firstElementChild).not.toBe(first);
+    act(() => mounted?.root.render(<Page ids={[]} />));
+    expect(document.activeElement?.tagName).toBe("H1");
+    mounted.unmount();
+
+    mounted = mount(<Page ids={["a"]} />);
+    act(() => mounted?.root.render(<Page ids={[]} />));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("без решения смена числа карточек фокус не трогает", () => {

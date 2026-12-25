@@ -3,8 +3,10 @@ import { UnrecognizedActionError } from "next/dist/client/components/unrecognize
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
+import { files as filesTexts } from "@/i18n/ru/files";
 import { STALE_RELOAD_KEY } from "@/kit";
 import { mount, type Mounted } from "@/kit/test-utils";
+import { createUploadAction } from "../../_upload/actions";
 import type { ChatRoomModel } from "../_parts/chat-view";
 import { ChatRoom, POLL_MS } from "./ChatRoom";
 
@@ -133,5 +135,78 @@ describe("ChatRoom: цель подсказки «buyer-chat»", () => {
     mounted.unmount();
     mounted = mount(<ChatRoom offerId="o1" initial={{ ...initial, canWrite: false, closedReason: "Закрыт" }} side="CLIENT" device="mobile" maxLength={2000} maxAttachments={5} />);
     expect(mounted.container.querySelector('[data-guide="chat-input"]')).toBeNull();
+  });
+});
+
+describe("ChatRoom: фото, которое не загрузилось", () => {
+  const button = (name: string) =>
+    [...(mounted as Mounted).container.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name) as HTMLButtonElement;
+  const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+
+  async function attachPhoto() {
+    URL.createObjectURL = vi.fn(() => "blob:test");
+    URL.revokeObjectURL = vi.fn();
+    mounted = mount(<ChatRoom offerId="o1" initial={{ ...initial, beforeOffer: false }} side="CLIENT" device="mobile" maxLength={2000} maxAttachments={5} />);
+    act(() => button(ru.app.kit.chat.attach).click());
+    const input = mounted.container.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "a.gif", { type: "image/gif" })] });
+    act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
+    await settle();
+    return mounted.container;
+  }
+  function attachBroken() {
+    vi.mocked(createUploadAction).mockResolvedValueOnce({ ok: false, code: "VALIDATION", error: "Файл повреждён" });
+    return attachPhoto();
+  }
+
+  it("отказ стоит между фото и полем сообщения, страница прокручивается к нему", async () => {
+    const container = await attachBroken();
+    const scrolled: (string | null)[] = [];
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this.textContent);
+    });
+    await sendText(container, "Вот фото");
+    scroll.mockRestore();
+    expect(scrolled).toEqual([filesTexts.uploader.unfinished]);
+
+    const alert = [...container.querySelectorAll('[role="alert"]')].find((node) => node.textContent === filesTexts.uploader.unfinished) as Element;
+    const photo = container.querySelector('input[type="file"]') as Element;
+    const field = container.querySelector("textarea") as Element;
+    expect(photo.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("фото ещё грузится — сообщение не уходит, просьба подождать, текст остаётся", async () => {
+    vi.mocked(createUploadAction).mockImplementationOnce(() => new Promise(() => {}));
+    const container = await attachPhoto();
+    await sendText(container, "Вот фото");
+    expect(actions.sendMessageAction).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(ru.app.chat.room.attach.wait);
+    expect(container.querySelector("textarea")?.value).toBe("Вот фото");
+  });
+
+  it("сообщение не уходит, текст остаётся; после «Убрать» отказ исчезает сам и сообщение уходит", async () => {
+    const container = await attachBroken();
+    await sendText(container, "Вот фото");
+    await settle();
+    expect(actions.sendMessageAction).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(filesTexts.uploader.unfinished);
+    expect(container.querySelector("textarea")?.value).toBe("Вот фото");
+
+    act(() => button("Убрать: a.gif").click());
+    await settle();
+    expect(container.textContent).not.toContain(filesTexts.uploader.unfinished);
+    actions.sendMessageAction.mockResolvedValue({ ok: true, data: { ...initial, beforeOffer: false } });
+    await sendText(container, "Вот фото");
+    expect(actions.sendMessageAction).toHaveBeenCalledWith(expect.objectContaining({ text: "Вот фото", fileIds: [] }));
+  });
+
+  it("без текста кнопка отправки тоже объясняет отказ", async () => {
+    const container = await attachBroken();
+    expect(button(ru.app.kit.chat.send).disabled).toBe(false);
+    act(() => button(ru.app.kit.chat.send).click());
+    await settle();
+    expect(container.textContent).toContain(filesTexts.uploader.unfinished);
+    expect(actions.sendMessageAction).not.toHaveBeenCalled();
   });
 });

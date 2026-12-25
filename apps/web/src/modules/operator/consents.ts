@@ -1,9 +1,39 @@
 import "server-only";
 import { closeShowcasesOf } from "@/modules/deal-core";
 import { consentRevocationQueue, resolveConsentRevocation, revocationDecisionSchema, type CurrentUser, type RevocationDecision, type RevocationView } from "@/modules/identity";
-import { transaction } from "@/platform/db";
+import { db, transaction } from "@/platform/db";
 import { logger } from "@/platform/logger";
 import { parseInput } from "@/platform/validation";
+
+export type RevocationCard = Awaited<ReturnType<typeof consentRevocationQueue>>[number] & {
+  /** Телефон человека полностью: оператор звонит, если заявка подана во время сделки. */
+  phone: string | null;
+  /** Незавершённые сделки человека — и покупателя, и мастера; новые первыми. */
+  openDeals: { id: string; number: number }[];
+};
+
+/**
+ * Очередь отзывов с тем, что нужно для решения: телефон и незавершённые сделки. Заявки, ФИО и ИИН — из identity (там же права
+ * и вторая ступень), телефон и сделки — из web, по одному запросу на всю очередь.
+ */
+export async function revocationQueue(operator: CurrentUser): Promise<RevocationCard[]> {
+  const queue = await consentRevocationQueue(operator);
+  const userIds = queue.map((r) => r.userId);
+  const [people, deals] = await Promise.all([
+    db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, phone: true } }),
+    db.deal.findMany({
+      where: { status: { notIn: ["SPLIT_PAYOUT", "CANCELLED", "REFUNDED"] }, OR: [{ clientId: { in: userIds } }, { executor: { userId: { in: userIds } } }] },
+      orderBy: { number: "desc" },
+      select: { id: true, number: true, clientId: true, executor: { select: { userId: true } } },
+    }),
+  ]);
+  const phones = new Map(people.map((p) => [p.id, p.phone]));
+  return queue.map((r) => ({
+    ...r,
+    phone: phones.get(r.userId) ?? null,
+    openDeals: deals.filter((d) => d.clientId === r.userId || d.executor.userId === r.userId).map(({ id, number }) => ({ id, number })),
+  }));
+}
 
 /**
  * Решение оператора по заявке на отзыв согласия на ПДн (ADR-014). Само решение — в identity (условный переход, одно

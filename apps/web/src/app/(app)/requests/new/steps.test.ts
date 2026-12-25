@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
+import { otherCity, otherCityTyped } from "@/platform/city-key";
 import {
-  addDays,
   advancedFrom,
   CUSTOM,
   designItems,
   nextScreen,
   OTHER,
+  otherType,
   parseExecutorNumber,
+  parseRepeated,
+  repeatedHref,
   readStep,
   segmentOptions,
   segmentPriceNote,
@@ -18,7 +21,6 @@ import {
   splitTypes,
   stepErrors,
   summaryRows,
-  todayAstana,
   typeChoice,
   v2Message,
   wizardBack,
@@ -242,16 +244,16 @@ describe("сводка", () => {
   it("каждая строка ведёт на свой шаг; материалы — только указанные", () => {
     const rows = summaryRows(draft);
     const s = t.send;
-    expect(rows.map((r) => [r.label, r.value, r.href.split("step=")[1]])).toEqual([
-      [s.type, "Кухня", "start"],
-      [s.style, "Лофт", "start"],
-      [s.size, s.sizeValue(300, undefined, 60), "start"],
-      [s.facade, "ЛДСП", "start"],
-      [s.segment, "Комфорт", "segment"],
-      [s.photos, s.photosCount(1), "room"],
-      [s.description, "до потолка", "room"],
-      [s.city, "Астана", "place"],
-      [s.missing.label, "Дата", "place"],
+    expect(rows.map((r) => [r.key, r.label, r.value, r.href.split("step=")[1]])).toEqual([
+      ["type", s.type, "Кухня", "start"],
+      ["style", s.style, "Лофт", "start"],
+      ["size", s.size, s.sizeValue(300, undefined, 60), "start"],
+      ["facade", s.facade, "ЛДСП", "start"],
+      ["segment", s.segment, "Комфорт", "segment"],
+      ["photos", s.photos, s.photosCount(1), "room"],
+      ["description", s.description, "до потолка", "room"],
+      ["city", s.city, "Астана", "place"],
+      ["missing-place", s.missing.label, "Дата", "place"],
     ]);
   });
 
@@ -260,13 +262,15 @@ describe("сводка", () => {
     expect(summaryRows(draft).map((r) => r.label)).not.toContain("Адрес");
   });
 
-  it("неуказанное — одной строкой «Не указано: …» последней; ведёт на первый такой шаг", () => {
+  it("неуказанное — последними строками «Не указано: …», по одной на шаг; каждая ведёт на свой", () => {
     const rows = summaryRows({ ...draft, style: null, details: {}, photos: [] });
     for (const label of [t.send.size, t.send.style, t.send.photos, t.send.date]) expect(rows.some((r) => r.label === label)).toBe(false);
-    const last = rows.at(-1);
-    expect(last?.label).toBe(t.send.missing.label);
-    expect(last?.value).toBe("Стиль, размеры, фото, дата");
-    expect(last?.href.split("step=")[1]).toBe("start");
+    expect(rows.slice(-3).map((r) => [r.key, r.label, r.value, r.href.split("step=")[1]])).toEqual([
+      ["missing-start", t.send.missing.label, "Стиль, размеры", "start"],
+      ["missing-room", t.send.missing.label, "Фото", "room"],
+      ["missing-place", t.send.missing.label, "Дата", "place"],
+    ]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
     // Всё указано — строки «Не указано» нет.
     const full = summaryRows({ ...draft, desiredDate: new Date("2026-12-20T00:00:00Z") });
     expect(full.some((r) => r.label === t.send.missing.label)).toBe(false);
@@ -278,6 +282,67 @@ describe("сводка", () => {
   });
 });
 
+describe("прямая заявка: расхождение с мастером", () => {
+  it.each([
+    ["Астана", false],
+    [" астана ", false],
+    ["Аст", false],
+    ["", false],
+    ["Алматы", true],
+    ["Астана 2", true],
+  ])("город «%s» при мастере из Астаны: другой — %s", (typed, other) => {
+    expect(otherCityTyped(typed, "Астана")).toBe(other);
+  });
+
+  it("«ё» и «е», лишние пробелы — тот же город; у мастера города нет — не предупреждаем", () => {
+    expect(otherCity("Семёновка  Южная", "семеновка южная")).toBe(false);
+    expect(otherCity("Алматы", "")).toBe(false);
+    expect(otherCity("Алматы", "г. Алматы")).toBe(false);
+    expect(otherCity("город Астана", "Алматы")).toBe(true);
+  });
+
+  it.each([
+    ["Ақтау", "Актау"],
+    ["Усть Каменогорск", "г. Усть-Каменогорск"],
+    ["Өскемен", "Усть-Каменогорск"],
+    ["Қарағанды", "Караганда"],
+    ["Нур-Султан", "Астана"],
+  ])("«%s» и «%s» — один город", (a, b) => {
+    expect(otherCity(a, b)).toBe(false);
+    expect(otherCity(b, a)).toBe(false);
+    expect(otherCityTyped(a, b)).toBe(false);
+  });
+
+  it("«Темир» и «Темиртау» — разные города; пока город набирают, начало названия другим не считается", () => {
+    expect(otherCity("Темир", "Темиртау")).toBe(true);
+    expect(otherCityTyped("Темир", "Темиртау")).toBe(false);
+  });
+
+  it("вид мебели: мастер его не указал — другой; «свой вариант» и мастер без специализаций — нет", () => {
+    expect(otherType("k", [{ id: "t" }])).toBe(true);
+    expect(otherType("k", [{ id: "t" }, { id: "k" }])).toBe(false);
+    expect(otherType("k", [])).toBe(false);
+    expect(otherType(null, [{ id: "t" }])).toBe(false);
+  });
+});
+
+describe("заявка заново: пометки в адресе черновика", () => {
+  it.each([
+    [{ toAll: false, designLeft: false }],
+    [{ toAll: true, designLeft: false }],
+    [{ toAll: false, designLeft: true }],
+    [{ toAll: true, designLeft: true }],
+  ])("%o", (marks) => {
+    const url = new URL(repeatedHref("d1", marks), "https://example.com");
+    expect([url.pathname, url.searchParams.get("draft"), url.searchParams.get("step")]).toEqual(["/requests/new", "d1", null]);
+    expect(parseRepeated(url.searchParams.get("repeated") ?? undefined)).toEqual(marks);
+  });
+
+  it("пометки нет — плашки нет", () => {
+    expect(parseRepeated(undefined)).toBeNull();
+  });
+});
+
 describe("тексты мастера", () => {
   it("нет запрещённых слов", () => {
     expect(JSON.stringify(ru.app.requests)).not.toMatch(/демо|комисси|эскроу|тестов|платформ/i);
@@ -286,17 +351,6 @@ describe("тексты мастера", () => {
 
 describe("желаемая дата заявки: не раньше сегодняшней (Астана, UTC+5)", () => {
   const now = Date.UTC(2026, 10, 16, 20, 30); // 16.11 20:30 UTC = 17.11 01:30 в Астане
-
-  it("сегодня — по Астане, не по UTC", () => {
-    expect(todayAstana(now)).toBe("2026-11-17");
-    expect(todayAstana(Date.UTC(2026, 10, 16, 5, 0))).toBe("2026-11-16");
-  });
-
-  it("addDays переходит через границу месяца и года", () => {
-    expect(addDays("2026-11-16", 30)).toBe("2026-12-16");
-    expect(addDays("2026-12-20", 30)).toBe("2027-01-19");
-    expect(addDays("2026-11-16", 0)).toBe("2026-11-16");
-  });
 
   it("вчерашняя дата — ошибка у поля, сегодняшняя и дальше — нет, пустая — нет", () => {
     const place = (desiredDate: string) => form({ city: "Астана", desiredDate });

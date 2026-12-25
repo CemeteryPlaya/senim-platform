@@ -1,18 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createElement, Fragment, isValidElement, type ReactNode } from "react";
+import { Children, createElement, Fragment, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ru } from "@/i18n/ru";
 import { masterGuides } from "@/i18n/ru/app/master-guides";
-import { getOwnKyc } from "@/modules/identity";
+import { formatMoney } from "@/kit";
+import { openDispute, payForDeal } from "@/modules/deal-core";
+import { getOwnKyc, type CurrentUser } from "@/modules/identity";
 import { sendOffer } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeAdmin, makeClient, makeExecutor, makeOperator, makeUser } from "../../../test/factories";
-import { dealAt } from "../../../test/factories/deal";
+import { dealAt, PRICE } from "../../../test/factories/deal";
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
 import { makePortfolioItem } from "../../../test/factories/companies";
 import { makeDraft, makeExecutorWithTerms, makeFurnitureType, makeOpenRequest, offerInput } from "../../../test/factories/requests";
 import { signInAs } from "../../../test/factories/session";
 import V2Home from "./(home)/page";
+import { BuyerHome } from "./_home/BuyerHome";
+import { GuideMount } from "./_guides/GuideMount";
 import { pendingMilestones } from "./_guides/milestones";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
@@ -130,12 +134,59 @@ describe("главная для покупателя: по одному глав
     expect(out).not.toContain(ru.app.kit.firstSteps.progressLabel);
   });
 
+  it("мастер 10 дней не начинает: главная не обещает «скоро» и ведёт в сделку", async () => {
+    const client = await buyer();
+    const { dealId } = await dealAt("PAID_HOLD", { client });
+    await db.deal.update({ where: { id: dealId }, data: { paidAt: new Date(Date.now() - 10 * 24 * 3_600_000) } });
+    await signInAs(client);
+    const out = await render();
+    expect(h2s(out)).toContain(ru.app.deal.card.now.waitStart.lateTitle);
+    expect(out).not.toContain(t.now.waiting.waitStart);
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/deals/${dealId}"[^>]*>${t.now.unknown.link}`));
+  });
+
   it("мебель сдана: «Принять мебель» ведёт в сделку", async () => {
     const client = await buyer();
     const deal = await dealAt("READY", { client });
     await signInAs(client);
     const out = await render();
     expect(primaries(out)).toEqual([{ href: `/deals/${deal.dealId}`, label: t.now.accept.action }]);
+  });
+
+  it("запрошен перевод: слова экрана сделки с суммой и ссылка в сделку, а не «Банк подтверждает оплату»", async () => {
+    const client = await buyer();
+    const deal = await dealAt("SIGNED", { client, provider: "manual" });
+    await payForDeal(client, { dealId: deal.dealId });
+    await signInAs(client);
+    const out = await render();
+    expect(h2s(out)).toContain(ru.app.deal.card.now.payTransfer.title(formatMoney(PRICE)));
+    expect(primaries(out)).toEqual([]);
+    expect(out).toMatch(new RegExp(`<a [^>]*href="/deals/${deal.dealId}"[^>]*>${t.now.unknown.link}`));
+    expect(out).not.toContain(t.now.waiting.waitPaymentConfirmation);
+  });
+
+  it("мастер открыл спор: «Изложить свою позицию»; завершённая сделка с отзывом его не заслоняет", async () => {
+    const client = await buyer();
+    const deal = await dealAt("IN_PROGRESS", { client });
+    await openDispute(deal.executor, { dealId: deal.dealId, reason: "OTHER", description: "Покупатель не пускает на объект" });
+    await signInAs(client);
+    expect(primaries(await render())).toEqual([{ href: `/deals/${deal.dealId}/dispute`, label: ru.app.deal.card.now.dispute.position }]);
+  });
+
+  it("знакомство — только человеку без заявок и сделок: отправившему заявку «опишите, что нужно» уже не к месту", async () => {
+    const introOf = async (user: CurrentUser) => {
+      const screen = await BuyerHome({ user, device: "mobile" });
+      const mount = Children.toArray((screen.props as { children: ReactNode }).children).find((c) => isValidElement(c) && c.type === GuideMount);
+      return isValidElement<{ intro: boolean }>(mount) ? mount.props.intro : null;
+    };
+    expect(await introOf(await buyer())).toBe(true);
+
+    const withDraft = await buyer();
+    await makeDraft(withDraft);
+    expect(await introOf(withDraft)).toBe(false);
+    const withRequest = await buyer();
+    await makeOpenRequest(withRequest);
+    expect(await introOf(withRequest)).toBe(false);
   });
 
   it("чужие заявки и сделки не видны", async () => {

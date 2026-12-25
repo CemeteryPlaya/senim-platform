@@ -71,7 +71,11 @@ func (q *Queries) DeleteOldOtpCodes(ctx context.Context, arg DeleteOldOtpCodesPa
 
 const deleteOldPublishedOutbox = `-- name: DeleteOldPublishedOutbox :execrows
 DELETE FROM outbox
-WHERE id IN (SELECT o.id FROM outbox o WHERE o.published_at IS NOT NULL AND o.published_at < $1::timestamptz LIMIT $2::int)
+WHERE id IN (
+    SELECT o.id FROM outbox o
+    WHERE o.published_at IS NOT NULL AND o.published_at < $1::timestamptz AND o.subject <> 'senim.identity.audit'
+    LIMIT $2::int
+)
 `
 
 type DeleteOldPublishedOutboxParams struct {
@@ -79,7 +83,9 @@ type DeleteOldPublishedOutboxParams struct {
 	BatchSize int32
 }
 
-// Только опубликованные: неопубликованная запись ещё нужна релею, каким бы старым ни было cutoff.
+// Только опубликованные: неопубликованная запись ещё нужна релею, каким бы старым ни было cutoff. Записи аудита остаются:
+// получателя у них ещё нет (план 6), и outbox — единственное место, где они лежат. Условие — внутри подзапроса: снаружи
+// пачка из одних записей аудита дала бы ноль удалённых строк и остановила чистку остальных.
 func (q *Queries) DeleteOldPublishedOutbox(ctx context.Context, arg DeleteOldPublishedOutboxParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteOldPublishedOutbox, arg.Cutoff, arg.BatchSize)
 	if err != nil {

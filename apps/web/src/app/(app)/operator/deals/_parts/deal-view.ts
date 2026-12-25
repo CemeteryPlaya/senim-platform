@@ -17,9 +17,10 @@ export type DealMoney = {
 /**
  * Панель денег карточки сделки оператора. Главная сумма — то, что называет блок (остаток под защитой, выплата мастеру,
  * возврат); внизу всегда остаток на счёте сделки по журналу. Примечания о тестовых деньгах нет: тестовую сделку называют
- * чип «тестовая» рядом, провайдер и пометка у операций журнала.
+ * чип «тестовая» рядом, провайдер и пометка у операций журнала. `masterRejected` — последнюю выплату мастеру банк отклонил:
+ * «ждёт подтверждения» была бы неправдой, операцию надо повторить.
  */
-export function dealMoney(money: MoneyBlock): DealMoney {
+export function dealMoney(money: MoneyBlock, masterRejected = false): DealMoney {
   const m = t.money;
   const rows = [{ label: m.bankBalance, amount: money.bankBalanceTiyn }];
   const base = (() => {
@@ -31,7 +32,7 @@ export function dealMoney(money: MoneyBlock): DealMoney {
       case "frozen":
         return { tone: "frozen" as const, title: m.frozen, amount: money.amountTiyn };
       case "completed":
-        return { tone: "completed" as const, title: money.settled ? m.completed : m.completedPending, amount: money.paidToMasterTiyn };
+        return { tone: "completed" as const, title: money.settled ? m.completed : masterRejected ? m.completedRejected : m.completedPending, amount: money.paidToMasterTiyn };
       case "refunded":
         return { tone: "refunded" as const, title: money.settled ? m.refunded : m.refundedPending, amount: money.amountTiyn };
     }
@@ -41,17 +42,18 @@ export function dealMoney(money: MoneyBlock): DealMoney {
 
 /**
  * Журнал денег лентой (источник правды о деньгах): номер, тип и статус операции, сумма справа; в тексте — время итога (только
- * когда оно отличается от времени записи: иначе одна дата стояла бы двумя строками), документ банка, причина отказа, ключ
- * идемпотентности и пометка «тестовая» (только оператору).
+ * когда оно отличается от времени записи: иначе одна дата стояла бы двумя строками), документ банка (есть скан — ссылкой на
+ * него под текстом), причина отказа, ключ идемпотентности и пометка «тестовая» (только оператору).
  */
 export function journalTimeline(rows: readonly JournalRow[]): TimelineItem[] {
   const c = t.card;
   return rows.map((r) => {
     const time = formatDateTime(r.createdAt);
     const settled = r.settledAt ? formatDateTime(r.settledAt) : null;
+    const bankDoc = r.bankDocNumber && r.bankDocDate ? c.bankDoc(r.bankDocNumber, formatDate(r.bankDocDate)) : null;
     const lines = [
       ...(settled && settled !== time ? [settled] : []),
-      ...(r.bankDocNumber && r.bankDocDate ? [c.bankDoc(r.bankDocNumber, formatDate(r.bankDocDate))] : []),
+      ...(bankDoc && !r.bankDocUrl ? [bankDoc] : []),
       ...(r.error ? [c.error(r.error)] : []),
       c.key(r.idempotencyKey),
       ...(r.isTest ? [t.testMark] : []),
@@ -61,6 +63,7 @@ export function journalTimeline(rows: readonly JournalRow[]): TimelineItem[] {
       time,
       text: lines.join(" · "),
       amount: r.amountTiyn,
+      ...(bankDoc && r.bankDocUrl ? { link: { label: bankDoc, href: r.bankDocUrl, external: true } } : {}),
     };
   });
 }

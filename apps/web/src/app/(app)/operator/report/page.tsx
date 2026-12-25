@@ -20,9 +20,10 @@ type Row = { key: string; label: string; count: number; sumTiyn: bigint };
 
 /**
  * Таблица «что — сколько — на какую сумму» с итогом внизу; на узком окне прокручивается в своей области. Телефон — одна
- * карточка со строками «статус — 4 — 2 755 000 ₸» (`compact`): подписи столбцов только для диктора.
+ * карточка со строками «статус — 4 — 2 755 000 ₸» (`compact`): подписи столбцов только для диктора. `sumTotal: false` —
+ * сумма в итоге не считается: у операций она сложила бы поступления, выплаты и возвраты.
  */
-function Totals({ caption, head, rows, empty }: { caption: string; head: string; rows: Row[]; empty: { title: string; body: string } }) {
+function Totals({ caption, head, rows, empty, sumTotal = true }: { caption: string; head: string; rows: Row[]; empty: { title: string; body: string }; sumTotal?: boolean }) {
   const total = rows.reduce((acc, row) => ({ count: acc.count + row.count, sum: acc.sum + row.sumTiyn }), { count: 0, sum: 0n });
   return (
     <TableOrCards
@@ -37,7 +38,7 @@ function Totals({ caption, head, rows, empty }: { caption: string; head: string;
         { key: "count", header: r.columns.count, numeric: true, cell: (row) => row.count },
         { key: "sum", header: r.columns.sum, numeric: true, cell: (row) => <Money tiyn={row.sumTiyn} /> },
       ]}
-      footer={{ label: r.total, count: total.count, sum: <Money tiyn={total.sum} /> }}
+      footer={{ label: r.total, count: total.count, ...(sumTotal ? { sum: <Money tiyn={total.sum} /> } : {}) }}
     />
   );
 }
@@ -65,29 +66,28 @@ export default async function ReportPage({ searchParams }: Props) {
         <Stat compact label={r.statPrice} value={<Money tiyn={deals.sum} />} />
       </StatRow>
 
-      <div className="flex min-w-0 flex-col gap-stack-section desktop:grid desktop:grid-cols-2 desktop:items-start desktop:gap-split">
-        <Section title={r.dealsByStatus} id="deals">
-          <Totals
-            caption={r.dealsByStatus}
-            empty={r.emptyTotals}
-            head={r.columns.status}
-            rows={report.deals.map((row) => ({ key: row.status, label: t.dealStatus[row.status], count: row.count, sumTiyn: row.sumTiyn }))}
-          />
-        </Section>
-        <Section title={r.operations} id="operations">
-          <Totals
-            caption={r.operations}
-            empty={r.emptyTotals}
-            head={r.columns.type}
-            rows={report.operations.map((row) => ({
-              key: `${row.type}-${row.status}`,
-              label: r.operationLabel(t.moneyTypes[row.type], t.moneyStatus[row.status]),
-              count: row.count,
-              sumTiyn: row.sumTiyn,
-            }))}
-          />
-        </Section>
-      </div>
+      <Section title={r.dealsByStatus} id="deals">
+        <Totals
+          caption={r.dealsByStatus}
+          empty={r.emptyTotals}
+          head={r.columns.status}
+          rows={report.deals.map((row) => ({ key: row.status, label: t.dealStatus[row.status], count: row.count, sumTiyn: row.sumTiyn }))}
+        />
+      </Section>
+      <Section title={r.operations} id="operations">
+        <Totals
+          sumTotal={false}
+          caption={r.operations}
+          empty={r.emptyTotals}
+          head={r.columns.type}
+          rows={report.operations.map((row) => ({
+            key: `${row.type}-${row.status}`,
+            label: r.operationLabel(t.moneyTypes[row.type], t.moneyStatus[row.status]),
+            count: row.count,
+            sumTiyn: row.sumTiyn,
+          }))}
+        />
+      </Section>
 
       <Section title={r.discrepancies} id="discrepancies">
         <p className="text-body text-muted desktop:max-w-measure">{r.discrepanciesHint}</p>

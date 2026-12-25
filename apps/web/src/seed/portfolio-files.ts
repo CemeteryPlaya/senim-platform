@@ -8,10 +8,10 @@ import { standPhoto, type StandPhotoKey } from "@/platform/stand-photos";
  */
 export type PortfolioFileKey = Extract<
   StandPhotoKey,
-  | "bathroom-walnut" | "bedroom-beige" | "closet-light" | "closet-walnut" | "dresser-oak" | "dresser-white"
-  | "hallway-graphite" | "hallway-sonoma" | "kids-bunk" | "kitchen-island-oak" | "kitchen-neoclassic" | "kitchen-sage"
-  | "kitchen-terracotta" | "office-walnut" | "office-white" | "shelving-loft" | "table-karagach" | "tv-zone-scandi"
-  | "wardrobe-oak" | "wardrobe-white"
+  | "bathroom-vanity-oak" | "bedroom-headboard" | "closet-bedroom-oak" | "closet-corner-oak" | "dresser-oak-enamel" | "dresser-white-knobs"
+  | "hallway-builtin-white" | "hallway-niche-white" | "kids-window-sofa" | "kitchen-corner-oak" | "kitchen-galley-white" | "kitchen-island-light-oak"
+  | "kitchen-neoclassic-beige" | "office-white" | "office-window-desk" | "shelving-oak" | "table-karagach" | "tv-zone-plywood"
+  | "wardrobe-oak-mirrors" | "wardrobe-white-sliding"
 >;
 
 /** Фото сдачи (готовая мебель) и «Хода работ» (цех, сборка, монтаж — `process-*`). */

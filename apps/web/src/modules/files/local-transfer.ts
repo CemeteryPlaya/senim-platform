@@ -6,43 +6,30 @@ import { storageByName } from "./registry";
 import { openUploadToken, verifyDownload, type DownloadQuery } from "./signing";
 
 /**
- * Обмен байтами с local-хранилищем через наши маршруты (только разработка):
+ * Обмен байтами с local-хранилищем через наши маршруты:
  * PUT /api/files/upload?token=… и GET /api/files/<ключ>?exp&sig. s3 и blob обходятся без них.
  */
 
 const MB = 1024 * 1024;
-
-async function readLimited(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > maxBytes) {
-      await reader.cancel();
-      return fail.validation(ru.files.errors.tooLarge(Math.round(maxBytes / MB)));
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-}
 
 export async function receiveLocalUpload(user: CurrentUser, input: { token: string; body: ReadableStream<Uint8Array> | null }): Promise<void> {
   const claims = openUploadToken(input.token);
   if (!claims || claims.provider !== "local") return fail.validation(ru.files.errors.expired);
   if (claims.userId !== user.id) return fail.forbidden();
   if (!input.body) return fail.validation(ru.files.errors.notUploaded);
-  const bytes = await readLimited(input.body, claims.maxBytes);
-  if (bytes.length === 0) return fail.validation(ru.files.errors.notUploaded);
-  await (await storageByName("local")).put(claims.stagingKey, bytes, claims.contentType);
+  const local = await storageByName("local");
+  if (!local.putStream) return fail.unavailable();
+  switch (await local.putStream(claims.stagingKey, input.body, claims.maxBytes)) {
+    case "stored":
+      return;
+    case "empty":
+      return fail.validation(ru.files.errors.notUploaded);
+    case "tooLarge":
+      return fail.validation(ru.files.errors.tooLarge(Math.round(claims.maxBytes / MB)));
+    // Обрыв у телефона — обычное дело: отказ с текстом, а не 500 и «route failed» в журнале.
+    case "interrupted":
+      return fail.validation(ru.files.errors.incomplete);
+  }
 }
 
 const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" };

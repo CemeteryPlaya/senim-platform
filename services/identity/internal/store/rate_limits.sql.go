@@ -59,3 +59,14 @@ func (q *Queries) RefundRateLimit(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, refundRateLimit, key)
 	return err
 }
+
+const releaseRateLimit = `-- name: ReleaseRateLimit :exec
+DELETE FROM rate_limits WHERE key = $1
+`
+
+// Снятие паузы: SMS не ушла, и повтор разрешён сразу. Строка удаляется, а не обнуляется: HitRateLimit оставил бы ей
+// прежнее начало окна, и пауза после удачного повтора вышла бы короче минуты.
+func (q *Queries) ReleaseRateLimit(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, releaseRateLimit, key)
+	return err
+}

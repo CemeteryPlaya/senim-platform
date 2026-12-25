@@ -6,8 +6,8 @@ import { priceRange, type CatalogFilter } from "./catalog-filter";
 import type { ExecutorIdentityMode } from "./display";
 import { publicHighlights } from "./highlights";
 import { getExecutorIdentityMode } from "./identity-mode";
-import { maskPublicText, type ExecutorNameSource } from "./mask";
-import { DEAL_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
+import { maskPublicText, NAME_MASK_SELECT, type ExecutorNameSource } from "./mask";
+import { DEAL_PHOTOS, HAS_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
 import { styleView } from "./portfolio";
 import { placeOf } from "./showcase-place";
 import type { PortfolioCard, PublicExecutorPage, PublicExecutorView, PublicReview } from "./types";
@@ -25,17 +25,18 @@ export const VISIBLE_EXECUTOR = { status: "APPROVED", user: { blockedAt: null } 
 /**
  * Работа из сделки (dealId) — только если покупатель сделки разрешил показать фото сдачи (DealShowcase.photos, спека
  * 2026-11-17, 3.5; прежнее согласие Deal.portfolioConsentAt перенесено туда миграцией): без этого — черновик исполнителя.
+ * Работа без единого снимка покупателям не видна: в каталоге она стояла бы пустой плиткой (мастер видит подсказку «Добавьте фото»).
  * Единственное правило видимости: каталог, страница исполнителя, «Вдохновение» и «Хочу похожее» берут его отсюда.
  */
 export const VISIBLE_ITEM = {
   published: true,
   executor: VISIBLE_EXECUTOR,
   furnitureType: { active: true },
-  OR: [{ dealId: null }, { deal: { showcase: { photos: true } } }],
+  OR: [
+    { dealId: null, ...HAS_PHOTOS },
+    { deal: { showcase: { photos: true } }, ...HAS_PHOTOS },
+  ],
 } satisfies Prisma.PortfolioItemWhereInput;
-
-/** Поля для маски имени мастера в текстах: только для maskPublicText, в публичные представления не попадают. */
-export const NAME_MASK_SELECT = { legalForm: true, legalName: true, signerFullName: true, user: { select: { fullName: true, displayName: true } } } as const satisfies Prisma.ExecutorProfileSelect;
 
 /**
  * Выбор покупателя сделки для работы из неё: стоимость и показ места (DealShowcase), место — город заявки.
@@ -83,7 +84,7 @@ export const CARD_SELECT = {
   photos: OWN_PHOTOS,
   dealPhotos: DEAL_PHOTOS,
   deal: { select: { review: { select: { id: true, rating: true, text: true } }, ...DEAL_CHOICE_SELECT } },
-  executor: { select: { ...PUBLIC_EXECUTOR_SELECT, ...NAME_MASK_SELECT } },
+  executor: { select: PUBLIC_EXECUTOR_SELECT },
 } satisfies Prisma.PortfolioItemSelect;
 
 export type CardRow = Prisma.PortfolioItemGetPayload<{ select: typeof CARD_SELECT }>;
@@ -136,6 +137,20 @@ export async function listPublicPortfolio(executorId: string, limit = PUBLIC_PAG
   return Promise.all(rows.map((row) => toCard(row, mode)));
 }
 
+/**
+ * Виды мебели, которые делает мастер: указал сам или показал работой, видимой покупателям. Не указал ничего — пусто:
+ * по одним работам не сказать, чего он не делает.
+ */
+export async function furnitureMadeBy(executorId: string): Promise<{ id: string; slug: string }[]> {
+  const kind = { select: { id: true, slug: true } } as const;
+  const [profile, works] = await Promise.all([
+    db.executorProfile.findUnique({ where: { id: executorId }, select: { specializations: kind } }),
+    db.portfolioItem.findMany({ where: { ...VISIBLE_ITEM, executorId }, distinct: ["furnitureTypeId"], select: { furnitureType: kind } }),
+  ]);
+  const named = profile?.specializations ?? [];
+  return named.length === 0 ? [] : [...named, ...works.map((w) => w.furnitureType)];
+}
+
 /** Отзывы об исполнителе: оценка, текст без контактов, дата. Автор не показывается. Страница v1 и карточка отклика. */
 export async function listExecutorReviews(executorId: string, limit = REVIEWS_LIMIT): Promise<PublicReview[]> {
   const [rows, profile] = await Promise.all([
@@ -158,18 +173,16 @@ export async function listExecutorReviews(executorId: string, limit = REVIEWS_LI
 export async function getPublicExecutorPage(publicNumber: number): Promise<PublicExecutorPage | null> {
   const row = await db.executorProfile.findFirst({
     where: { publicNumber, ...VISIBLE_EXECUTOR },
-    select: { ...PUBLIC_EXECUTOR_SELECT, ...NAME_MASK_SELECT, about: true },
+    select: { ...PUBLIC_EXECUTOR_SELECT, about: true },
   });
   if (!row) return null;
-  const { about, legalForm, signerFullName, user, ...publicRow } = row;
   const [offPlatform, highlights, mode] = await Promise.all([
     listPublicPortfolio(row.id, PUBLIC_PAGE_PORTFOLIO_LIMIT, { offPlatformOnly: true }),
     publicHighlights(row.id),
     getExecutorIdentityMode(),
   ]);
   // «О себе» сохраняется уже очищенным, но данные сида и старые записи могли обойти форму — чистим и при показе.
-  const cleanAbout = maskPublicText(about, { legalForm, legalName: row.legalName, signerFullName, user }).text;
-  return { view: toPublicView(publicRow, mode), about: cleanAbout, highlights, offPlatform };
+  return { view: toPublicView(row, mode), about: maskPublicText(row.about, row).text, highlights, offPlatform };
 }
 
 export type PortfolioForRequest = PortfolioCard & { furnitureTypeId: string; executor: PublicExecutorView };

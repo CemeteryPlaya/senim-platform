@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { CurrentUser } from "@/modules/identity";
 import { env } from "@/platform/env";
+import { cityCenter } from "@/platform/city";
 import { requireClient } from "./access";
 import type { GeoPoint } from "./schema";
 
@@ -19,19 +20,11 @@ export interface Geocoder {
   geocode(query: { city: string; address: string }): Promise<GeocodeResult | null>;
 }
 
-/** Центры крупных городов Казахстана: мок узнаёт только город и честно помечает точность «город». */
-const CITY_CENTERS: Readonly<Record<string, GeoPoint>> = {
-  астана: { lat: 51.1282, lng: 71.4305 },
-  алматы: { lat: 43.2383, lng: 76.9454 },
-  шымкент: { lat: 42.3417, lng: 69.5901 },
-  караганда: { lat: 49.8047, lng: 73.1094 },
-  актобе: { lat: 50.2839, lng: 57.167 },
-};
-
+/** Мок узнаёт только город (центры — `platform/city.ts`) и честно помечает точность «город». */
 export const mockGeocoder: Geocoder = {
   async geocode({ city }) {
-    const center = CITY_CENTERS[city.trim().toLowerCase().replace(/ё/g, "е")];
-    return center ? { ...center, precision: "city" } : null;
+    const center = cityCenter(city);
+    return center && { ...center, precision: "city" };
   },
 };
 

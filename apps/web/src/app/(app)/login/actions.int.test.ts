@@ -83,6 +83,11 @@ describe("chooseRoleAction", () => {
     expect(cookieValue(roleCookieName())).not.toContain("EXECUTOR");
   });
 
+  it("«Заказать мебель», а на шаге роли выбран мастер — к заявке покупателя не возвращаем; покупателя возвращаем", async () => {
+    expect(await run(chooseRoleAction({ role: "executor", next: "/requests/new" }))).toEqual({ redirect: "/login?step=phone" });
+    expect(await run(chooseRoleAction({ role: "client", next: "/requests/new" }))).toEqual({ redirect: `/login?step=phone&next=${encodeURIComponent("/requests/new")}` });
+  });
+
   it("чужой next отбрасывается", async () => {
     expect(await run(chooseRoleAction({ role: "client", next: "https://evil.com/x" }))).toEqual({ redirect: "/login?step=phone" });
     expect(await recallRole()).toBe("CLIENT");
@@ -156,6 +161,22 @@ describe("requestCodeAction", () => {
   it("прочие лимиты входа — по-прежнему общая ошибка формы", async () => {
     identityFake.failNextWithCode("otp_too_many_requests");
     expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({ ok: false, code: "RATE_LIMITED", error: otp.tooManyRequests });
+  });
+
+  it("на номер не приходят SMS — ошибка у поля номера", async () => {
+    identityFake.failNextWithCode("otp_undeliverable");
+    expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({
+      ok: false,
+      code: "VALIDATION",
+      error: otp.undeliverable,
+      fieldErrors: { phone: [otp.undeliverable] },
+    });
+  });
+
+  it("SMS не отправлена — общая ошибка формы; вызов сам не повторяется (это была бы ещё одна SMS)", async () => {
+    identityFake.failNextWithCode("otp_send_failed");
+    expect(await run(requestCodeAction({ phone: PHONE }))).toEqual({ ok: false, code: "UNAVAILABLE", error: otp.sendFailed });
+    expect(callsOf("requestOtp")).toHaveLength(1);
   });
 
   it("новый и существующий номер — одинаковый ответ до проверки кода", async () => {

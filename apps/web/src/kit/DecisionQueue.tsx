@@ -1,19 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
-import { Notice } from "./Notice";
 import { nextQueueFocus } from "./queue-logic";
 
-/** Решение по карточке принято: что объявить и из какого элемента карточки (обычно форма) оно пришло. */
-export type QueueDecided = (message: string, from: HTMLElement | null) => void;
+/** Решение по карточке принято: из какого элемента карточки (обычно форма) оно пришло. */
+export type QueueDecided = (from: HTMLElement | null) => void;
 
 const QueueContext = createContext<QueueDecided | null>(null);
 
 /**
- * Для формы внутри карточки очереди: вызвать после успешного решения (`onSuccess` формы) с текстом итога и формой —
- * очередь объявит итог и переведёт фокус, когда экран обновится. Вне `DecisionQueue` — `null` (форма ведёт себя как обычно).
+ * Для формы внутри карточки очереди: вызвать после успешного решения (`onSuccess` формы) со своей формой — очередь переведёт
+ * фокус, когда экран обновится. Итог объявляет вызывающий — тостом. Вне `DecisionQueue` — `null` (форма ведёт себя как обычно).
  */
 export function useQueueDecision(): QueueDecided | null {
   return useContext(QueueContext);
@@ -34,24 +33,21 @@ export type DecisionQueueProps = {
 
 /**
  * Очередь решений оператора (деньги в банке, документы мастеров, отзывы согласий, регистрации): после решения карточка
- * исчезает вместе со своей формой, её сообщением и фокусом. Поэтому итог объявляет общая область `role="status"` над
- * списком (видна плашкой `Notice`), а фокус после обновления экрана встаёт на заголовок карточки, занявшей место решённой
- * (решена последняя — на новую последнюю; очередь опустела — на заголовок пустого состояния). Так человек с клавиатурой и
- * с диктором не теряет место в очереди. Повторное решение одной карточки не даёт двойного эффекта — это защищает модуль,
- * а не очередь.
+ * исчезает вместе со своей формой и фокусом. Поэтому фокус после обновления экрана встаёт на заголовок карточки, занявшей
+ * место решённой (решена последняя — на новую последнюю; очередь опустела — на заголовок пустого состояния; раздел исчез
+ * вместе с очередью — на `<h1>` экрана). Так человек с клавиатурой и с диктором не теряет место в очереди. Итог говорит тост
+ * (`toast`): он виден, где бы ни стояла карточка, и диктор читает его сам. Повторное решение одной карточки не даёт
+ * двойного эффекта — это защищает модуль, а не очередь.
  */
 export function DecisionQueue({ count, label, empty, children }: DecisionQueueProps) {
   const root = useRef<HTMLDivElement>(null);
   const decidedAt = useRef<number | null>(null);
-  // Номер объявления: тот же текст итога подряд («Операция подтверждена») — новый узел в области статуса, диктор читает снова.
-  const [{ message, n }, setAnnounced] = useState({ message: "", n: 0 });
   const emptyId = useId();
 
-  const decided = useCallback<QueueDecided>((text, from) => {
+  const decided = useCallback<QueueDecided>((from) => {
     const items = Array.from(root.current?.querySelectorAll(ITEMS) ?? []);
     const item = from?.closest(ITEMS) ?? null;
     decidedAt.current = item ? items.indexOf(item) : -1;
-    setAnnounced((prev) => ({ message: text, n: prev.n + 1 }));
   }, []);
 
   useEffect(() => {
@@ -64,17 +60,21 @@ export function DecisionQueue({ count, label, empty, children }: DecisionQueuePr
     target?.focus();
   }, [count, emptyId]);
 
+  // Экран убрал раздел вместе с очередью (повторена последняя отклонённая операция): карточки, куда вернуть фокус, нет.
+  useEffect(
+    () => () => {
+      if (decidedAt.current === null) return;
+      const title = document.querySelector<HTMLElement>("h1");
+      if (!title) return;
+      title.tabIndex = -1;
+      title.focus();
+    },
+    [],
+  );
+
   return (
     <QueueContext.Provider value={decided}>
       <div ref={root} className="flex min-w-0 flex-col gap-stack-group">
-        {/* Область есть всегда (пустая — вне потока): иначе первое объявление диктор пропустит. */}
-        <div role="status" className={message ? undefined : "sr-only"}>
-          {message && (
-            <Notice key={n} tone="info">
-              {message}
-            </Notice>
-          )}
-        </div>
         {count === 0 ? (
           <EmptyState title={empty.title} body={empty.body} titleId={emptyId} />
         ) : (

@@ -13,8 +13,11 @@ import type { GuideRole } from "./queue";
  * оболочка не тянет их в общий чанк.
  */
 
-/** Что знает экран: его сценарий (`null` — экран без сценария) и отметку «Не показывать подсказки». */
-export type GuideScreen = { scenario: ScenarioId | null; off: boolean };
+/**
+ * Что знает экран: его сценарий (`null` — экран без сценария), чьими словами он говорит и отметку «Не показывать
+ * подсказки». Роль экрана бывает не ролью человека: у идущего в мастера знакомство — мастера, а его сделка — покупателя.
+ */
+export type GuideScreen = { scenario: ScenarioId | null; role: GuideRole; off: boolean };
 
 export type GuideContextValue = {
   role: GuideRole;

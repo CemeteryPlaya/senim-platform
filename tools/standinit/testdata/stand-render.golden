@@ -131,9 +131,11 @@ identity:
         IDENTITY_OTP_PHONE_COOLDOWN: ${IDENTITY_OTP_PHONE_COOLDOWN:?нет в stand.vars — запуск только через senim}
         IDENTITY_OTP_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
         IDENTITY_OTP_PHONE_HOURLY_LIMIT: ${IDENTITY_OTP_PHONE_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
-        IDENTITY_OTP_PROVIDER: mock
+        IDENTITY_OTP_PROVIDER: ${IDENTITY_OTP_PROVIDER:-mock}
         IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT: ${IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT:?нет в stand.vars — запуск только через senim}
         IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT: ${IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT:?нет в stand.vars — запуск только через senim}
+        IDENTITY_SMSC_API_KEY: ${SMSC_API_KEY:-}
+        IDENTITY_SMSC_SENDER: ${SMSC_SENDER:-}
         IDENTITY_TOKEN_KID: ${IDENTITY_TOKEN_KID:?нет в stand.vars — запуск только через senim}
         IDENTITY_TOKEN_SIGNING_KEY: ${IDENTITY_TOKEN_SIGNING_KEY:?нет в stand.vars — запуск только через senim}
         NATS_PASSWORD: ${IDENTITY_NATS_PASSWORD:?нет в stand.vars — запуск только через senim}

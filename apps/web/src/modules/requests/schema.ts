@@ -178,11 +178,6 @@ export const geoPointSchema = z.strictObject({
 });
 export type GeoPoint = z.output<typeof geoPointSchema>;
 
-/** Точка адреса заявки из БД (CHECK держит «обе или ни одной»). */
-export function pointOf(r: { addressLat: number | null; addressLng: number | null }): GeoPoint | null {
-  return r.addressLat !== null && r.addressLng !== null ? { lat: r.addressLat, lng: r.addressLng } : null;
-}
-
 /** Шаг «Где и когда» (ADR-016): только город и желаемая дата. Адрес и точка — в сделке (`dealAddressSchema`). */
 const placeStep = z.strictObject({
   screen: z.literal("place"),
@@ -224,6 +219,9 @@ export const saveDraftSchema = z.strictObject({
 export type SaveDraftInput = z.output<typeof saveDraftSchema>;
 
 export const requestRefSchema = z.strictObject({ requestId: id });
+/** «Отправить заново с изменениями»: отменённая заявка и ключ повтора (двойное нажатие — тот же черновик). */
+export const repeatRequestSchema = z.strictObject({ requestId: id, clientKey: z.uuid() });
+export type RepeatRequestInput = z.output<typeof repeatRequestSchema>;
 export const cancelRequestSchema = z.strictObject({ requestId: id, reason: optionalText(300) });
 export const offerRefSchema = z.strictObject({ offerId: id });
 

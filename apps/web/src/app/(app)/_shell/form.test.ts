@@ -322,6 +322,12 @@ describe("ошибки у полей: правка снимает ошибку",
     });
   });
 
+  it("«Проверьте заполнение полей» уходит с последней ошибкой у поля, а не раньше", () => {
+    const { invalid } = ru.common.errors;
+    expect(clearedByEdit(invalid, { price: "Укажите цену", days: "Укажите срок" }, "price")).toEqual({ error: invalid, fieldErrors: { days: "Укажите срок" } });
+    expect(clearedByEdit(invalid, { days: "Укажите срок" }, "days")).toEqual({ error: null, fieldErrors: {} });
+  });
+
   it("у поля ошибки не было — менять нечего", () => {
     expect(clearedByEdit("x", { price: "x" }, "comment")).toBeNull();
     expect(clearedByEdit(null, {}, "price")).toBeNull();

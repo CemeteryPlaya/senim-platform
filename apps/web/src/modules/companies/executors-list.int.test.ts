@@ -4,7 +4,7 @@ import { db } from "@/platform/db";
 import { makeExecutor, makeOperator } from "../../../test/factories";
 import { makeDealWithReport, makePortfolioItem } from "../../../test/factories/companies";
 import { makeDeal, type Executor } from "../../../test/factories/deal";
-import { listExecutors, setExecutorIdentityMode, setHighlights } from "./index";
+import { executorDisplayOf, listExecutors, MASK, setExecutorIdentityMode, setHighlights } from "./index";
 
 /** Рейтинг и число отзывов — как их хранит профиль (пересчёт отзывов здесь не проверяется). */
 async function rated(executor: Executor, ratingAvg: number, reviewsCount: number) {
@@ -62,7 +62,28 @@ describe("общий список мастеров", () => {
     expect(result.total).toBe(1);
   });
 
-  it("карточка: метка по режиму показа имени, ценовая группа, рейтинг, число сделок и доля успешных", async () => {
+  it("уровень: только мастера этого уровня, total и страницы — по ним же; мастер без уровня не попадает", async () => {
+    const premium = [await makeExecutor({ segment: "PREMIUM" }), await makeExecutor({ segment: "PREMIUM" })];
+    const none = await makeExecutor({ segment: "PREMIUM" });
+    await db.executorProfile.update({ where: { id: none.executor.id }, data: { segment: null } });
+    await makeExecutor({ segment: "ECONOMY" });
+
+    const first = await listExecutors({ page: 1, perPage: 1, segment: "PREMIUM" });
+    const second = await listExecutors({ page: 2, perPage: 1, segment: "PREMIUM" });
+    expect(numbers([...first.items, ...second.items])).toEqual(premium.map((e) => e.executor.publicNumber).sort((a, b) => a - b));
+    expect([first.total, second.total]).toEqual([2, 2]);
+    expect((await listExecutors({ page: 1, segment: null })).total).toBe(4);
+  });
+
+  it("город заявки: порядок и страница те же, а fromCity — есть ли мастер оттуда на всех страницах; без города ответа нет", async () => {
+    await makeExecutor();
+    const [first, second] = [await listExecutors({ page: 1, perPage: 1, city: "г. Астана" }), await listExecutors({ page: 9, perPage: 1, city: "Астана" })];
+    expect([first.fromCity, second.fromCity]).toEqual([true, true]);
+    expect(await listExecutors({ page: 1, city: "Караганда" })).toMatchObject({ fromCity: false, total: 1 });
+    expect(await listExecutors({ page: 1 })).not.toHaveProperty("fromCity");
+  });
+
+  it("карточка: метка по режиму показа имени, город, уровень, рейтинг, число сделок и доля успешных", async () => {
     const executor = await rated(await makeExecutor({ segment: "PREMIUM", legalName: "ИП Секретный" }), 4.7, 3);
     await dealOf(executor, "SPLIT_PAYOUT");
     await dealOf(executor, "SPLIT_PAYOUT");
@@ -75,6 +96,7 @@ describe("общий список мастеров", () => {
       publicNumber: executor.executor.publicNumber,
       label: `Исполнитель №${executor.executor.publicNumber}`,
       segment: "PREMIUM",
+      city: "Астана",
       ratingAvg: 4.7,
       reviewsCount: 3,
       stats: { deals: 4, ended: 3, successful: 2, successRate: 67 },
@@ -87,12 +109,26 @@ describe("общий список мастеров", () => {
     expect((await listExecutors({ page: 1 })).items[0].label).toBe("ИП Секретный");
   });
 
+  it("город — свободный текст: телефона и ФИО мастера в нём гость не увидит", async () => {
+    const executor = await makeExecutor();
+    const cityOf = async (city: string) => {
+      await db.executorProfile.update({ where: { id: executor.executor.id }, data: { city, signerFullName: "Жумабаев Ерлан" } });
+      return (await listExecutors({ page: 1 })).items[0].city;
+    };
+    expect(await cityOf("Алматы 8 701 234 56 78")).toBe(`Алматы ${MASK}`);
+    // В анкете ФИО в поле города проходит: оно из одних букв. Скрывает его показ.
+    expect(await cityOf("Алматы, Ерлан Жумабаев")).toBe(`Алматы, ${MASK}`);
+    expect((await executorDisplayOf(db, executor.executor.id)).address).toBe(`Алматы, ${MASK}`);
+  });
+
   it("обложка: первая лучшая работа с фото; без витрины — последняя опубликованная работа вне площадки с фото", async () => {
     const withHighlights = await makeExecutor();
     const older = await makePortfolioItem(withHighlights, { title: "Шкаф" });
     const chosen = await makePortfolioItem(withHighlights, { title: "Кухня" });
-    const noPhoto = await makePortfolioItem(withHighlights, { title: "Без фото", photo: false });
+    const noPhoto = await makePortfolioItem(withHighlights, { title: "Без фото" });
     await setHighlights(withHighlights, { items: [{ kind: "work", id: noPhoto.id }, { kind: "work", id: chosen.id }, { kind: "work", id: older.id }] });
+    // Фото убрали уже после выбора: без фото работу и не выбрать.
+    await db.storedFile.deleteMany({ where: { portfolioItemId: noPhoto.id } });
 
     const worksOnly = await makeExecutor();
     await makePortfolioItem(worksOnly, { title: "Старая" });

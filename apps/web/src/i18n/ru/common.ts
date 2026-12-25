@@ -1,5 +1,6 @@
 // Общие тексты: название продукта, единицы, ошибки и подписи, которые берут экраны, модули и PDF.
 import { brand } from "@/config/brand";
+import { errors } from "./errors";
 export const common = {
   brand: brand.name,
   tagline: brand.tagline,
@@ -9,7 +10,6 @@ export const common = {
     days: ["день", "дня", "дней"],
     months: ["месяц", "месяца", "месяцев"],
     years: ["год", "года", "лет"],
-    deals: ["сделка", "сделки", "сделок"],
   },
   actions: {
     back: "Назад",
@@ -27,19 +27,7 @@ export const common = {
   },
   unknown: "Не знаю — подскажет исполнитель",
   loading: "Загрузка…",
-  errors: {
-    generic: "Что-то пошло не так. Попробуйте ещё раз",
-    notFound: "Страница не найдена",
-    forbidden: "Нет доступа к этой странице",
-    invalid: "Проверьте заполнение полей",
-    // Тексты ошибок приложения по умолчанию (platform/errors): когда сервис не передал свой.
-    unauthenticated: "Войдите, чтобы продолжить",
-    notAllowed: "Недостаточно прав для этого действия",
-    notFoundShort: "Не найдено",
-    conflict: "Данные уже изменились. Обновите страницу",
-    rateLimited: "Слишком много попыток. Попробуйте позже",
-    unavailable: "Сервис временно недоступен. Попробуйте позже",
-  },
+  errors,
   roles: {
     CLIENT: "Заказчик",
     EXECUTOR: "Исполнитель",

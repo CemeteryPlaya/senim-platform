@@ -165,6 +165,17 @@ describe("«Предложить свою цену» покупателем бе
     expect(recordPersonCalls()).toBe(0);
   });
 
+  it("цена выше открытой цены мастера — отказ раньше записи личности: ИИН не записан, новой цены нет", async () => {
+    const client = await newBuyer();
+    const { offerId } = await offered(client);
+    for (const input of [{ offerId, amountKzt: 500_001 }, { offerId, amountKzt: 500_001, identity }]) {
+      const err = await errorOf(proposePrice(client, input));
+      expect([err.code, err.details]).toEqual(["VALIDATION", { reason: "aboveMasterPrice", priceTiyn: "50000000" }]);
+    }
+    expect(recordPersonCalls()).toBe(0);
+    expect(await proposalsOf(offerId)).toHaveLength(1);
+  });
+
   it("своя цена ждёт ответа — прежний отказ waitAnswer раньше проверки личности, записи нет", async () => {
     const client = await newBuyer();
     const { offerId } = await offered(client);

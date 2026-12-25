@@ -62,7 +62,8 @@ describe("nowView: таблица состояний заявки (по обще
   it("ожидание: срок в «Сейчас», уведомление в «Дальше», главного действия нет", () => {
     const view = nowView(base);
     expect(view.body).toBe("Обычно первые приходят в течение дня.");
-    expect(view.next).toBe("Пришлём уведомление, и предложения появятся здесь");
+    expect(view.next).toBe("Предложения появятся здесь, во вкладке «Заявки»");
+    expect(JSON.stringify(t)).not.toMatch(/пришлём уведомление/i);
     expect(view.primary).toBeNull();
   });
 
@@ -87,9 +88,9 @@ describe("nowView: таблица состояний заявки (по обще
 
 describe("текст подтверждения отмены", () => {
   it("тендер — «мастера» во множественном числе; прямая — «мастер» в единственном", () => {
-    expect(t.actions.cancelBody(0, false)).toBe("Мастера больше не увидят заявку. Отменить это действие нельзя.");
+    expect(t.actions.cancelBody(0, false)).toBe("Мастера больше не увидят заявку. Вернуть её нельзя, но можно отправить заново с изменениями: ответы и фото сохранятся.");
     expect(t.actions.cancelBody(2, false)).toContain("присланные предложения будут отклонены, а мастера получат уведомление");
-    expect(t.actions.cancelBody(0, true)).toBe("Мастер больше не увидит заявку. Отменить это действие нельзя.");
+    expect(t.actions.cancelBody(0, true)).toBe("Мастер больше не увидит заявку. Вернуть её нельзя, но можно отправить заново с изменениями: ответы и фото сохранятся.");
     expect(t.actions.cancelBody(1, true)).toContain("Мастер больше не увидит заявку, присланное предложение будет отклонено, а мастер получит уведомление");
   });
 });
@@ -135,6 +136,7 @@ const offer = (over: Partial<OfferInput> = {}, ex: Partial<OfferInput["executor"
   status: "SENT",
   live: true,
   withDeal: false,
+  open: { party: "EXECUTOR", amountTiyn: 105_000_000n },
   createdAt: new Date("2026-11-01T10:00:00Z"),
   priceTiyn: 105_000_000n,
   durationDays: 30,
@@ -149,7 +151,7 @@ describe("offerRow", () => {
     expect(row.label).toBe("Исполнитель №3");
     expect(row.priceTiyn).toBe(105_000_000n);
     expect(row.href).toBe("/requests/r1/offers/o1");
-    expect(row.terms.map((x) => x.replaceAll(" ", " "))).toEqual(["Срок: 30 дней", "Гарантия: 24 месяца", "7 сделок в сервисе"]);
+    expect(row.terms.map((x) => x.replaceAll(" ", " "))).toEqual(["Срок: 30 дней", "Гарантия: 24 месяца", "Завершено сделок: 7"]);
     expect(row.rating).toEqual({ value: 4.8, count: 12 });
     expect(row.chip).toBeNull();
     expect(row.priceLabel).toBeNull();
@@ -165,6 +167,16 @@ describe("offerRow", () => {
     const row = offerRow("r1", offer({}, { reviewsCount: 0, ratingAvg: 0, completedDeals: 0 }));
     expect(row.rating).toEqual({ value: null, count: 0 });
     expect(row.terms.map((x) => x.replaceAll(" ", " "))).toEqual(["Срок: 30 дней", "Гарантия: 24 месяца"]);
+  });
+
+  it("торг: своя цена ждёт ответа мастера; открытой цены нет — «не действует»; цена мастера открыта — строки нет", () => {
+    const text = (over: Partial<OfferInput>, pre = false) => offerRow("r1", offer(over), pre).bargain?.replace(/\s/g, " ") ?? null;
+    expect(text({})).toBeNull();
+    expect(text({ open: { party: "CLIENT", amountTiyn: 98_000_000n } })).toBe("Вы предложили 980 000 ₸ — ждём ответа");
+    expect(text({ open: null })).toBe("Цена сейчас не действует");
+    // Торг не идёт или его нет в сценарии до оферты.
+    expect(text({ open: null, live: false })).toBeNull();
+    expect(text({ open: null }, true)).toBeNull();
   });
 
   it("плашки: выбрано, отклонено", () => {
@@ -233,6 +245,7 @@ describe("detailRows", () => {
     segment: "COMFORT" as const,
     details: { widthCm: 240, extras: ["lighting" as const], unknown: ["countertop" as const], description: "Угловая", facade: "ldsp" as const },
     city: "Астана",
+    desiredDate: null,
     wishes: null,
     directLabel: null,
   };
@@ -255,6 +268,13 @@ describe("detailRows", () => {
     expect(by(t.details.directFor)).toBeUndefined();
   });
 
+  it("дата — строкой после города; не указана — строки нет", () => {
+    const rows = detailRows({ ...input, desiredDate: new Date("2027-01-15T00:00:00Z") });
+    const at = rows.findIndex((r) => r.label === "Город");
+    expect(rows[at + 1]).toMatchObject({ label: "К какой дате", value: "15 января 2027" });
+    expect(detailRows(input).some((r) => r.label === "К какой дате")).toBe(false);
+  });
+
   it("прямая заявка: «Заявка для: Исполнитель №N»", () => {
     const rows = detailRows({ ...input, directLabel: "Исполнитель №7" });
     expect(rows[0]).toEqual({ label: "Заявка для", value: "Исполнитель №7", stacked: false });
@@ -275,15 +295,26 @@ describe("invitationRows: приглашённые мастера", () => {
   const inv = (publicNumber: number, status: "INVITED" | "DECLINED" | "OFFERED", reason: string | null = null) => ({ publicNumber, label: `Исполнитель №${publicNumber}`, status, reason, createdAt: at });
 
   it("пусто — раздела нет", () => {
-    expect(invitationRows([])).toEqual([]);
+    expect(invitationRows([], "OPEN")).toEqual([]);
   });
 
   it("мастер — ссылка на страницу; статус: ждём ответа / отказался с причиной / прислал предложение", () => {
-    expect(invitationRows([inv(5, "INVITED"), inv(6, "DECLINED", "Занят до весны"), inv(7, "OFFERED"), inv(8, "DECLINED")])).toEqual([
+    expect(invitationRows([inv(5, "INVITED"), inv(6, "DECLINED", "Занят до весны"), inv(7, "OFFERED"), inv(8, "DECLINED")], "OPEN")).toEqual([
       { key: "5", label: "Исполнитель №5", href: "/executors/5", status: t.invitations.status.INVITED },
       { key: "6", label: "Исполнитель №6", href: "/executors/6", status: "Отказался: Занят до весны" },
       { key: "7", label: "Исполнитель №7", href: "/executors/7", status: t.invitations.status.OFFERED },
       { key: "8", label: "Исполнитель №8", href: "/executors/8", status: t.invitations.declinedNoReason },
+    ]);
+  });
+});
+
+describe("invitationRows: заявка больше не открыта", () => {
+  it.each(["CANCELLED", "CONTRACTING", "CLOSED", "OFFER_CHOSEN"] as const)("%s: без ответа — «Приглашение снято»; отказ и предложение — как были", (status) => {
+    const inv = (publicNumber: number, own: "INVITED" | "DECLINED" | "OFFERED") => ({ publicNumber, label: `№${publicNumber}`, status: own, reason: null });
+    expect(invitationRows([inv(1, "INVITED"), inv(2, "DECLINED"), inv(3, "OFFERED")], status).map((r) => r.status)).toEqual([
+      "Приглашение снято",
+      t.invitations.declinedNoReason,
+      t.invitations.status.OFFERED,
     ]);
   });
 });

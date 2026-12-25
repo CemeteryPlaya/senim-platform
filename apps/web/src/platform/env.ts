@@ -1,4 +1,3 @@
-import { brand } from "@/config/brand";
 import { z } from "zod";
 import { missingCompanyFields } from "@/config/company";
 
@@ -86,10 +85,12 @@ const base = z
     PII_ENCRYPTION_KEY: optional.pipe(base64Key.optional()),
     PII_HASH_KEY: optional.pipe(base64Key.optional()),
 
-    SMS_PROVIDER: z.enum(["mock", "http"]).default("mock"),
-    SMS_HTTP_URL: optional,
-    SMS_HTTP_TOKEN: optional,
-    SMS_SENDER: z.string().default(brand.name),
+    /** SMS о событиях сделки. Код входа отправляет identity — у него свой провайдер. */
+    SMS_PROVIDER: z.enum(["mock", "smsc"]).default("mock"),
+    SMSC_API_KEY: optional,
+    /** Имя отправителя; пусто — имя по умолчанию из кабинета SMSC. */
+    SMSC_SENDER: optional,
+    SMSC_BASE_URL: optional.pipe(z.url().default("https://smsc.kz")),
 
     SIGNATURE_PROVIDER: z.enum(["mock", "sigex"]).default("mock"),
     SIGEX_BASE_URL: z
@@ -178,15 +179,26 @@ type Checks = {
   missingCompany: () => string[];
 };
 
+const SECRETS = ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"] as const;
+
 /**
  * Секреты в production и в контуре prod (пилот с реальными деньгами — даже если сервер собран не production-сборкой);
- * без доверенного прокси IP клиента неизвестен — лимиты кодов входа по IP не работают.
+ * без доверенного прокси IP клиента неизвестен — лимиты кодов входа по IP не работают. В prod секрет ещё и не короче
+ * 32 символов (ключи ПДн — ровно 32 байта, base64Key) и у каждого свой: утечка одного не открывает остальное.
  */
 function productionChecks({ env, require, issue }: Checks) {
   const when = env.NODE_ENV === "production" ? "NODE_ENV=production" : env.APP_ENV === "prod" ? "APP_ENV=prod" : null;
   if (!when) return;
-  for (const key of ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"] as const) require(key, when);
+  for (const key of SECRETS) require(key, when);
   if (env.NODE_ENV === "production" && !env.TRUST_PROXY) issue("TRUST_PROXY", "в production должна быть true: без IP клиента не работают лимиты входа по IP");
+  if (env.APP_ENV !== "prod") return;
+  for (const key of ["FILE_URL_SECRET", "CRON_SECRET"] as const) {
+    if (env[key] && env[key].length < 32) issue(key, "не короче 32 символов при APP_ENV=prod");
+  }
+  for (const [i, key] of SECRETS.entries()) {
+    const same = SECRETS.slice(0, i).find((other) => env[key] && env[key] === env[other]);
+    if (same) issue(key, `совпадает с ${same}: при APP_ENV=prod у каждого секрета своё значение`);
+  }
 }
 
 /**
@@ -237,12 +249,13 @@ function mockChecks({ env, issue }: Checks) {
 }
 
 function providerChecks({ env, require, issue }: Checks) {
-  if (env.SMS_PROVIDER === "http") {
-    require("SMS_HTTP_URL", "SMS_PROVIDER=http");
-    require("SMS_HTTP_TOKEN", "SMS_PROVIDER=http");
+  if (env.SMS_PROVIDER === "smsc") {
+    require("SMSC_API_KEY", "SMS_PROVIDER=smsc");
+    if (env.SMSC_API_KEY && /\s/.test(env.SMSC_API_KEY)) issue("SMSC_API_KEY", "ключ API SMSC.kz — без пробелов");
+    if (env.SMSC_SENDER && !/^(?:[\x20-\x7e]{1,11}|\d{1,15})$/.test(env.SMSC_SENDER)) issue("SMSC_SENDER", "до 11 знаков латиницей или до 15 цифр");
+    // По этому адресу уходят ключ и телефоны людей: в prod — только шифрованно.
+    if (env.APP_ENV === "prod" && !/^https:\/\//i.test(env.SMSC_BASE_URL)) issue("SMSC_BASE_URL", "должен начинаться с https:// при APP_ENV=prod");
   }
-  // По этому адресу уходят токен шлюза и телефоны людей: в prod — только шифрованно.
-  if (env.APP_ENV === "prod" && env.SMS_HTTP_URL && !/^https:\/\//i.test(env.SMS_HTTP_URL)) issue("SMS_HTTP_URL", "должен начинаться с https:// при APP_ENV=prod");
   if (env.SIGNATURE_PROVIDER === "sigex") {
     for (const key of ["SIGEX_TLS_CERT_FILE", "SIGEX_TLS_KEY_FILE"] as const) require(key, "SIGNATURE_PROVIDER=sigex");
   }

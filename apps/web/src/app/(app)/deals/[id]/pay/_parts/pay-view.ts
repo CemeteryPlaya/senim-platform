@@ -8,8 +8,8 @@ export type PayMoney = {
   /** «К оплате» — главная сумма блока и сумма на кнопке. */
   amount: bigint;
   rows: { label: string; amount: bigint; total?: boolean; explain?: true }[];
-  /** Прошлая попытка оплаты не прошла (журнал денег): деньги не списаны, можно ещё раз. */
-  failed: boolean;
+  /** Прошлая попытка (журнал денег): банк отказал или оператор снял запрос на перевод; не было — `null`. */
+  note: string | null;
 };
 
 /**
@@ -18,14 +18,15 @@ export type PayMoney = {
  * доплат, ADR-015). На экране ничего не
  * считается. Пометка тестового платежа (`isTest`) в v2 не выводится.
  */
-export function payMoney(estimate: Pick<PartyEstimate, "priceTiyn" | "totalTiyn">, block: MoneyBlock): PayMoney {
+export function payMoney(estimate: Pick<PartyEstimate, "priceTiyn" | "totalTiyn">, block: MoneyBlock, manual: boolean): PayMoney {
+  const failed = block.kind === "awaiting" && block.payment === "FAILED";
   return {
     amount: estimate.totalTiyn,
     rows: [
       { label: t.price, amount: estimate.priceTiyn },
       { label: t.total, amount: estimate.totalTiyn, total: true, explain: true },
     ],
-    failed: block.kind === "awaiting" && block.payment === "FAILED",
+    note: failed ? (manual ? t.requestWithdrawn : t.failed) : null,
   };
 }
 
@@ -35,12 +36,12 @@ export function payMoney(estimate: Pick<PartyEstimate, "priceTiyn" | "totalTiyn"
  */
 export const isAgreed = (agreedVersion: string | null, version: string): boolean => agreedVersion === version;
 
-/** Подпись главной кнопки: перевод по реквизитам — «Оплатить переводом N ₸», онлайн — «Оплатить N ₸». */
-export const payLabel = (amount: string, manual: boolean): string => (manual ? p.manual.submit(amount) : p.submit(amount));
+/** Подпись главной кнопки: онлайн — «Оплатить N ₸»; ручной провайдер — запрос, как перевести: денег нажатие не спишет. */
+export const payLabel = (amount: string, manual: boolean): string => (manual ? p.manual.submit : p.submit(amount));
 
-/** Тост на карточке после оплаты: перевод — что сделать дальше (без суммы: она в «Сейчас»); онлайн — итог операции. */
-export function paidToast(data: { status: "PENDING" | "SUCCEEDED" | "FAILED" }, manual: boolean): string {
-  if (manual) return p.manual.done;
+/** Тост на карточке после нажатия: ручной провайдер — запрос отправлен; онлайн — итог операции. */
+export function paidToast(data: { status: "PENDING" | "SUCCEEDED" | "FAILED" }, manual: boolean, amount: string): string {
+  if (manual) return p.manual.done(amount);
   return data.status === "SUCCEEDED" ? p.done.SUCCEEDED : p.done.PENDING;
 }
 

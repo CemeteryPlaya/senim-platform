@@ -21,6 +21,8 @@ const dealStatus = {
 
 export const operatorDisputes = {
   dealStatus,
+  /** Вместо статуса сделки: спор решён разделом или возвратом, банк ещё не провёл деньги. */
+  settledAwaitsBank: "Ждёт банка",
   deal: (n: number) => `Сделка №${n}`,
   none: "—",
 
@@ -29,13 +31,12 @@ export const operatorDisputes = {
     title: "Споры",
     empty: { title: "Споров нет", body: "Когда сторона откроет спор, он появится здесь." },
     status: { OPEN: "Открыт", RESOLVED: "Решён" },
-    reasons: { QUALITY: "Качество работы", DEADLINE: "Сроки", SCOPE: "Не по договору", PAYMENT: "Оплата", OTHER: "Другое" },
     outcomes: {
       CONTINUE: "Продолжить работу",
       FULL_REFUND: "Полный возврат покупателю",
       PARTIAL_SPLIT: "Частичный раздел",
     },
-    columns: { deal: "Сделка", status: "Статус", reason: "Причина", openedIn: "Этап при открытии", openedAt: "Открыт", price: "Цена по оферте" },
+    columns: { deal: "Сделка", status: "Статус", reason: "Причина", openedAt: "Открыт", price: "Цена по оферте" },
   },
 
   card: {
@@ -45,19 +46,44 @@ export const operatorDisputes = {
     /** Под чипами статуса и этапа: дата открытия; этап при открытии — только если сделка с тех пор ушла на другой этап. */
     openedAt: (date: string) => `С ${date}`,
     openedAtStage: (date: string, stage: string) => `С ${date}. Этап при открытии: ${stage}`,
-    description: "Описание",
+    /** Первая строка позиций: кто открыл спор и его рассказ. */
+    openedBy: { CLIENT: "Спор открыл покупатель: что случилось", EXECUTOR: "Спор открыл мастер: что случилось" },
     clientPosition: "Позиция покупателя",
     executorPosition: "Позиция мастера",
     noPosition: "Сторона ещё не написала позицию",
+    /** У стороны, открывшей спор, отдельной позиции может не быть: её рассказ — первой строкой. */
+    describedAbove: "Описана выше, при открытии спора",
     now: "Что сейчас",
     positions: "Позиции сторон",
-    attachments: "Вложения",
-    attachment: (contentType: string, sizeKb: number) => `${contentType}, ${sizeKb} КБ`,
-    attachmentHash: "SHA-256",
+    attachments: "Фото к спору",
+    noAttachments: "Фото не приложены",
+    attachmentAlt: (n: number) => `Фото ${n} к спору`,
+    /** Контрольные суммы файлов — под раскрытием: нужны только для сверки оригинала. */
+    attachmentHashes: "Контрольные суммы (SHA-256)",
+    attachmentHash: (n: number, sha256: string) => `Фото ${n}: ${sha256}`,
     history: "История сделки",
     historyEmpty: "Событий пока нет",
     /** Строка под событием истории: время и кто, одной строкой. */
     historyWhen: (time: string, role: string) => `${time} · ${role}`,
+    /** Одинаковые события подряд одной строкой: «Сообщение отправлено · 3 раза». */
+    historyRepeated: (title: string, n: number) => `${title} · ${n} ${word(n, "раз", "раза", "раз")}`,
+    /** Что сдано и что показывал мастер: без координат и адреса, только расстояние до адреса заказа. */
+    work: {
+      title: "Сдача и ход работ",
+      ready: (time: string) => `Работа сдана ${time}`,
+      notReady: "Работа ещё не сдана",
+      near: (m: number) => `У адреса заказа, ${m} м`,
+      far: (m: number, radius: number) => `Сдано в ${m} м от адреса заказа, при норме ${radius} м`,
+      notMarked: "Мастер не отметил место сдачи",
+      /** Точку поставил, но сравнить не с чем: покупатель не показал адрес на карте. */
+      noAddressPoint: "Место отмечено, у адреса заказа нет точки на карте",
+      readyPhoto: (n: number) => `Фото сдачи ${n}`,
+      reports: "Отчёты мастера",
+      noReports: "Отчётов о ходе работ нет",
+      untitled: "Отчёт",
+      report: (title: string, time: string) => `${title}, ${time}`,
+      reportPhoto: (title: string, n: number) => `${title}: фото ${n}`,
+    },
     parties: "Стороны",
     client: "Покупатель",
     executor: "Мастер",
@@ -83,6 +109,7 @@ export const operatorDisputes = {
     frozen: "Выплата заморожена до решения спора",
     completed: "Выплачено мастеру",
     completedPending: "Мастеру к выплате: ждёт подтверждения банка",
+    completedRejected: "Выплата мастеру отклонена банком",
     refunded: "Возвращено покупателю",
     refundedPending: "Возврат покупателю: ждёт подтверждения банка",
     types: {
@@ -153,23 +180,41 @@ export const operatorDisputes = {
     custom: (h: number) => `Дольше ${h} ${word(h, "часа", "часов", "часов")}`,
     empty: { title: "Таких заявок нет", body: "Все открытые заявки получили отклики вовремя." },
     tableCaption: "Заявки без откликов",
-    request: (n: number) => `Заявка №${n}`,
+    /** Слово «Заявка» — в шапке столбца. */
+    request: (n: number) => `№${n}`,
     mode: { TENDER: "Тендер", DIRECT: "Прямая" },
     segments: { ECONOMY: "Эконом", COMFORT: "Комфорт", PREMIUM: "Премиум" },
-    columns: { request: "Заявка", type: "Что сделать", mode: "Режим", client: "Заказчик", published: "Опубликована", waiting: "Ждёт", declined: "Отклонено откликов" },
+    columns: { request: "Заявка", type: "Что сделать", client: "Покупатель", published: "Опубликована", waiting: "Ждёт", declined: "Отклонено откликов" },
     hours: (h: number) => `${h} ${word(h, "час", "часа", "часов")}`,
-    phoneCall: (phone: string) => `Позвонить заказчику: ${phone}`,
+    phoneCall: (phone: string) => `Позвонить покупателю: ${phone}`,
   },
 
-  /** Файлы заявки: дизайн-проект покупателя, оператор скрывает файл с контактами и возвращает его. */
+  /** Заявка: что просит покупатель и его дизайн-проект — файл с контактами оператор скрывает и возвращает. */
   requestFiles: {
-    metaTitle: "Файлы заявки",
-    title: (n: number) => `Файлы заявки №${n}`,
+    metaTitle: "Заявка",
+    title: (n: number) => `Заявка №${n}`,
     back: "Заявки без откликов",
     /** Только когда файлы есть: без файлов скрывать нечего. */
     lead: "Дизайн-проект покупателя. Если в файле остались телефон, адрес или имя — скройте его: мастера и сделка файл не увидят, покупатель увидит пометку.",
+    /** Карточка заявки над файлами: о чём она и чья. */
+    summary: {
+      title: "Коротко",
+      type: "Что сделать",
+      typeNone: "Тип мебели не указан",
+      city: "Город",
+      segment: "Уровень",
+      status: "Статус",
+      client: "Покупатель",
+      published: "Опубликована",
+      created: "Создана",
+    },
+    /** Что покупатель написал — теми же строками, что видит мастер. */
+    contentTitle: "Что нужно покупателю",
+    contentEmpty: "Подробностей покупатель не написал.",
+    contentDraft: "Заявка ещё не отправлена: описание и файлы видит только покупатель.",
+    filesTitle: "Дизайн-проект",
     /** Ссылка из карточки сделки. */
-    link: "Файлы заявки",
+    link: "Заявка и её файлы",
     /** Форма на странице «Заявки без откликов». */
     open: { title: "Открыть заявку", number: "Номер заявки", submit: "Открыть" },
     tableCaption: "Файлы дизайн-проекта",

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
+import { formatMoney } from "@/kit";
 import { proposePrice, sendOffer, withdrawPrice } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeClient } from "../../../../../../../test/factories";
@@ -143,6 +144,19 @@ describe("proposePriceAction: своя цена", () => {
     expect(await proposePriceAction({ offerId, amount: "500000" })).toEqual(
       expect.objectContaining({ ok: false, code: "VALIDATION", error: t.sameAmount, fieldErrors: { amount: [t.sameAmount] } }),
     );
+  });
+
+  it("цена выше цены мастера — ошибка у поля amount с его ценой, новой цены нет; у суммы без открытой цены предела нет", async () => {
+    const { client, executor, offerId, opening } = await offered(990_000);
+    await signInAs(client);
+    const text = ru.requests.errors.aboveMasterPrice(formatMoney(990_000_00n));
+    expect(await proposePriceAction({ offerId, amount: "1 500 000" })).toEqual(
+      expect.objectContaining({ ok: false, code: "VALIDATION", error: text, fieldErrors: { amount: [text] } }),
+    );
+    expect(await db.priceProposal.count({ where: { offerId } })).toBe(1);
+
+    await withdrawPrice(executor, { proposalId: opening.id });
+    expect(await proposePriceAction({ offerId, amount: "1 000 000" })).toMatchObject({ ok: true });
   });
 
   it("не целое и ноль — ошибка у поля, модуль не вызывается", async () => {

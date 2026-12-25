@@ -33,10 +33,10 @@ function basisOf(documentId: string | null, kinds: ReadonlyMap<string, DocumentK
   return documentId && kind ? { documentId, href: documentPdfHref(documentId), label: ru.app.deal.openDocument[kind] } : null;
 }
 
-/** Заголовок оплаты по состоянию в банке; при переводе по реквизитам ожидание — «Ждём ваш перевод». */
+/** Заголовок оплаты по состоянию в банке; ручной провайдер — о запросе: отправлен или снят оператором. */
 function holdTitle(status: MoneyHistoryItem["status"], manual: boolean): string {
   if (status === "SUCCEEDED") return t.type.HOLD ?? "";
-  if (status === "FAILED") return t.hold.FAILED ?? "";
+  if (status === "FAILED") return (manual ? t.hold.WITHDRAWN : t.hold.FAILED) ?? "";
   return (manual ? t.hold.WAITING : t.hold.PENDING) ?? "";
 }
 
@@ -142,10 +142,11 @@ function masterPayoutRow(history: readonly MoneyHistoryItem[], splits: readonly 
  * - остановка и снятие остановки оплаты спором (`FREEZE`, `UNFREEZE`) — без суммы;
  * - оплата мастеру (`SPLIT_MASTER`) — со своей суммой из журнала и статусом банка (номер операции — в тексте); доход сервиса
  *   (`SPLIT_PLATFORM`) в отдельную строку не выводится — он свёрнут в эту же строку и без суммы;
- * - возврат покупателю (`REFUND`) — одна свёрнутая строка без суммы (в ней защита сделки покупателя).
+ * - возврат покупателю (`REFUND`): целиком — без суммы; остаток по решению спора — с суммой, иначе часть мастера не
+ *   сходится с ценой. Со сбором покупателя (`buyerFee`, сделки до ADR-015) она не сойдётся и так — суммы нет.
  * Документов-оснований у строк мастера нет: оферта и акт показывают суммы покупателя. Ничего не вычисляется.
  */
-export function masterOperationRows(history: readonly MoneyHistoryItem[], opts: { manual?: boolean } = {}): OperationRow[] {
+export function masterOperationRows(history: readonly MoneyHistoryItem[], opts: { manual?: boolean; buyerFee?: boolean } = {}): OperationRow[] {
   const manual = opts.manual ?? false;
   const splits = history.filter((item) => isSplit(item.type));
   const hasRefund = history.some((item) => item.type === "REFUND");
@@ -156,14 +157,15 @@ export function masterOperationRows(history: readonly MoneyHistoryItem[], opts: 
     const base = { covers: [item.id], time: formatDateTime(item.at), basis: null };
     switch (item.type) {
       case "HOLD": {
-        const title = item.status === "SUCCEEDED" ? tm.hold.DONE : item.status === "FAILED" ? tm.hold.FAILED : manual ? tm.hold.WAITING : tm.hold.PENDING;
+        const title = item.status === "SUCCEEDED" ? tm.hold.DONE : item.status === "FAILED" ? (manual ? tm.hold.WITHDRAWN : tm.hold.FAILED) : manual ? tm.hold.WAITING : tm.hold.PENDING;
         entries.push({ order: index, row: { ...base, kind: "hold", title } });
         break;
       }
       case "REFUND": {
         const r = tm.refund;
         const title = item.status === "FAILED" ? r.FAILED : item.status === "PENDING" ? (splits.length > 0 ? r.PENDING_REST : r.PENDING) : splits.length > 0 ? r.DONE_REST : r.DONE;
-        entries.push({ order: index, row: { ...base, kind: "refund", title } });
+        const shown = splits.length > 0 && item.status !== "FAILED" && !opts.buyerFee;
+        entries.push({ order: index, row: { ...base, kind: "refund", title, ...(shown ? { amount: item.amountTiyn } : {}) } });
         break;
       }
       case "FREEZE":

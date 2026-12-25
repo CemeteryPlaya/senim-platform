@@ -49,7 +49,7 @@ describe("inviteExecutorAction", () => {
     expect(await db.notification.count({ where: { userId: master.id, kind: "request.invited" } })).toBe(1);
   });
 
-  it("другая ценовая группа — отказ с понятным текстом экрана, записи нет", async () => {
+  it("другой уровень — отказ с понятным текстом экрана, записи нет", async () => {
     const { client, requestId, publicNumber } = await setup("ECONOMY");
     await signInAs(client);
     expect(failure(await inviteExecutorAction({ requestId, publicNumber }))).toEqual({ code: "VALIDATION", error: t.otherSegment });
@@ -83,6 +83,16 @@ describe("inviteExecutorAction", () => {
     await signInAs(client);
     for (let i = 0; i < 20; i++) expect((await inviteExecutorAction({ requestId, publicNumber })).ok).toBe(true);
     expect(failure(await inviteExecutorAction({ requestId, publicNumber }))).toEqual({ code: "RATE_LIMITED", error: t.rateLimited });
+  });
+
+  it("лимит 30 вызовов в сутки: новый час лимита не обнуляет, 31-й — отказ с суточным текстом", async () => {
+    const { client, requestId, publicNumber } = await setup();
+    await signInAs(client);
+    for (let i = 0; i < 20; i++) expect((await inviteExecutorAction({ requestId, publicNumber })).ok).toBe(true);
+    // Прошёл час: часовой счётчик начинается заново.
+    await db.rateLimitBucket.delete({ where: { key: `invite:${client.id}` } });
+    for (let i = 0; i < 10; i++) expect((await inviteExecutorAction({ requestId, publicNumber })).ok).toBe(true);
+    expect(failure(await inviteExecutorAction({ requestId, publicNumber }))).toEqual({ code: "RATE_LIMITED", error: t.rateLimitedDay });
   });
 
   it("мастер и гость приглашать не могут", async () => {

@@ -43,7 +43,9 @@ describe("анкета мастера: проверка по формам раб
 
   it("самозанятый: наименование — его ФИО полностью", () => {
     expect(errors({ ...selfEmployed, legalName: "Ерлан" })).toEqual({ legalName: t.selfEmployedName });
-    expect(errors({ ...selfEmployed, legalName: " " })).toEqual({ legalName: t.legalName });
+    // Пустое ФИО — про фамилию и имя, а не про «наименование»: у самозанятого его нет.
+    expect(errors({ ...selfEmployed, legalName: " " })).toEqual({ legalName: t.selfEmployedName });
+    expect(errors({ ...ip, legalName: " " })).toEqual({ legalName: t.legalName });
   });
 
   it("ИП: нужен владелец; БИН и директор не спрашиваются", () => {
@@ -69,6 +71,11 @@ describe("анкета мастера: проверка по формам раб
     });
     for (const bad of ["", "-1", "2,5", "семь"]) expect(errors({ ...ip, yearsExperience: bad })).toEqual({ yearsExperience: t.experience });
     expect(errors({ ...ip, yearsExperience: "0" })).toEqual({});
+  });
+
+  it("город — только название: телефон и ссылка в нём — ошибка у поля ещё до отправки", () => {
+    for (const city of ["Алматы 8 701 234 56 78", "t.me/dala"]) expect(errors({ ...ip, city })).toEqual({ city: t.cityOnly });
+    for (const city of ["Усть-Каменогорск", "Өскемен", "с. Жана-Арка"]) expect(errors({ ...ip, city })).toEqual({});
   });
 
   it("ошибки шага — только его полей, в порядке на экране", () => {

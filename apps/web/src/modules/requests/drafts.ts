@@ -1,16 +1,18 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Segment } from "@/generated/prisma/enums";
-import { executorDisplayOf, findAddressableExecutor, findLikeablePortfolioItem, maskContacts } from "@/modules/companies";
+import { executorDisplayOf, findAddressableExecutor, findLikeablePortfolioItem, furnitureMadeBy, maskContacts } from "@/modules/companies";
 import { attachFiles } from "@/modules/files";
 import type { CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
-import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
+import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
+import { hitRateLimit } from "@/platform/rate-limit";
 import { suggestSegment } from "@/verticals/furniture";
 import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, type RequestWithType } from "./access";
 import { roomPhotos } from "./adapters";
+import { coverPhoto, coversOf } from "./covers";
 import { designWithHidden } from "./design-files";
 import { announceToExecutors, executorRecipients } from "./announce";
 import { newRequestPath } from "./flow-setting";
@@ -30,6 +32,9 @@ import { MEASUREMENT_TRANSITIONS, OFFER_TRANSITIONS, REQUEST_TRANSITIONS, transi
 
 const e = ru.requests.errors;
 const n = ru.requests.notify;
+
+/** Отправка дорога: прямая заявка — платная SMS мастеру, открытая — уведомление каждому мастеру уровня. */
+const PUBLISH_RATE = { limit: 10, windowSec: 86_400 };
 
 /** Поля заявки, которые меняет шаг мастера (кроме details). */
 async function typeFields(tx: Tx, step: { furnitureTypeId: string | null; customType: string | null }) {
@@ -123,8 +128,8 @@ function maskStepTexts(step: StepInput): StepInput {
  * номеру (`executor`, профиль мастера). Мастер прямого запроса — по одному правилу видимости (подтверждён, не заблокирован,
  * не сам заказчик); нет такого — NOT_FOUND, как у несуществующей работы.
  */
-/** Черновик этого покупателя, созданный первым шагом с тем же ключом повтора; нет — null. */
-async function findDraftByKey(tx: Tx, user: CurrentUser, clientKey: string): Promise<RequestWithType | null> {
+/** Заявка этого покупателя, созданная с тем же ключом повтора (первый шаг, «Отправить заново»); нет — null. */
+export async function findDraftByKey(tx: Db, user: CurrentUser, clientKey: string): Promise<RequestWithType | null> {
   return tx.request.findUnique({ where: { clientId_clientKey: { clientId: user.id, clientKey } }, include: { furnitureType: { select: { name: true } } } });
 }
 
@@ -216,6 +221,30 @@ async function saveDraftStepOnce(user: CurrentUser, input: SaveDraftInput): Prom
 }
 
 /**
+ * Черновик одному мастеру → всем мастерам уровня. Заявка уже для всех (двойное нажатие) — успех без второй записи; прямую
+ * отправленную изменить нельзя — её видит мастер.
+ */
+export async function sendToAll(user: CurrentUser, input: { requestId: string }): Promise<void> {
+  await transaction(async (tx) => {
+    const r = await loadOwnRequest(tx, user, input.requestId);
+    const { count } = await tx.request.updateMany({
+      where: { id: r.id, status: "DRAFT", mode: "DIRECT" },
+      data: { mode: "TENDER", targetExecutorId: null, portfolioItemId: null },
+    });
+    if (count === 0) {
+      if ((await loadOwnRequest(tx, user, r.id)).mode !== "TENDER") fail.conflict(e.sendToAllClosed);
+      return;
+    }
+    await auditByUser(tx, user, r.id, {
+      action: "request.sent_to_all",
+      entity: { type: "request", id: r.id },
+      before: { mode: "DIRECT", targetExecutorId: r.targetExecutorId },
+      after: { mode: "TENDER" },
+    });
+  });
+}
+
+/**
  * Все экраны мастера сохранены; файлы дизайн-проекта — только с отметкой «убрал контакты»; в онлайн-замере
  * (сценарий 5) — ещё три размера и фото с рулеткой.
  */
@@ -244,7 +273,12 @@ export async function publishRequest(user: CurrentUser, input: { requestId: stri
     const recipients = await executorRecipients(tx, r);
 
     const preContractFlow = path === TZ_PATH ? null : path;
-    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, preContractFlow, publishedAt: new Date() } }));
+    // `mode` — получатели посчитаны по нему, а «Показать заявку всем мастерам» мог пройти в другой вкладке после чтения.
+    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status, mode: r.mode }, data: { status: to, preContractFlow, publishedAt: new Date() } }));
+    // Предел — в той же транзакции и после всех проверок: отказ откатывает и отправку, и счётчик, поэтому заявка остаётся
+    // черновиком, а незаполненные шаги и повтор уже отправленной заявки попыток не тратят.
+    const { allowed } = await hitRateLimit(`request.publish:${user.id}`, PUBLISH_RATE, tx);
+    if (!allowed) fail.rateLimited(e.publishLimit);
     await auditByUser(tx, user, r.id, {
       action: "request.published",
       entity: { type: "request", id: r.id },
@@ -258,16 +292,34 @@ export async function publishRequest(user: CurrentUser, input: { requestId: stri
 }
 
 /**
- * Заказчик отменяет заявку до договора. Неотвеченные и выбранный отклики отклоняются; замер до выезда
+ * Заказчик отменяет заявку до договора или удаляет черновик (его файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
  * отменяется, а после выезда фиксируется как «без сделки» с платой за выезд по условиям отклика (только запись).
  * Все переходы — по таблицам (transitions.ts); заявка меняется первой, поэтому двойной клик даст CONFLICT.
  */
 export async function cancelRequest(user: CurrentUser, input: { requestId: string; reason?: string }): Promise<void> {
+  await cancel(user, input, false);
+}
+
+/**
+ * «Удалить черновик»: только пока заявка не отправлена — в устаревшей вкладке кнопка иначе отменила бы заявку, которую уже
+ * видят мастера. Черновик уже удалён — успех.
+ */
+export async function deleteDraft(user: CurrentUser, input: { requestId: string }): Promise<void> {
+  await cancel(user, input, true);
+}
+
+async function cancel(user: CurrentUser, input: { requestId: string; reason?: string }, draftOnly: boolean): Promise<void> {
   requireClient(user);
   await transaction(async (tx) => {
     const r = await loadOwnRequest(tx, user, input.requestId);
+    if (draftOnly && r.status !== "DRAFT") {
+      if (r.status !== "CANCELLED" || r.publishedAt !== null) fail.conflict(e.notDraft);
+      return;
+    }
     const to = transition(REQUEST_TRANSITIONS, "cancel", r.status, "CLIENT");
     expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date() } }));
+
+    if (r.status === "DRAFT") await tx.storedFile.updateMany({ where: { requestId: r.id }, data: { requestId: null } });
 
     const affected = await tx.offer.findMany({
       where: { requestId: r.id, status: { in: ["SENT", "ACCEPTED"] } },
@@ -289,9 +341,9 @@ export async function cancelRequest(user: CurrentUser, input: { requestId: strin
       after: { status: to },
       meta: { reason: input.reason ?? "" },
     });
-    const title = requestTitle(r);
+    const request = n.requestLine(requestTitle(r), r.number, r.city);
     for (const o of affected) {
-      await notify(tx, { userId: o.executor.userId, kind: "request.cancelled", title: n.cancelled.title, body: n.cancelled.body(title), link: links.executor(r.id) });
+      await notify(tx, { userId: o.executor.userId, kind: "request.cancelled", title: n.cancelled.title, body: n.cancelled.body(request), link: links.executor(r.id) });
     }
   });
 }
@@ -309,7 +361,20 @@ async function closeMeasurement(tx: Tx, offer: { id: string; measurementTerms: s
 
 // ─── чтение для экранов заказчика ────────────────────────────────────────────
 
-/** Черновик для мастера: сохранённые ответы и фото. */
+/** Удалённый черновик: отменён, но отправлен не был. Отменённым заказом он не считается и в списках не показывается. */
+export const DELETED_DRAFT = { status: "CANCELLED", publishedAt: null } satisfies Prisma.RequestWhereInput;
+
+/**
+ * Город для шага «Город и срок». В базе у колонки есть умолчание, поэтому до этого шага её значение — не выбор человека:
+ * тогда — город его прошлой заявки, а её нет — пусто.
+ */
+async function cityOf(r: RequestWithType): Promise<string> {
+  if (r.status !== "DRAFT" || r.wizardStep > screenIndex("place")) return r.city;
+  const last = await db.request.findFirst({ where: { clientId: r.clientId, publishedAt: { not: null } }, orderBy: { publishedAt: "desc" }, select: { city: true } });
+  return last?.city ?? "";
+}
+
+/** Черновик для мастера: сохранённые ответы и фото; у прямой заявки — город мастера и виды мебели, которые он делает. */
 export async function getDraft(user: CurrentUser, requestId: string) {
   const r = await loadOwnRequest(db, user, requestId);
   const photos = await db.storedFile.findMany({
@@ -320,8 +385,8 @@ export async function getDraft(user: CurrentUser, requestId: string) {
   const target = r.targetExecutorId
     ? await db.executorProfile.findUnique({ where: { id: r.targetExecutorId }, select: { publicNumber: true, segment: true } })
     : null;
-  // Подпись исполнителя прямой заявки — по режиму «имя скрыто / показано» (companies, №6).
-  const targetLabel = r.targetExecutorId ? (await executorDisplayOf(db, r.targetExecutorId)).label : null;
+  // Подпись, город и виды мебели мастера прямой заявки — какими их видит покупатель (companies: режим показа имени, город без контактов).
+  const [shown, furniture] = r.targetExecutorId ? await Promise.all([executorDisplayOf(db, r.targetExecutorId), furnitureMadeBy(r.targetExecutorId)]) : [null, []];
   return {
     id: r.id,
     number: r.number,
@@ -333,7 +398,7 @@ export async function getDraft(user: CurrentUser, requestId: string) {
     details: parseDetails(r.details),
     segment: r.segment,
     segmentSuggested: r.segmentSuggested,
-    city: r.city,
+    city: await cityOf(r),
     desiredDate: r.desiredDate,
     wishes: r.wishes,
     wizardStep: r.wizardStep,
@@ -342,8 +407,8 @@ export async function getDraft(user: CurrentUser, requestId: string) {
     photos: await roomPhotos(photos),
     design: await designWithHidden(r.id),
     designConfirmed: r.designConfirmedAt !== null,
-    target,
-    targetLabel,
+    target: target && shown && { ...target, city: shown.address, furniture },
+    targetLabel: shown?.label ?? null,
   };
 }
 export type Draft = Awaited<ReturnType<typeof getDraft>>;
@@ -376,29 +441,27 @@ export async function executorTarget(
 export async function listMyRequests(user: CurrentUser) {
   requireClient(user);
   const rows = await db.request.findMany({
-    where: { clientId: user.id },
+    where: { clientId: user.id, NOT: DELETED_DRAFT },
     orderBy: { updatedAt: "desc" },
     include: {
-      furnitureType: { select: { name: true } },
+      furnitureType: { select: { name: true, slug: true } },
       _count: { select: { offers: { where: { status: { not: "WITHDRAWN" } } } } },
-      photos: {
-        where: { purpose: "REQUEST_ROOM" },
-        orderBy: { sortOrder: "asc" },
-        take: 1,
-        select: { id: true, provider: true, storageKey: true },
-      },
+      photos: coverPhoto,
     },
   });
-  const covers = await roomPhotos(rows.flatMap((r) => r.photos));
-  const coverOf = new Map(covers.map((c) => [c.id, c]));
+  const cover = await coversOf(rows);
   return rows.map((r) => ({
-    cover: r.photos[0] ? (coverOf.get(r.photos[0].id) ?? null) : null,
+    cover: cover(r),
     id: r.id,
     number: r.number,
     title: requestTitle(r),
     status: r.status,
     mode: r.mode,
+    path: pathOf(r),
     segment: r.segment,
+    city: r.city,
+    /** Ключ вида мебели; `null` — не выбран или «свой вариант». */
+    furniture: r.furnitureType?.slug ?? null,
     wizardStep: r.wizardStep,
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,

@@ -12,17 +12,17 @@ const item = (over: Partial<MeasurementListItem> & { id: string; scheduledAt?: D
   feeAccrued: null,
   result: null,
   offer: { status: "ACCEPTED", priceTiyn: 50_000_000n, measurementTerms: "FREE", measurementFee: null },
-  request: { id: `r-${over.id}`, number: 7, title: "Шкаф", status: "MEASURING", address: null },
+  request: { id: `r-${over.id}`, number: 7, title: "Шкаф", status: "MEASURING" },
   ...over,
 });
 
-const awaiting: AwaitingItem = { offerId: "o1", requestId: "r1", number: 3, title: "Кухня", address: null };
+const awaiting: AwaitingItem = { offerId: "o1", requestId: "r1", number: 3, title: "Кухня" };
 
 describe("«Замеры» мастера", () => {
   it("выездов нет — обучающий пустой экран; ждущие назначения — отдельно, ссылкой на заявку", () => {
     const view = measurementsView([awaiting], [], undefined);
     expect(view.empty).toBe("none");
-    expect(view.awaiting).toEqual([{ id: "o1", title: ru.requests.requestTitle(3, "Кухня"), href: "/executor/requests/r1", address: null }]);
+    expect(view.awaiting).toEqual([{ id: "o1", title: ru.requests.requestTitle(3, "Кухня"), href: "/executor/requests/r1" }]);
   });
 
   it("разделы: предстоящие (ближайший сверху), выполненные, без сделки и отменённые; первый непустой — по умолчанию", () => {
@@ -50,11 +50,5 @@ describe("«Замеры» мастера", () => {
     const list = [item({ id: "done", status: "DONE" })];
     expect(measurementsView([], list, undefined).rows.map((r) => r.id)).toEqual(["done"]);
     expect(measurementsView([], list, "upcoming").empty).toBe("filter");
-  });
-
-  it("адрес — только если модуль его отдал", () => {
-    const [row] = measurementsView([], [item({ id: "a", request: { id: "r", number: 1, title: "Шкаф", status: "MEASURING", address: "ул. Абая, 1" } })], undefined).rows;
-    expect(row?.meta).toContain("ул. Абая, 1");
-    expect(measurementsView([], [item({ id: "b" })], undefined).rows[0]?.meta).toHaveLength(1);
   });
 });

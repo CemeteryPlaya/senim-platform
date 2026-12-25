@@ -1,11 +1,11 @@
 "use client";
 
-import { LayoutGrid } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown, LayoutGrid } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { buyerPreContract } from "@/i18n/ru/app/buyer-pre-contract";
 import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { requests as requestsTexts } from "@/i18n/ru/requests";
-import { Button, Card, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
+import { Button, Card, cn, HiddenField, LengthField, PhotoChoice, PhotoChoiceGroup, RadioCard, RadioGroup, Select, Stack, TextField } from "@/kit";
 import { LIMITS } from "@/modules/requests/client";
 import { HowItWorksButton } from "../../_guides/HowItWorksButton";
 import { WizardFrame, useWizardStep, type WizardBase } from "./WizardFrame";
@@ -102,13 +102,7 @@ function Advanced({
             ["hardware", facts.hardware, HARDWARE_OPTIONS],
           ] as const
         ).map(([name, label, options]) => (
-          <Select key={name} label={label} name={name} value={state[name]} onChange={(e) => onChange({ [name]: e.target.value })} error={errors[name]}>
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
+          <Select key={name} label={label} name={name} options={options} value={state[name]} onChange={(value) => onChange({ [name]: value })} error={errors[name]} />
         ))}
         {calculator && <p className="text-body text-muted">{t.calculatorHint}</p>}
       </Stack>
@@ -128,8 +122,18 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
   // Несохранённый ввод шага переживает «Назад» и перезагрузку (sessionStorage).
   const [state, setState] = useStepMemory(base.draftId, "start", { type: initial.type, style: initial.style ?? "", advanced: initial.advanced });
   const { type, style, advanced } = state;
-  const setType = (next: typeof type) => setState((s) => ({ ...s, type: next }));
-  const setAdvanced = (next: AdvancedState) => setState((s) => ({ ...s, advanced: next }));
+  // Правка складывается внутри: выбранное до гидратации приходит из нескольких полей за один проход.
+  const setType = (patch: Partial<typeof type>) => setState((s) => ({ ...s, type: { ...s.type, ...patch } }));
+  const setAdvanced = (patch: Partial<AdvancedState>) => setState((s) => ({ ...s, advanced: { ...s.advanced, ...patch } }));
+  const more = useRef<HTMLDivElement>(null);
+  // Раскрыл человек: блок поднимается к верху экрана — на телефоне он открывается под доком кнопки. Сохранённый и
+  // восстановленный блок открыт сразу, страницу он не двигает.
+  const byPress = useRef(false);
+  useEffect(() => {
+    if (!advanced.open || !byPress.current) return;
+    byPress.current = false;
+    more.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [advanced.open]);
   const e = form.errors;
   const typeError = e.furnitureTypeId;
 
@@ -137,16 +141,17 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
     // «Как это работает» — в строке заголовка первого шага (на телефоне; на компьютере кнопка в шапке оболочки).
     <WizardFrame base={base} title={t.title} form={form} footer={assist} action={<HowItWorksButton variant="compact" />} {...(selfMeasure ? { lead: sm.lead } : {})}>
       <PhotoChoiceGroup legend={t.typeLegend} error={type.main === OTHER ? undefined : typeError}>
-        {popular.map((item) => (
+        {popular.map((item, index) => (
           <PhotoChoice
             key={item.id}
+            eager={index < 2}
             label={item.name}
             name="furnitureType"
             value={item.id}
             photo={photos[item.slug] ? { src: photos[item.slug] } : undefined}
             icon={<LayoutGrid aria-hidden className="size-10 text-muted" />}
             checked={type.main === item.id}
-            onChange={() => setType({ ...type, main: item.id })}
+            onChange={() => setType({ main: item.id })}
           />
         ))}
         <PhotoChoice
@@ -156,25 +161,19 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
           value={OTHER}
           icon={<LayoutGrid aria-hidden className="size-10 text-muted" />}
           checked={type.main === OTHER}
-          onChange={() => setType({ ...type, main: OTHER })}
+          onChange={() => setType({ main: OTHER })}
         />
       </PhotoChoiceGroup>
       {type.main === OTHER && (
         <Select
           label={t.otherLabel}
           name="furnitureTypeOther"
+          placeholder={t.otherPlaceholder}
+          options={[...rest.map((item) => ({ value: item.id, label: item.name })), { value: CUSTOM, label: t.custom }]}
           value={type.sub}
-          onChange={(event) => setType({ ...type, sub: event.target.value })}
+          onChange={(sub) => setType({ sub })}
           error={type.sub === CUSTOM ? undefined : typeError}
-        >
-          <option value="">{t.otherPlaceholder}</option>
-          {rest.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-          <option value={CUSTOM}>{t.custom}</option>
-        </Select>
+        />
       )}
       {type.main === OTHER && type.sub === CUSTOM && (
         <TextField
@@ -183,28 +182,33 @@ export function WizardStart({ base, types, photos, initial, selfMeasure = false,
           autoComplete="off"
           maxLength={LIMITS.customType}
           value={type.custom}
-          onChange={(event) => setType({ ...type, custom: event.target.value })}
+          onChange={(event) => setType({ custom: event.target.value })}
           error={e.customType ?? typeError}
         />
       )}
-      <Select label={t.styleLabel} name="style" value={style} onChange={(event) => setState((s) => ({ ...s, style: event.target.value }))} error={e.style}>
-        <option value="">{t.styleAny}</option>
-        {STYLE_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </Select>
+      <Select label={t.styleLabel} name="style" emptyLabel={t.styleAny} options={STYLE_OPTIONS} value={style} onChange={(next) => setState((s) => ({ ...s, style: next }))} error={e.style} />
       {/* Онлайн-замер: размеры обязательны — блок не сворачивается. */}
       {!selfMeasure && (
-        <div>
-          <Button variant="quiet" flush aria-expanded={advanced.open} aria-controls={advanced.open ? ADVANCED_ID : undefined} onClick={() => setAdvanced({ ...advanced, open: !advanced.open })}>
-            {advanced.open ? t.less : t.more}
+        <div ref={more} className="below-top-bar">
+          <Button
+            variant="quiet"
+            flush
+            aria-expanded={advanced.open}
+            aria-controls={advanced.open ? ADVANCED_ID : undefined}
+            onClick={() => {
+              byPress.current = !advanced.open;
+              setAdvanced({ open: !advanced.open });
+            }}
+          >
+            <span className="inline-flex items-center gap-2">
+              {advanced.open ? t.less : t.more}
+              <ChevronDown aria-hidden className={cn("size-5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", advanced.open && "rotate-180")} />
+            </span>
           </Button>
         </div>
       )}
       {(advanced.open || selfMeasure) && (
-        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={(patch) => setAdvanced({ ...advanced, ...patch })} errors={e} selfMeasure={selfMeasure} calculator={calculator} />
+        <Advanced state={selfMeasure ? { ...advanced, sizeKnown: true } : advanced} onChange={setAdvanced} errors={e} selfMeasure={selfMeasure} calculator={calculator} />
       )}
     </WizardFrame>
   );

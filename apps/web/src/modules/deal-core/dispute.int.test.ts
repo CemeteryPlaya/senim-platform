@@ -3,7 +3,7 @@ import { dealAt, dealOf, journalOf, makeDeal, makePhoto, PRICE, signAct, signCon
 import { makeOperator } from "../../../test/factories";
 import { computeDealMoney, computeSplit, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
+import { getDealView, listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
 
 const money = computeDealMoney(PRICE);
 const open = (user: Parameters<typeof openDispute>[0], dealId: string) => openDispute(user, { dealId, reason: "QUALITY", description: "Фасады не совпадают с договором" });
@@ -21,6 +21,12 @@ describe("открытие спора", () => {
     expect(await db.storedFile.count({ where: { disputeId } })).toBe(1);
     expect(await db.notification.count({ where: { userId: f.client.id, kind: "dispute.opened" } })).toBe(1);
     expect(await db.notification.count({ where: { userId: operator.id, kind: "dispute.opened" } })).toBe(1);
+    // Платная SMS — только второй стороне: оператор работает в панели.
+    const smsTo = async (userId: string) => {
+      const { id } = await db.notification.findFirstOrThrow({ where: { userId, kind: "dispute.opened" }, select: { id: true } });
+      return db.job.count({ where: { kind: "notifications.sendSms", dedupeKey: `sms:${id}` } });
+    };
+    expect([await smsTo(f.client.id), await smsTo(operator.id)]).toEqual([1, 0]);
   });
 
   it("пока спор открыт — переходы запрещены; второй спор — CONFLICT (и параллельно)", async () => {
@@ -64,6 +70,33 @@ describe("список сделок: открытый спор (hasOpenDispute)"
     expect((await item(f.executor))?.hasOpenDispute).toBe(true);
     await resolveDispute(await makeOperator(), { disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
     expect((await item(f.client))?.hasOpenDispute).toBe(false);
+  });
+
+  it("needsPosition: позиции ждут от второй стороны, пока её нет; открывшего спор и оператора не просят", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const operator = await makeOperator();
+    const waits = async (user: typeof f.client, dealId = f.dealId) => (await listDeals(user)).find((d) => d.id === dealId)?.needsPosition;
+    expect(await waits(f.executor)).toBe(false);
+    const { disputeId } = await open(f.client, f.dealId);
+    expect([await waits(f.client), await waits(f.executor), await waits(operator)]).toEqual([false, true, false]);
+    await submitDisputePosition(f.executor, { disputeId, position: "Фасады те, что в договоре" });
+    expect(await waits(f.executor)).toBe(false);
+
+    // Решённый спор позиции не ждёт, даже если вторая сторона её так и не дала.
+    const g = await dealAt("READY");
+    const other = await open(g.executor, g.dealId);
+    expect(await waits(g.client, g.dealId)).toBe(true);
+    await resolveDispute(operator, { disputeId: other.disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
+    expect(await waits(g.client, g.dealId)).toBe(false);
+  });
+
+  it("экран сделки: кто открыл спор — по сделке, а не по роли смотрящего", async () => {
+    for (const who of ["client", "executor"] as const) {
+      const f = await dealAt("IN_PROGRESS");
+      await open(f[who], f.dealId);
+      const party = who === "client" ? "CLIENT" : "EXECUTOR";
+      for (const viewer of [f.client, f.executor]) expect((await getDealView(viewer, f.dealId)).dispute).toMatchObject({ openedBy: party });
+    }
   });
 });
 

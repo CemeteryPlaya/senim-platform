@@ -3,7 +3,7 @@ import type { FilePurpose } from "@/generated/prisma/enums";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makeOpenRequest } from "../../../test/factories/requests";
-import { getIncomingRequest, getRequestDesignFiles, setRequestFileHidden } from "./index";
+import { getIncomingRequest, getRequestContent, getRequestDesignFiles, setRequestFileHidden } from "./index";
 
 const code = (code: string) => expect.objectContaining({ code });
 
@@ -46,6 +46,13 @@ describe("оператор: файлы дизайн-проекта заявки"
       [pdf.id, "pdf", 1, false],
       [photo.id, "image", 2, true],
     ]);
+  });
+
+  it("черновик — без файлов: до отправки их видит только покупатель", async () => {
+    const { client, requestId, number, operator } = await setup();
+    await file(requestId, client.id);
+    await db.request.update({ where: { id: requestId }, data: { status: "DRAFT", publishedAt: null } });
+    expect(await getRequestDesignFiles(operator, number)).toEqual({ requestId, number, files: [] });
   });
 
   it("заявки с таким номером нет — NOT_FOUND", async () => {
@@ -103,6 +110,7 @@ describe("оператор: файлы дизайн-проекта заявки"
     for (const user of [client, master]) {
       await expect(setRequestFileHidden(user, { fileId: pdf.id, hidden: true })).rejects.toThrow(code("FORBIDDEN"));
       await expect(getRequestDesignFiles(user, number)).rejects.toThrow(code("FORBIDDEN"));
+      await expect(getRequestContent(user, number)).rejects.toThrow(code("FORBIDDEN"));
     }
     expect((await db.storedFile.findUniqueOrThrow({ where: { id: pdf.id } })).hiddenAt).toBeNull();
   });

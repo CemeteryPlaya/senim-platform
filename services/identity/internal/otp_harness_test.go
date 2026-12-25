@@ -20,6 +20,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectproto"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	commonv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/common/v1"
@@ -69,19 +70,29 @@ func (c *fakeClock) advance(d time.Duration) {
 
 type sentCode struct{ phone, code string }
 
-// fakeSender записывает вызовы Send.
+// fakeSender записывает удавшиеся вызовы Send.
 type fakeSender struct {
 	mu    sync.Mutex
 	calls []sentCode
 	err   error
+	hook  sendHook
 }
 
-func (f *fakeSender) Send(_ context.Context, phone, code string) error {
+// sendHook выполняется внутри Send и решает его исход: тест видит базу, пока SMS «в пути», может ждать и отказать.
+type sendHook func(ctx context.Context, phone, code string) error
+
+func (f *fakeSender) Send(ctx context.Context, phone, code string) error {
+	f.mu.Lock()
+	err, hook := f.err, f.hook
+	f.mu.Unlock()
+	if hook != nil {
+		err = hook(ctx, phone, code)
+	}
+	if err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return f.err
-	}
 	f.calls = append(f.calls, sentCode{phone, code})
 	return nil
 }
@@ -96,6 +107,25 @@ func (f *fakeSender) failWith(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.err = err
+}
+
+func (f *fakeSender) onSend(hook sendHook) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hook = hook
+}
+
+// lastTo — последний код, отправленный на номер phone: при настоящем провайдере в ответе RequestOtp кода нет.
+func (f *fakeSender) lastTo(t *testing.T, phone string) string {
+	t.Helper()
+	sent := f.sent()
+	for i := len(sent) - 1; i >= 0; i-- {
+		if sent[i].phone == phone {
+			return sent[i].code
+		}
+	}
+	t.Fatalf("на %s код не отправлялся", phone)
+	return ""
 }
 
 type syncLog struct {
@@ -244,6 +274,12 @@ func (h *harness) callAs(caller string, req *identityv1.RequestOtpRequest) (*ide
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	return h.callWith(ctx, caller, req)
+}
+
+// callWith — callAs со своим контекстом вызывающего: срок и отмена — дело теста.
+func (h *harness) callWith(ctx context.Context, caller string, req *identityv1.RequestOtpRequest) (*identityv1.RequestOtpResponse, error) {
+	h.t.Helper()
 	ctx, info := connect.NewClientContext(ctx)
 	if caller != "" {
 		info.RequestHeader().Add("x-forwarded-client-cert", "Hash=4d5f6a;DNS="+caller+";DNS=localhost")
@@ -318,6 +354,28 @@ func (h *harness) count(query string, args ...any) int {
 		h.t.Fatal(err)
 	}
 	return n
+}
+
+// otherConn — соединение мимо пула сервиса (в тестах он — два соединения): видит только закоммиченное и держит свои
+// блокировки.
+func (h *harness) otherConn() *pgx.Conn {
+	h.t.Helper()
+	conn, err := pgx.Connect(context.Background(), pgEnv.AppDSN("identity"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+// eventually ждёт условие, которое наступает после ответа или вовсе без него.
+func (h *harness) eventually(what string, cond func() bool) {
+	h.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("не дождались: %s", what)
+		}
+	}
 }
 
 func (h *harness) codeRows(phone string) int {

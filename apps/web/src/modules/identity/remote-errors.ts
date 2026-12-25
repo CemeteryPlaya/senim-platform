@@ -59,6 +59,9 @@ export const IDENTITY_ERROR_CODES = [
   "otp_too_many_requests",
   "otp_too_many_today",
   "otp_global_limit",
+  // Отправка кода по SMS (SMSC.kz): номер не принимает SMS; SMS точно не ушла — прежний код снова действует.
+  "otp_undeliverable",
+  "otp_send_failed",
   "otp_expired",
   "otp_wrong_code",
   "otp_attempts_exhausted",
@@ -119,7 +122,7 @@ export type IdentityErrorCode = (typeof IDENTITY_ERROR_CODES)[number];
 
 /** Сбой на нашей стороне (контракт, токен, ключ, конфигурация): человеку причину не показываем. */
 function broken(reason: string, cause?: unknown): never {
-  // cause — Error: логгер пишет только имя, сообщение (с маской телефонов и 12 цифр) и стек; токенов и телефонов в таких сообщениях нет.
+  // cause — Error: логгер пишет имя, сообщение (с маской телефонов и 12 цифр), стек и причины; токенов и телефонов в них нет.
   logger.error("identity.call_rejected", cause === undefined ? { reason } : { reason, cause });
   throw new AppError("UNAVAILABLE", ru.common.errors.generic);
 }
@@ -172,6 +175,10 @@ function byCode(code: IdentityErrorCode, params: Record<string, string>): never 
       return fail.rateLimited(otp.tooManyToday);
     case "otp_global_limit":
       return fail.rateLimited(otp.tooManyGlobal);
+    case "otp_undeliverable":
+      return fail.validation(otp.undeliverable);
+    case "otp_send_failed":
+      return fail.unavailable(otp.sendFailed);
     case "otp_expired":
       return fail.validation(otp.expired);
     case "otp_wrong_code":

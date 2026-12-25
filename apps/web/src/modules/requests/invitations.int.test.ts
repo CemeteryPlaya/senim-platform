@@ -8,6 +8,7 @@ import {
   declineInvitation,
   getIncomingRequest,
   INVITATIONS_PER_REQUEST,
+  invitationsOfExecutor,
   inviteExecutor,
   listIncomingRequests,
   listInvitations,
@@ -281,5 +282,25 @@ describe("список приглашений", () => {
     expect(list.find((i) => i.status === "DECLINED")?.reason).toContain("Нет времени");
     await expect(listInvitations(await makeClient(), requestId)).rejects.toThrow(code("NOT_FOUND"));
     await expect(listInvitations(master, requestId)).rejects.toThrow(code("FORBIDDEN"));
+  });
+
+  it("приглашения одного мастера по списку своих заявок: только его, только по своим; мастеру — запрещено", async () => {
+    const { client, requestId, master } = await setup();
+    const second = await makeOpenRequest(client, { segment: "COMFORT" });
+    const third = await makeOpenRequest(client, { segment: "COMFORT" });
+    const other = await makeExecutor({ segment: "COMFORT" });
+    const stranger = await setup();
+    const publicNumber = master.executor.publicNumber;
+    await inviteExecutor(client, { requestId, publicNumber });
+    await inviteExecutor(client, { requestId: second, publicNumber });
+    await declineInvitation(master, { requestId: second, reason: "Нет времени до февраля" });
+    await inviteExecutor(client, { requestId: third, publicNumber: other.executor.publicNumber });
+    await inviteExecutor(stranger.client, { requestId: stranger.requestId, publicNumber });
+
+    const found = await invitationsOfExecutor(client, publicNumber, [requestId, second, third, stranger.requestId]);
+
+    expect([...found.entries()].sort()).toEqual([[requestId, "INVITED"], [second, "DECLINED"]].sort());
+    expect(await invitationsOfExecutor(client, publicNumber, [])).toEqual(new Map());
+    await expect(invitationsOfExecutor(master, publicNumber, [requestId])).rejects.toThrow(code("FORBIDDEN"));
   });
 });

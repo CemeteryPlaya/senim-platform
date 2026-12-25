@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Черновик длинной формы в sessionStorage вкладки: уход и возвращение («Назад», перезагрузка, другая вкладка приложения)
 // не стирают введённое; после успешной отправки черновик забывается. Хранилище может быть недоступно (приватный режим,
@@ -30,6 +30,21 @@ export function mergeDraft<T extends Record<string, string>>(empty: T, saved: un
 /** Что введено: хоть одно поле не такое, как в пустой форме. */
 export const isFilled = <T extends Record<string, string>>(values: T, empty: T): boolean => Object.keys(empty).some((key) => values[key] !== empty[key]);
 
+/** Изменённое раньше, чем черновик прочли (список, выбранный до гидратации), важнее сохранённого; остальное — из черновика. */
+function withEarlier<T extends Record<string, string>>(empty: T, saved: unknown, current: T): T {
+  const changed = Object.entries(current).filter(([key, value]) => value !== empty[key]);
+  return { ...mergeDraft(empty, saved), ...Object.fromEntries(changed) };
+}
+
+function store<T extends Record<string, string>>(key: string, values: T, empty: T): void {
+  try {
+    if (isFilled(values, empty)) storage()?.setItem(key, JSON.stringify(values));
+    else storage()?.removeItem(key);
+  } catch {
+    // Нет места или хранилище запрещено: введённое просто не переживёт уход.
+  }
+}
+
 export type FormDraft<T extends Record<string, string>> = {
   values: T;
   /** Растёт, когда черновик подставлен после открытия экрана: поля с собственным начальным значением пересоздаются по нему. */
@@ -47,6 +62,10 @@ export type FormDraft<T extends Record<string, string>> = {
 export function useFormDraft<T extends Record<string, string>>(key: string, empty: T): FormDraft<T> {
   const [values, setValues] = useState(empty);
   const [restored, setRestored] = useState(0);
+  // Последние значения вне отрисовки: правок между двумя отрисовками бывает несколько.
+  const latest = useRef(empty);
+  // До чтения черновика правка его не трогает: запись стёрла бы сохранённые поля.
+  const loaded = useRef(false);
 
   useEffect(() => {
     let saved: unknown = null;
@@ -56,24 +75,21 @@ export function useFormDraft<T extends Record<string, string>>(key: string, empt
     } catch {
       saved = null;
     }
-    if (saved === null) return;
+    loaded.current = true;
+    if (saved === null && !isFilled(latest.current, empty)) return;
+    latest.current = withEarlier(empty, saved, latest.current);
+    store(key, latest.current, empty);
     // Восстановление после монтирования: на сервере sessionStorage нет.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setValues(mergeDraft(empty, saved));
-    setRestored((n) => n + 1);
+    setValues(latest.current);
+    if (saved !== null) setRestored((n) => n + 1);
     // Ключ — один на экран; пустая форма не меняется между проходами.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   const set = (patch: Partial<T>) => {
-    const next = { ...values, ...patch };
-    setValues(next);
-    try {
-      if (isFilled(next, empty)) storage()?.setItem(key, JSON.stringify(next));
-      else storage()?.removeItem(key);
-    } catch {
-      // Нет места или хранилище запрещено: введённое просто не переживёт уход.
-    }
+    latest.current = { ...latest.current, ...patch };
+    setValues(latest.current);
+    if (loaded.current) store(key, latest.current, empty);
   };
 
   const clear = () => {
@@ -82,6 +98,7 @@ export function useFormDraft<T extends Record<string, string>>(key: string, empt
     } catch {
       // Нечего забывать.
     }
+    latest.current = empty;
     setValues(empty);
     setRestored((n) => n + 1);
   };

@@ -255,7 +255,7 @@ describe("админка: тексты уведомлений (Раунд 1)", (
       expect(json).not.toContain(last4);
       expect(json).not.toContain("KZ…");
     }
-    for (const q of [last4, "KZ…", "Счёт для выплаты"]) expect((await listRecords(admin, "Notification", { q })).total, q).toBe(0);
+    for (const q of [last4, "KZ…", "Счёт для оплаты"]) expect((await listRecords(admin, "Notification", { q })).total, q).toBe(0);
   });
 });
 

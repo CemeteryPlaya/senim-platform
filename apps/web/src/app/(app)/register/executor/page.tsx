@@ -27,7 +27,7 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
  * Ворота — `requireV2User` с обеими ролями (правило 2 у requireV2User), а не `requireMaster`: заказчик без профиля тоже
  * попадает сюда. Оператор и замерщик уходят в свой дом, непройденные первые шаги (согласие, имя) — на них. ИИН (у
  * самозанятого и ИП, если ИИН личности ещё нет) и подтверждённая почта — условия отправки анкеты: поле на шаге названия
- * и «Добавить почту» на шаге проверки. В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
+ * и экран почты сразу после первого шага. В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
  */
 export default async function RegisterExecutorPage({ searchParams }: Props) {
   const step = parseStep(one((await searchParams).step));
@@ -51,7 +51,16 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
   return (
     <RegisterWizard
       step={step}
-      initial={initialAnswers(rejected ? { legalForm: registration.legalForm, legalName: registration.legalName } : null)}
+      initial={initialAnswers(
+        rejected
+          ? {
+              legalForm: registration.legalForm,
+              legalName: registration.legalName,
+              city: registration.city,
+              yearsExperience: String(registration.yearsExperience),
+            }
+          : null,
+      )}
       origin={rejected ? "status" : "home"}
       rejectReason={registration?.rejectReason ?? null}
       ownIinLast4={user.iinLast4}
@@ -59,7 +68,8 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       fullName={user.fullName}
       emailVerified={user.emailVerified}
       email={email}
-      keepsBuyer={user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
+      // Кто пришёл стать мастером, заявок покупателя обычно не имеет: «ваши заявки сохранятся» — не про него.
+      keepsBuyer={!toMaster && user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
       isHome={isHome}
       becomingMaster={toMaster}
       storageKey={`senim.master-register:${user.id}`}

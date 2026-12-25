@@ -14,7 +14,7 @@ const t = ru.app.masterRequests.offers;
 
 /** Предложение в том объёме, что нужен виду (подмножество `listMyOffers`). */
 export type OfferRow = Pick<MyOfferItem, "id" | "requestId" | "number" | "title" | "city" | "segment" | "status" | "priceTiyn" | "createdAt" | "dealId"> &
-  Partial<Pick<MyOfferItem, "buyerPriceOpen" | "measurement">>;
+  Partial<Pick<MyOfferItem, "buyerPriceTiyn" | "priceNeeded" | "measurement">>;
 
 /** Показ замеров (сценарии до оферты): только при включённом флаге preContractFlows — его передаёт страница. */
 export type OffersOptions = { measurements?: boolean };
@@ -36,7 +36,10 @@ export type OfferCardView = {
   title: string;
   /** Плашка — только где нужно действие мастера или есть исход; обычное «ждёт ответа покупателя» не подписываем. */
   status: { text: string; tone: StatusTone } | null;
-  priceTiyn: bigint;
+  /** Действующая цена мастера; `null` — открытой цены нет (её отозвал мастер или покупатель), плашка просит новую. */
+  priceTiyn: bigint | null;
+  /** Встречная цена покупателя, пока она ждёт ответа. */
+  buyerPriceTiyn: bigint | null;
   /** Город и сегмент, когда отправлено (срок — внутри предложения). Части не рвутся, перенос — между ними. */
   meta: string[];
 };
@@ -51,15 +54,17 @@ export type OffersView = {
 
 /**
  * Статус простыми словами: у выбранного — «Сделка», когда оферта уже создана. Отправленное, по которому покупатель назвал
- * свою цену, — «Ждёт вашего ответа» (`warn`: ход мастера); отправленное, которое ждёт покупателя, — без плашки (обычный ход).
+ * свою цену, — «Ждёт вашего ответа», отозванная цена — «Назовите новую цену» (`warn`: ход мастера); отправленное, которое ждёт
+ * покупателя, — без плашки (обычный ход).
  */
-export function offerStatus(o: Pick<OfferRow, "status" | "dealId" | "buyerPriceOpen" | "measurement">, opts: OffersOptions = {}): { text: string; tone: StatusTone } | null {
+export function offerStatus(o: Pick<OfferRow, "status" | "dealId" | "buyerPriceTiyn" | "priceNeeded" | "measurement">, opts: OffersOptions = {}): { text: string; tone: StatusTone } | null {
   // Сценарий до оферты (как в v1): выбранное на замере — «Замер назначен» / «Замер выполнен».
   const m = measurementOf(o, opts);
   if (m) return { text: m.status === "SCHEDULED" ? pm.measuring : pm.measured, tone: "neutral" };
   switch (o.status) {
     case "SENT":
-      return o.buyerPriceOpen ? { text: t.status.buyerPrice, tone: "warn" } : null;
+      if (o.priceNeeded) return { text: t.status.priceNeeded, tone: "warn" };
+      return o.buyerPriceTiyn != null ? { text: t.status.buyerPrice, tone: "warn" } : null;
     case "ACCEPTED":
       return { text: o.dealId ? t.status.deal : t.status.chosen, tone: "accent" };
     case "DECLINED":
@@ -79,12 +84,14 @@ export function offerCard(o: OfferRow, now: Date = new Date(), opts: OffersOptio
   const place = o.segment ? `${o.city} · ${SEGMENT_NAMES[o.segment]}` : o.city;
   const m = measurementOf(o, opts);
   const finalPrice = m?.finalPrice ?? null;
+  const price = o.priceNeeded ? null : o.priceTiyn;
   return {
     id: o.id,
     href: o.dealId ? to(`/deals/${encodeURIComponent(o.dealId)}`) : to(`/executor/requests/${encodeURIComponent(o.requestId)}`),
     title: t.card.title(o.number, o.title),
     status: offerStatus(o, opts),
-    priceTiyn: finalPrice !== null ? kztToTiyn(finalPrice) : o.priceTiyn,
+    priceTiyn: finalPrice !== null ? kztToTiyn(finalPrice) : price,
+    buyerPriceTiyn: o.buyerPriceTiyn ?? null,
     meta: [place, m?.status === "SCHEDULED" ? pm.measurementAt(formatDateTime(m.scheduledAt)) : formatRelative(o.createdAt, now)],
   };
 }

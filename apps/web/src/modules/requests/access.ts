@@ -83,7 +83,7 @@ export async function declineOtherOffers(tx: Db, r: RequestWithType, keepOfferId
   await tx.offer.updateMany({ where: { id: { in: others.map((o) => o.id) }, status: "SENT" }, data: { status: to } });
   const n = ru.requests.notify.offerDeclined;
   for (const o of others) {
-    await notify(tx, { userId: o.executor.userId, kind: "offer.declined", title: n.title, body: n.body(requestTitle(r)), link: links.executor(r.id) });
+    await notify(tx, { userId: o.executor.userId, kind: "offer.declined", title: n.title, body: n.body(ru.requests.notify.requestLine(requestTitle(r), r.number, r.city)), link: links.executor(r.id) });
   }
   return others.map((o) => o.id);
 }

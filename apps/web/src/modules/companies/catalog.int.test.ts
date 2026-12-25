@@ -11,6 +11,7 @@ import {
   getPublicExecutorPage,
   listCatalog,
   listExecutorReviews,
+  furnitureMadeBy,
   listPublicPortfolio,
   MASK,
 } from "./index";
@@ -22,6 +23,7 @@ describe("каталог работ", () => {
     const offType = await makeFurnitureType({ active: false });
     const visible = await makePortfolioItem(approved, { title: "Видна" });
     await makePortfolioItem(approved, { title: "Черновик", published: false });
+    await makePortfolioItem(approved, { title: "Без фото", photo: false });
     await makePortfolioItem(pending, { title: "Не подтверждён" });
     await makePortfolioItem(approved, { title: "Тип выключен", furnitureTypeId: offType.id });
 
@@ -183,6 +185,24 @@ describe("публичная страница исполнителя", () => {
     const pending = await makeExecutor({ status: "PENDING" });
     expect(await getPublicExecutorPage(pending.executor.publicNumber)).toBeNull();
     expect(await getPublicExecutorPage(999_999)).toBeNull();
+  });
+});
+
+describe("виды мебели, которые делает мастер", () => {
+  it("указанные им и показанные видимой работой; не указал ничего — неизвестно, а не «только это»", async () => {
+    const executor = await makeExecutor();
+    const [kitchen, wardrobe, table] = [await makeFurnitureType({ slug: "kitchen" }), await makeFurnitureType({ slug: "wardrobe" }), await makeFurnitureType({ slug: "table" })];
+    await makePortfolioItem(executor, { furnitureTypeId: wardrobe.id });
+    await makePortfolioItem(executor, { furnitureTypeId: wardrobe.id });
+    await makePortfolioItem(executor, { furnitureTypeId: table.id, published: false });
+    expect(await furnitureMadeBy(executor.executor.id)).toEqual([]);
+
+    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { specializations: { connect: { id: kitchen.id } } } });
+    expect((await furnitureMadeBy(executor.executor.id)).map((f) => f.slug)).toEqual(["kitchen", "wardrobe"]);
+  });
+
+  it("неизвестный мастер — пусто", async () => {
+    expect(await furnitureMadeBy("нет-такого")).toEqual([]);
   });
 });
 

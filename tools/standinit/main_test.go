@@ -63,11 +63,13 @@ func readVars(t *testing.T, path string) (map[string]string, []string) {
 // modes — режимы каталога: у каждого свой набор переменных, образец и файл compose.
 var modes = []string{"stand", "prod"}
 
-// ownerKeys — данные владельца: init --prod пишет их пустыми строками (спека 2026-12-17-prod-launch-design.md, 4.4).
-var ownerKeys = []string{
-	"SMS_HTTP_URL", "SMS_HTTP_TOKEN", "SMS_SENDER", "IDENTITY_OTP_PROVIDER", "IDENTITY_EMAIL_PROVIDER",
-	"FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO",
-}
+// Данные владельца (спеки 2026-12-17-prod-launch-design.md, 4.4, и 2026-12-23-fields-photos-smsc-design.md, 4.4): ownerKeys —
+// строки, которые init --prod пишет пустыми; requiredOwnerKeys — без них senim up отказывает (имя отправителя SMS может
+// остаться пустым).
+var (
+	ownerKeys         = []string{"SMSC_API_KEY", "SMSC_SENDER", "IDENTITY_EMAIL_PROVIDER", "FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO"}
+	requiredOwnerKeys = []string{"SMSC_API_KEY", "IDENTITY_EMAIL_PROVIDER", "FEATURE_REVIEWS", "FEATURE_DEAL_PORTFOLIO"}
+)
 
 func varsArgs(mode, domain, dir string) []string {
 	args := []string{"vars"}
@@ -108,7 +110,7 @@ var (
 
 // Каждый ключ stand.vars — по таблице спеки 5.2.1; секреты попарно различны (по байтам,
 // как pkg/config Distinct); набор ключей — dev.vars без MINIO_* плюс ключи стенда. В prod — без секретов 2FA сида и лимитов
-// кодов, с пустыми ключами владельца.
+// кодов, с пустыми ключами владельца; на стенде код входа — мок, ключ и имя SMSC пусты.
 func TestVarsFormats(t *testing.T) {
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) { testVarsFormats(t, mode) })
@@ -216,10 +218,15 @@ func testVarsFormats(t *testing.T, mode string) {
 	if limits != 12 {
 		t.Fatalf("лимитов identity в dev.vars: %d, ожидалось 12", limits)
 	}
-	if mode == "prod" {
+	switch mode {
+	case "prod":
 		for _, k := range ownerKeys {
 			fixed[k] = ""
 		}
+	case "stand":
+		fixed["IDENTITY_OTP_PROVIDER"] = "mock"
+		fixed["SMSC_API_KEY"] = ""
+		fixed["SMSC_SENDER"] = ""
 	}
 	for k, want := range fixed {
 		if got, ok := vars[k]; !ok || got != want {
@@ -229,8 +236,11 @@ func testVarsFormats(t *testing.T, mode string) {
 
 	// Набор ключей: dev.vars без MINIO_* плюс ключи стенда — ни больше ни меньше.
 	want := append([]string{"SENIM_MODE", "SENIM_DOMAIN", "SENIM_TAG", "SENIM_IMAGE_PREFIX", "CRON_SCHEDULE"}, totp...)
-	if mode == "prod" {
+	switch mode {
+	case "prod":
 		want = append(want, ownerKeys...)
+	case "stand":
+		want = append(want, "IDENTITY_OTP_PROVIDER", "SMSC_API_KEY", "SMSC_SENDER")
 	}
 	for k := range dev {
 		if !strings.HasPrefix(k, "MINIO_") && (mode == "stand" || !limitRe.MatchString(k)) {
@@ -275,7 +285,7 @@ func TestProdVarsOmitStandSecrets(t *testing.T) {
 	}
 }
 
-// Пусты ровно семь ключей владельца — и адрес телеметрии, который пуст в обоих режимах. Рядом с флагами сказано, что
+// Пусты ровно пять ключей владельца — и адрес телеметрии, который пуст в обоих режимах. Рядом с флагами сказано, что
 // выключенный флаг — явный false.
 func TestProdVarsEmptyOwnerKeys(t *testing.T) {
 	dir, vars := genVars(t, "prod")

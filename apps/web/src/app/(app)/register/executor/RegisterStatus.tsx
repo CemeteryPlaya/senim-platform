@@ -1,5 +1,6 @@
 import { ru } from "@/i18n/ru";
-import { ActionDock, ButtonLink, Card, List, ListRow, NowNext, PageTitle, Section, Split, Stack, TextLink } from "@/kit";
+import { ActionDock, ButtonLink, Card, List, ListRow, Money, NowNext, PageTitle, Section, Split, Stack, TextLink } from "@/kit";
+import { computeDealMoney } from "@/modules/payments";
 import { to } from "../../_shell/paths";
 import { HowToTakeOrder } from "../../executor/_parts/HowToTakeOrder";
 import type { LegalForm } from "./_parts/schema";
@@ -24,7 +25,7 @@ function Summary({ registration }: { registration: RegistrationView }) {
       <Card padded={false}>
         <List>
           <ListRow label={s.form} value={t.form.legalForms[registration.legalForm]} />
-          <ListRow label={s.legalName} value={registration.legalName} stacked />
+          <ListRow label={registration.legalForm === "SELF_EMPLOYED" ? s.fullName : s.legalName} value={registration.legalName} stacked />
           <ListRow label={registration.legalForm === "TOO" ? s.bin : s.iin} value={s.masked(registration.binIinLast4)} />
         </List>
       </Card>
@@ -62,7 +63,7 @@ function Pending({ registration, kyc }: { registration: RegistrationView; kyc: K
     <Split
       main={
         <Stack gap="section">
-          <NowNext now={{ title: p.now, body: p.body }} next={p.next} />
+          <NowNext now={{ title: p.now, body: documentsWanted(kyc) ? `${p.body} ${p.documentsWhy}` : p.body }} next={p.next} />
           <Section title={p.meanwhileTitle}>
             <Card padded={false}>
               <List>
@@ -141,9 +142,13 @@ export function RegisterStatus({ registration, kyc = null, hasDeals = false }: {
   );
 }
 
-/** Гость: что нужно для регистрации и вход с выбранной ролью мастера и возвратом сюда. */
+/** Цена заказа в примере гостю: 200 000 ₸ в тиынах. Остальные суммы считает `computeDealMoney`. */
+const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
+
+/** Гость: что нужно для регистрации, сколько и когда получит мастер, и вход с выбранной ролью мастера и возвратом сюда. */
 export function RegisterGuest() {
   const g = t.guest;
+  const money = computeDealMoney(EXAMPLE_PRICE_TIYN);
   return (
     <div className="desktop:mx-auto desktop:max-w-narrow">
       <Stack gap="section">
@@ -157,6 +162,16 @@ export function RegisterGuest() {
               ))}
             </ol>
           </Card>
+        </Section>
+        <Section title={g.money.title}>
+          <Card padded={false}>
+            <List>
+              <ListRow label={g.money.price} value={<Money tiyn={money.priceTiyn} />} />
+              <ListRow label={g.money.guarantee} value={<Money tiyn={money.guaranteeTiyn} />} />
+              <ListRow label={g.money.payout} value={<Money tiyn={money.payoutTiyn} />} />
+            </List>
+          </Card>
+          <p className="text-body text-muted">{g.money.note}</p>
         </Section>
         <ActionDock>
           <ButtonLink href={guestLoginHref()}>{g.action}</ButtonLink>

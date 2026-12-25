@@ -21,6 +21,7 @@ const row = (over: Partial<IncomingListItem> = {}): IncomingListItem => ({
   cover: null,
   invited: false,
   buyerPriceOpen: false,
+  priceNeeded: false,
   ...over,
 });
 
@@ -75,6 +76,24 @@ describe("входящие мастера: фильтры в адресе", () =
     }
   });
 
+  it("«Мой город» — когда городов больше одного; регистр, пробелы и «ё» не важны", () => {
+    const cities = [row({ id: "a", city: "Орёл" }), row({ id: "b", city: "Караганда" }), row({ id: "c", city: " орел " })];
+    const view = incomingListView(cities, { f: "city" }, NOW, "ОРЁЛ");
+    expect(view.key).toBe("city");
+    expect(view.cards.map((c) => c.id)).toEqual(["a", "c"]);
+    expect(view.chips.find((c) => c.active)).toEqual({ href: "/executor/requests?f=city", label: t.chip(t.chips.city, 2), active: true });
+  });
+
+  it("город один, в моём городе заявок нет или город не передан — чипа нет, а ?f=city читается как «Все»", () => {
+    const two = [row({ id: "a" }), row({ id: "b", city: "Караганда" })];
+    for (const [cities, myCity] of [[[row({ id: "a" }), row({ id: "b" })], "Астана"], [two, "Шымкент"], [two, undefined]] as const) {
+      const view = incomingListView(cities, { f: "city" }, NOW, myCity);
+      expect(view.key).toBe("all");
+      expect(view.cards).toHaveLength(2);
+      expect(view.chips.map((c) => c.href)).not.toContain("/executor/requests?f=city");
+    }
+  });
+
   it("пусто: нет заявок совсем, пустой раздел", () => {
     expect(incomingListView([], {}, NOW)).toMatchObject({ empty: "none", chips: [] });
     expect(incomingListView([row({ myOfferStatus: "SENT" })], { f: "new" }, NOW).empty).toBe("filter");
@@ -108,6 +127,10 @@ describe("карточка входящей заявки", () => {
   it("покупатель назвал свою цену — «Ждёт вашего ответа» (ход мастера, warn) вместо «Цена отправлена»", () => {
     expect(incomingCard(row({ myOfferStatus: "SENT", buyerPriceOpen: true }), NOW).badges).toEqual([{ text: t.card.buyerPrice, tone: "warn" }]);
     expect(incomingCard(row({ myOfferStatus: "SENT" }), NOW).badges).toEqual([{ text: t.card.myOfferShort.SENT, tone: "neutral" }]);
+  });
+
+  it("свою цену отозвал — «Назовите новую цену» (ход мастера) вместо «Цена отправлена»", () => {
+    expect(incomingCard(row({ myOfferStatus: "SENT", priceNeeded: true }), NOW).badges).toEqual([{ text: t.card.priceNeeded, tone: "warn" }]);
   });
 
   it("блок «Новые заявки» главной — без метки «Новая» (раздел так и называется)", () => {

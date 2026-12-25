@@ -81,6 +81,9 @@ export function paymentWait(deal: { status: DealStatus; money: MoneyBlock; payme
   return deal.paymentProvider === "MANUAL" ? "transfer" : "online";
 }
 
+/** Оплата уже у мастера — даже если остальные операции банка по сделке ещё идут. */
+export const masterPaid = (m: MoneyBlock): boolean => m.kind === "completed" && (m.settled || m.masterPaid === true);
+
 /** Спор решён разделом денег (журнал: выплата проведена частично, остаток возвращён покупателю). */
 const splitByDispute = (m: MoneyBlock): boolean => m.kind === "completed" && m.refundedTiyn > 0n;
 
@@ -88,11 +91,11 @@ export type DealChip = { text: string; tone: DealTone };
 
 /**
  * Плашки обычного хода обеих сторон: в списке сделок и на главной их нет (повторяли бы шаг и деньги на той же карточке).
- * «Оплата обрабатывается», «Ждём ваш перевод» и «ждём другую сторону» остаются: без них сделка выглядит неоплаченной
+ * «Оплата обрабатывается», «Запрос отправлен» и «ждём другую сторону» остаются: без них сделка выглядит неоплаченной
  * или непонятно, чей ход.
  */
 const QUIET_CHIPS: ReadonlySet<string> = new Set(
-  [ru.app.deal.status, ru.app.master.deal.status].flatMap((s) => [s.protected, s.inWork, s.finishing, s.offer, s.handedOver]),
+  [ru.app.master.deal.status.paid, ...[ru.app.deal.status, ru.app.master.deal.status].flatMap((s) => [s.protected, s.inWork, s.finishing, s.offer, s.handedOver])],
 );
 
 /** Плашка для списка и главной: `null`, если это обычный ход сделки. */
@@ -103,6 +106,8 @@ export type DealChipInput = {
   side: DealSide;
   status: DealStatus;
   hasOpenDispute: boolean;
+  /** По открытому спору ждут позиции смотрящего (`needsPosition` модуля) — это его шаг. */
+  needsPosition?: boolean;
   /** «Что дальше» модуля; `null` — не удалось прочитать: плашка по статусу. */
   next: Pick<NextStep, "action" | "mine"> | null;
   /** Покупатель: оплата закрыта до согласия мастера для банка (`payWaitsMaster`). */
@@ -196,7 +201,7 @@ function masterByAction(i: DealChipInput): DealChip | null {
     case "waitAct":
       return chip(t.waitAct, "neutral");
     case "waitPayout":
-      return chip(t.finishing, "neutral");
+      return chip(masterPaid(i.money) ? t.paid : t.finishing, "neutral");
     case "waitRefund":
       return chip(t.refunding, "neutral");
     case "waitDispute":
@@ -238,13 +243,13 @@ function byStatus(status: DealStatus, side: DealSide): DealChip {
 /**
  * Плашка статуса сделки — одна функция для главной, списка «Сделки» и карточки обеих сторон: называет текущий шаг по
  * статусу и «что дальше» (`next`), а не только по статусу. Порядок: открытый спор → отмена и возврат → спор, решённый
- * разделом денег («Спор решён») → ожидание оплаты по журналу (покупателю — «Ждём ваш перевод» / «Оплата обрабатывается»,
+ * разделом денег («Спор решён») → ожидание оплаты по журналу (покупателю — «Запрос отправлен» / «Оплата обрабатывается»,
  * мастеру — «Ждём оплату покупателя» / «Оплата обрабатывается») → шаг из «что дальше» → статус. Один текст — всегда один
  * тон (тест-таблицы обеих сторон).
  */
 export function dealChip(i: DealChipInput): DealChip {
   const t = i.side === "CLIENT" ? ru.app.deal.status : ru.app.master.deal.status;
-  if (i.hasOpenDispute) return chip(t.dispute, "warn");
+  if (i.hasOpenDispute) return chip(i.needsPosition ? t.disputeMine : t.dispute, "warn");
   if (i.status === "CANCELLED") return chip(t.cancelled, "neutral");
   if (i.status === "REFUNDED") return chip(t.refunded, "neutral");
   if (splitByDispute(i.money)) return chip(t.disputeResolved, "neutral");
@@ -269,6 +274,9 @@ export function masterConsentMissing(next: Pick<NextStep, "action"> | null, bank
   return next?.action === "waitPayment" && bank !== null && !bank.mine;
 }
 
+/** Сделка окончена, а оплаты не было: отменена до оплаты, в том числе после снятого запроса или отказа банка. */
+export const neverPaid = (status: DealStatus, money: Pick<MoneyBlock, "kind">): boolean => status === "CANCELLED" && money.kind === "awaiting";
+
 export type DealMoneyLine = { amountTiyn: bigint | null; label: string };
 
 /**
@@ -280,8 +288,11 @@ export type DealMoneyLine = { amountTiyn: bigint | null; label: string };
  * Мастер: суммы покупателя (к оплате, остаток в банке, возврат) не показываются. До оплаты и пока деньги в банке —
  * «вы получите» (`estimate.totalTiyn` мастера — цена − гарантия 6% из `partyEstimate("EXECUTOR")`: модуль отдаёт смету по
  * стороне); спор — без суммы; оплата — его часть из журнала (`paidToMasterTiyn`), идёт или получена; возврат — без суммы.
+ *
+ * Отменённая до оплаты (`neverPaid`) — обеим «Оплаты не было»: ни «к оплате», ни «вы получите» уже не будет.
  */
-export function dealMoneyLine(m: MoneyBlock, estimate: { totalTiyn: bigint }, side: DealSide): DealMoneyLine {
+export function dealMoneyLine(m: MoneyBlock, estimate: { totalTiyn: bigint }, side: DealSide, status: DealStatus): DealMoneyLine {
+  if (neverPaid(status, m)) return { amountTiyn: null, label: ru.app.deal.line.neverPaid };
   return side === "CLIENT" ? buyerMoneyLine(m, estimate) : masterMoneyLine(m, estimate);
 }
 
@@ -311,7 +322,7 @@ function masterMoneyLine(m: MoneyBlock, estimate: { totalTiyn: bigint }): DealMo
     case "frozen":
       return { amountTiyn: null, label: l.frozen };
     case "completed":
-      return { amountTiyn: m.paidToMasterTiyn, label: m.settled ? l.payoutDone : l.payoutPending };
+      return { amountTiyn: m.paidToMasterTiyn, label: masterPaid(m) ? l.payoutDone : l.payoutPending };
     case "refunded":
       return { amountTiyn: null, label: m.settled ? l.refundDone : l.refundPending };
   }

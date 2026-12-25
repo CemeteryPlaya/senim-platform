@@ -14,8 +14,9 @@ export const metadata: Metadata = { title: ru.app.deal.dispute.metaTitle };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 /**
- * Спор по сделке стороны (покупатель или мастер в активной роли; тексты — по стороне). Экран по состоянию: нет спора и модуль разрешает открыть — форма; спор открыт — его
- * состояние (и форма позиции, если своей нет); решён — итог и деньги; открыть нельзя и спора нет — карточка сделки.
+ * Спор по сделке стороны (покупатель или мастер в активной роли; тексты — по стороне). Экран по состоянию: нет спора и
+ * модуль разрешает открыть — форма; спор открыт — его состояние (и форма позиции, если своей нет); решён — решение и
+ * объяснение оператора, а форма нового спора — по `?new=1`; открыть нельзя и спора нет — карточка сделки.
  * Ворота — `partyDeal`: сторона в другой своей роли — переключение роли с возвратом сюда, оператор — карточка v1, чужая
  * и несуществующая сделка — 404.
  */
@@ -26,7 +27,7 @@ export default async function DisputePage({ params, searchParams }: Props) {
   const user = await requireV2User(here);
   const { deal, side } = await partyDeal(user, id, { here });
   const hrefs = dealHrefs(deal.id);
-  const screen = disputeScreen(deal.dispute, deal.can.openDispute);
+  const screen = disputeScreen(deal.dispute, deal.can.openDispute, sp.new === "1");
   if (screen === "back") redirect(hrefs.card);
   if (screen === "form") return <DisputeForm dealId={deal.id} side={side} dealTitle={deal.title} backHref={hrefs.card} device={await getDevice()} />;
   if (!deal.dispute) redirect(hrefs.card);

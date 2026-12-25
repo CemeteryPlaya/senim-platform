@@ -156,9 +156,9 @@ export const EXECUTORS = {
       "Делаю корпусную мебель 9 лет, небольшой цех на левом берегу. ЛДСП Egger и Kronospan, фурнитура Blum и Hettich. Замер и 3D-проект бесплатно.",
     specializations: ["kitchen", "wardrobe", "hallway"],
     portfolio: [
-      { key: "erlan-kitchen", file: "kitchen-sage", type: "kitchen", style: "modern", title: "Кухня в новостройке, 3,4 м", description: "Фасады МДФ в эмали цвета шалфей, столешница под дуб, верхние шкафы до потолка.", priceFrom: 900_000, place: "Астана", featured: true },
-      { key: "erlan-wardrobe", file: "wardrobe-oak", type: "wardrobe", style: "modern", title: "Шкаф-купе с зеркальной дверью", description: "Зеркальная дверь-купе на алюминиевом профиле, внутри штанга, полки и ящики с доводчиками.", priceFrom: 320_000, place: "Астана" },
-      { key: "erlan-hallway", file: "hallway-graphite", type: "hallway", style: "loft", title: "Прихожая с банкеткой", description: "Закрытый шкаф для верхней одежды, открытая вешалка, мягкая банкетка и зеркало.", priceFrom: 240_000, place: "Астана" },
+      { key: "erlan-kitchen", file: "kitchen-corner-oak", type: "kitchen", style: "modern", title: "Угловая кухня в новостройке", description: "Фасады под дуб и белый мат, верхние шкафы до потолка, столешница под светлый мрамор.", priceFrom: 900_000, place: "Астана", featured: true },
+      { key: "erlan-wardrobe", file: "wardrobe-oak-mirrors", type: "wardrobe", style: "modern", title: "Шкаф до потолка с зеркалами", description: "Распашные двери под дуб, два зеркала, ящики с доводчиками и антресоль до потолка.", priceFrom: 320_000, place: "Астана" },
+      { key: "erlan-hallway", file: "hallway-builtin-white", type: "hallway", style: "minimalism", title: "Встроенный шкаф в прихожую", description: "Гладкие белые двери до потолка, внутри штанга и полки, рядом скамья и крючки для одежды.", priceFrom: 240_000, place: "Астана" },
     ],
   },
   agash: {
@@ -174,9 +174,9 @@ export const EXECUTORS = {
       "Мебельное производство полного цикла: цех 1 200 м², станки с ЧПУ, три бригады монтажников. Шпон, массив, кварцевые столешницы. Гарантия 3 года.",
     specializations: ["kitchen", "walk-in-closet", "table", "bathroom"],
     portfolio: [
-      { key: "agash-island", file: "kitchen-island-oak", type: "kitchen", style: "modern", title: "Кухня с островом, шпон дуба", description: "Остров с барной зоной, столешница из кварцевого агломерата, фурнитура Blum.", priceFrom: 2_400_000, place: "Астана", featured: true },
-      { key: "agash-closet", file: "closet-walnut", type: "walk-in-closet", style: "classic", title: "Гардеробная под потолок, орех", description: "Открытые секции, штанги на двух уровнях, ящики с бархатными вставками.", priceFrom: 1_300_000, place: "Косшы" },
-      { key: "agash-neoclassic", file: "kitchen-neoclassic", type: "kitchen", style: "neoclassic", title: "Кухня в стиле неоклассика", description: "Фрезерованные фасады в эмали, латунные ручки, столешница из искусственного камня.", priceFrom: 2_100_000, place: "Астана" },
+      { key: "agash-island", file: "kitchen-island-light-oak", type: "kitchen", style: "modern", title: "Кухня с островом, шпон дуба", description: "Остров с барной зоной, столешница из кварцевого агломерата, фурнитура Blum.", priceFrom: 2_400_000, place: "Астана", featured: true },
+      { key: "agash-closet", file: "closet-corner-oak", type: "walk-in-closet", style: "modern", title: "Угловая гардеробная под потолок", description: "Открытые секции, штанги на двух уровнях, ящики на всю ширину, светлый дуб.", priceFrom: 1_300_000, place: "Косшы" },
+      { key: "agash-neoclassic", file: "kitchen-neoclassic-beige", type: "kitchen", style: "neoclassic", title: "Кухня в стиле неоклассика", description: "Фрезерованные фасады в эмали, тёмный остров, столешница из искусственного камня.", priceFrom: 2_100_000, place: "Астана" },
     ],
   },
   kim: {
@@ -190,10 +190,10 @@ export const EXECUTORS = {
     fee: FEE,
     yearsExperience: 6,
     about:
-      "Детская и корпусная мебель. Материалы класса E0.5, закруглённые кромки, мягкие доводчики. Выезд на замер — 10 000 ₸, только если сделка не состоится.",
+      "Детская и корпусная мебель. Материалы класса E0.5, закруглённые кромки, мягкие доводчики. Замер включён в цену заказа.",
     specializations: ["kids-room", "wardrobe", "office"],
     portfolio: [
-      { key: "kim-kids", file: "kids-bunk", type: "kids-room", style: "scandi", title: "Детская для двоих", description: "Двухъярусная кровать с ящиками, лестница-полки, письменный стол с тумбой.", priceFrom: 650_000, place: "Астана", featured: true },
+      { key: "kim-kids", file: "kids-window-sofa", type: "kids-room", style: "scandi", title: "Детская с диваном у окна", description: "Диван-скамья с ящиками вдоль окна, открытые полки с подсветкой, закрытые шкафы внизу.", priceFrom: 650_000, place: "Астана", featured: true },
       { key: "kim-office", file: "office-white", type: "office", style: "scandi", title: "Домашний кабинет со стеллажом", description: "Стеллаж с закрытыми ящиками внизу, стол с тумбой, всё в белом и дубе.", priceFrom: 420_000, place: "Астана" },
     ],
   },
@@ -208,8 +208,8 @@ export const EXECUTORS = {
     about: "Шкафы-купе и гардеробные из ЛДСП. Профиль Aristo, зеркала с пескоструйным рисунком. Работаю быстро, замер бесплатно.",
     specializations: ["wardrobe", "walk-in-closet", "hallway"],
     portfolio: [
-      { key: "timur-wardrobe", file: "wardrobe-white", type: "wardrobe", style: "minimalism", title: "Шкаф-купе 2,8 м в нишу", description: "Белые двери-купе в нише, внутри открытые полки и тумба с ящиками.", priceFrom: 210_000, place: "Астана" },
-      { key: "timur-closet", file: "closet-light", type: "walk-in-closet", style: "scandi", title: "Гардеробная в спальне", description: "Открытая система: штанги, полки, ящики. Светлый дуб.", priceFrom: 280_000, place: "Астана" },
+      { key: "timur-wardrobe", file: "wardrobe-white-sliding", type: "wardrobe", style: "minimalism", title: "Шкаф-купе 2,8 м в нишу", description: "Белые двери-купе в нише, внутри открытые полки и тумба с ящиками.", priceFrom: 210_000, place: "Астана" },
+      { key: "timur-closet", file: "closet-bedroom-oak", type: "walk-in-closet", style: "scandi", title: "Гардеробная в спальне", description: "Открытая система: штанги, полки, ящики. Светлый дуб.", priceFrom: 280_000, place: "Астана" },
     ],
   },
   asel: {
@@ -226,8 +226,8 @@ export const EXECUTORS = {
     specializations: ["table", "bathroom", "dresser"],
     portfolio: [
       { key: "asel-table", file: "table-karagach", type: "table", style: "modern", title: "Обеденный стол из карагача", description: "Столешница из цельных ламелей карагача, масло-воск, ножки из массива.", priceFrom: 420_000, place: "Астана", featured: true },
-      { key: "asel-vanity", file: "bathroom-walnut", type: "bathroom", style: "minimalism", title: "Тумба под раковину из ореха", description: "Подвесная тумба с влагостойкой пропиткой и круглое зеркало в раме.", priceFrom: 290_000, place: "Астана" },
-      { key: "asel-dresser", file: "dresser-oak", type: "dresser", style: "scandi", title: "Комод из дуба на ножках", description: "Шесть ящиков на скрытых направляющих, ручки из латуни.", priceFrom: 360_000, place: "Астана" },
+      { key: "asel-vanity", file: "bathroom-vanity-oak", type: "bathroom", style: "minimalism", title: "Тумба под раковину из дуба", description: "Подвесная тумба с двойной раковиной, дуб с влагостойкой пропиткой.", priceFrom: 290_000, place: "Астана" },
+      { key: "asel-dresser", file: "dresser-oak-enamel", type: "dresser", style: "scandi", title: "Комод на ножках, дуб и белая эмаль", description: "Девять ящиков на скрытых направляющих, деревянные ручки.", priceFrom: 360_000, place: "Астана" },
     ],
   },
   qazaq: {
@@ -243,8 +243,8 @@ export const EXECUTORS = {
       "Корпусная мебель для дома и офиса. Своё производство в промзоне Астаны, замер включён в стоимость заказа. Работаем с физлицами и компаниями.",
     specializations: ["office", "kitchen", "shelving", "living-room"],
     portfolio: [
-      { key: "qazaq-office", file: "office-walnut", type: "office", style: "classic", title: "Кабинет руководителя", description: "Стеллаж под потолок из шпона ореха, стол с тумбой, скрытая проводка.", priceFrom: 750_000, place: "Астана" },
-      { key: "qazaq-shelving", file: "shelving-loft", type: "shelving", style: "loft", title: "Стеллаж-перегородка в стиле лофт", description: "Металлический каркас, полки из массива сосны, зонирует комнату.", priceFrom: 230_000, place: "Астана", featured: true },
+      { key: "qazaq-office", file: "office-window-desk", type: "office", style: "modern", title: "Рабочее место на двоих у окна", description: "Столешница во всю стену под окнами, тумбы с ящиками, открытый стеллаж для книг.", priceFrom: 750_000, place: "Астана" },
+      { key: "qazaq-shelving", file: "shelving-oak", type: "shelving", style: "modern", title: "Книжный стеллаж из дуба", description: "Стеллаж во всю стену: открытые полки под книги, внизу закрытые ящики.", priceFrom: 230_000, place: "Астана", featured: true },
     ],
   },
   dala: {
@@ -261,9 +261,9 @@ export const EXECUTORS = {
     about: "Мастерская полного цикла: кухни, спальни и ТВ-зоны. Помогаем с проектом и подбираем материалы под бюджет.",
     specializations: ["kitchen", "bedroom", "living-room", "kids-room"],
     portfolio: [
-      { key: "dala-bedroom", file: "bedroom-beige", type: "bedroom", style: "scandi", title: "Спальня с мягким изголовьем", description: "Кровать с изголовьем во всю стену и две прикроватные тумбы.", priceFrom: 560_000, place: "Астана", featured: true },
-      { key: "dala-tv", file: "tv-zone-scandi", type: "living-room", style: "scandi", title: "ТВ-зона с подвесными тумбами", description: "Реечная панель, подвесная тумба на всю стену, полки для декора.", priceFrom: 380_000, place: "Астана" },
-      { key: "dala-kitchen", file: "kitchen-terracotta", type: "kitchen", style: "modern", title: "Кухня терракотового цвета, 3 м", description: "Фасады МДФ в плёнке, тёмная столешница, встроенная мойка.", priceFrom: 820_000, place: "Косшы" },
+      { key: "dala-bedroom", file: "bedroom-headboard", type: "bedroom", style: "scandi", title: "Спальня с мягким изголовьем", description: "Кровать с мягким изголовьем, стеновая панель под дерево, прикроватные столики.", priceFrom: 560_000, place: "Астана", featured: true },
+      { key: "dala-tv", file: "tv-zone-plywood", type: "living-room", style: "scandi", title: "ТВ-зона из светлой фанеры", description: "Панель на стене и низкая тумба на всю ширину, фасады без ручек.", priceFrom: 380_000, place: "Астана" },
+      { key: "dala-kitchen", file: "kitchen-galley-white", type: "kitchen", style: "modern", title: "Белая кухня с деревянной столешницей, 3 м", description: "Верхние шкафы со стеклом, столешница под дерево, встроенные мойка и духовка.", priceFrom: 820_000, place: "Косшы" },
     ],
   },
   samat: {
@@ -277,8 +277,8 @@ export const EXECUTORS = {
     about: "Начинающий мастер: прихожие, шкафы и комоды из ЛДСП. Работаю аккуратно и недорого.",
     specializations: ["hallway", "wardrobe", "dresser"],
     portfolio: [
-      { key: "samat-hallway", file: "hallway-sonoma", type: "hallway", style: "modern", title: "Прихожая в коридор", description: "Открытая вешалка, тумба-банкетка с ящиками и место под обувь, всё в белом.", priceFrom: 130_000, place: "Астана" },
-      { key: "samat-dresser", file: "dresser-white", type: "dresser", style: "scandi", title: "Комод для детской", description: "Белый комод с круглыми ручками, ящики на доводчиках.", priceFrom: 75_000, place: "Астана" },
+      { key: "samat-hallway", file: "hallway-niche-white", type: "hallway", style: "modern", title: "Прихожая в коридор", description: "Шкафы по бокам, открытая ниша с полками для сумок и обуви, антресоль, белый и дуб.", priceFrom: 130_000, place: "Астана" },
+      { key: "samat-dresser", file: "dresser-white-knobs", type: "dresser", style: "scandi", title: "Белый комод с деревянными ручками", description: "Четыре отделения, круглые ручки из дерева, доводчики.", priceFrom: 75_000, place: "Астана" },
     ],
   },
   almas: {
@@ -628,17 +628,17 @@ const DEAL_REQUESTS: RequestSpec[] = [
   dealRequest({
     key: "deal-ready-closet", client: "daniyar", executor: "agash", type: "walk-in-closet", style: "classic",
     details: { facade: "veneer", hardware: "premium" }, segment: "PREMIUM", address: ADDR.turan37,
-    wishes: "Гардеробная под потолок, открытые секции.", daysAgo: 40, price: 1_450_000, durationDays: 30, comment: "Шпон ореха, ящики с бархатными вставками.",
+    wishes: "Гардеробная под потолок, открытые секции.", daysAgo: 40, price: 1_450_000, durationDays: 30, comment: "Шпон дуба, ящики с доводчиками.",
   }),
   dealRequest({
     key: "deal-ready-far-tv", client: "madina", executor: "dala", type: "living-room", style: "scandi",
-    details: { widthCm: 320, heightCm: 260, facade: "mdf_film", hardware: "soft_close", color: "Светлое дерево и белый" }, segment: "COMFORT", address: ADDR.kenesary52,
-    wishes: "Реечная панель за телевизором и подвесная тумба.", daysAgo: 30, price: 460_000, durationDays: 21, comment: "Похожую ТВ-зону делали в прошлом месяце, фото в портфолио.",
+    details: { widthCm: 320, heightCm: 260, facade: "mdf_film", hardware: "soft_close", color: "Белый" }, segment: "COMFORT", address: ADDR.kenesary52,
+    wishes: "Низкая белая тумба под телевизор, фасады без ручек.", daysAgo: 30, price: 460_000, durationDays: 21, comment: "Похожую ТВ-зону делали в прошлом месяце, фото в портфолио.",
   }),
   dealRequest({
     key: "deal-ready-dispute-kids", client: "daniyar", executor: "kim", type: "kids-room", style: "scandi",
-    details: { facade: "mdf_film", hardware: "soft_close", color: "Белый и голубой", unknown: ["size"] }, segment: "COMFORT", address: ADDR.turan37,
-    wishes: "Двухъярусная кровать с ящиками, шкаф и стол для двоих детей.", daysAgo: 35, price: 720_000, durationDays: 28, comment: "Двухъярусная кровать, лестница-полки, стол с тумбой.",
+    details: { facade: "mdf_film", hardware: "soft_close", color: "Белый и светло-зелёный", unknown: ["size"] }, segment: "COMFORT", address: ADDR.turan37,
+    wishes: "Шкафы до потолка, полки, стол и скамья у окна для двоих детей.", daysAgo: 35, price: 720_000, durationDays: 28, comment: "Шкафы и полки с подсветкой, стол, скамья с ящиками.",
   }),
   dealRequest({
     key: "deal-accepted-manual-kitchen", client: "olga", executor: "agash", type: "kitchen", style: "neoclassic",
@@ -700,23 +700,23 @@ export const DUAL_ROLE_REQUESTS: RequestSpec[] = [
 export const SHOWCASE_REQUESTS: RequestSpec[] = [
   dealRequest({
     key: "showcase-erlan-wardrobe", client: "gulnara", executor: "erlan", type: "wardrobe", style: "modern",
-    details: { widthCm: 240, heightCm: 260, depthCm: 60, facade: "mdf_film", hardware: "soft_close", color: "Светлый дуб, средняя дверь — зеркало" }, segment: "COMFORT", address: ADDR.mangilikEl29,
-    wishes: "Шкаф-купе в спальню на всю стену, внутри штанга и ящики.", daysAgo: 80, price: 380_000, durationDays: 21, comment: "Три двери, средняя — зеркало, ящики с доводчиками Blum.",
+    details: { widthCm: 240, heightCm: 260, depthCm: 60, facade: "mdf_film", hardware: "soft_close", color: "Светлый дуб, две двери с зеркалами" }, segment: "COMFORT", address: ADDR.mangilikEl29,
+    wishes: "Шкаф в спальню до потолка, с зеркалами, внутри штанга и ящики.", daysAgo: 80, price: 380_000, durationDays: 21, comment: "Распашные двери, два зеркала, ящики с доводчиками Blum.",
   }),
   dealRequest({
     key: "showcase-erlan-hallway", client: "berik", executor: "erlan", type: "hallway", style: "modern",
-    details: { widthCm: 200, heightCm: 260, depthCm: 45, facade: "mdf_film", hardware: "soft_close", color: "Белый и дуб" }, segment: "COMFORT", address: ADDR.kabanbay48,
-    wishes: "Прихожая до потолка: закрытый шкаф, открытая ниша с банкеткой и полки для обуви.", daysAgo: 40, price: 340_000, durationDays: 25, comment: "Шкаф до потолка, ниша с банкеткой, полки под обувь.",
+    details: { widthCm: 200, heightCm: 260, depthCm: 45, facade: "mdf_film", hardware: "soft_close", color: "Белый" }, segment: "COMFORT", address: ADDR.kabanbay48,
+    wishes: "Встроенный шкаф у входа до потолка, рядом скамья и крючки.", daysAgo: 40, price: 340_000, durationDays: 25, comment: "Гладкие белые двери до потолка, внутри штанга и полки под обувь.",
   }),
   dealRequest({
     key: "showcase-qazaq-kitchen", client: "aliya", executor: "qazaq", type: "kitchen", style: "modern",
-    details: { widthCm: 280, heightCm: 270, depthCm: 60, facade: "mdf_film", countertop: "ldsp", hardware: "soft_close", color: "Тёмный орех и белый" }, segment: "COMFORT", address: ADDR.dostyk18,
+    details: { widthCm: 280, heightCm: 270, depthCm: 60, facade: "mdf_film", countertop: "ldsp", hardware: "soft_close", color: "Верх белый, низ серый" }, segment: "COMFORT", address: ADDR.dostyk18,
     wishes: "Прямая кухня 2,8 м, встроенная духовка и посудомойка.", daysAgo: 65, price: 760_000, durationDays: 25, comment: "Своё производство, монтаж нашей бригадой.",
   }),
   dealRequest({
     key: "showcase-dala-kitchen", client: "saule", executor: "dala", type: "kitchen", style: "modern",
-    details: { widthCm: 300, heightCm: 260, depthCm: 60, facade: "mdf_film", countertop: "compact", hardware: "soft_close", color: "Терракота, тёмная столешница" }, segment: "COMFORT", address: ADDR.dostyk18,
-    wishes: "Кухня 3 м в тёплом цвете, встроенная мойка.", daysAgo: 58, price: 820_000, durationDays: 30, comment: "Фасады МДФ в плёнке, столешница компакт-плита.",
+    details: { widthCm: 300, heightCm: 260, depthCm: 60, facade: "mdf_film", countertop: "compact", hardware: "soft_close", color: "Белый, столешница под дерево" }, segment: "COMFORT", address: ADDR.dostyk18,
+    wishes: "Светлая кухня 3 м, встроенная мойка.", daysAgo: 58, price: 820_000, durationDays: 30, comment: "Фасады МДФ в плёнке, столешница компакт-плита под дерево.",
   }),
   {
     // Новая заявка «Комфорта» без предложений: во входящих Ерлана первой стоит заявка пути ТЗ, а не «до оферты».
@@ -932,8 +932,8 @@ export const PRE_CONTRACT_REQUESTS: RequestSpec[] = [
 export const PROFILE_REQUESTS: RequestSpec[] = [
   dealRequest({
     key: "profile-aigerim-tv", client: "aigerim", executor: "qazaq", type: "living-room", style: "modern",
-    details: { widthCm: 300, heightCm: 260, facade: "mdf_film", hardware: "soft_close", color: "Белый и светлый дуб" }, segment: "COMFORT", address: ADDR.akmeshit11,
-    wishes: "ТВ-зона в гостиной: подвесная тумба и полки по сторонам.", daysAgo: 36, price: 480_000, durationDays: 20, comment: "Тумба на скрытом креплении, полки из МДФ в плёнке.",
+    details: { widthCm: 300, heightCm: 260, facade: "mdf_film", hardware: "soft_close", color: "Белый" }, segment: "COMFORT", address: ADDR.akmeshit11,
+    wishes: "Низкая тумба под телевизор в гостиную, четыре закрытые секции.", daysAgo: 36, price: 480_000, durationDays: 20, comment: "Тумба из МДФ в плёнке, двери открываются нажатием.",
   }),
 ];
 
@@ -998,28 +998,28 @@ export type DealPlan = {
 export type ReviewSpec = { request: string; rating: 1 | 2 | 3 | 4 | 5; text: string; at: When };
 
 const READY_PHOTOS = {
-  closet: ["report-closet-1", "report-closet-2"],
-  tv: ["report-tv-1"],
-  kids: ["report-kids-1"],
-  kitchen: ["report-kitchen-3", "report-kitchen-4"],
-  table: ["report-table-1"],
-  wardrobe: ["report-wardrobe-1"],
-  wardrobeDual: ["report-wardrobe-2"],
-  office: ["report-office-1"],
-  // Витрина: сдача — та же мебель, что в портфолио мастера (Ерлан), и готовая кухня «Qazaq Wood».
-  erlanWardrobe: ["wardrobe-oak"],
-  erlanHallway: ["hallway-graphite"],
-  qazaqKitchen: ["report-kitchen-1", "report-kitchen-2"],
-  dalaKitchen: ["kitchen-terracotta"],
-  aigerimTv: ["report-tv-1"],
+  closet: ["report-closet"],
+  tv: ["report-tv-white"],
+  kids: ["report-kids-green"],
+  kitchen: ["kitchen-island-light-oak"],
+  table: ["report-table"],
+  wardrobe: ["report-wardrobe-niche"],
+  wardrobeDual: ["report-wardrobe-bedroom"],
+  office: ["report-office"],
+  // Витрина: сдача — та же мебель, что в портфолио мастера (Ерлан, «Дала»), и готовая кухня «Qazaq Wood».
+  erlanWardrobe: ["wardrobe-oak-mirrors"],
+  erlanHallway: ["hallway-builtin-white"],
+  qazaqKitchen: ["report-kitchen-white-1", "report-kitchen-white-2"],
+  dalaKitchen: ["kitchen-galley-white"],
+  aigerimTv: ["report-tv-white"],
 } as const satisfies Record<string, readonly SeedFileKey[]>;
 
 const KIDS_DISPUTE: DisputeSpec = {
   by: "client",
   reason: "QUALITY",
-  description: "Цвет фасадов не совпадает с согласованным: вместо голубого — серо-синий. На двух деталях отходит кромка.",
+  description: "Цвет фасадов не совпадает с согласованным: вместо светло-зелёного — тёмно-зелёный. На двух деталях отходит кромка.",
   clientPosition: "Прошу переделать фасады в согласованный цвет и заменить детали с кромкой. Подписывать акт в таком виде не готов.",
-  executorPosition: "Цвет соответствует образцу RAL 5024 из оферты, на фото оттенок искажён. Кромку переклеим по гарантии, перекрашивать фасады за свой счёт не согласен.",
+  executorPosition: "Цвет соответствует образцу RAL 6021 из оферты, на фото оттенок искажён. Кромку переклеим по гарантии, перекрашивать фасады за свой счёт не согласен.",
 };
 
 /**
@@ -1192,7 +1192,7 @@ export const DEALS: readonly DealPlan[] = [
       "sign",
       "pay",
       "start",
-      { progress: { title: "Корпус собран", text: "Собрали корпус в цеху, проверили размеры ниши под банкетку.", photos: ["process-assembly"] } },
+      { progress: { title: "Корпус собран", text: "Собрали корпус в цеху, сверили с размерами проёма.", photos: ["process-assembly"] } },
       { ready: { at: "address", photos: READY_PHOTOS.erlanHallway } },
       "signAct",
     ],
@@ -1240,8 +1240,8 @@ export const DEALS: readonly DealPlan[] = [
  * сделок, а не прочерки. Сид пишет их после сделок (функция отзывов — за флагом reviews), время — после выплаты.
  */
 export const REVIEWS: readonly ReviewSpec[] = [
-  { request: "showcase-erlan-wardrobe", rating: 5, text: "Шкаф сделали точно по размерам ниши, зеркало без искажений. Сроки выдержали.", at: 54.0 },
-  { request: "showcase-erlan-hallway", rating: 5, text: "Аккуратный монтаж, убрали за собой. Ниша под банкетку получилась удобной.", at: { thisMonth: 3.5 } },
+  { request: "showcase-erlan-wardrobe", rating: 5, text: "Шкаф сделали точно по размерам, зеркала без искажений. Сроки выдержали.", at: 54.0 },
+  { request: "showcase-erlan-hallway", rating: 5, text: "Аккуратный монтаж, убрали за собой. Шкаф встал до потолка, без щелей.", at: { thisMonth: 3.5 } },
   { request: "showcase-dala-kitchen", rating: 5, text: "Цвет фасадов точно как на образце, мойку врезали аккуратно. Мастер помог с проектом.", at: 24.0 },
   { request: "showcase-qazaq-kitchen", rating: 4, text: "Кухня хорошая, фурнитура плавная. Монтаж задержали на два дня, но предупредили заранее.", at: 32.0 },
   { request: "deal-done-table", rating: 5, text: "Стол из карагача красивее, чем на фото. Масло-воск пахнет приятно, поверхность ровная.", at: 15.0 },
@@ -1268,15 +1268,15 @@ export type NotificationSpec = {
 
 export const NOTIFICATIONS: NotificationSpec[] = [
   { user: { client: "aigerim" }, kind: "offer.received", title: "Новое предложение", body: "«Кухня»: 1 020 000 ₸, срок 35 дней.", link: { to: "request", request: "tender-kitchen" }, daysAgo: 1.2 },
-  { user: { client: "aigerim" }, kind: "measurement.no_deal", title: "Замер завершён без сделки", body: "По заявке «Мебель для ванной» сделка не состоялась. Плата за выезд — 10 000 ₸, оплачивается напрямую исполнителю. Заявка снова открыта для откликов.", link: { to: "request", request: "flow1-no-deal-bathroom" }, daysAgo: 15, read: true },
-  { user: { client: "daniyar" }, kind: "measurement.scheduled", title: "Замер назначен", body: "Исполнитель приедет на замер по заявке «ТВ-зона» через 2 дня в 11:00.", link: { to: "request", request: "flow1-measuring-tv" }, daysAgo: 1.8 },
-  { user: { client: "madina" }, kind: "offer.chosen", title: "Отклик выбран", body: "Адрес передан исполнителю по заявке «Шкаф». Договоритесь о замере в чате.", link: { to: "request", request: "flow1-chosen-wardrobe" }, daysAgo: 0.6 },
-  { user: { executor: "erlan" }, kind: "request.new", title: "Новая заявка в вашем сегменте", body: "Кухня 3,4 м, сегмент «Комфорт», Астана.", link: { to: "executorRequest", request: "tender-kitchen" }, daysAgo: 3.2, read: true },
+  { user: { client: "aigerim" }, kind: "measurement.no_deal", title: "Замер завершён без сделки", body: "По заявке «Мебель для ванной» сделка не состоялась. Плата за выезд — 10 000 ₸, оплачивается напрямую мастеру. Мастера снова могут присылать предложения.", link: { to: "request", request: "flow1-no-deal-bathroom" }, daysAgo: 15, read: true },
+  { user: { client: "daniyar" }, kind: "measurement.scheduled", title: "Замер назначен", body: "Мастер приедет на замер по заявке «ТВ-зона» через 2 дня в 11:00.", link: { to: "request", request: "flow1-measuring-tv" }, daysAgo: 1.8 },
+  { user: { client: "madina" }, kind: "offer.chosen", title: "Мастер выбран", body: "Заявка «Шкаф»: договоритесь с мастером о замере в чате.", link: { to: "request", request: "flow1-chosen-wardrobe" }, daysAgo: 0.6 },
+  { user: { executor: "erlan" }, kind: "request.new", title: "Новая заявка", body: "Кухня · Астана", link: { to: "executorRequest", request: "tender-kitchen" }, daysAgo: 3.2, read: true },
   { user: { executor: "dala" }, kind: "measurement.reminder", title: "Замер через 2 дня", body: "Заявка «ТВ-зона»: замер в 11:00. Если сделка не состоится, плата за выезд — 10 000 ₸.", link: { to: "executorRequest", request: "flow1-measuring-tv" }, daysAgo: 1.8 },
-  { user: { executor: "asel" }, kind: "request.direct", title: "Заказчик хочет похожее", body: "Новая заявка по вашей работе «Обеденный стол из карагача».", link: { to: "executorRequest", request: "direct-table" }, daysAgo: 1 },
-  { user: { executor: "timur" }, kind: "offer.accepted", title: "Ваш отклик выбран", body: "Адрес заказчика открыт. Договоритесь о замере в чате.", link: { to: "executorRequest", request: "flow1-chosen-wardrobe" }, daysAgo: 0.6 },
-  { user: { executor: "samat" }, kind: "registration.approved", title: "Профиль подтверждён", body: "Вам присвоен сегмент «Эконом». Теперь вы видите заявки этого сегмента.", daysAgo: 28, read: true },
-  { user: { executor: "almas" }, kind: "registration.received", title: "Заявка на регистрацию принята", body: "Оператор проверит данные в течение рабочего дня.", daysAgo: 1.5 },
-  { user: { executor: "express" }, kind: "registration.rejected", title: "Регистрация отклонена", body: "Фотографии портфолио найдены на сторонних сайтах. Загрузите фото собственных работ и подайте заявку снова.", daysAgo: 12 },
+  { user: { executor: "asel" }, kind: "request.direct", title: "Прямая заявка вам", body: "Покупатель хочет похожее на вашу работу «Обеденный стол из карагача».", link: { to: "executorRequest", request: "direct-table" }, daysAgo: 1 },
+  { user: { executor: "timur" }, kind: "offer.accepted", title: "Ваше предложение выбрано", body: "Договоритесь с покупателем о замере в чате.", link: { to: "executorRequest", request: "flow1-chosen-wardrobe" }, daysAgo: 0.6 },
+  { user: { executor: "samat" }, kind: "registration.approved", title: "Профиль подтверждён", body: "Вам присвоен уровень «Эконом». Теперь вы видите заявки этого уровня.", daysAgo: 28, read: true },
+  { user: { executor: "almas" }, kind: "registration.received", title: "Анкета принята", body: "Оператор проверит данные в течение рабочего дня.", daysAgo: 1.5 },
+  { user: { executor: "express" }, kind: "registration.rejected", title: "Регистрация отклонена", body: "Фотографии портфолио найдены на сторонних сайтах. Загрузите фото собственных работ и отправьте анкету снова.", daysAgo: 12 },
   { user: { operator: true }, kind: "registration.pending", title: "Новая регистрация исполнителя", body: "Самозанятый, кухни и прихожие. Проверьте данные и присвойте сегмент.", link: { to: "operatorExecutor", executor: "almas" }, daysAgo: 1.5 },
 ];

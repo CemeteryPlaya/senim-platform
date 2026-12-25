@@ -361,6 +361,11 @@ var (
 
 // IdentityServiceClient is a client for the senim.identity.v1.IdentityService service.
 type IdentityServiceClient interface {
+	// Выдаёт код и отправляет его после коммита. Успех — и тогда, когда исход отправки неизвестен:
+	// код действует, SMS могла дойти. SMS точно не отправлена — otp_undeliverable (InvalidArgument)
+	// или otp_send_failed (FailedPrecondition): выдача отменена, прежний код номера снова действует,
+	// пауза снята и ключ свободен, часовые и суточные лимиты засчитаны. Повтор ключа, пока SMS
+	// отправляется, получает сохранённый ответ; второй SMS нет.
 	RequestOtp(context.Context, *v1.RequestOtpRequest) (*v1.RequestOtpResponse, error)
 	VerifyOtp(context.Context, *v1.VerifyOtpRequest) (*v1.VerifyOtpResponse, error)
 	// Чтение.
@@ -420,6 +425,11 @@ func NewIdentityServiceClient(client *connect.Client) IdentityServiceClient {
 
 // IdentityServiceHandler is an implementation of the senim.identity.v1.IdentityService service.
 type IdentityServiceHandler interface {
+	// Выдаёт код и отправляет его после коммита. Успех — и тогда, когда исход отправки неизвестен:
+	// код действует, SMS могла дойти. SMS точно не отправлена — otp_undeliverable (InvalidArgument)
+	// или otp_send_failed (FailedPrecondition): выдача отменена, прежний код номера снова действует,
+	// пауза снята и ключ свободен, часовые и суточные лимиты засчитаны. Повтор ключа, пока SMS
+	// отправляется, получает сохранённый ответ; второй SMS нет.
 	RequestOtp(context.Context, *v1.RequestOtpRequest) (*v1.RequestOtpResponse, error)
 	VerifyOtp(context.Context, *v1.VerifyOtpRequest) (*v1.VerifyOtpResponse, error)
 	// Чтение.

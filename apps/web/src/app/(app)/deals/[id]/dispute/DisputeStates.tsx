@@ -1,31 +1,35 @@
-import { needsPosition } from "@/features/deal-view/facts";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, Money, Narrow, NowNext, PageTitle, PhotoSlot, Section, Stack, TextLink } from "@/kit";
 import type { DealView } from "@/modules/deal-core";
+import { needsPosition } from "@/modules/deal-core/client";
 import type { DealSide } from "../../../_shell/side";
 import { dealHrefs } from "../_parts/deal-card";
-import { disputeOpenedBy, disputeTexts, positionsOf, reasonText, resolvedRefund, resolvedShare } from "./dispute-view";
-import { PositionForm } from "./PositionForm";
+import { canSupplement, disputeTexts, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
+import { PositionForm, SupplementPosition } from "./PositionForm";
 
 export type Dispute = NonNullable<DealView["dispute"]>;
 
 /**
  * Открытый спор: что сейчас, деньги (покупателю — остаток в банке, мастеру — «оплата вам приостановлена» и смета мастера),
- * причина и описание, позиции сторон; форма позиции — если своей ещё нет.
+ * причина и описание, позиции сторон. Форма позиции — той стороне, чьей позиции ждут; открывший спор уже всё описал, он может
+ * дополнить (тихая кнопка, без главного действия).
  */
 export function OpenState({ deal, side, dispute, photos }: { deal: DealView; side: DealSide; dispute: Dispute; photos: { id: string; src: string }[] }) {
   const t = disputeTexts(side);
   const o = t.open;
   const block = deal.moneyBlock;
-  const positions = positionsOf(side, dispute);
+  const positions = positionRows(side, dispute);
+  const mine = needsPosition(deal.viewer, dispute);
+  // Ждут позицию смотрящего — теми же словами, что на карточке сделки.
+  const now = mine ? (side === "CLIENT" ? ru.app.deal.card.now.disputeMine : ru.app.master.deal.now.disputeMine) : o.now;
   // Покупателю — остаток в банке из журнала; мастеру — его смета (цена по оферте − гарантия 6%), суммы покупателя нет.
   const frozenTiyn = block.kind !== "frozen" ? null : side === "CLIENT" ? block.bankBalanceTiyn : deal.estimate.totalTiyn;
   return (
     <Narrow>
       <Stack gap="section">
         <PageTitle title={o.title} back={{ href: dealHrefs(deal.id).card, label: deal.title }} lead={o.lead(deal.number, formatDateTime(dispute.createdAt))} />
-        <NowNext now={o.now} next={o.now.next} />
+        <NowNext now={now} next={now.next} />
         {frozenTiyn !== null && (
           <Card padded={false}>
             <List>
@@ -36,7 +40,7 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
         <Section title={o.aboutSection}>
           <Card padded={false}>
             <List>
-              <ListRow label={o.reason} value={reasonText(dispute.reason, disputeOpenedBy(deal.history))} stacked />
+              <ListRow label={o.reason} value={reasonText(dispute.reason, dispute.openedBy)} stacked />
               <ListRow label={o.description} value={dispute.description} stacked />
             </List>
           </Card>
@@ -59,12 +63,14 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
         <Section title={o.positionsSection}>
           <Card padded={false}>
             <List>
-              <ListRow label={o.yourPosition} value={positions.mine ?? o.noPosition} stacked />
-              <ListRow label={o.otherPosition} value={positions.other ?? o.noPosition} stacked />
+              <ListRow label={o.yourPosition} value={positions.mine} stacked />
+              <ListRow label={o.otherPosition} value={positions.other} stacked />
             </List>
           </Card>
+          <p className="text-sub text-muted">{mine || canSupplement(side, dispute) ? o.settled.here : o.settled.support}</p>
+          {canSupplement(side, dispute) && <SupplementPosition disputeId={dispute.id} side={side} />}
         </Section>
-        {needsPosition(deal.viewer, dispute) && <PositionForm disputeId={dispute.id} side={side} />}
+        {mine && <PositionForm disputeId={dispute.id} side={side} />}
       </Stack>
     </Narrow>
   );
@@ -72,23 +78,28 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
 
 /**
  * Решённый спор: решение оператора словами, суммы по журналу (покупателю — возврат, мастеру — его часть при разделе),
- * объяснение оператора.
+ * объяснение оператора. Сделка продолжается — внизу ссылка на новый спор.
  */
 export function ResolvedState({ deal, side, dispute }: { deal: DealView; side: DealSide; dispute: Dispute }) {
   const t = disputeTexts(side);
   const r = t.resolved;
-  const text = r.outcome[dispute.outcome ?? "CONTINUE"] ?? r.outcome.CONTINUE;
+  const outcome = dispute.outcome ?? "CONTINUE";
+  const block = deal.moneyBlock;
+  // Банк ещё возвращает — «Вернётся вам»: «Возвращено» было бы неправдой.
+  const refunding = "settled" in block && !block.settled;
+  const refund = ru.app.deal.dispute.resolved;
   const moneyRow =
     side === "CLIENT"
-      ? { label: ru.app.deal.dispute.resolved.refundedToYou, tiyn: resolvedRefund(deal.moneyBlock) }
-      : { label: ru.app.masterDispute.resolved.shareToYou, tiyn: resolvedShare(deal.moneyBlock) };
+      ? { label: refunding ? refund.refundingToYou : refund.refundedToYou, tiyn: resolvedRefund(block) }
+      : { label: ru.app.masterDispute.resolved.shareToYou, tiyn: resolvedShare(block) };
   const hrefs = dealHrefs(deal.id);
   return (
     <Narrow>
       <Stack gap="section">
         <PageTitle title={r.title} back={{ href: hrefs.card, label: deal.title }} lead={r.lead(deal.number, formatDateTime(dispute.resolvedAt ?? dispute.createdAt))} />
-        <NowNext now={text} />
-        {moneyRow.tiyn !== null && (
+        <NowNext now={resolvedText(side, outcome, deal.can.openDispute)} />
+        {/* «Продолжить» денег не двигает: вернулись они потом (отмена) — это не «по решению». */}
+        {outcome !== "CONTINUE" && moneyRow.tiyn !== null && (
           <Section title={r.moneySection}>
             <Card padded={false}>
               <List>
@@ -107,6 +118,7 @@ export function ResolvedState({ deal, side, dispute }: { deal: DealView; side: D
         <Stack>
           <TextLink href={hrefs.money}>{r.moneyHistory}</TextLink>
           <TextLink href={hrefs.card}>{r.toDeal}</TextLink>
+          {deal.can.openDispute && <TextLink href={hrefs.openDispute}>{r.openAgain}</TextLink>}
         </Stack>
       </Stack>
     </Narrow>

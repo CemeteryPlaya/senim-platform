@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/CemeteryPlaya/senim-platform/pkg/config"
 	"github.com/CemeteryPlaya/senim-platform/pkg/dbx"
@@ -41,9 +43,12 @@ type ServeConfig struct {
 	// Env — окружение (APP_ENV). Сид и сброс стенда разрешены только в dev и staging.
 	Env    config.AppEnv
 	AppDSN string
-	// OTPProvider — провайдер одноразовых кодов (сейчас только mock; в prod запрещён). При
-	// mock код возвращается в ответе RequestOtp (shown_code).
+	// OTPProvider — провайдер одноразовых кодов: mock (в prod запрещён) — код возвращается в
+	// ответе RequestOtp (shown_code); smsc — настоящие SMS через SMSC.kz, код в ответе — только
+	// у засеянных людей стенда.
 	OTPProvider string
+	// SMSC — доступ к SMSC.kz (IDENTITY_SMSC_*); читается только при OTPProvider = smsc.
+	SMSC SMSCConfig
 	// EmailProvider — провайдер писем с кодом подтверждения e-mail (сейчас только mock; в
 	// prod запрещён). При mock код возвращается в ответе RequestEmailCode (shown_code).
 	EmailProvider string
@@ -114,7 +119,7 @@ func LoadServe(src config.Source) (ServeConfig, error) {
 		OTLP:          l.OTLPEndpoint("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		GRPCAddr:      l.String("IDENTITY_GRPC_ADDR", ":8443"),
 		ProbeAddr:     l.String("IDENTITY_PROBE_ADDR", ":8081"),
-		OTPProvider:   l.Provider("IDENTITY_OTP_PROVIDER", []string{"mock"}, []string{"mock"}),
+		OTPProvider:   l.Provider("IDENTITY_OTP_PROVIDER", []string{"mock", "smsc"}, []string{"mock"}),
 		EmailProvider: l.Provider("IDENTITY_EMAIL_PROVIDER", []string{"mock"}, []string{"mock"}),
 		OTPHMACKey:    l.Secret("IDENTITY_OTP_HMAC_KEY", 32),
 		TokenKID:      l.Required("IDENTITY_TOKEN_KID"),
@@ -122,6 +127,10 @@ func LoadServe(src config.Source) (ServeConfig, error) {
 		PoolMaxConns:        int32(l.Int("POOL_MAX_CONNS", dbx.DefaultMaxConns, 1, 50)), //nolint:gosec // диапазон проверен
 		OTPDailyGlobalLimit: l.Int("IDENTITY_OTP_DAILY_GLOBAL_LIMIT", defaultDailyGlobalLimit, 1, 1_000_000),
 		OTPDailyPrefixLimit: l.Int("IDENTITY_OTP_DAILY_PREFIX_LIMIT", defaultDailyPrefixLimit, 1, 1_000_000),
+	}
+	// При моке не читается: compose стенда передаёт IDENTITY_SMSC_* всегда, пустыми.
+	if c.OTPProvider == "smsc" {
+		c.SMSC = loadSMSC(l)
 	}
 	// Seed ровно в 32 байта в любом окружении: ed25519.NewKeyFromSeed иначе паникует.
 	if seed := l.Secret("IDENTITY_TOKEN_SIGNING_KEY", ed25519.SeedSize); seed != nil {
@@ -197,6 +206,22 @@ func requireNotWeaker(l *config.Loader, c ServeConfig) {
 	}
 }
 
+// smscSenderName — имя отправителя по правилам SMSC: до 11 печатных знаков ASCII или до 15 цифр; пустое — имя по
+// умолчанию из кабинета.
+var smscSenderName = regexp.MustCompile(`^([ -~]{0,11}|[0-9]{0,15})$`)
+
+// loadSMSC читает доступ к SMSC.kz. Опечатка всплывает при старте, а не отказом первому, кто запросит код.
+func loadSMSC(l *config.Loader) SMSCConfig {
+	c := SMSCConfig{APIKey: l.Required("IDENTITY_SMSC_API_KEY"), Sender: l.String("IDENTITY_SMSC_SENDER", "")}
+	if strings.ContainsFunc(c.APIKey, unicode.IsSpace) {
+		l.Invalid("IDENTITY_SMSC_API_KEY", "must not contain spaces")
+	}
+	if !smscSenderName.MatchString(c.Sender) {
+		l.Invalid("IDENTITY_SMSC_SENDER", "must be up to 11 printable ASCII characters or up to 15 digits")
+	}
+	return c
+}
+
 // loadRetention читает сроки хранения. Верх везде год; нижние границы защищают живые
 // данные: коду нужно пять минут, а суточные лимиты живут сутки, поэтому окна лимитов
 // хранятся не меньше 24 ч.
@@ -268,6 +293,17 @@ func LoadMfaReset(src config.Source) (MfaResetConfig, error) {
 	c := MfaResetConfig{Env: l.Env(), AppDSN: l.PostgresDSN("IDENTITY_APP_DSN")}
 	if err := l.Err(); err != nil {
 		return MfaResetConfig{}, fmt.Errorf("конфигурация: %w", err)
+	}
+	return c, nil
+}
+
+// LoadSMSCheck читает переменные sms-check: только доступ к SMSC.kz. Провайдер не проверяется — ключ можно испытать до
+// переключения на smsc.
+func LoadSMSCheck(src config.Source) (SMSCConfig, error) {
+	l := config.NewLoader(src)
+	c := loadSMSC(l)
+	if err := l.Err(); err != nil {
+		return SMSCConfig{}, fmt.Errorf("конфигурация: %w", err)
 	}
 	return c, nil
 }

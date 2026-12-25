@@ -90,6 +90,43 @@ describe("logger: скрытие персональных данных", () => {
     expect(errorMessage("IBAN KZ86125KZT5004100100")).toBe("IBAN [скрыто]");
   });
 
+  it("причина ошибки (cause) — имя, код и сообщение с той же маской", () => {
+    const cause = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:443, звонил +7 700 123 45 67, ИИН 900101300123"), { code: "ECONNREFUSED" });
+    const line = logged({ error: new TypeError("fetch failed", { cause }) });
+    expect(line.error).toMatchObject({ name: "TypeError", message: "fetch failed" });
+    expect((line.error as { cause: unknown }).cause).toEqual({
+      name: "Error",
+      code: "ECONNREFUSED",
+      message: "connect ECONNREFUSED 10.0.0.5:443, звонил [скрыто], ИИН [скрыто]",
+    });
+  });
+
+  it("причина — ошибка Prisma: только имя и код", () => {
+    const prisma = new Prisma.PrismaClientKnownRequestError("Unique constraint failed: phone +77001234567", { code: "P2002", clientVersion: "7" });
+    const line = logged({ error: new Error("не сохранили", { cause: prisma }) });
+    expect((line.error as { cause: unknown }).cause).toEqual({ name: "PrismaClientKnownRequestError", code: "P2002" });
+  });
+
+  it("у ошибки Prisma причина не пишется: в ней те же данные запроса", () => {
+    const prisma = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "7" });
+    prisma.cause = new Error("Key (email)=(ivanov@example.kz) already exists");
+    const line = logged({ error: prisma });
+    expect(line.error).not.toHaveProperty("cause");
+    expect(JSON.stringify(line)).not.toMatch(/ivanov|already exists/);
+  });
+
+  it("причины — не глубже трёх, в том числе по кругу", () => {
+    const loop = new Error("по кругу");
+    loop.cause = loop;
+    expect(JSON.stringify(logged({ error: loop })).match(/"cause"/g)).toHaveLength(3);
+  });
+
+  it("причина не Error (ответ чужого сервиса) не пишется", () => {
+    const line = logged({ error: new Error("отказ банка", { cause: { fullName: "Иванов Иван" } }) });
+    expect(line.error).not.toHaveProperty("cause");
+    expect(JSON.stringify(line)).not.toMatch(/Иванов/);
+  });
+
   it("глубже пяти уровней — «[скрыто]», а не сырой объект", () => {
     const deep = { a: { b: { c: { d: { e: { f: { g: { phone: "+77001234567", note: "87001234567" } } } } } } } };
     const text = JSON.stringify(logged(deep));

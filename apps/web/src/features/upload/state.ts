@@ -15,7 +15,9 @@ export type UploaderEvent =
   | { type: "done"; localId: string; fileId: string; url: string; serverPreview?: boolean }
   | { type: "failed"; localId: string; error: string }
   | { type: "retrying"; localId: string }
-  | { type: "removed"; localId: string };
+  | { type: "removed"; localId: string }
+  /** Память формы поверх сохранённого: недостающие готовые файлы — в конец, убранные человеком (`removed`, id файлов) — прочь. */
+  | { type: "restored"; items: readonly { id: string; url: string }[]; removed: readonly string[] };
 
 /** Уже сохранённые файлы (редактирование): готовы, localId = id файла. */
 export function initialState(saved: readonly { id: string; url: string }[]): UploaderState {
@@ -46,6 +48,12 @@ export function uploaderReducer(state: UploaderState, event: UploaderEvent): Upl
       return update(state, event.localId, (item) => ({ localId: item.localId, src: item.src, status: "uploading", progress: 0 }));
     case "removed":
       return { items: state.items.filter((item) => item.localId !== event.localId) };
+    case "restored": {
+      const kept = state.items.filter((item) => item.status !== "done" || !event.removed.includes(item.fileId));
+      const known = new Set(kept.flatMap((item) => (item.status === "done" ? [item.fileId] : [])));
+      const fresh = event.items.filter((file) => !known.has(file.id) && known.add(file.id));
+      return { items: [...kept, ...initialState(fresh).items] };
+    }
   }
 }
 
@@ -63,9 +71,13 @@ export function toPhotoItems(state: UploaderState): PhotoItem[] {
   });
 }
 
-/** Есть фото в загрузке: форме рано отправлять id — в них ещё нет этих фото. */
-export function isUploading(state: UploaderState): boolean {
-  return state.items.some((item) => item.status === "uploading");
+/** Почему форму рано отправлять: в id готовых файлов нет фото, которое ещё грузится или не загрузилось. */
+export type UploadBlock = "uploading" | "failed" | null;
+
+/** Загрузка важнее ошибки: пока она идёт, человек ждёт, а решать про неудачное фото рано. */
+export function blockedBy(state: UploaderState): UploadBlock {
+  if (state.items.some((item) => item.status === "uploading")) return "uploading";
+  return state.items.some((item) => item.status === "error") ? "failed" : null;
 }
 
 /** id готовых файлов в порядке на экране — это и отдаётся наружу через onChange. */

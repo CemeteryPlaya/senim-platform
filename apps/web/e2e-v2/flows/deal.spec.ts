@@ -2,7 +2,6 @@ import { devices, expect, test, type Browser, type BrowserContext, type Page, ty
 import { Client } from "pg";
 import { ru } from "@/i18n/ru";
 import sharp from "sharp";
-import { formatDays } from "@/features/format/format";
 import { EXECUTORS, OPERATOR, OPERATOR_TOTP_SECRET } from "@/seed/data";
 import { confirmOperationV2, passOperatorTotpV2 } from "../operator-support";
 import { seedBuyerState } from "../offers";
@@ -33,7 +32,7 @@ function phoneContext(browser: Browser, info: TestInfo, geo?: { latitude: number
  * покупатель в v2 подписывает оферту (от руки ФИО и ЭЦП мок-провайдера, двойные нажатия); мастер в v2 подписывает оферту —
  * без отметки согласия для банка подпись закрыта, с ней — от руки и ЭЦП; покупатель в v2 даёт согласие и оплачивает
  * (двойное нажатие — одна операция HOLD), оператор подтверждает поступление в очереди; мастер в v2 начинает работу
- * (подтверждение, двойное нажатие — один переход), добавляет отчёт о ходе работ (покупатель видит его на карточке), сдаёт
+ * (двойное нажатие — один переход), добавляет отчёт о ходе работ (покупатель видит его на карточке), сдаёт
  * работу с фото — сначала без разрешения на геолокацию (честный отказ, сдача не начата), затем у адреса с отметкой места —
  * и подписывает акт ЭЦП; покупатель в v2 принимает мебель подписью акта, оператор подтверждает раскрытие и выплаты — сделка
  * завершена. Вид компьютера проверяет второй контекст в конце.
@@ -57,20 +56,6 @@ function databaseUrl(): string {
 }
 
 /** Только чтение базы e2e: подписи сторон на документах, операции HOLD и переходы мастера сделки. */
-/** Срок изготовления по сделке из базы: текст подтверждения «Начать работу» называет его, а сид может меняться. */
-async function dealDays(dealId: string): Promise<number> {
-  const client = new Client({ connectionString: databaseUrl() });
-  await client.connect();
-  try {
-    const row = await client.query<{ days: number }>(`select "durationDays" as days from "Deal" where id = $1`, [dealId]);
-    const days = row.rows[0]?.days;
-    if (days === undefined) throw new Error(`Сделка ${dealId} не найдена — нужен пересев`);
-    return days;
-  } finally {
-    await client.end();
-  }
-}
-
 async function facts(
   dealId: string,
 ): Promise<{
@@ -224,8 +209,8 @@ test("полная сделка покупателя в v2: оферта → о�
   await buyer.waitForURL(/\/pay$/);
   await expect(buyer.locator("h1")).toHaveText(t.pay.title);
   const pay = buyer.locator("[data-primary-action]");
-  // Провайдер стенда — ручной (перевод, как — подсказывает поддержка); онлайн-провайдер — «Оплатить N ₸».
-  await expect(pay).toHaveText(/^Оплатить (переводом )?\d/);
+  // Провайдер стенда — ручной (запрос, как перевести — подскажет поддержка); онлайн-провайдер — «Оплатить N ₸».
+  await expect(pay).toHaveText(new RegExp(`^(${escape(t.pay.manual.submit)}|Оплатить \\d.*)$`));
   // После пересева своего согласия банку у Айгерим по «Прихожей» нет: текст согласия, отметка, кнопка отключена до отметки.
   await expect(buyer.getByRole("region", { name: t.pay.consent.textLabel })).toBeVisible();
   const agree = buyer.getByRole("checkbox", { name: t.pay.consent.agree });
@@ -236,12 +221,13 @@ test("полная сделка покупателя в v2: оферта → о�
   await expect(pay).toBeEnabled();
   await pay.dblclick();
   await buyer.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
-  await expect(buyer.getByText(new RegExp(`^(${t.pay.manual.done}|${t.pay.done.PENDING}|${t.pay.done.SUCCEEDED})$`)).first()).toBeVisible();
+  const requested = escape(t.pay.manual.done("СУММА")).replace("СУММА", ".+");
+  await expect(buyer.getByText(new RegExp(`^(${requested}|${t.pay.done.PENDING}|${t.pay.done.SUCCEEDED})$`)).first()).toBeVisible();
   expect((await facts(dealId)).holds).toBe(1);
   // Повторно на экран оплаты не попасть: он уводит на карточку («ждём подтверждения»).
   await open(buyer, `${dealPath}/pay`);
   await expect(buyer).toHaveURL(new RegExp(`${dealPath}$`));
-  await expect(buyer.locator("[data-primary-action]").filter({ hasText: /^Оплатить/ })).toHaveCount(0);
+  await expect(buyer.locator("[data-primary-action]").filter({ hasText: new RegExp(`^(Оплатить|${escape(t.pay.manual.submit)})`) })).toHaveCount(0);
 
   // ── 4. Оператор (manual): деньги поступили в банк ──
   if ((await facts(dealId)).holdPending) {
@@ -254,10 +240,8 @@ test("полная сделка покупателя в v2: оферта → о�
   await master.locator("[data-primary-action]").click();
   await master.waitForURL(/\/start$/);
   await expect(master.locator("h1")).toHaveText(ms.start.title);
-  await master.locator("[data-primary-action]").click();
-  const confirm = master.getByRole("dialog", { name: ms.start.confirm.title });
-  await expect(confirm).toContainText(ms.start.confirm.body(formatDays(await dealDays(dealId))));
-  await confirm.getByRole("button", { name: ms.start.confirm.confirm }).dblclick();
+  // Последствия — на экране, окна нет: двойное нажатие — один переход.
+  await master.locator("[data-primary-action]").dblclick();
   await master.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(master.getByText(ms.start.started, { exact: true })).toBeVisible();
   await expect(nowHeading(master, [mnow.ready.title])).toBeVisible();
@@ -284,7 +268,7 @@ test("полная сделка покупателя в v2: оферта → о�
   await expect(noGeo.getByRole("status").filter({ hasText: new RegExp(`^(${refused.map(escape).join("|")})$`) })).toBeVisible({ timeout: 60_000 });
   await noGeoCtx.close();
 
-  // С разрешением (у адреса): без фото сдача не уходит; фото, «Отметить место сдачи» → «Место отмечено», «Сдать работу» дважды.
+  // С разрешением (у адреса): без фото сдача не уходит; фото, «Отметить место сдачи» → «Место отмечено», «Сдать работу» дважды, подтверждение.
   await expectNow(master, dealPath, [mnow.ready.title]);
   await master.locator("[data-primary-action]").click();
   await master.waitForURL(/\/ready$/);
@@ -295,7 +279,14 @@ test("полная сделка покупателя в v2: оферта → о�
   await expect(master.getByRole("progressbar")).toHaveCount(0, { timeout: 30_000 });
   await master.getByRole("button", { name: ms.ready.place.mark }).click();
   await expect(master.getByRole("status").filter({ hasText: ms.ready.place.located })).toBeVisible({ timeout: 30_000 });
+  // Двойное нажатие только открывает окно: сдачу не отменить, второе касание в окно не засчитывается.
   await master.locator("[data-primary-action]").dblclick();
+  const confirm = master.getByRole("dialog", { name: ms.ready.confirm.title });
+  await expect(confirm).toContainText(ms.ready.confirm.body(1, true));
+  await master.waitForTimeout(600);
+  await expect(confirm).toBeVisible();
+  expect((await facts(dealId)).events["deal.ready"]).toBeUndefined();
+  await confirm.getByRole("button", { name: ms.ready.confirm.confirm }).dblclick();
   await master.waitForURL(/\/deals\/[^/?#]+$/, { timeout: 30_000 });
   await expect(master.getByText(ms.ready.done, { exact: true })).toBeVisible();
   expect((await facts(dealId)).events["deal.ready"]).toBe(1);

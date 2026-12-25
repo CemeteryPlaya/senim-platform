@@ -7,6 +7,7 @@ import { LogoutButton } from "./LogoutButton";
 import type { AppNav } from "./nav";
 import { NetworkStatus } from "./NetworkStatus";
 import { NotificationsLink } from "./NotificationsLink";
+import { RevealField } from "./RevealField";
 import { OperatorMenu } from "./OperatorNav";
 import { MAIN_ID, SkipLink, UnavailableNotice } from "./ShellParts";
 import { SiteFooter } from "./SiteFooter";
@@ -49,6 +50,7 @@ export function MobileShell({ nav, unavailable = false, unread = null, children 
     <div data-mobile-shell data-has-tabs={nav.tabs.length > 0 ? "" : undefined} className="flex min-h-dvh flex-col">
       <SkipLink />
       <NavHistory />
+      <RevealField />
       {nav.focus && (
         // Сосредоточенная оболочка (первые шаги): узкая шапка — название (не ссылка: со шага уходить некуда) слева, «Выйти»
         // справа; отступы шапки учитывают вырез (safe-bar), поэтому main под ней верхний вырез второй раз не добавляет.

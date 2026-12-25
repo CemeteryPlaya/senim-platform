@@ -13,7 +13,7 @@ import { latestDocument, signaturePng, signEcp, signTyped, storedPhoto, useDocum
 import { freshBrowser, setEnv } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
-import { contractData, receiptData, receiptParties } from "./data";
+import { actData, contractData, receiptData, receiptParties } from "./data";
 import { createEmailSignedActHandler, EMAIL_ACT_JOB, partyEmail } from "./email";
 import {
   createContract,
@@ -22,6 +22,7 @@ import {
   getSharedDocumentPdf,
   listDealDocuments,
   readDealDocuments,
+  readDealSubject,
   openSharedDocument,
   shareDocument,
   signByHand,
@@ -225,6 +226,24 @@ describe("гонки и чужие документы", () => {
     await expect(signTyped(f.client, id)).rejects.toEqual(code("CONFLICT"));
   });
 
+  it("«Что заказано» — те же строки, что в п. 1.2 оферты; стороны и оператор читают, чужому — «не найден»", async () => {
+    const f = await makeDeal();
+    await db.request.update({ where: { id: f.requestId }, data: { customType: "Барная стойка", details: { widthCm: 180, color: "дуб" }, wishes: "Скруглить углы" } });
+    const { subject } = await contractData(db, f.dealId, META);
+    for (const viewer of [f.client, f.executor, await makeOperator()]) {
+      const view = await readDealSubject(viewer, f.dealId);
+      expect(view.rows.map((r) => `${r.label}: ${r.value}`)).toEqual(subject.details);
+      expect(view).toMatchObject({ rows: [{ label: "Тип мебели", value: "Барная стойка" }, { value: "ширина 180 см" }, { value: "дуб" }, { value: "Скруглить углы" }], hasParams: true, described: true });
+    }
+    // Так пишет форма заявки: свои слова — в details.description, wishes пусто.
+    await db.request.update({ where: { id: f.requestId }, data: { details: { description: "Две двери, одна зеркальная" }, wishes: "" } });
+    expect((await contractData(db, f.dealId, META)).subject.details).toContain("Описание: Две двери, одна зеркальная");
+    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }, { label: "Описание" }], hasParams: false, described: true });
+    await db.request.update({ where: { id: f.requestId }, data: { details: {}, wishes: "" } });
+    expect(await readDealSubject(f.client, f.dealId)).toMatchObject({ rows: [{ label: "Тип мебели" }], hasParams: false, described: false });
+    await expect(readDealSubject(await makeClient(), f.dealId)).rejects.toEqual(code("NOT_FOUND"));
+  });
+
   it("чужой документ: не сторона — «не найден» на подпись, PDF и ссылку; оператор видит, но не подписывает", async () => {
     const f = await makeDeal();
     const { id } = await latestDocument(f.dealId, "CONTRACT");
@@ -297,6 +316,14 @@ describe("акт приёмки", () => {
     expect(journal.map((e) => [e.type, e.status])).toEqual(expect.arrayContaining([["RELEASE", "SUCCEEDED"], ["SPLIT_MASTER", "SUCCEEDED"], ["SPLIT_PLATFORM", "SUCCEEDED"]]));
     const jobs = await db.job.findMany({ where: { kind: EMAIL_ACT_JOB } });
     expect(jobs).toHaveLength(1);
+  });
+
+  it("место отмечено, а точки у адреса нет — отметка в акте есть, расстояния нет; место не отмечено — отметки нет", async () => {
+    const gpsOf = async (dealId: string) => (await actData(db, dealId, { ...META, executorHandSigns: false })).gps;
+    expect(await gpsOf((await dealAt("READY", { address: null })).dealId)).toMatchObject({ distanceM: null, withinRadius: null, accuracyM: 10 });
+    const blind = await dealAt("IN_PROGRESS");
+    await submitReady(blind.executor, { dealId: blind.dealId, photoIds: [await storedPhoto(blind.executor)] });
+    expect(await gpsOf(blind.dealId)).toBeNull();
   });
 
   it("обратный порядок: покупатель подписал всё — READY и «ждём подпись мастера»; ЭЦП мастера → ACCEPTED", async () => {

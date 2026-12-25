@@ -5,6 +5,7 @@ import { DataTable, Money, PageTitle, Stack, StatusChip, TextLink } from "@/kit"
 import { listDisputes } from "@/modules/operator";
 import { requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
+import { reasonText } from "../../deals/[id]/dispute/dispute-view";
 import { disputeTone } from "./dispute-view";
 
 const t = ru.app.operatorDisputes;
@@ -12,8 +13,8 @@ const t = ru.app.operatorDisputes;
 export const metadata: Metadata = { title: t.disputes.metaTitle };
 
 /**
- * Споры таблицей: сделка (ссылка в карточку спора), статус и итог, причина, этап сделки при открытии, дата, цена по
- * оферте. Открытые — первыми (порядок задаёт модуль). Раздел из меню: «Назад» не нужно, главной кнопки нет — действие в строке.
+ * Споры таблицей: сделка (ссылка в карточку спора), статус и итог, причина словами открывшей стороны, дата, цена по оферте (этап при
+ * открытии — в самом споре). Открытые — первыми (порядок задаёт модуль). Раздел из меню: «Назад» не нужно, главной кнопки нет — действие в строке.
  */
 export default async function DisputesPage() {
   const user = await requireOperator(to("/operator/disputes"));
@@ -48,8 +49,7 @@ export default async function DisputesPage() {
               </span>
             ),
           },
-          { key: "reason", header: c.reason, width: "narrow", cell: (d) => t.disputes.reasons[d.reason] },
-          { key: "openedIn", header: c.openedIn, width: "mid", cell: (d) => t.dealStatus[d.openedInStatus] },
+          { key: "reason", header: c.reason, width: "narrow", cell: (d) => reasonText(d.reason, d.openedBySide) },
           { key: "openedAt", header: c.openedAt, cell: (d) => <span className="whitespace-nowrap">{formatDate(d.createdAt)}</span> },
           { key: "price", header: c.price, numeric: true, cell: (d) => <Money tiyn={d.deal.priceTiyn} /> },
         ]}

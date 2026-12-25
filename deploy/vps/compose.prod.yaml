@@ -13,7 +13,10 @@ services:
   identity:
     environment:
       APP_ENV: prod
-      IDENTITY_OTP_PROVIDER: ${IDENTITY_OTP_PROVIDER:-}
+      # Код входа и SMS о событиях сделки (web) уходят через SMSC.kz (ADR-020): ключ и имя отправителя — общие.
+      IDENTITY_OTP_PROVIDER: smsc
+      IDENTITY_SMSC_API_KEY: ${SMSC_API_KEY:-}
+      IDENTITY_SMSC_SENDER: ${SMSC_SENDER:-}
       IDENTITY_EMAIL_PROVIDER: ${IDENTITY_EMAIL_PROVIDER:-}
       IDENTITY_STREAM_MAX_AGE: ${IDENTITY_STREAM_MAX_AGE:-720h}
 
@@ -25,10 +28,9 @@ services:
       SIGEX_TLS_KEY_FILE: /secrets/sigex/client-key.pem
       SIGEX_MAX_REGISTRATIONS_PER_DEAL: ${SIGEX_MAX_REGISTRATIONS_PER_DEAL:-4}
       SIGEX_TEMP_STORAGE_DAYS: ${SIGEX_TEMP_STORAGE_DAYS:-14}
-      SMS_PROVIDER: http
-      SMS_HTTP_URL: ${SMS_HTTP_URL:-}
-      SMS_HTTP_TOKEN: ${SMS_HTTP_TOKEN:-}
-      SMS_SENDER: ${SMS_SENDER:-}
+      SMS_PROVIDER: smsc
+      SMSC_API_KEY: ${SMSC_API_KEY:-}
+      SMSC_SENDER: ${SMSC_SENDER:-}
       # Оплату и выплату проводит банк, оператор отмечает их вручную (ADR-009).
       PAYMENT_PROVIDER: manual
       # Выключенный флаг — явное false: пустую строку web счёл бы включением, поэтому senim up на ней останавливается.

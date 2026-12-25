@@ -175,6 +175,9 @@ describe("offerView: действия, смета и тексты по сост�
     // Сумма к оплате — в блоке денег сразу ниже, в «Сейчас» не повторяется.
     expect(view.now).toEqual({ title: t.now.masterPrice.title(price) });
     expect(view.proposeDescription).toBe(t.propose.masterPrice(price));
+    // Своя цена заменяет цену мастера, а его согласие сразу создаёт сделку: об этом говорит окно (db-5, db-6).
+    expect(view.proposeDescription).toContain(`принять ${price} сразу уже не получится`);
+    expect(view.proposeDescription).toContain("Если мастер согласится, сразу появится сделка");
     // Без доплат цена и «К оплате» совпадают: одна сумма с подписью «К оплате, без доплат», строк нет.
     expect(view.money).toEqual({ title: t.money.title, amountTiyn: m.buyerTotalTiyn, caption: t.money.caption, rows: [] });
     expect(t.money.caption).toContain("без доплат");
@@ -266,8 +269,32 @@ describe("offerView: действия, смета и тексты по сост�
     expect(view.title).toBe("Предложение мастера");
     expect(view.executorLabel).toBe("Исполнитель №7");
     expect(view.back).toEqual({ href: "/requests/req-1", label: "Кухня" });
-    expect(view.executor).toEqual({ rating: { value: 4.8, count: 12 }, deals: 31, profileHref: "/executors/7" });
+    expect(view.executor).toEqual({ rating: { value: 4.8, count: 12 }, deals: 31, profileHref: "/executors/7?request=req-1&offer=offer-1" });
     expect(view.chatHref).toBe("/chats/offer-1");
+  });
+
+  it.each([
+    ["открыта цена отклика", [round("p1", "EXECUTOR", 1_180_000, "PROPOSED")], { tiyn: 1_180_000_00n, open: true }],
+    [
+      "открыта встречная мастера — последняя его цена, а не первая",
+      [round("p1", "EXECUTOR", 1_020_000, "SUPERSEDED"), round("p2", "CLIENT", 940_000, "SUPERSEDED"), round("p3", "EXECUTOR", 990_000, "PROPOSED")],
+      { tiyn: 990_000_00n, open: true },
+    ],
+    [
+      "покупатель отозвал свою — открытой нет, последняя цена мастера остаётся в поле",
+      [round("p1", "EXECUTOR", 1_020_000, "SUPERSEDED"), round("p2", "CLIENT", 940_000, "SUPERSEDED"), round("p3", "EXECUTOR", 990_000, "SUPERSEDED"), round("p4", "CLIENT", 950_000, "WITHDRAWN")],
+      { tiyn: 990_000_00n, open: false },
+    ],
+    ["мастер отозвал единственную — цена отклика", [round("p1", "EXECUTOR", 1_180_000, "WITHDRAWN")], { tiyn: 1_180_000_00n, open: false }],
+  ] as const)("цена мастера для окна своей цены: %s", (_name, rounds, expected) => {
+    expect(offerView(offer(), negotiation([...rounds])).masterPrice).toEqual(expected);
+  });
+
+  it("открытой цены мастера нет — окно не обещает, что её заменят, но о сделке говорит", () => {
+    const view = offerView(offer(), negotiation([round("p1", "EXECUTOR", 500_000, "WITHDRAWN")]));
+    expect(view.proposeDescription).toBe(t.propose.description);
+    expect(view.proposeDescription).not.toContain("заменит");
+    expect(view.proposeDescription).toContain("Если мастер согласится, сразу появится сделка");
   });
 
   it("условия: срок, гарантия, комментарий мастера (пустой — без строки)", () => {

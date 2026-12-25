@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ActionDock, Button, Card, ConfirmDialog, Explain, Narrow, PageTitle, RadioCard, RadioGroup, Stack, TextArea, toast, Uploader } from "@/kit";
 import { PHOTO_ACCEPT } from "@/features/upload/transfer";
@@ -9,6 +9,7 @@ import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { LeaveGuard } from "../../../_shell/LeaveGuard";
+import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
 import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { openDisputeAction } from "./actions";
 import type { DealSide } from "../../../_shell/side";
@@ -30,11 +31,14 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
   const router = useRouter();
   const [reason, setReason] = useState<DisputeReason | null>(null);
   const [description, setDescription] = useState("");
-  const [errors, setErrors] = useState<{ reason?: string; description?: string }>({});
+  // Форма — хуку: ошибка поля прокручивается к глазам и снимается, как только его правят.
+  const formRef = useRef<HTMLFormElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(false);
   const uploads = usePhotoUploads("DISPUTE", [], t.photoName);
+  const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
   const form = useActionForm(openDisputeAction, {
+    formRef,
     // Значения держит состояние формы; схема действия на сервере проверяет причину и тексты.
     // Причина выбрана: «Открыть спор» сперва проверяет поля. Запасное значение не достигается; схему на сервере это не обходит.
     toInput: () => ({ dealId, reason: reason ?? DisputeReason.OTHER, description, photoIds: uploads.fileIds }),
@@ -44,16 +48,17 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
       router.replace(backHref);
     },
   });
-  const fieldErrors = { ...errors, ...form.fieldErrors };
+  const { fieldErrors } = form;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploads.busy) {
+    if (uploads.blocked === "uploading") {
       toast(t.uploading);
       return;
     }
+    if (uploads.blocked === "failed") return refusePhotos();
     const next = { ...(reason ? {} : { reason: t.errors.reason }), ...(textValid(description) ? {} : { description: t.errors.description }) };
-    setErrors(next);
+    form.reject(next);
     if (Object.keys(next).length === 0) setConfirm(true);
   }
 
@@ -67,7 +72,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
       <Stack gap="section">
         <PageTitle title={t.title} back={{ href: backHref, label: dealTitle }} lead={t.lead} />
         <Card>
-          <form id={FORM} method="post" onSubmit={submit} noValidate>
+          <form id={FORM} ref={formRef} method="post" onSubmit={submit} noValidate>
             <Stack gap="section">
               <RadioGroup legend={t.reasonLegend} {...(fieldErrors.reason ? { error: fieldErrors.reason } : {})}>
                 {REASONS.map((key) => (
@@ -84,7 +89,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
                 rows={5}
                 {...(fieldErrors.description ? { error: fieldErrors.description } : {})}
               />
-              <Stack>
+              <div ref={photoSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
                 <p className="text-sub font-medium text-ink">{t.photosTitle}</p>
                 <Uploader
                   items={uploads.items}
@@ -97,7 +102,8 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
                   onRetry={uploads.retry}
                   onReject={(_files, why) => toast.error(why === "type" ? t.rejectType : t.rejectLimit(MAX_PHOTOS))}
                 />
-              </Stack>
+                <PhotoError>{photoError}</PhotoError>
+              </div>
               <FormError error={form.error} />
             </Stack>
           </form>
@@ -116,7 +122,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
             {t.submit}
           </Button>
         </ActionDock>
-        <LeaveGuard dirty={!done && (reason !== null || description.trim() !== "" || uploads.fileIds.length > 0)} device={device} />
+        <LeaveGuard dirty={!done && (reason !== null || description.trim() !== "" || uploads.items.length > 0)} device={device} />
         <ConfirmDialog
           device={device}
           tone="danger"

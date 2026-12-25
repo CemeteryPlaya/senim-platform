@@ -185,6 +185,55 @@ func TestEmptyResponseReplays(t *testing.T) {
 	}
 }
 
+// Forget освобождает ключ: тот же запрос выполняется заново. Чужие ключ и метод не задеваются, а откат транзакции
+// оставляет сохранённый ответ на месте.
+func TestForgetFreesKey(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	var calls atomic.Int32
+	req := wrapperspb.String("r")
+	for _, key := range []string{"k", "other"} {
+		if _, _, err := call(ctx, pool, key, req, "first", &calls); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	boom := errors.New("boom")
+	if err := dbx.InTx(ctx, pool, func(tx pgx.Tx) error {
+		if err := idem.Forget(ctx, tx, "/svc/Method", "k"); err != nil {
+			return err
+		}
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if r, replayed, err := call(ctx, pool, "k", req, "second", &calls); err != nil || !replayed || r.GetValue() != "first" {
+		t.Fatalf("после отката ответ должен остаться: %v %v %v", r, replayed, err)
+	}
+
+	forget := func(method, key string) {
+		t.Helper()
+		if err := dbx.InTx(ctx, pool, func(tx pgx.Tx) error { return idem.Forget(ctx, tx, method, key) }); err != nil {
+			t.Fatalf("Forget: %v", err)
+		}
+	}
+	forget("/svc/Other", "k")
+	if _, replayed, err := call(ctx, pool, "k", req, "second", &calls); err != nil || !replayed {
+		t.Fatalf("Forget другого метода не должен освобождать ключ: %v %v", replayed, err)
+	}
+	forget("/svc/Method", "k")
+	forget("/svc/Method", "k") // забыть забытое — не ошибка
+	if r, replayed, err := call(ctx, pool, "k", req, "second", &calls); err != nil || replayed || r.GetValue() != "second" {
+		t.Fatalf("после Forget запрос выполняется заново: %v %v %v", r, replayed, err)
+	}
+	if r, replayed, err := call(ctx, pool, "other", req, "second", &calls); err != nil || !replayed || r.GetValue() != "first" {
+		t.Fatalf("соседний ключ не должен пострадать: %v %v %v", r, replayed, err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("fn вызвана %d раз, ожидалось 3", calls.Load())
+	}
+}
+
 // Отказ хранится по ключу: повтор того же запроса читает его, другой запрос с тем же ключом — ErrKeyReused,
 // а готовый ответ (Lookup) отказом не подменяется.
 func TestRefusalSavedAndReplayed(t *testing.T) {

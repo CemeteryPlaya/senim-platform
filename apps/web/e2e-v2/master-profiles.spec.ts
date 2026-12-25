@@ -11,9 +11,10 @@ import { open } from "./support";
  *
  * - Профиль засеянного покупателя (Айгерим): сводка «Заказов / Сделок / Успешно», история заказов со статусами (засеянная
  *   оконченная «Гостиная и ТВ-зона» — «Успешно», ведёт на сделку), «Вопросы и ответы» раскрываются.
- * - Страница мастера без входа: числа под заголовком (сделки, доля успешных), «Сделки на площадке» — только оконченные,
- *   ни одной улицы из адресов покупателей; приглашать гость не может. Мастер без оконченных сделок — без процента.
- * - Общий список мастеров: строка «Сделок: N · Успешных: M%» у карточки.
+ * - Страница мастера без входа: числа под заголовком («Завершено сделок», их доля среди оконченных), «Сделки на площадке»
+ *   — только оконченные, ни одной улицы из адресов покупателей; приглашать гость не может. Мастер без оконченных сделок —
+ *   без процента.
+ * - Общий список мастеров: строка «Завершено сделок: N из K · M%» у карточки.
  */
 
 const h = ru.app.profile.history;
@@ -64,23 +65,24 @@ test("страница мастера без входа: числа, тольк�
 
   await open(page, `/executors/${erlan.publicNumber}`);
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(stat(page, g.factsLabel, g.stats.deals(erlan.deals))).toHaveText(String(erlan.deals));
-  await expect(stat(page, g.factsLabel, g.stats.success)).toHaveText(g.stats.percent(erlan.successRate!));
+  await expect(stat(page, g.factsLabel, g.stats.completed)).toHaveText(String(erlan.successful));
+  await expect(stat(page, g.factsLabel, g.stats.ofEnded(erlan.successful, erlan.ended))).toHaveText(g.stats.percent(erlan.successRate!));
   await expect(page.getByRole("heading", { level: 2, name: g.dealsTitle })).toBeVisible();
   await expect(page.locator('main li[id^="deal-"]')).toHaveCount(erlan.ended);
   await expect(page.getByRole("main")).not.toContainText(SEED_STREETS);
   await expect(page.getByRole("button", { name: new RegExp(`^${g.invite.pick}`) })).toHaveCount(0);
   await expect(page.locator("[data-primary-action]")).toHaveCount(1);
 
-  // Сделки есть, оконченных нет — процента нет, подпись говорит почему.
+  // Сделки есть, оконченных нет — завершено ноль, процента нет.
   const fresh = await masterWithoutEnded();
   await open(page, `/executors/${fresh.publicNumber}`);
-  await expect(stat(page, g.factsLabel, g.stats.successNone)).toHaveText(g.emptyValue);
+  await expect(stat(page, g.factsLabel, g.stats.completed)).toHaveText("0");
+  await expect(page.getByRole("group", { name: g.factsLabel })).not.toContainText("%");
   await expect(page.getByText(g.dealsEmpty, { exact: true })).toBeVisible();
 
-  // Общий список мастеров: у карточки — сделки и доля успешных.
+  // Общий список мастеров: у карточки — завершённые сделки и их доля.
   await open(page, "/executors");
   await expect(page.locator("h1")).toHaveText(list.title);
   const card = page.locator("main article").filter({ has: page.locator(`a[href="/executors/${erlan.publicNumber}"]`) });
-  await expect(card).toContainText(list.statsLine(erlan.deals, erlan.successRate));
+  await expect(card).toContainText(list.statsLine(erlan));
 });

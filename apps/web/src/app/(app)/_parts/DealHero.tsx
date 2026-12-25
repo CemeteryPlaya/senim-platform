@@ -11,7 +11,7 @@ import { dealMoneyLine, dealProgress, progressCaption, stoppedLabel } from "./de
 export type DealHeroProps = {
   deal: DealListItem;
   side: DealSide;
-  /** Последнее фото отчёта хода работ (`dealCover`); нет — карточка без обложки. */
+  /** Фото сдачи, а до неё — последнего отчёта (`dealCover`); нет — карточка без обложки. */
   cover: DealCover | null;
   /**
    * «Сейчас / Дальше» главной: тексты уже выбраны таблицей стороны. Нет — вторая карточка (другая сделка в работе с
@@ -30,13 +30,13 @@ const COVER_SIZES = "(min-width: 64rem) 380px, 100vw";
 
 /**
  * Карточка-герой текущей сделки на главной (разбор 3.6, раздел 4 п. 6): одна карточка вместо «Сейчас» и «Моей сделки».
- * Обложка — последнее фото отчёта (телефон — 16:9 сверху, компьютер — слева на высоту карточки), на ней — шаг сделки
+ * Обложка — фото сдачи, а до неё — последнего отчёта (телефон — 16:9 сверху, компьютер — слева на высоту карточки), на ней — шаг сделки
  * капсулой на стекле поверх затемнения. Дальше — название сделки ссылкой, сумма крупно (`display`, знак «₸» меньше) и
  * подпись денег стороны из журнала, полоса хода, «Сейчас» и «Дальше», кнопка (компьютер). Статус называет «Сейчас» —
  * отдельной плашки в герое нет: заголовок, плашка и кнопка не повторяют одно и то же.
  */
 export function DealHero({ deal, side, cover, now, action, link, progressLabel }: DealHeroProps) {
-  const money = dealMoneyLine(deal.money, deal.estimate, side);
+  const money = dealMoneyLine(deal.money, deal.estimate, side, deal.status);
   const progress = dealProgress(deal.status, deal.hasOpenDispute);
   const caption = progressCaption(progress, side);
   const n = ru.app.kit.nowNext;

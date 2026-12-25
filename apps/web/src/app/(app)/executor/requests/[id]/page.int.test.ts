@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactNode } from "react";
+import { formatDate } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
@@ -116,6 +117,15 @@ describe("заявка мастера: состояния", () => {
     expect(metadata).toEqual({ title: t.metaTitle });
   });
 
+  it("дата покупателя — у срока в форме; даты нет — строки нет", async () => {
+    const { requestId } = await buyerRequest();
+    await master();
+    expect(text(await render(requestId))).not.toContain(t.form.wanted(""));
+    const desiredDate = new Date("2027-01-13T00:00:00Z");
+    await db.request.update({ where: { id: requestId }, data: { desiredDate } });
+    expect(text(await render(requestId))).toContain(t.form.wanted(formatDate(desiredDate)));
+  });
+
   it.each(["mobile", "desktop"] as const)("%s цена покупателя: «Принять X», смета «Вы получите» без защиты и суммы к оплате покупателя", async (device) => {
     h.device = device;
     const { client, requestId } = await buyerRequest();
@@ -127,7 +137,7 @@ describe("заявка мастера: состояния", () => {
     expect(count(out, "<h1")).toBe(1);
     expect(primaries(out)).toEqual([t.actions.accept(formatMoney(m.priceTiyn))]);
     const plain = text(out);
-    for (const s of [t.now.buyerPrice.title(formatMoney(m.priceTiyn)), t.actions.propose, t.money.guarantee, t.money.youGet, t.history.title, "Фурнитура Blum."]) {
+    for (const s of [t.now.buyerPrice.title(formatMoney(m.priceTiyn)), t.actions.propose, t.money.guarantee, t.money.youGet, t.money.note, t.history.title, "Фурнитура Blum."]) {
       expect(plain).toContain(s);
     }
     // «Вы получите» — крупная сумма: число и «₸» в разных элементах, поэтому сравнение без разницы в пробелах.
@@ -197,6 +207,21 @@ describe("заявка мастера: доступ", () => {
     await master({ segment: "ECONOMY" });
     await expect(render(requestId)).rejects.toMatchObject(notFound);
     await expect(render("no-such-request")).rejects.toMatchObject(notFound);
+  });
+
+  it("о заявке приходило уведомление, а её уже закрыли — экран «Заявка закрыта» с выходом к заявкам, без подробностей; уведомление гаснет", async () => {
+    const { client, requestId } = await buyerRequest();
+    const executor = await master();
+    await db.notification.create({ data: { userId: executor.id, kind: "test", title: "Новая заявка", body: "", link: `/executor/requests/${requestId}` } });
+    await cancelRequest(client, { requestId });
+    const page = await MasterRequestPage({ params: Promise.resolve({ id: requestId }) });
+    const out = renderToStaticMarkup(page);
+    expect(text(out)).toContain(t.now.gone.title);
+    expect(text(out)).toContain(t.now.gone.body);
+    expect(count(out, "<h1")).toBe(1);
+    expect(primaries(out)).toEqual([t.actions.toRequests]);
+    expect(out).toContain('href="/executor/requests"');
+    expectNoBuyer(out);
   });
 
   it("неодобренный мастер — экран статуса со ссылкой на регистрацию, а не ошибка", async () => {

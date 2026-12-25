@@ -9,7 +9,7 @@ import { fail } from "@/platform/errors";
 import { STYLES, type StyleKey } from "@/verticals/furniture";
 import { parseInput } from "@/platform/validation";
 import { assertActiveFurnitureTypes, requireExecutor, sanitizePublicText } from "./own";
-import { DEAL_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
+import { DEAL_PHOTOS, HAS_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
 import { isPlaceAllowed } from "./place";
 import type { PhotoView } from "./types";
 
@@ -115,12 +115,12 @@ export async function listOwnPortfolio(user: CurrentUser): Promise<OwnPortfolioI
 }
 
 /**
- * Сколько своих работ опубликовано — для готовности профиля мастера (спека 2026-12-15, §4.5). Только `count`: фото и
+ * Сколько своих работ видят покупатели (опубликованы и с фото) — для готовности профиля мастера (спека 2026-12-15, §4.5). Только `count`: фото и
  * адреса их не подписываются.
  */
 export async function countOwnPublishedWorks(user: CurrentUser): Promise<number> {
   const { executorId } = requireExecutor(user);
-  return db.portfolioItem.count({ where: { executorId, published: true } });
+  return db.portfolioItem.count({ where: { executorId, published: true, ...HAS_PHOTOS } });
 }
 
 export async function getOwnPortfolioItem(user: CurrentUser, itemId: string): Promise<OwnPortfolioItem> {

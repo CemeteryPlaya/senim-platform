@@ -12,6 +12,7 @@ import { asBrowser, freshBrowser } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
 import { registerExecutor as register, reviewExecutorRegistration, type ExecutorRegistrationInput } from "./registration";
+import { getOwnKyc, submitKycDocuments } from "./kyc";
 import { isPersonError } from "./person-identity";
 import { getCurrentUser } from "./session";
 import { sessionCookieName } from "./session-cookie";
@@ -294,7 +295,8 @@ describe("повторная подача после отказа (Ruling T)", (
   async function rejected(input: ExecutorRegistrationInput) {
     const u = await clientWithIin();
     const { profileId } = await registerExecutor(u, input);
-    await reviewExecutorRegistration(await makeOperator(), profileId, { approve: false, reason: "Проверьте данные" });
+    const operator = await makeOperator();
+    await inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason: "Проверьте данные" }));
     return { user: { ...u, role: "EXECUTOR" as const }, profileId };
   }
 
@@ -319,6 +321,32 @@ describe("повторная подача после отказа (Ruling T)", (
       "party.registered",
       "party.replaced",
     ]);
+  });
+
+  it("документы ждали проверки: с анкетой отклоняются и они — исправленные ФИО принимаются, документы загружаются заново", async () => {
+    const u = await clientWithIin();
+    const { profileId } = await registerExecutor(u, selfEmployed);
+    sessions.set(u.id, signInAs(u, "EXECUTOR"));
+    const master = (status: "PENDING" | "REJECTED") => ({ ...u, role: "EXECUTOR" as const, executor: { id: profileId, publicNumber: 1, status } });
+    let n = 0;
+    const file = async (purpose: "KYC_ID" | "KYC_REGISTRATION") =>
+      (await db.storedFile.create({ data: { storageKey: `kyc/reg/${(n += 1)}.jpg`, provider: "local", purpose, contentType: "image/jpeg", size: 1000, sha256: "4".repeat(64), uploadedById: u.id } })).id;
+    const files = async () => ({ idFileIds: [await file("KYC_ID")], registrationFileIds: [await file("KYC_REGISTRATION")] });
+    await inSession(u, async () => submitKycDocuments(master("PENDING"), await files()));
+
+    const operator = await makeOperator();
+    await inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason: "ФИО не совпадает с удостоверением" }));
+
+    expect(await inSession(u, () => getOwnKyc(master("REJECTED")))).toMatchObject({ state: "REJECTED", rejectReason: "Анкета не прошла проверку: ФИО не совпадает с удостоверением" });
+    // Одно уведомление об одном решении: про анкету.
+    expect(await db.notification.count({ where: { userId: u.id, kind: "kyc.rejected" } })).toBe(0);
+    // Пока анкета не исправлена, документы не принимаются: они снова закрыли бы её.
+    expect(await failure(inSession(u, async () => submitKycDocuments(master("REJECTED"), await files())))).toMatchObject({ code: "CONFLICT", message: ru.identity.kyc.errors.registrationRejected });
+
+    await registerExecutor(master("REJECTED"), { ...selfEmployed, legalName: "Жумабаев Ерлан", signer: { fullName: "Жумабаев Ерлан", iin: null } });
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", legalName: "Жумабаев Ерлан" });
+    await inSession(u, async () => submitKycDocuments(master("PENDING"), await files()));
+    expect(await inSession(u, () => getOwnKyc(master("PENDING")))).toMatchObject({ state: "PENDING" });
   });
 
   it("ТОО: новый директор и БИН заменяют прежние в identity и в профиле", async () => {
@@ -548,7 +576,7 @@ describe("reviewExecutorRegistration", () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
 
-    await reviewExecutorRegistration(operator, ex.executor.id, { approve: false, reason: "  Нет документов  " });
+    await inSession(operator, () => reviewExecutorRegistration(operator, ex.executor.id, { approve: false, reason: "  Нет документов  " }));
 
     expect(await db.executorProfile.findUniqueOrThrow({ where: { id: ex.executor.id } })).toMatchObject({
       status: "REJECTED",

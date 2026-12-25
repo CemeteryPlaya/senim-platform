@@ -12,6 +12,7 @@ import {
   ListRow,
   Money,
   Monogram,
+  Notice,
   PageTitle,
   PhotoGallery,
   Section,
@@ -22,11 +23,14 @@ import {
   StatusChip,
   WorkCard,
 } from "@/kit";
+import { furnitureMadeBy } from "@/modules/companies";
 import { getDevice, type Device } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { pageHref, userPastOnboarding } from "../../_shell/auth";
+import { to } from "../../_shell/paths";
 import { cardsMedia } from "../../_parts/work-card";
 import { parseExecutorsSearch } from "../_parts/list-view";
-import { executorView, parsePublicNumber, type DealView, type ExecutorViewModel } from "./_parts/executor-view";
+import { catalogOf, executorView, parsePublicNumber, type DealView, type ExecutorViewModel } from "./_parts/executor-view";
 import { InviteControl } from "./_parts/InviteControl";
 import type { InviteView } from "./_parts/invite";
 import { loadExecutorPageData } from "./_parts/load";
@@ -51,9 +55,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * Числа под заголовком (спека 2026-11-17, 3.3): рейтинг с числом отзывов, «Сделок», «Успешных N%» — в одну строку
- * (`StatRow inline`). Нет данных — прочерк приглушённо, а подпись говорит, чего нет («Пока без отзывов», «Пока нет
- * завершённых сделок»).
+ * Числа под заголовком (спека 2026-11-17, 3.3): оценка с числом отзывов, «Завершено сделок» и их доля среди оконченных —
+ * в одну строку (`StatRow inline`). Нет отзывов — прочерк приглушённо и подпись «Пока без отзывов»; нет оконченных
+ * сделок — доли нет.
  */
 function Facts({ view }: { view: ExecutorViewModel }) {
   return (
@@ -66,11 +70,14 @@ function Facts({ view }: { view: ExecutorViewModel }) {
 }
 
 /**
- * Главное действие экрана. Заказ в адресе (`?request`) — только «Пригласить к заказу №N»: покупатель пришёл выбирать
- * мастера к этому заказу, вторая кнопка «Предложить заказ» лишняя. Заказ выбирают в шторке — приглашение главное, а
+ * Главное действие экрана. Заказ в адресе (`?request`) — только «Пригласить к заказу №N», а если приглашать нельзя или уже
+ * поздно — «К предложению» либо «К заявке»: покупатель пришёл выбирать мастера к этому заказу, «Предложить заказ» завёл бы
+ * второй. Заказ выбирают в шторке — приглашение главное, а
  * «Предложить заказ» тихой ссылкой рядом; иначе «Предложить заказ» — главное. Одна главная кнопка в любом случае.
  */
 function PrimaryActions({ view, invite, device, publicNumber }: { view: ExecutorViewModel; invite: InviteView; device: Device; publicNumber: number }) {
+  if (invite.kind === "offer") return <ButtonLink href={invite.href}>{invite.label}</ButtonLink>;
+  if (invite.kind === "note" && invite.requestId) return <ButtonLink href={to(`/requests/${encodeURIComponent(invite.requestId)}`)}>{t.toRequest}</ButtonLink>;
   const withInvite = invite.kind === "context" || invite.kind === "pick";
   return (
     <>
@@ -84,8 +91,9 @@ function PrimaryActions({ view, invite, device, publicNumber }: { view: Executor
   );
 }
 
-/** Состояние приглашения без кнопки («Приглашение отправлено», «Работает в другой ценовой группе»). */
+/** Состояние приглашения без кнопки («Приглашение отправлено», «Делает мебель уровня „Эконом“, а в заявке — „Комфорт“»). */
 function InviteNote({ invite }: { invite: InviteView }) {
+  if (invite.kind === "context" && invite.doubt) return <Notice tone="warn">{invite.doubt}</Notice>;
   if (invite.kind !== "note") return null;
   return <p className="text-body text-muted">{invite.text}</p>;
 }
@@ -248,7 +256,7 @@ function OffPlatform({ view }: { view: ExecutorViewModel }) {
   return (
     <Section title={t.offPlatformTitle}>
       <Stack>
-        {gallery.length > 0 && <PhotoGallery photos={gallery} layout="mosaic" label={t.offPlatformTitle} />}
+        {gallery.length > 0 && <PhotoGallery photos={gallery} layout="mosaic" label={t.offPlatformTitle} eager={view.deals.length === 0} />}
         <Columns count={2}>
           {works.map((work) => (
             <WorkCard key={work.id} title={work.title} meta={work.meta} priceFrom={work.priceFrom} />
@@ -276,14 +284,23 @@ export default async function ExecutorPage({ params, searchParams }: Props) {
   const page = await loadPage(publicNumber);
   if (!page) notFound();
   const device = await getDevice();
-  const { requestId } = parseExecutorsSearch(search);
-  const view = executorView(page, { requestId });
-  const invite = await loadInvite(user, { publicNumber: page.view.publicNumber, segment: page.view.segment }, requestId);
+  const { requestId, offerId } = parseExecutorsSearch(search);
+  const invite = await loadInvite(
+    user,
+    { publicNumber: page.view.publicNumber, segment: page.view.segment, city: page.view.address, furniture: (user ? await furnitureMadeBy(page.view.id) : []).map((f) => f.slug) },
+    { requestId, offerId },
+  );
+  const view = executorView(page, {
+    requestId,
+    offerHref: invite.kind === "offer" && invite.offerId === offerId ? invite.href : null,
+    catalog: catalogOf(search),
+    measurement: isEnabled("preContractFlows"),
+  });
   // Монограмма — только у открытого имени (инициалы): у «Исполнитель №N» кружок «№N» повторял бы заголовок.
   const title = (
     <PageTitle
       title={view.title}
-      back={{ href: view.backHref, label: t.backLabel }}
+      back={view.back}
       {...(view.monogram ? { leading: <Monogram name={view.title} size="lg" /> } : {})}
     />
   );

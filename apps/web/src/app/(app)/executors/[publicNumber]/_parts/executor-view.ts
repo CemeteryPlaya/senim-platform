@@ -1,5 +1,5 @@
 import { ru } from "@/i18n/ru";
-import type { HighlightCard, PublicExecutorPage, PublicExecutorView } from "@/modules/companies";
+import { catalogHref, parseCatalogFilter, type CatalogFilter, type HighlightCard, type PublicExecutorPage, type PublicExecutorView } from "@/modules/companies";
 import type { DealHistoryItem, ExecutorStats } from "@/modules/deal-core";
 import { to } from "../../../_shell/paths";
 import { toTiyn, workCardView, workGallery, type WorkCardView, type WorkPhoto } from "../../../_parts/work-card";
@@ -53,8 +53,9 @@ export type ExecutorViewModel = {
   title: string;
   /** Монограмма у заголовка — только у открытого имени (ADR-006): у «Исполнитель №N» она повторяла бы номер. */
   monogram: boolean;
-  backHref: string;
-  /** Шапка: рейтинг (подпись — число отзывов), «Сделок», «Успешных». */
+  /** Экран, с которого пришли: список мастеров, каталог с тем же отбором или предложение мастера. */
+  back: { href: string; label: string };
+  /** Шапка: оценка с числом отзывов, «Завершено сделок» и доля завершённых среди оконченных (нет оконченных — без неё). */
   stats: StatView[];
   conditions: ConditionRow[];
   /** Абзацы «О мастере»; пусто — мастер ничего не написал. */
@@ -95,12 +96,12 @@ function measurementRow(view: PublicExecutorView): ConditionRow {
   return { label, value: m.feeUnknown, note: m.feeNote, layout: "stacked" };
 }
 
-function conditionRows(view: PublicExecutorView): ConditionRow[] {
+function conditionRows(view: PublicExecutorView, measurement: boolean): ConditionRow[] {
   const rows: ConditionRow[] = [];
   if (view.specializations.length > 0) {
     rows.push({ label: t.rows.specializations, value: view.specializations.map((s) => s.name).join(", "), layout: "stacked" });
   }
-  rows.push(measurementRow(view));
+  if (measurement) rows.push(measurementRow(view));
   if (view.address.trim()) rows.push({ label: t.rows.address, value: view.address.trim(), layout: "stacked" });
   if (view.yearsExperience > 0) rows.push({ label: t.rows.experience, value: t.years(view.yearsExperience), layout: "inline" });
   return rows;
@@ -109,14 +110,11 @@ function conditionRows(view: PublicExecutorView): ConditionRow[] {
 function statsOf(view: PublicExecutorView, stats: ExecutorStats): StatView[] {
   const rating: StatView =
     view.reviewsCount > 0
-      ? { value: view.ratingAvg.toFixed(1).replace(".", ","), label: ru.app.guest.catalog.reviews(view.reviewsCount) }
+      ? { value: view.ratingAvg.toFixed(1).replace(".", ","), label: t.stats.rating(ru.app.guest.catalog.reviews(view.reviewsCount)) }
       : { value: t.emptyValue, label: ru.app.kit.rating.none, muted: true };
-  const deals: StatView = { value: String(stats.deals), label: t.stats.deals(stats.deals), ...(stats.deals === 0 ? { muted: true as const } : {}) };
-  const success: StatView =
-    stats.successRate === null
-      ? { value: t.emptyValue, label: t.stats.successNone, muted: true }
-      : { value: t.stats.percent(stats.successRate), label: t.stats.success };
-  return [rating, deals, success];
+  const completed: StatView = { value: String(stats.successful), label: t.stats.completed, ...(stats.successful === 0 ? { muted: true as const } : {}) };
+  if (stats.successRate === null) return [rating, completed];
+  return [rating, completed, { value: t.stats.percent(stats.successRate), label: t.stats.ofEnded(stats.successful, stats.ended) }];
 }
 
 function highlightView(card: HighlightCard): HighlightView {
@@ -143,21 +141,41 @@ function dealView(item: DealHistoryItem): DealView {
   };
 }
 
+/** Отбор каталога, из которого пришли (`?from=catalog&…`): только разобранный фильтр, готовый адрес из параметров не берём. */
+export function catalogOf(params: Record<string, string | string[] | undefined>): CatalogFilter | null {
+  return params.from === "catalog" ? parseCatalogFilter(params) : null;
+}
+
+type ExecutorViewOptions = {
+  /** Заявка, для которой открыт мастер (`?request=`). */
+  requestId?: string | null;
+  /** Предложение, с экрана которого пришли (проверено: своё и этого мастера). */
+  offerHref?: string | null;
+  catalog?: CatalogFilter | null;
+  /** Замеры до оферты включены (`preContractFlows`): без них условия замера ничего не обещают. */
+  measurement?: boolean;
+};
+
+function backOf({ requestId, offerHref, catalog }: ExecutorViewOptions): { href: string; label: string } {
+  if (offerHref) return { href: offerHref, label: t.backToOffer };
+  if (catalog) return { href: to(catalogHref(catalog)), label: ru.app.guest.catalog.title };
+  return { href: requestId ? `${to("/executors")}?${new URLSearchParams({ request: requestId })}` : to("/executors"), label: t.backLabel };
+}
+
 /**
  * Чистая view-модель профиля мастера: шапка с числами, условия, «О мастере», «Лучшие работы», «Сделки на площадке»
  * (отзыв — внизу своей сделки), «Работы вне площадки», пояснение и действие. Без ввода-вывода. Берёт ровно то, что
  * отдали модули (`toPublicView`, маски, выбор покупателя уже применены): телефона, Instagram, наименования в режиме
  * HIDDEN, ИИН/БИН и того, что покупатель не разрешил показать, здесь нет и взять неоткуда.
  */
-export function executorView(page: ExecutorPageData, opts: { requestId?: string | null } = {}): ExecutorViewModel {
+export function executorView(page: ExecutorPageData, opts: ExecutorViewOptions = {}): ExecutorViewModel {
   const { view } = page;
   return {
     title: view.label,
     monogram: view.nameShown,
-    // «Назад» — в список мастеров, откуда пришли (с тем же заказом в адресе, если он был).
-    backHref: opts.requestId ? `${to("/executors")}?${new URLSearchParams({ request: opts.requestId })}` : to("/executors"),
+    back: backOf(opts),
     stats: statsOf(view, page.stats),
-    conditions: conditionRows(view),
+    conditions: conditionRows(view, opts.measurement ?? false),
     about: page.about
       .split(/\r?\n/)
       .map((line) => line.trim())

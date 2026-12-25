@@ -15,6 +15,15 @@ export type NegotiationState = {
   priceTiyn: bigint;
 };
 
+/**
+ * Цена мастера, которую стороны видят сейчас, — одно правило для списка предложений, ленты мастера и обеих главных. Сделка
+ * есть — её цена (принятая в торге); иначе — последняя названная мастером и не отозванная; такой нет — цена отклика.
+ * `proposals` — новые первыми (в `negotiationState` порядок обратный).
+ */
+export function currentMasterPrice(o: { priceTiyn: bigint; deal: { priceTiyn: bigint } | null; proposals: readonly Pick<Round, "party" | "amountTiyn" | "status">[] }): bigint {
+  return o.deal?.priceTiyn ?? o.proposals.find((p) => p.party === "EXECUTOR" && p.status !== "WITHDRAWN")?.amountTiyn ?? o.priceTiyn;
+}
+
 /** Своё открытое предложение сначала отзывают; чужое — принимают или перебивают встречной ценой. */
 function allowed(live: boolean, open: Round | null, mine: boolean): NegotiationState["can"] {
   if (!live) return { propose: false, accept: false, withdraw: false };

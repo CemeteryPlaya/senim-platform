@@ -249,7 +249,7 @@ export async function onContractSigned(tx: Db, requestId: string): Promise<void>
 
 // ─── чтение: исполнитель ─────────────────────────────────────────────────────
 
-/** Замеры исполнителя: ближайшие сверху. Адрес — пока отклик выбран. */
+/** Замеры исполнителя: ближайшие сверху. Адреса нет: мастер видит его в сделке, когда заключена оферта (ADR-016). */
 export async function listMyMeasurements(user: CurrentUser) {
   const executor = await loadExecutor(db, user);
   const rows = await db.measurement.findMany({
@@ -270,7 +270,6 @@ export async function listMyMeasurements(user: CurrentUser) {
       number: m.request.number,
       title: requestTitle(m.request),
       status: m.request.status,
-      address: m.offer.status === "ACCEPTED" ? m.request.address : null,
     },
   }));
 }
@@ -284,5 +283,5 @@ export async function listAwaitingMeasurement(user: CurrentUser) {
     orderBy: { updatedAt: "desc" },
     include: withRequest,
   });
-  return rows.map((o) => ({ offerId: o.id, requestId: o.requestId, number: o.request.number, title: requestTitle(o.request), address: o.request.address }));
+  return rows.map((o) => ({ offerId: o.id, requestId: o.requestId, number: o.request.number, title: requestTitle(o.request) }));
 }

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { kit } from "@/i18n/ru/app/kit";
+import { useCloseWatcher } from "./close-watcher";
 import { cn } from "./cn";
 import { mosaicShape, stepIndex, swipeDelta } from "./gallery-logic";
 import { useReturnFocus } from "./overlay-state";
@@ -33,6 +34,8 @@ export type PhotoGalleryProps = {
   sizes?: string;
   /** Только `cover`: слой поверх обложки (затемнение и капсула `glass-clear`). */
   overlay?: ReactNode;
+  /** Снимки на первом экране: первый грузится сразу (у `cover` — всегда). */
+  eager?: boolean;
 };
 
 const TILE_SIZES = "(min-width: 64rem) 360px, 50vw";
@@ -42,21 +45,22 @@ const TILE = "relative block w-full min-w-0 pressable focus-visible:outline-2 fo
 
 /**
  * Снимки работ плитками и галерея на весь экран по нажатию. Плитка — кнопка (имя — `alt` снимка), открывает окно с
- * этим снимком. Окно — Radix Dialog: фокус внутри, Esc закрывает, фокус возвращается на нажатую плитку (useReturnFocus);
+ * этим снимком. Окно — Radix Dialog: фокус внутри, Esc и системная «Назад» Android (`useCloseWatcher`) закрывают, фокус возвращается на нажатую плитку (useReturnFocus);
  * стрелки влево и вправо листают по кругу, на телефоне — смахивание (жест только по горизонтали: вертикальная
  * прокрутка не листает); кнопки «Предыдущее» и «Следующее» — 48 px, есть везде. Счётчик «2 из 5» и подпись — на
  * `glass-clear` и на чёрном (белый на чёрном 21:1). Смена снимка без анимации: при `prefers-reduced-motion` ничего не
  * меняется. Клиентский компонент.
  */
-export function PhotoGallery({ photos, layout, label, sizes, overlay }: PhotoGalleryProps) {
+export function PhotoGallery({ photos, layout, label, sizes, overlay, eager = false }: PhotoGalleryProps) {
   const [index, setIndex] = useState<number | null>(null);
   const open = index !== null;
   const returnFocus = useReturnFocus(open, true);
+  useCloseWatcher(open, () => setIndex(null));
   if (photos.length === 0) return null;
 
   const tile = (photo: GalleryPhoto, i: number, className: string, tileSizes: string, extra?: ReactNode, fillCell = false) => (
     <button key={`${i}-${photo.src}`} type="button" aria-haspopup="dialog" onClick={() => setIndex(i)} className={cn(TILE, fillCell && "desktop:h-full", className)}>
-      <PhotoSlot ratio="4/3" src={photo.src} alt={photo.alt} sizes={tileSizes} className={fillCell ? "desktop:aspect-auto desktop:h-full" : undefined}>
+      <PhotoSlot ratio="4/3" src={photo.src} alt={photo.alt} sizes={tileSizes} eager={eager && i === 0} className={fillCell ? "desktop:aspect-auto desktop:h-full" : undefined}>
         {extra}
       </PhotoSlot>
     </button>
@@ -67,7 +71,7 @@ export function PhotoGallery({ photos, layout, label, sizes, overlay }: PhotoGal
     const first = photos[0];
     tiles = first && (
       <button type="button" aria-haspopup="dialog" onClick={() => setIndex(0)} className={cn(TILE, "rounded-card")}>
-        <PhotoSlot ratio="16/9" src={first.src} alt={first.alt} radius="none" sizes={sizes ?? BIG_SIZES} priority className="rounded-card">
+        <PhotoSlot ratio="16/9" src={first.src} alt={first.alt} radius="none" sizes={sizes ?? BIG_SIZES} eager="main" className="rounded-card">
           {overlay}
         </PhotoSlot>
       </button>
@@ -182,7 +186,7 @@ function Viewer({ photo, position, total, onStep }: { photo: GalleryPhoto; posit
           alt={photo.alt}
           fill
           sizes="100vw"
-          priority
+          loading="eager"
           unoptimized={bypassOptimizer(photo.src)}
           draggable={false}
           className="select-none object-contain"

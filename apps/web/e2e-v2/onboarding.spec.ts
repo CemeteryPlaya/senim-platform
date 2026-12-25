@@ -141,7 +141,7 @@ test("гость на шагах — на вход; на шагах сосред
   await expect(page).toHaveURL(/\/login$/);
 
   await signInNewcomer(page);
-  // Нет ни вкладок, ни разделов, ни «Назад»; «Выйти» одна, в шапке; в доке только «Продолжить».
+  // Нет ни вкладок, ни разделов, ни «Назад»; «Выйти» одна, в шапке; в доке только «Даю согласие».
   await expect(page.getByRole("navigation", { name: shell.navLabel })).toHaveCount(0);
   await expect(page.getByRole("link", { name: new RegExp(`^${ru.app.kit.back}`) })).toHaveCount(0);
   await expect(page.getByRole("button", { name: shell.logout, exact: true })).toHaveCount(1);
@@ -172,7 +172,7 @@ test("телефон: на первом экране согласия видны
   expect(dockBox && viewport.height - (dockBox.y + dockBox.height)).toBeLessThanOrEqual(24);
 });
 
-test("телефон 390×844: отметка и «Продолжить» видны без прокрутки страницы; в конце текста подпись «Прокрутите…» гаснет", async ({
+test("телефон 390×844: отметка и «Даю согласие» видны без прокрутки страницы; в конце текста подпись «Прокрутите…» гаснет", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "mobile", "первый экран — только телефон");

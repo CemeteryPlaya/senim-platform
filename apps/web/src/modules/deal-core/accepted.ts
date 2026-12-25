@@ -20,3 +20,13 @@ export async function acceptedDeals(
   });
   return rows.flatMap((row) => (row.acceptedAt ? [{ id: row.id, acceptedAt: row.acceptedAt }] : []));
 }
+
+/** Сделки из списка, о которых уже нельзя сказать «Мастер начнёт работу»: он начал или открыт спор («Готово» об оплате). */
+export async function dealsPastStart(ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.deal.findMany({
+    where: { id: { in: [...ids] }, OR: [{ startedAt: { not: null } }, { disputes: { some: { status: "OPEN" } } }] },
+    select: { id: true },
+  });
+  return rows.map((row) => row.id);
+}

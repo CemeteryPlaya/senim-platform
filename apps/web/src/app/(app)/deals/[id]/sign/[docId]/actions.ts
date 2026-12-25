@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { PNG_DATA_URL } from "@/features/signing/hand-state";
 import { ru } from "@/i18n/ru";
-import { bankConsentState, giveBankConsent } from "@/modules/deal-core";
+import { bankConsentState, getDealView, giveBankConsent } from "@/modules/deal-core";
 import { completeSigning, HAND_IMAGE_MAX_BYTES, isSigningSessionId, readDealDocuments, signByHand, startSigning } from "@/modules/documents";
 import { CONSENT_VERSION_CHANGED, requireUser, type CurrentUser } from "@/modules/identity";
 import { action } from "@/platform/action";
@@ -49,16 +49,20 @@ const consentMissing = () => new AppError("VALIDATION", tc.missing, { fieldError
 
 /**
  * Замок согласия для банка перед подписью оферты мастером. Покупателя не касается (его согласие — перед оплатой). Документ
- * должен быть среди действующих документов этой сделки (иначе CONFLICT «документ заменили»: своя сделка с данным
- * согласием не открывает чужую оферту). Отметки читаются, пока сделка CREATED (`bankConsentState`, иначе `null` — шаг сделки рассудит модуль). Своего
+ * должен быть среди действующих документов этой сделки (иначе CONFLICT: своя сделка с данным согласием не открывает чужую
+ * оферту). Отметки читаются, пока сделка CREATED (`bankConsentState`, иначе `null` — шаг сделки рассудит модуль). Своего
  * согласия нет: с отметкой (`give`) — сохранить его до подписи; без — отказ.
  */
 async function bankLock(user: CurrentUser, input: ConsentInput, give: boolean): Promise<void> {
   if (user.role !== "EXECUTOR") return;
   const doc = (await readDealDocuments(user, input.dealId)).find((d) => d.id === input.documentId);
   // Не среди действующих документов этой сделки (заменён новой редакцией или подставлен из чужой сделки): тот же ответ,
-  // что модуль даёт покупателю на заменённую редакцию; подписи нет.
-  if (!doc) throw new AppError("CONFLICT", t.superseded);
+  // что модуль даёт покупателю на заменённую редакцию; подписи нет. Оферту снимает и отмена сделки, но новой редакции у
+  // отменённой нет — звать к ней нельзя.
+  if (!doc) {
+    const deal = await getDealView(user, input.dealId);
+    throw new AppError("CONFLICT", deal.status === "CANCELLED" ? t.changed : t.superseded);
+  }
   if (doc.kind !== "CONTRACT") return;
   const bank = await bankConsentState(user, input.dealId);
   if (!bank || bank.mine) return;
@@ -82,7 +86,7 @@ function repeated(e: unknown): { fullySigned: boolean } | null {
 function retext(e: unknown): unknown {
   if (!isAppError(e)) return e;
   // Отказы замка согласия — уже тексты экрана.
-  if (e.message === tc.missing || e.message === t.superseded) return e;
+  if (e.message === tc.missing || e.message === t.superseded || e.message === t.changed) return e;
   // Редакция согласия сменилась: ошибка у отметки, экран перечитывается на месте и показывает новую редакцию.
   if (e.details?.reason === CONSENT_VERSION_CHANGED) return new AppError(e.code, tc.changed, { fieldErrors: { agreed: [tc.changed] } });
   // Человек остаётся на этом экране и видит, что делать: нажать ещё раз, а при пределе регистраций — написать в поддержку.

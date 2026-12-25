@@ -8,6 +8,7 @@ import {
   completeMeasurement,
   getIncomingRequest,
   jobHandlers,
+  listAwaitingMeasurement,
   listMyMeasurements,
   measurementNoDeal,
   onContractSigned,
@@ -202,5 +203,14 @@ describe("согласие с договором MEASURING → CONTRACTING → C
       address: null,
       myOffer: { status: "ACCEPTED", measurement: { status: "DONE", finalPrice: 620_000 } },
     });
+  });
+
+  it("«Замеры» мастера адреса не отдают: он в сделке, когда заключена оферта (ADR-016)", async () => {
+    const { requestId, executor, offerId } = await makeChosen(await makeClient());
+    await db.request.update({ where: { id: requestId }, data: { address: "ул. Тестовая, 1, кв. 2" } });
+    const request = { number: expect.any(Number), title: expect.any(String) };
+    expect(await listAwaitingMeasurement(executor)).toEqual([{ offerId, requestId, ...request }]);
+    await scheduleMeasurement(executor, { offerId, scheduledAt: inDays(2) });
+    expect((await listMyMeasurements(executor)).map((m) => m.request)).toEqual([{ id: requestId, status: "MEASURING", ...request }]);
   });
 });

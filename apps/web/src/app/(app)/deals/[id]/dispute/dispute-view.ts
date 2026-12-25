@@ -1,4 +1,4 @@
-import { DisputeReason } from "@/generated/prisma/enums";
+import { DisputeReason, type DisputeOutcome } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
 import type { MoneyBlock } from "@/modules/payments";
@@ -7,17 +7,8 @@ import type { DealSide } from "../../../_shell/side";
 /** Тексты спора по стороне: покупатель — `dealApp.dispute`, мастер — `masterDispute` (структура общая). */
 export const disputeTexts = (side: DealSide) => (side === "CLIENT" ? dealApp.dispute : masterDispute);
 
-/**
- * Кто открыл последний спор — по истории сделки (`dispute.opened`, актёр): `null`, если события нет. Причину спора
- * показываем словами открывшей стороны: покупатель не видит обвинения мастера, которого тот не выдвигал, и наоборот.
- */
-export function disputeOpenedBy(history: readonly { action: string; actorRole: string }[]): DealSide | null {
-  const role = history.filter((e) => e.action === "dispute.opened").at(-1)?.actorRole;
-  return role === "CLIENT" || role === "EXECUTOR" ? role : null;
-}
-
-/** Причина спора словами открывшей стороны (неизвестно кто — словами покупателя, как было). */
-export function reasonText(reason: DisputeReason, openedBy: DealSide | null): string {
+/** Причина спора — словами открывшей стороны: покупатель не видит обвинения мастера, которого тот не выдвигал, и наоборот. */
+export function reasonText(reason: DisputeReason, openedBy: DealSide): string {
   return (openedBy === "EXECUTOR" ? masterDispute.reasons : dealApp.dispute.reasons)[reason];
 }
 
@@ -25,6 +16,19 @@ export function reasonText(reason: DisputeReason, openedBy: DealSide | null): st
 export function positionsOf(side: DealSide, dispute: { clientPosition: string | null; executorPosition: string | null }): { mine: string | null; other: string | null } {
   return side === "CLIENT" ? { mine: dispute.clientPosition, other: dispute.executorPosition } : { mine: dispute.executorPosition, other: dispute.clientPosition };
 }
+
+type Positions = { openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
+
+/** Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». */
+export function positionRows(side: DealSide, dispute: Positions): { mine: string; other: string } {
+  const o = disputeTexts(side).open;
+  const { mine, other } = positionsOf(side, dispute);
+  const opener = dispute.openedBy === side;
+  return { mine: mine ?? (opener ? o.describedByYou : o.noPosition), other: other ?? (opener ? o.noPosition : o.describedByOther) };
+}
+
+/** Открывшему, пока он ничего не дописал, — «Дополнить». */
+export const canSupplement = (side: DealSide, dispute: Positions): boolean => dispute.openedBy === side && positionsOf(side, dispute).mine === null;
 
 /** Границы текста спора и позиции — те же, что у модуля deal-core (сверяет `dispute-view.test.ts`). */
 export const TEXT_MIN = 10;
@@ -39,13 +43,24 @@ export const REASONS: readonly DisputeReason[] = Object.values(DisputeReason);
 export type DisputeScreen = "form" | "open" | "resolved" | "back";
 
 /**
- * Открытый спор — всегда его состояние. Иначе, если модуль разрешает открыть (`can.openDispute`), — форма (в том числе
- * после решённого спора «сделка продолжается»). Иначе решённый спор — его итог; спора нет и открыть нельзя — карточка.
+ * Открытый спор — всегда его состояние. Решённый — решение и объяснение оператора, даже если сделка продолжается: больше
+ * прочитать их негде. Новый спор после решённого — по явной просьбе (`wantsNew`, `?new=1`), когда модуль разрешает открыть
+ * (`can.openDispute`). Спора не было: можно открыть — форма, нельзя — карточка сделки.
  */
-export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, canOpen: boolean): DisputeScreen {
+export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, canOpen: boolean, wantsNew: boolean): DisputeScreen {
   if (dispute?.status === "OPEN") return "open";
-  if (canOpen) return "form";
-  return dispute ? "resolved" : "back";
+  if (dispute && !(canOpen && wantsNew)) return "resolved";
+  return canOpen ? "form" : "back";
+}
+
+/**
+ * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт (`going`);
+ * позже (мебель принята, сделка отменена) — только что приостановка снята.
+ */
+export function resolvedText(side: DealSide, outcome: DisputeOutcome, going: boolean): { title: string; body: string } {
+  const r = disputeTexts(side).resolved;
+  const text = r.outcome[outcome];
+  return outcome === "CONTINUE" && !going ? { title: text.title, body: r.continueOver } : text;
 }
 
 /** Текст достаточной длины для отправки (короче границы модуля — до отправки покажем подсказку). */

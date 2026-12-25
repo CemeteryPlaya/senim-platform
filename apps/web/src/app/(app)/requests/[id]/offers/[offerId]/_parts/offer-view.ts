@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import type { NegotiationView, OfferDetail } from "@/modules/requests";
-import { flowRules, TZ_PATH } from "@/modules/requests/client";
+import { currentMasterPrice, flowRules, TZ_PATH } from "@/modules/requests/client";
 import { to } from "../../../../../_shell/paths";
 
 const t = ru.app.offer;
@@ -79,6 +79,9 @@ export type MoneyView = {
   rows: { label: string; amountTiyn: bigint; total?: true; explain?: true }[];
 };
 
+/** Цена мастера и ждёт ли она ответа: открытую можно просто принять, выше неё предложить нельзя. */
+export type MasterPrice = { tiyn: bigint; open: boolean };
+
 /** Состояние предложения на доофертном пути (флаг preContractFlows, торга нет): можно выбрать или этот мастер выбран. */
 export type PreOfferState = { kind: "choose" } | { kind: "chosen" };
 
@@ -93,8 +96,10 @@ export type OfferViewModel = {
   next?: string;
   primary: PrimaryAction | null;
   secondary: SecondaryAction | null;
-  /** Описание окна «Ваша цена»: открытая цена мастера, если она есть. */
+  /** Описание окна «Ваша цена»: что станет с открытой ценой мастера, если она есть. */
   proposeDescription: string;
+  /** Последняя цена мастера для окна «Ваша цена»; `null` — торга нет (доофертный путь). */
+  masterPrice: MasterPrice | null;
   /** Смета до сделки по цене, которую можно принять или ждать; у сделки и закрытого торга — нет (деньги — на экране сделки). */
   money: MoneyView | null;
   conditions: { label: string; value: string; stacked?: true }[];
@@ -201,6 +206,10 @@ function historyOf(n: NegotiationView): OfferViewModel["history"] {
   });
 }
 
+/** Профиль мастера с адресом возврата: оттуда «Назад» и главная кнопка ведут к этому предложению. */
+const profileHrefOf = (offer: OfferDetail): string =>
+  to(`/executors/${offer.executor.publicNumber}?${new URLSearchParams({ request: offer.request.id, offer: offer.id })}`);
+
 /**
  * Чистая view-модель экрана предложения: из `getOfferForClient` и `getNegotiation` — заголовок, «Сейчас / Дальше»,
  * действия по состоянию торга, смета покупателя, условия, мастер и история цены. Мастер — ровно как его отдал модуль
@@ -226,12 +235,14 @@ export function offerView(offer: OfferDetail, n: NegotiationView): OfferViewMode
     ...nowOf(state, n),
     ...actionsOf(state, n, requestHref),
     proposeDescription: masterOpen === null ? t.propose.description : t.propose.masterPrice(formatMoney(masterOpen)),
+    // Раунды идут старыми вперёд, правилу цены мастера нужны новые первыми.
+    masterPrice: { tiyn: currentMasterPrice({ priceTiyn: offer.priceTiyn, deal: null, proposals: [...n.rounds].reverse() }), open: masterOpen !== null },
     money: moneyOf(state, n),
     conditions: conditionsOf(offer),
     executor: {
       rating: { value: ex.reviewsCount > 0 ? ex.ratingAvg : null, count: ex.reviewsCount },
       deals: ex.completedDeals,
-      profileHref: to(`/executors/${ex.publicNumber}`),
+      profileHref: profileHrefOf(offer),
     },
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: historyOf(n),
@@ -306,12 +317,13 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
     primary,
     secondary,
     proposeDescription: t.propose.description,
+    masterPrice: null,
     money: null,
     conditions,
     executor: {
       rating: { value: ex.reviewsCount > 0 ? ex.ratingAvg : null, count: ex.reviewsCount },
       deals: ex.completedDeals,
-      profileHref: to(`/executors/${ex.publicNumber}`),
+      profileHref: profileHrefOf(offer),
     },
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: [],

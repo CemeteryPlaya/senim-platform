@@ -81,7 +81,7 @@ describe("dealChip: плашка называет текущий шаг — од
   });
   const refundedBlock: MoneyBlock = { kind: "refunded", amountTiyn: 1n, settled: true, refundedAt: new Date(), bankBalanceTiyn: 0n, isTest: false };
 
-  type Row = [string, DealStatus, NextAction | null, boolean, MoneyBlock, { dispute?: boolean; waitsMaster?: boolean; provider?: string }, string, DealChip["tone"]];
+  type Row = [string, DealStatus, NextAction | null, boolean, MoneyBlock, { dispute?: boolean; needsPosition?: boolean; waitsMaster?: boolean; provider?: string }, string, DealChip["tone"]];
   const ROWS: Row[] = [
     ["оферта ждёт моей подписи", "CREATED", "signContract", true, awaiting("none"), {}, st.signOffer, "warn"],
     ["ждём подпись мастера", "CREATED", "waitContractSignature", false, awaiting("none"), {}, st.waitOffer, "neutral"],
@@ -99,6 +99,7 @@ describe("dealChip: плашка называет текущий шаг — од
     ["завершена, ждёт отзыва — всё равно «Завершена»", "SPLIT_PAYOUT", "leaveReview", true, completed(0n), {}, st.done, "accent"],
     ["отмена после оплаты, деньги возвращаются", "PAID_HOLD", "waitRefund", false, protectedBlock, {}, st.refunding, "neutral"],
     ["спор открыт", "IN_PROGRESS", "waitDispute", false, protectedBlock, { dispute: true }, st.dispute, "warn"],
+    ["спор открыл мастер, моей позиции нет", "IN_PROGRESS", "waitDispute", false, protectedBlock, { dispute: true, needsPosition: true }, st.disputeMine, "warn"],
     ["спор открыт важнее ожидания оплаты", "CREATED", "waitPaymentConfirmation", false, awaiting("PENDING"), { dispute: true, provider: "MANUAL" }, st.dispute, "warn"],
     ["спор решён разделом, выплата идёт", "ACCEPTED", "waitPayout", false, completed(5n), {}, st.disputeResolved, "neutral"],
     ["спор решён разделом, сделка закрыта", "SPLIT_PAYOUT", "done", false, completed(5n), {}, st.disputeResolved, "neutral"],
@@ -119,6 +120,7 @@ describe("dealChip: плашка называет текущий шаг — од
       status,
       hasOpenDispute: o.dispute ?? false,
       next: action ? { action, mine } : null,
+      needsPosition: o.needsPosition ?? false,
       payWaitsMaster: o.waitsMaster ?? false,
       money,
       paymentProvider: o.provider ?? "MOCK",
@@ -166,9 +168,10 @@ describe("сторона мастера: плашка, ход, строка де
     bankBalanceTiyn: 0n,
     isTest: false,
   });
+  const paidToMaster = { ...completed(0n), masterPaid: true } as MoneyBlock;
   const refundedBlock = (settled: boolean): MoneyBlock => ({ kind: "refunded", amountTiyn: 102_000_00n, settled, refundedAt: null, bankBalanceTiyn: 0n, isTest: false });
 
-  type Row = [string, DealStatus, NextAction | null, boolean, MoneyBlock, { dispute?: boolean; consentMissing?: boolean; provider?: string }, string, DealChip["tone"]];
+  type Row = [string, DealStatus, NextAction | null, boolean, MoneyBlock, { dispute?: boolean; needsPosition?: boolean; consentMissing?: boolean; provider?: string }, string, DealChip["tone"]];
   /** По строке на каждое действие, которое модуль отдаёт мастеру, и на каждое состояние журнала, меняющее плашку. */
   const ROWS: Row[] = [
     ["оферта ждёт моей подписи", "CREATED", "signContract", true, awaiting("none"), {}, ms.signOffer, "warn"],
@@ -183,9 +186,11 @@ describe("сторона мастера: плашка, ход, строка де
     ["работа сдана, подпишите акт", "READY", "signActEcp", true, protectedBlock, {}, ms.signAct, "warn"],
     ["акт подписан мной, ждём приёмку", "READY", "waitAct", false, protectedBlock, {}, ms.waitAct, "neutral"],
     ["банк переводит оплату", "ACCEPTED", "waitPayout", false, completed(0n), {}, ms.finishing, "neutral"],
+    ["оплата у мастера, банк заканчивает остальное", "ACCEPTED", "waitPayout", false, paidToMaster, {}, ms.paid, "neutral"],
     ["завершена", "SPLIT_PAYOUT", "done", false, completed(0n, true), {}, ms.done, "accent"],
     ["отмена после оплаты, деньги возвращаются покупателю", "PAID_HOLD", "waitRefund", false, protectedBlock, {}, ms.refunding, "neutral"],
     ["спор открыт", "IN_PROGRESS", "waitDispute", false, frozen, { dispute: true }, ms.dispute, "warn"],
+    ["спор открыл покупатель, моей позиции нет", "IN_PROGRESS", "waitDispute", false, frozen, { dispute: true, needsPosition: true }, ms.disputeMine, "warn"],
     ["спор решён разделом", "SPLIT_PAYOUT", "done", false, completed(5n, true), {}, ms.disputeResolved, "neutral"],
     ["отменена", "CANCELLED", "cancelled", false, awaiting("none"), {}, ms.cancelled, "neutral"],
     ["деньги возвращены покупателю", "REFUNDED", "refunded", false, refundedBlock(true), {}, ms.refunded, "neutral"],
@@ -203,6 +208,7 @@ describe("сторона мастера: плашка, ход, строка де
       status,
       hasOpenDispute: o.dispute ?? false,
       next: action ? { action, mine } : null,
+      needsPosition: o.needsPosition ?? false,
       consentMissing: o.consentMissing ?? false,
       money,
       paymentProvider: o.provider ?? "MOCK",
@@ -262,19 +268,28 @@ describe("сторона мастера: плашка, ход, строка де
       ["деньги в банке — вы получите, а не сумма покупателя в банке", protectedBlock, { amountTiyn: 96_000_00n, label: l.protected }],
       ["спор — без суммы", frozen, { amountTiyn: null, label: l.frozen }],
       ["банк переводит — его часть из журнала", completed(0n), { amountTiyn: 96_000_00n, label: l.payoutPending }],
+      ["получено, а банк ещё проводит остальное", paidToMaster, { amountTiyn: 96_000_00n, label: l.payoutDone }],
       ["получено", completed(0n, true), { amountTiyn: 96_000_00n, label: l.payoutDone }],
       ["возврат покупателю — без суммы", refundedBlock(false), { amountTiyn: null, label: l.refundPending }],
       ["возвращено покупателю — без суммы", refundedBlock(true), { amountTiyn: null, label: l.refundDone }],
     ])("%s", (_name, money, line) => {
-      expect(dealMoneyLine(money, estimate, "EXECUTOR")).toEqual(line);
+      expect(dealMoneyLine(money, estimate, "EXECUTOR", "IN_PROGRESS")).toEqual(line);
       // Сумма покупателя (цена с защитой 2%) мастеру не показывается ни в одном состоянии.
-      expect(dealMoneyLine(money, estimate, "EXECUTOR").amountTiyn).not.toBe(102_000_00n);
+      expect(dealMoneyLine(money, estimate, "EXECUTOR", "IN_PROGRESS").amountTiyn).not.toBe(102_000_00n);
     });
 
     it("покупателю строка прежняя: к оплате и в банке — его суммы", () => {
-      expect(dealMoneyLine(awaiting("none"), { totalTiyn: 102_000_00n }, "CLIENT")).toEqual({ amountTiyn: 102_000_00n, label: ru.app.deal.line.toPay });
-      expect(dealMoneyLine(protectedBlock, { totalTiyn: 102_000_00n }, "CLIENT")).toEqual({ amountTiyn: 102_000_00n, label: ru.app.deal.line.inBank });
-      expect(dealMoneyLine(completed(0n), { totalTiyn: 102_000_00n }, "CLIENT")).toEqual({ amountTiyn: null, label: ru.app.deal.line.payoutPending });
+      expect(dealMoneyLine(awaiting("none"), { totalTiyn: 102_000_00n }, "CLIENT", "CREATED")).toEqual({ amountTiyn: 102_000_00n, label: ru.app.deal.line.toPay });
+      expect(dealMoneyLine(protectedBlock, { totalTiyn: 102_000_00n }, "CLIENT", "PAID_HOLD")).toEqual({ amountTiyn: 102_000_00n, label: ru.app.deal.line.inBank });
+      expect(dealMoneyLine(completed(0n), { totalTiyn: 102_000_00n }, "CLIENT", "ACCEPTED")).toEqual({ amountTiyn: null, label: ru.app.deal.line.payoutPending });
+    });
+
+    it.each(["none", "FAILED"] as const)("отменена без оплаты (%s — в том числе после снятого запроса) — обеим «Оплаты не было», без суммы", (payment) => {
+      for (const side of ["CLIENT", "EXECUTOR"] as const) {
+        expect(dealMoneyLine(awaiting(payment), estimate, side, "CANCELLED")).toEqual({ amountTiyn: null, label: "Оплаты не было" });
+        // Идёт — прежняя строка: сумму ещё платить.
+        expect(dealMoneyLine(awaiting(payment), estimate, side, "CREATED").amountTiyn).toBe(96_000_00n);
+      }
     });
   });
 });
@@ -284,6 +299,7 @@ describe("quietChip: плашки обычного хода в списке и �
     expect(quietChip({ text: st.inWork, tone: "neutral" })).toBeNull();
     expect(quietChip({ text: st.protected, tone: "accent" })).toBeNull();
     expect(quietChip({ text: ru.app.master.deal.status.inWork, tone: "neutral" })).toBeNull();
+    expect(quietChip({ text: ru.app.master.deal.status.paid, tone: "neutral" })).toBeNull();
     for (const text of [st.processing, st.transfer, st.waitAct, st.waitMasterBank]) {
       expect(quietChip({ text, tone: "neutral" })).toEqual({ text, tone: "neutral" });
     }

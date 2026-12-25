@@ -26,10 +26,10 @@ export { BANK_CONSENT_MISSING, bankConsentSchema, bankConsentState, giveBankCons
 export { onMoneyChanged, onMoneySettled, processDealMoney } from "./money";
 
 // Чтения для экранов и документов
-export { dealDocumentData, dealNumbersOf, dealPartyOf, dealRefsOf, getDealView, latestReportPhoto, type ReportPhoto, listDeals, type DealDocumentData, type DealListItem, type DealView } from "./queries";
+export { dealDocumentData, dealNumbersOf, dealPartyOf, dealRefsOf, getDealView, firstReadyPhoto, latestReportPhoto, type ReadyPhoto, type ReportPhoto, listDeals, type DealDocumentData, type DealListItem, type DealView } from "./queries";
 export { ENDED_DEAL, isEndedSigned } from "./ended";
 // «Работа принята» для «Готово» (подсказки и прогресс): принятые сделки стороны в окне по времени
-export { acceptedDeals } from "./accepted";
+export { acceptedDeals, dealsPastStart } from "./accepted";
 export { executorStats, type ExecutorStats } from "./executor-stats";
 // Оконченные сделки мастера для его публичной страницы: фото, стоимость, место и подпись — строго по выбору покупателя
 export { listExecutorDealHistory, type DealHistoryItem, type DealHistoryPhoto } from "./deal-history";
@@ -37,7 +37,8 @@ export { listExecutorDealHistory, type DealHistoryItem, type DealHistoryPhoto } 
 export { CLOSED_SHOWCASE, SHOWCASE_TEXT_VERSION, closeShowcasesOf, getDealShowcase, setDealShowcase, type ShowcaseChoice, type ShowcaseView } from "./showcase";
 export { nextStep, type NextAction, type NextStep } from "./next-step";
 export { nextStepsOf } from "./next-steps";
-export { daysLeft, plannedReadyAt } from "./schedule";
+export { daysSince, plannedReadyAt } from "./schedule";
+export { needsPosition, type DisputePositions } from "./dispute-position";
 export { financeOf, getExecutorFinance, monthOf, type ExecutorFinance, type FinanceRow, type MonthEarnings, type MonthKey } from "./finance";
 
 // Схемы входа для Server Actions экранов

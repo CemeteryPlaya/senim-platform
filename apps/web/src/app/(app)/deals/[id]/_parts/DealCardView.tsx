@@ -34,15 +34,17 @@ import type { Device } from "@/platform/device";
 import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import { to } from "../../../_shell/paths";
 import type { DealSide } from "../../../_shell/side";
+import type { DealSubject } from "@/modules/documents";
 import type { DealCover } from "../../../_parts/deal-cover";
 import { DealCoverCaption, DealCoverPhoto } from "../../../_parts/DealCoverPhoto";
 import type { DesignView } from "../../../_parts/design-files";
 import { DesignFiles } from "../../../_parts/DesignFiles";
 import type { DealStepsView, DealTone } from "../../../_parts/deal-summary";
-import type { DeliveryView, DocumentRow, MoneyView, NowView, OrderRow, PortfolioStepView, ReportView } from "./deal-card";
+import type { DeliveryView, DocumentRow, HistoryItem, MoneyView, NowView, OrderRow, PortfolioStepView, ReportView } from "./deal-card";
 import type { FlowView } from "./flow-view";
 import { dealHelpItems } from "../../_parts/help-items";
 import { DealActions } from "./DealActions";
+import { OrderedItems } from "./OrderedItems";
 
 const t = ru.app.deal.card;
 const tm = ru.app.masterDeal.card;
@@ -61,31 +63,42 @@ export type CardView = {
    * капсула шага на фото; `null` — плашки нет.
    */
   chip: { text: string; tone: DealTone } | null;
+  /** Мебель принята: «Помощь» отвечает, что делать с поломкой, а не как открыть спор. */
+  accepted?: boolean;
   now: NowView;
   steps: DealStepsView;
   /**
-   * Обложка — последнее фото отчёта хода работ (`coverOf`, Ruling 6); `null` — отчётов с фото нет, карточка без обложки.
-   * По нажатию — снимки этого отчёта на весь экран; в «Ходе работ» обложка второй раз не показывается.
+   * Обложка (`cardCover`) — первое фото сдачи, а до неё — последнего отчёта; `null` — фото нет, карточка без обложки. По
+   * нажатию — снимки сдачи или этого отчёта на весь экран; в своём разделе обложка второй раз не показывается.
    */
   cover: DealCover | null;
-  /** Блок денег карточки (`place: "card"`); `historyHref` — `null`, пока в журнале нет операций (история денег пуста). */
-  money: MoneyView & { historyHref: string | null };
+  /**
+   * Блок денег карточки (`place: "card"`); `historyHref` — `null`, пока в журнале нет операций (история денег пуста). Весь
+   * блок — `null`, когда сделку отменили до оплаты (`neverPaid`): платить уже нечего.
+   */
+  money: (MoneyView & { historyHref: string | null }) | null;
   /** «Заказ»: 2–3 строки (`orderRows`) — все видны сразу. */
   order: OrderRow[];
+  /** «Что заказано» под «Заказом» — обеим сторонам. */
+  ordered?: DealSubject | null;
+  /** Снимки помещения из заявки — под «Что заказано». */
+  roomPhotos?: readonly { id: string; src: string }[];
   /** Свой дизайн-проект покупателя из заявки — обеим сторонам, под «Заказом» (без скрытых оператором); нет файлов — нет. */
   design?: DesignView | null;
-  documents: DocumentRow[];
+  /** Документы; пустой список — «появятся здесь», `null` — раздела нет (сделку отменили до оферты: не появятся). */
+  documents: DocumentRow[] | null;
   /**
-   * Другая сторона: мастеру — покупатель, покупателю — мастер; контакты — после оферты. Имени строкой в разделе нет: имя
-   * мастера — под заголовком экрана, раздел называет сторону.
+   * Другая сторона: мастеру — покупатель, покупателю — мастер; контакты — после оферты (сделка окончена без неё — `ended`: не
+   * откроются, строки о них нет). `buyerName` — мастеру после оферты;
+   * покупателю имени здесь нет: имя мастера — под заголовком экрана.
    */
-  party: { contacts: PartyContacts | null; chatHref: string };
+  party: { contacts: PartyContacts | null; chatHref: string; buyerName?: string | null; ended?: boolean };
   /** «Ход работ» мастера: отчёты и ссылка «Добавить отчёт» (`null` — не добавить); у покупателя блока нет (`null`). */
   reports: { items: ReportView[]; addHref: string | null } | null;
   /** «Сдача работы»: фото результата и место сдачи (`deliveryView`) — обеим сторонам; не сдано — нет. */
   delivery?: DeliveryView | null;
   /** «История»: показывается с двух событий (одно «Сделка создана» ничего не сообщает). */
-  history: { items: { title: string; time: string }[]; more: boolean; allHref: string };
+  history: { items: HistoryItem[]; more: boolean; allHref: string };
   /** Оставленный отзыв строками; `null` — отзыва нет. */
   review: { label: string; value: string; stacked: boolean }[] | null;
   /** Покупателю оконченной сделки с офертой, когда он уже выбирал (после отзыва): строка выбора показа в профиле мастера; иначе нет. */
@@ -175,9 +188,8 @@ function Flow({ flow }: { flow: FlowView }) {
  * раздела — только для диктора: зелёный блок с суммой сам себя называет, а на компьютере встаёт вровень с левой колонкой.
  * «История денег» — с первой операции в журнале.
  */
-function Money({ view, device }: { view: CardView; device: Device }) {
-  const m = view.money;
-  const label = view.side === "EXECUTOR" ? tm.money.explain.label : t.money.explain.label;
+function Money({ money: m, side, device }: { money: NonNullable<CardView["money"]>; side: DealSide; device: Device }) {
+  const label = side === "EXECUTOR" ? tm.money.explain.label : t.money.explain.label;
   const explain = m.explain && { label, title: m.explain.title, body: <p>{m.explain.body}</p> };
   const atRow = m.rows.some((row) => row.explain);
   // Блок денег — цель подсказки «Где ваши деньги» (`deal-money`); скругление — для «окна» подсказки по краю панели.
@@ -203,28 +215,32 @@ function Money({ view, device }: { view: CardView; device: Device }) {
 /** Ширина обложки: на компьютере — основная колонка `Split`, на телефоне — экран. */
 const COVER_SIZES = "(min-width: 64rem) 720px, 100vw";
 
-/** Отчёт, чьё первое фото — обложка (`coverOf`: самый свежий отчёт с фото). */
-function coverReport(view: CardView): ReportView | null {
+/** Снимки раздела, чьё первое фото — обложка: «Сдача работы» или отчёт (`from` — его id). */
+type CoverSource = { from: string; title: string; time: string; photos: ReportView["photos"] };
+
+function coverSource(view: CardView): CoverSource | null {
   const src = view.cover?.src;
   if (!src) return null;
-  return view.reports?.items.find((report) => report.photos[0]?.src === src) ?? null;
+  if (view.delivery?.photos[0]?.src === src) return { from: "delivery", title: t.delivery.section, time: view.delivery.time, photos: view.delivery.photos };
+  const report = view.reports?.items.find((item) => item.photos[0]?.src === src);
+  return report ? { from: report.id, title: report.title, time: report.time, photos: report.photos } : null;
 }
 
-const photoCaption = (report: ReportView) => [report.title, report.time].filter(Boolean).join(" · ");
+const photoCaption = (of: { title: string; time: string }) => [of.title, of.time].filter(Boolean).join(" · ");
 
 /**
- * Обложка карточки: фото последнего отчёта; на нём шаг идущей сделки капсулой (остановленная и завершённая — без капсулы). По
- * нажатию — снимки этого отчёта на весь экран (листаются).
+ * Обложка карточки: фото сдачи или последнего отчёта; на нём шаг идущей сделки капсулой (остановленная и завершённая — без
+ * капсулы). По нажатию — снимки того же раздела на весь экран (листаются).
  */
-function Cover({ cover, steps, report }: { cover: DealCover; steps: DealStepsView; report: ReportView | null }) {
+function Cover({ cover, steps, source }: { cover: DealCover; steps: DealStepsView; source: CoverSource | null }) {
   const caption = running(steps) ? steps.caption : null;
-  if (!report) return <DealCoverPhoto cover={cover} caption={caption} sizes={COVER_SIZES} className="rounded-card" />;
+  if (!source) return <DealCoverPhoto cover={cover} caption={caption} sizes={COVER_SIZES} className="rounded-card" />;
   return (
     <PhotoGallery
       layout="cover"
-      label={report.title}
+      label={source.title}
       sizes={COVER_SIZES}
-      photos={report.photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(report) }))}
+      photos={source.photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption(source) }))}
       overlay={caption ? <DealCoverCaption caption={caption} /> : null}
     />
   );
@@ -274,6 +290,7 @@ function Order({ view }: { view: CardView }) {
  */
 function Documents({ view }: { view: CardView }) {
   const d = t.documents;
+  if (view.documents === null) return null;
   return (
     <Section title={d.section}>
       {view.documents.length === 0 ? (
@@ -312,16 +329,19 @@ function Documents({ view }: { view: CardView }) {
 }
 
 /**
- * Другая сторона: покупателю — мастер, мастеру — покупатель; имени здесь нет (имя мастера — под заголовком экрана).
+ * Другая сторона: покупателю — мастер (его имя — под заголовком экрана), мастеру — покупатель с именем.
  * Контакты — только после оферты (`dealContacts`), до неё — строка с пояснением.
  */
 function Party({ view, device }: { view: CardView; device: Device }) {
   const m = view.side === "EXECUTOR" ? tm.buyer : t.master;
-  const { contacts } = view.party;
+  const { contacts, buyerName, ended } = view.party;
+  const write = <TextLink href={view.party.chatHref}>{m.write}</TextLink>;
+  if (!contacts && ended) return <Section title={m.section}>{write}</Section>;
   return (
     <Section title={m.section}>
       <Card padded={false}>
         <List>
+          {buyerName ? <ListRow label={tm.buyer.name} value={buyerName} /> : null}
           {contacts ? (
             <>
               <ListRow label={m.phone} value={contacts.phoneDisplay} />
@@ -344,7 +364,7 @@ function Party({ view, device }: { view: CardView; device: Device }) {
           )}
         </List>
       </Card>
-      <TextLink href={view.party.chatHref}>{m.write}</TextLink>
+      {write}
     </Section>
   );
 }
@@ -397,21 +417,23 @@ function Reports({ reports, coverId, master }: { reports: NonNullable<CardView["
 
 /**
  * «Сдача работы»: когда сдано, где (в радиусе от адреса заказа или дальше — тогда предупреждение) и фото результата лентой
- * 4 : 3 (по нажатию — на весь экран). Покупатель видит, что сдано, до подписи акта.
+ * 4 : 3 (по нажатию — на весь экран). Покупатель видит, что сдано, до подписи акта. Фото на обложке (`onCover`) в ленте
+ * второй раз не показывается.
  */
-function Delivery({ delivery }: { delivery: DeliveryView }) {
+function Delivery({ delivery, onCover }: { delivery: DeliveryView; onCover: boolean }) {
   const d = t.delivery;
+  const photos = onCover ? delivery.photos.slice(1) : delivery.photos;
   return (
     <Section title={d.section} id="delivery">
       <Card>
         <div className="flex flex-col gap-3">
           <p className="text-sub text-muted">{delivery.time}</p>
           {delivery.far ? <Notice tone="warn">{delivery.place}</Notice> : <p className="text-body text-ink">{delivery.place}</p>}
-          {delivery.photos.length > 0 && (
+          {photos.length > 0 && (
             <PhotoGallery
               layout="strip"
               label={d.photosLabel}
-              photos={delivery.photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: [d.section, delivery.time].join(" · ") }))}
+              photos={photos.map((photo) => ({ src: photo.src, alt: photo.alt, caption: photoCaption({ title: d.section, time: delivery.time }) }))}
             />
           )}
         </div>
@@ -480,10 +502,10 @@ function History({ view }: { view: CardView }) {
   );
 }
 
-function Help({ side }: { side: DealSide }) {
+function Help({ side, accepted }: { side: DealSide; accepted: boolean }) {
   return (
     <HelpBlock
-      items={dealHelpItems(side)}
+      items={dealHelpItems(side, accepted)}
       supportEmail={brand.support.email}
     />
   );
@@ -554,10 +576,17 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
       }
     />
   );
-  const fromCover = coverReport(view);
-  const cover = view.cover && <Cover cover={view.cover} steps={view.steps} report={fromCover} />;
-  const reports = view.reports && <Reports reports={view.reports} coverId={fromCover?.id ?? null} master={view.side === "EXECUTOR"} />;
-  const delivery = view.delivery && <Delivery delivery={view.delivery} />;
+  const source = coverSource(view);
+  const cover = view.cover && <Cover cover={view.cover} steps={view.steps} source={source} />;
+  const reports = view.reports && <Reports reports={view.reports} coverId={source?.from ?? null} master={view.side === "EXECUTOR"} />;
+  const delivery = view.delivery && <Delivery delivery={view.delivery} onCover={source?.from === "delivery"} />;
+  const money = view.money && <Money money={view.money} side={view.side} device={device} />;
+  const order = (
+    <>
+      <Order view={view} />
+      {view.ordered && <OrderedItems subject={view.ordered} photos={view.roomPhotos ?? []} chatHref={view.party.chatHref} />}
+    </>
+  );
   const flow = view.flow && <Flow flow={view.flow} />;
 
   if (device === "desktop") {
@@ -583,9 +612,9 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
           }
           aside={
             <Stack gap="section">
-              <Money view={view} device={device} />
-              <Order view={view} />
-              <Help side={view.side} />
+              {money}
+              {order}
+              <Help side={view.side} accepted={view.accepted ?? false} />
             </Stack>
           }
         />
@@ -602,7 +631,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
         <>
           <Stack>
             {cover}
-            <Money view={view} device={device} />
+            {money}
           </Stack>
           {nowBlock}
           {portfolio}
@@ -613,7 +642,7 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
       ) : (
         <>
           {nowBlock}
-          <Money view={view} device={device} />
+          {money}
           {portfolio}
           <Progression steps={view.steps} device={device} />
           {delivery}
@@ -621,13 +650,13 @@ export function DealCardView({ view, device }: { view: CardView; device: Device 
         </>
       )}
       {flow}
-      <Order view={view} />
+      {order}
       <Documents view={view} />
       <Party view={view} device={device} />
       {view.review && <Review rows={view.review} side={view.side} />}
       {view.showcase && <ShowcaseRow showcase={view.showcase} />}
       <History view={view} />
-      <Help side={view.side} />
+      <Help side={view.side} accepted={view.accepted ?? false} />
       {(primary || addPrimary) && <ActionDock>{primary || addPrimary}</ActionDock>}
     </Stack>
   );

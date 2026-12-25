@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { errors } from "@/i18n/ru/errors";
 import { handleActionError, type StaleDeps } from "@/kit";
 import type { ActionResult } from "@/platform/action";
 import { logger } from "@/platform/logger";
@@ -88,7 +89,8 @@ export function fieldNameOf(target: unknown): string | null {
 /**
  * Человек правит поле `name`: его ошибка снимается, а общая ошибка формы — тоже, если это тот же текст (отказ проверки
  * несёт первое сообщение поля и общим текстом; экран прячет его, пока он стоит у поля, — без поля он всплыл бы плашкой).
- * У поля ошибки не было — `null` (менять нечего).
+ * «Проверьте заполнение полей» уходит вместе с последней ошибкой у поля: проверять больше нечего. Прочие общие ошибки
+ * (лимит, отказ сервиса) остаются. У поля ошибки не было — `null` (менять нечего).
  */
 export function clearedByEdit(
   error: string | null,
@@ -103,6 +105,7 @@ export function clearedByEdit(
     if (next === fieldErrors[key]) next = null;
     delete rest[key];
   }
+  if (next === errors.invalid && Object.keys(rest).length === 0) next = null;
   return { error: next, fieldErrors: rest };
 }
 
@@ -329,8 +332,8 @@ export async function runSubmit<I, T>(
  * схема действия на сервере (первая строка `action()`).
  *
  * Ошибки у полей: правка поля (событие `input` в форме) снимает его ошибку сразу; после отказа с ошибками у
- * полей фокус и прокрутка — к первому полю с ошибкой (`firstInvalid`), один раз на отправку. Экранам свои копии этого
- * не нужны.
+ * полей фокус и прокрутка — к первому полю с ошибкой (`firstInvalid`), у группы выбора — фокус на первом варианте, а
+ * прокрутка к верху группы; один раз на отправку. Экранам свои копии этого не нужны.
  */
 export function useActionForm<I, T>(
   action: (input: I) => Promise<ActionResult<T>>,
@@ -380,13 +383,17 @@ export function useActionForm<I, T>(
   useEffect(() => {
     if (formNode === null || failures === focused.current) return;
     focused.current = failures;
-    // Группа карточек с ошибкой (радио, плитки): помечена на fieldset, не на поле — фокус на её первый вариант.
-    const target = firstInvalid(Array.from(formNode.elements) as HTMLInputElement[], fieldErrors) ?? formNode.querySelector<HTMLInputElement>("fieldset[aria-describedby] input");
+    const field = firstInvalid(Array.from(formNode.elements) as HTMLInputElement[], fieldErrors);
+    // Ошибка группы карточек (радио, плитки) может называться не как радио: тогда она отмечена только на fieldset.
+    const target = field ?? formNode.querySelector<HTMLInputElement>("fieldset[aria-describedby] input");
     if (target === null) return;
     target.focus({ preventScroll: true });
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // По центру окна: поле не прячется ни под шапкой, ни под доком с кнопкой.
-    target.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    const group = field === null || target.type === "radio" ? target.closest("fieldset") : null;
+    // Группа — верхом под шапку: её ошибка стоит над вариантами, а сама группа бывает выше окна. Поле — по центру окна:
+    // не прячется ни под шапкой, ни под доком с кнопкой.
+    if (group) group.scrollIntoView({ block: "start", behavior });
+    else target.scrollIntoView({ block: "center", behavior });
   }, [failures, fieldErrors, formNode]);
 
   // Просьба кода: фокус в появившееся поле кода — один раз на просьбу (поле рисует SecondFactorField по needsCode).

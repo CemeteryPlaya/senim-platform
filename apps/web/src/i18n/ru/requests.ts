@@ -2,6 +2,11 @@
 import { brand } from "@/config/brand";
 import { preContract } from "./pre-contract";
 
+/** Заявка в уведомлении: что за мебель и номер — две «Кухни» различаются. */
+const requestRef = (title: string, number: number): string => `${title} · №${number}`;
+/** То же с городом. */
+const requestLine = (title: string, number: number, city: string): string => `${requestRef(title, number)} · ${city}`;
+
 export const requests = {
   pre: preContract,
   untitled: "Заявка",
@@ -322,12 +327,17 @@ export const requests = {
     portfolioNotFound: "Работа из каталога не найдена",
     selfDeal: "Нельзя заказать работу у самого себя",
     notDraft: "Заявка уже отправлена — мастер её больше не меняет",
+    repeatOnlyCancelled: "Отправить заново можно только отменённую заявку",
+    repeatRateLimited: "Сегодня вы уже отправляли заявки заново 10 раз. Попробуйте завтра",
+    sendToAllClosed: "Эта заявка уже отправлена мастеру — показать её всем нельзя",
     incomplete: "Заполните все шаги мастера перед отправкой",
+    /** Экран показывает этот текст как есть (v2Message не знает его), поэтому слова — общие для обоих словарей. */
+    publishLimit: "За сутки можно отправить не больше 10 заявок. Черновик сохранён — отправьте его завтра",
     targetUnavailable: "Этот исполнитель сейчас не принимает заявки. Отправьте заявку всем исполнителям сегмента",
     offerExists: "Вы уже откликнулись на эту заявку",
     invitationClosed: "Приглашать можно только к открытому заказу, где мастера выбирает покупатель",
     executorNotFound: "Мастер с таким номером не найден",
-    otherSegment: "Мастер работает в другой ценовой группе: пригласить можно только мастера той же группы, что и заказ",
+    otherSegment: "Мастер делает мебель другого уровня: пригласить можно только мастера того же уровня, что и заказ",
     selfInvite: "Нельзя пригласить самого себя",
     invitationsLimit: "К одному заказу можно пригласить не больше 10 мастеров",
     invitationNotFound: "Приглашение не найдено",
@@ -339,37 +349,43 @@ export const requests = {
     negotiationClosed: "Торг по этому отклику завершён",
     waitAnswer: "Ваша цена ждёт ответа. Чтобы назвать другую, сначала отзовите её",
     sameAmount: "Это та же цена — её можно просто принять",
+    /** Покупатель назвал больше, чем просит мастер: предел — открытая цена мастера. */
+    aboveMasterPrice: (price: string) => `Мастер просит ${price} — его цену можно просто принять`,
     ownProposal: "Принять можно только цену другой стороны",
     notYourProposal: "Отозвать можно только свою цену",
     dealNotFound: "Сделка не найдена",
     dealEnded: "Сделка окончена — адрес больше не меняется",
   },
 
-  /** Уведомления второй стороне. Ссылки строит сервис. */
+  /** Уведомления сторонам — словами экранов: «покупатель», «предложение». Заголовок уходит в push: без сумм, имён и телефонов. Ссылки строит сервис. */
   notify: {
-    newRequest: { title: "Новая заявка", body: (title: string) => `Заявка «${title}» ждёт вашего отклика.` },
-    directRequest: { title: "Прямой запрос", body: (title: string) => `Заказчик хочет похожую работу: «${title}».` },
+    /** «Кухня · №41 · Астана»: одинаковые заявки различаются номером и городом. */
+    newRequest: { title: "Новая заявка", body: requestLine },
+    directRequest: { title: "Прямая заявка вам", body: requestLine },
     /** Покупателю — «предложение», как на его экранах; текст не повторяет заголовок. */
     offerReceived: { title: "Новое предложение", body: (title: string, who: string) => `«${title}»: ${who} прислал цену и срок.` },
-    offerWithdrawn: { title: "Отклик отозван", body: (title: string, who: string) => `${who} отозвал отклик на заявку «${title}».` },
+    offerWithdrawn: { title: "Мастер отозвал предложение", body: (title: string, who: string) => `«${title}»: ${who} отозвал цену и срок.` },
     offerChosen: {
-      title: "Ваш отклик выбран",
-      body: (title: string) => `Заказчик выбрал вас по заявке «${title}». Адрес открыт — договоритесь о замере в чате и назначьте время.`,
+      title: "Ваше предложение выбрано",
+      body: (title: string) => `Покупатель выбрал вас по заявке «${title}». Договоритесь о замере в чате и назначьте время.`,
     },
-    offerDeclined: { title: "Заказчик выбрал другой отклик", body: (title: string) => `По заявке «${title}» выбран другой исполнитель.` },
-    measurementScheduled: { title: "Замер назначен", body: (title: string) => `Исполнитель назначил замер по заявке «${title}».` },
+    offerDeclined: { title: "Покупатель выбрал другое предложение", body: (request: string) => `${request}: выбран другой мастер.` },
+    measurementScheduled: { title: "Замер назначен", body: (title: string) => `Мастер назначил замер по заявке «${title}».` },
     measurementDone: {
       title: "Замер выполнен",
       body: (title: string) => `По заявке «${title}» есть итоговая цена. Проверьте её и выберите порядок оплаты.`,
     },
     measurementNoDeal: {
       title: "Замер завершён без сделки",
-      body: (title: string) => `По заявке «${title}» сделка не состоялась. Плата за выезд, если она была в условиях, оплачивается напрямую исполнителю.`,
+      body: (title: string) => `По заявке «${title}» сделка не состоялась. Плата за выезд, если она была в условиях, оплачивается напрямую мастеру.`,
     },
-    contracting: { title: "Заказчик согласен на договор", body: (title: string) => `По заявке «${title}» готовится договор.` },
-    cancelled: { title: "Заявка отменена", body: (title: string) => `Заказчик отменил заявку «${title}».` },
-    priceProposed: { title: "Новая цена в торге", body: (title: string, amount: string) => `По заявке «${title}» предложена цена ${amount}.` },
-    priceWithdrawn: { title: "Цену отозвали", body: (title: string, amount: string) => `По заявке «${title}» отозвана цена ${amount}.` },
+    contracting: { title: "Покупатель согласен на сделку", body: (title: string) => `По заявке «${title}» готовится оферта.` },
+    cancelled: { title: "Заявка отменена", body: (request: string) => `${request}: покупатель отменил заявку.` },
+    requestRef,
+    requestLine,
+    /** Цена другой стороны; `request` — заявка с номером (`requestRef`). */
+    priceProposed: { title: "Вам предложили цену", body: (request: string, amount: string) => `${request}: ${amount}` },
+    priceWithdrawn: { title: "Цену отозвали", body: (request: string, amount: string) => `${request}: цена ${amount} больше не действует` },
   },
 
   /** Торг по отклику (ТЗ п. 9): раунды цен до оферты. Встраивается над чатом отклика у покупателя и у мастера. */

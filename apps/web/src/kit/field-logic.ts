@@ -1,7 +1,9 @@
 /**
- * Чистые правила полей kit без масок: код из сообщения (автоотправка), почта (подсказка опечатки в домене), Instagram
- * (ссылка или имя). Без React и браузера.
+ * Чистые правила полей kit без масок: код из сообщения (автоотправка), почта (подсказка опечатки в домене), город (обрывок
+ * или опечатка), Instagram (ссылка или имя). Без React и браузера.
  */
+
+import { cityKey, isKnownCity, plainCity } from "@/platform/city-key";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Код из сообщения
@@ -76,6 +78,29 @@ export function suggestEmail(raw: string): string | null {
     if (distance <= limit && (best === null || distance < best.distance)) best = { domain: candidate, distance };
   }
   return best ? `${local}@${best.domain}` : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Город
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Город из `cities`, если введён его обрывок («Кар» — начало только одного города) или название с опечаткой («Кораганда»).
+ * Иначе `null`: город написан верно, в списке его нет или подходит несколько. Порог опечатки — 1 правка для названий до 6 знаков
+ * и 2 для длинных.
+ */
+export function suggestCity(raw: string, cities: readonly string[]): string | null {
+  const typed = plainCity(cityKey(raw));
+  if (typed.length < 2 || isKnownCity(raw) || cities.some((city) => cityKey(city) === cityKey(raw))) return null;
+  const started = cities.filter((city) => plainCity(city).startsWith(typed));
+  if (started.length > 0) return started.length === 1 ? started[0] : null;
+  let best: { city: string; distance: number } | null = null;
+  for (const city of cities) {
+    const distance = editDistance(typed, plainCity(city));
+    const limit = city.length <= 6 ? 1 : 2;
+    if (distance <= limit && (best === null || distance < best.distance)) best = { city, distance };
+  }
+  return best?.city ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

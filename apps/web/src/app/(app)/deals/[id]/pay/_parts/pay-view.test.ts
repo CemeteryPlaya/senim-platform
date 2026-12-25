@@ -10,33 +10,34 @@ const block = (payment: "none" | "PENDING" | "FAILED"): MoneyBlock => ({ kind: "
 describe("деньги экрана оплаты — смета модуля как есть", () => {
   it("цена по оферте и итого с пояснением; главная сумма — итого, без доплат (ADR-015)", () => {
     const e = partyEstimate("CLIENT", 1_000_000_01n);
-    expect(payMoney(e, block("none"))).toEqual({
+    expect(payMoney(e, block("none"), false)).toEqual({
       amount: 1_000_000_01n,
       rows: [
         { label: t.price, amount: 1_000_000_01n },
         { label: t.total, amount: 1_000_000_01n, total: true, explain: true },
       ],
-      failed: false,
+      note: null,
     });
   });
 
-  it("прошлая оплата не прошла — пометка; ждёт банк или не начиналась — нет", () => {
+  it("прошлая оплата не прошла — примечание; оператор снял запрос на перевод — не «оплата не прошла»; ждёт банк — нет", () => {
     const e = partyEstimate("CLIENT", 100_000_00n);
-    expect(payMoney(e, block("FAILED")).failed).toBe(true);
-    expect(payMoney(e, block("PENDING")).failed).toBe(false);
+    expect(payMoney(e, block("FAILED"), false).note).toBe(t.failed);
+    expect(payMoney(e, block("FAILED"), true).note).toBe("Запрос на перевод снят. Его можно отправить ещё раз или отменить сделку.");
+    expect(payMoney(e, block("PENDING"), true).note).toBeNull();
   });
 });
 
 describe("оплата переводом по реквизитам (ручной провайдер) и онлайн", () => {
-  it("подпись кнопки: «Оплатить переводом N ₸» и «Оплатить N ₸»", () => {
-    expect(payLabel("102 000 ₸", true)).toBe("Оплатить переводом 102 000 ₸");
+  it("подпись кнопки: «Запросить, как перевести» и «Оплатить N ₸»", () => {
+    expect(payLabel("102 000 ₸", true)).toBe("Запросить, как перевести");
     expect(payLabel("102 000 ₸", false)).toBe("Оплатить 102 000 ₸");
   });
 
-  it("тост после: перевод — «Оплата оформлена — как перевести деньги, подскажет поддержка» без суммы при любом статусе; онлайн — по итогу операции", () => {
-    expect(paidToast({ status: "PENDING" }, true)).toBe("Оплата оформлена — как перевести деньги, подскажет поддержка");
-    expect(paidToast({ status: "SUCCEEDED" }, false)).toBe(p.done.SUCCEEDED);
-    expect(paidToast({ status: "PENDING" }, false)).toBe(p.done.PENDING);
+  it("тост после: перевод — «Запрос отправлен…» с суммой; онлайн — по итогу операции", () => {
+    expect(paidToast({ status: "PENDING" }, true, "102 000 ₸")).toBe("Запрос отправлен. Поддержка подскажет, как перевести 102 000 ₸");
+    expect(paidToast({ status: "SUCCEEDED" }, false, "102 000 ₸")).toBe(p.done.SUCCEEDED);
+    expect(paidToast({ status: "PENDING" }, false, "102 000 ₸")).toBe(p.done.PENDING);
   });
 });
 

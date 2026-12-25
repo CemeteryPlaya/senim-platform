@@ -181,16 +181,22 @@ describe("экран согласия", () => {
     expect(html(render())).toMatch(/<form[^>]*method="post"/);
   });
 
-  it("в доке одна кнопка «Продолжить», связанная с формой; «Выйти» и «Назад» на шаге нет; «Зачем это нужно» — по нажатию", () => {
+  it("в доке одна кнопка «Даю согласие» — та, что названа в тексте согласия, — связанная с формой; «Выйти» и «Назад» на шаге нет; «Зачем это нужно» — по нажатию", () => {
     const out = html(render());
     const dock = out.slice(out.indexOf("data-action-dock"));
     expect(dock).toContain('form="consent-form"');
     expect(dock).toContain(t.submit);
+    expect(doc.sections.map((s) => s.body).join(" ")).toContain(`кнопкой «${t.submit}»`);
     expect(count(dock, "<button")).toBe(1);
     expect(text(render())).not.toContain(ru.app.shell.logout);
     expect(out).not.toContain(ru.app.kit.back);
     expect(text(render())).toContain(t.explain.label);
     expect(text(render())).not.toContain(t.explain.body);
+  });
+
+  it("«Зачем это нужно»: сейчас — телефон и имя, ИИН — позже, у каждой роли свой момент; отозвать можно", () => {
+    expect(t.explain.body).toContain("Сейчас нужны только телефон и имя. ИИН спросим позже: у покупателя — при оферте, у мастера — в анкете.");
+    expect(t.explain.body).toContain("Отозвать согласие можно позже в разделе «Мои данные».");
   });
 
   it("новая редакция: «текст обновился»; в первый раз — только заголовок, без вступления (экономит первый экран телефона)", () => {

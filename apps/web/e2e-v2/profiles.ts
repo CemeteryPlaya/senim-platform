@@ -85,7 +85,7 @@ export async function seedProfileDeal(buyerPhone: string): Promise<ProfileDeal> 
   return { dealId: row.id, title: row.title, publicNumber: row.n, status: row.status, reviewed: row.reviewed, showcased: row.showcased };
 }
 
-/** Счётчики профиля покупателя: заказы (кроме черновиков), сделки с офертой, успешные; число строк истории. */
+/** Счётчики профиля покупателя: заказы (кроме черновиков, и удалённых тоже), сделки с офертой, успешные; число строк истории. */
 export async function buyerCounts(phone: string): Promise<{ orders: number; deals: number; successful: number }> {
   const rows = await query<{ orders: string; deals: string; successful: string }>(
     `select count(*)::text as orders,
@@ -94,7 +94,7 @@ export async function buyerCounts(phone: string): Promise<{ orders: number; deal
        from "Request" r
        join "User" u on u.id = r."clientId"
        left join "Deal" d on d."requestId" = r.id
-      where u.phone = $1 and r.status <> 'DRAFT'`,
+      where u.phone = $1 and r.status <> 'DRAFT' and not (r.status = 'CANCELLED' and r."publishedAt" is null)`,
     [phone],
   );
   const row = rows[0];

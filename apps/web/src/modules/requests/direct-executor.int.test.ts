@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
+import { MASK } from "@/modules/companies";
 import type { CurrentUser } from "@/modules/identity";
 import { db } from "@/platform/db";
 import { actingAs, makeClient, makeExecutor } from "../../../test/factories";
@@ -62,7 +63,15 @@ describe("прямая заявка по номеру мастера", () => {
       targetExecutorId: target.executor.id,
       portfolioItemId: null,
     });
-    expect((await getDraft(client, requestId)).target).toEqual({ publicNumber: target.executor.publicNumber, segment: "COMFORT" });
+    expect((await getDraft(client, requestId)).target).toEqual({ publicNumber: target.executor.publicNumber, segment: "COMFORT", city: "Астана", furniture: [] });
+
+    // Указал один вид, а показал работой другой — делает оба: предупреждать о «нет такой мебели» по ним нельзя.
+    const kitchen = await makeFurnitureType();
+    const shown = await makeFurnitureType();
+    await makePortfolioItem(target, { furnitureTypeId: shown.id });
+    await db.executorProfile.update({ where: { id: target.executor.id }, data: { specializations: { connect: { id: kitchen.id } } } });
+    const furniture = (await getDraft(client, requestId)).target?.furniture.map((f) => f.id);
+    expect(furniture?.sort()).toEqual([kitchen.id, shown.id].sort());
 
     await publishRequest(client, { requestId });
 
@@ -71,6 +80,14 @@ describe("прямая заявка по номеру мастера", () => {
     await expect(getIncomingRequest(other, requestId)).rejects.toThrow(code("NOT_FOUND"));
     const notified = await db.notification.findMany({ where: { kind: "request.direct" }, select: { userId: true } });
     expect(notified.map((n) => n.userId)).toEqual([target.id]);
+  });
+
+  it("город мастера на шаге «Город и срок» — без контактов: поле свободное, а читает его покупатель", async () => {
+    const client = await makeClient();
+    const target = await makeExecutor({ segment: "COMFORT" });
+    await db.executorProfile.update({ where: { id: target.executor.id }, data: { city: "Алматы 8 701 234 56 78" } });
+    const requestId = await fillDraft(client, { executor: target.executor.publicNumber });
+    expect((await getDraft(client, requestId)).target?.city).toBe(`Алматы ${MASK}`);
   });
 
   it("executorTarget отдаёт номер и уровень мастера, без имени", async () => {

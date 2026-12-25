@@ -14,6 +14,11 @@ RETURNING count;
 -- name: DeleteAllRateLimits :execrows
 DELETE FROM rate_limits;
 
+-- Снятие паузы: SMS не ушла, и повтор разрешён сразу. Строка удаляется, а не обнуляется: HitRateLimit оставил бы ей
+-- прежнее начало окна, и пауза после удачного повтора вышла бы короче минуты.
+-- name: ReleaseRateLimit :exec
+DELETE FROM rate_limits WHERE key = $1;
+
 -- Возврат попытки: верный код не тратит лимит неверных (ключ mfa:<user_id>).
 -- name: RefundRateLimit :exec
 UPDATE rate_limits SET count = count - 1 WHERE key = $1 AND count > 0;

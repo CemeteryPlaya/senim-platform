@@ -128,10 +128,12 @@ describe("история денег покупателя совпадает с �
     const { text, journal } = await check(f.dealId);
     expect(text).toContain(t.refundSplit);
     expect(text).toContain(t.payoutRest);
+    expect(text).toContain("Не подписан: спор решён оператором");
+    expect(text).not.toContain(ru.app.deal.card.documents.status.ACCEPTANCE_ACT.SIGNING);
     expect(journal.some((e) => e.type === "REFUND")).toBe(true);
   });
 
-  it("перевод по реквизитам: ждём банка — «Ждём ваш перевод»; отказ — «Оплата не прошла» без суммы", async () => {
+  it("ручной провайдер: «Запрос отправлен»; оператор снял — «Запрос на перевод снят»; покупатель отменил — «к оплате» больше нет", async () => {
     const client = await buyer();
     const f = await dealAt("SIGNED", { client, provider: "manual" });
     await payForDeal(client, { dealId: f.dealId });
@@ -140,8 +142,15 @@ describe("история денег покупателя совпадает с �
     const hold = await db.moneyTransaction.findFirstOrThrow({ where: { dealId: f.dealId, type: "HOLD", status: "PENDING" } });
     await failManualOperation(await makeOperator(), { transactionId: hold.id, reason: "Платёж не поступил" }, onMoneySettled);
     const text = plain(await page(f.dealId));
-    expect(text).toContain(t.hold.FAILED);
+    expect(text).toContain(t.hold.WITHDRAWN);
+    expect(text).not.toContain(t.hold.FAILED);
     expect(text).not.toContain(t.type.HOLD);
+    expect(text).toContain(ru.app.deal.card.money.requestWithdrawn.note);
+    await cancelDeal(client, { dealId: f.dealId });
+    const cancelled = plain(await page(f.dealId));
+    expect(cancelled).toContain(t.hold.WITHDRAWN);
+    expect(cancelled).not.toContain(ru.app.deal.card.money.requestWithdrawn.title);
+    expect(amountsIn(cancelled)).toEqual([]);
   });
 
   it("выплата: отказ банка → «Выплата мастеру не прошла»; повтор оператором и успех → «Оплата переведена мастеру» без «не прошла»", async () => {

@@ -38,6 +38,8 @@ export type FinanceView = {
   bars: { label: string; name: string; value: bigint; /** Выбранный месяц (последний столбик): в kit это `current`. */ selected: boolean }[];
   payments: PaymentRow[];
   awaiting: { totalTiyn: bigint; rows: PaymentRow[] } | null;
+  /** Сделки с открытым спором: деньги в банке, но оплата приостановлена. */
+  disputed: { totalTiyn: bigint; rows: PaymentRow[] } | null;
   /** Журнал мастера пуст (ни получено, ни ожидает): обучающий экран вместо месяца. */
   empty: boolean;
 };
@@ -70,7 +72,10 @@ export function financeView(finance: ExecutorFinance, monthParam: unknown, now: 
   const selected = window.at(-1)!;
   const previous = window.at(-2)!;
   const percent = percentChange(selected.receivedTiyn, previous.receivedTiyn);
-  const reserved = finance.rows.filter((r) => r.state === "reserved");
+  const waiting = (state: FinanceRow["state"], totalTiyn: bigint): FinanceView["awaiting"] => {
+    const rows = finance.rows.filter((r) => r.state === state).map(rowOf);
+    return rows.length > 0 ? { totalTiyn, rows } : null;
+  };
   return {
     month,
     title: monthTitle(month),
@@ -85,7 +90,8 @@ export function financeView(finance: ExecutorFinance, monthParam: unknown, now: 
       selected: b.month === month,
     })),
     payments: finance.rows.filter((r) => r.state === "received" && monthOf(r.at) === month).map(rowOf),
-    awaiting: reserved.length > 0 ? { totalTiyn: finance.reservedTiyn, rows: reserved.map(rowOf) } : null,
+    awaiting: waiting("reserved", finance.reservedTiyn),
+    disputed: waiting("disputed", finance.disputedTiyn),
     empty: finance.rows.length === 0,
   };
 }

@@ -4,10 +4,11 @@ import { executorDisplays } from "@/modules/companies";
 import type { CurrentUser } from "@/modules/identity";
 import { db } from "@/platform/db";
 import { requestTitle, requireClient } from "./access";
+import { DELETED_DRAFT } from "./drafts";
 
 /**
  * История заказов покупателя (профиль мастера → «о покупателе», экран «История»): счётчики и строки со статусом.
- * Заказ — заявка кроме черновика; сделка — с заключённой офертой (`signedAt`); успешная — SPLIT_PAYOUT.
+ * Заказ — заявка кроме черновика (и удалённого черновика); сделка — с заключённой офертой (`signedAt`); успешная — SPLIT_PAYOUT.
  * Один выбор лёгких полей по всем заявкам, затем имена мастеров одним батчем (ADR-006, без N+1).
  */
 
@@ -49,7 +50,7 @@ function stateOf(requestStatus: RequestStatus, deal: DealFacts | null): BuyerHis
 export async function buyerHistory(user: CurrentUser): Promise<BuyerHistory> {
   requireClient(user);
   const requests = await db.request.findMany({
-    where: { clientId: user.id, status: { not: "DRAFT" } },
+    where: { clientId: user.id, status: { not: "DRAFT" }, NOT: DELETED_DRAFT },
     select: {
       id: true,
       status: true,

@@ -11,13 +11,14 @@ import { enforceRateLimit } from "@/platform/rate-limit";
 import { previewImage, processImage, processPng, sniffType } from "./image";
 import { declaredTypeAllowed, PURPOSE_POLICY, purposesOf, type Accepts, type FileOwner, type OwnerField } from "./policy";
 import { fileUrl, storage, storageByName } from "./registry";
-import { openUploadToken, sealUploadToken } from "./signing";
+import { openUploadToken, sealUploadToken, type UploadClaims } from "./signing";
 import type { UploadTarget } from "./storage";
 
 /** Сколько живёт цель загрузки (PUT) и токен для finalizeUpload. */
 const TARGET_TTL_SEC = 15 * 60;
 const TOKEN_TTL_MS = 60 * 60 * 1000;
 const UPLOADS_PER_HOUR = { limit: 120, windowSec: 3600 };
+const UPLOADS_PER_DAY = { limit: 200, windowSec: 86_400 };
 
 export type CreateUploadInput = { purpose: FilePurpose; contentType: string; size: number };
 export type CreateUploadResult = { token: string; target: UploadTarget };
@@ -35,6 +36,8 @@ export async function createUpload(user: CurrentUser, input: CreateUploadInput):
   if (!declaredTypeAllowed(policy.accepts, input.contentType)) return fail.validation(notAcceptedText(policy.accepts));
   if (input.size > policy.maxBytes) return fail.validation(ru.files.errors.tooLarge(mb(policy.maxBytes)));
   await enforceRateLimit(`files.upload:${user.id}`, UPLOADS_PER_HOUR);
+  // Ключ другой: счётчик держит на ключ одно окно.
+  await enforceRateLimit(`files.upload.day:${user.id}`, UPLOADS_PER_DAY, ru.files.errors.dailyLimit(UPLOADS_PER_DAY.limit));
 
   const provider = await storage();
   if (!provider.uploadTarget) return fail.unavailable();
@@ -48,6 +51,7 @@ export async function createUpload(user: CurrentUser, input: CreateUploadInput):
     stagingKey: `uploads/${id}`,
     contentType: input.contentType,
     maxBytes: policy.maxBytes,
+    size: input.size,
     issuedAt: now,
     exp: now + TOKEN_TTL_MS,
   });
@@ -98,6 +102,12 @@ async function toUploaded(file: StoredFile): Promise<UploadedFile> {
   return { id: file.id, url: await fileUrl(file), contentType: file.contentType, width: file.width, height: file.height };
 }
 
+/** Файл в пределе назначения и дошёл целиком. Предел — первым: на лишние байты свой текст, а не «дошёл не целиком». */
+function assertSize(bytes: number, claims: UploadClaims): void {
+  if (bytes > claims.maxBytes) return fail.validation(ru.files.errors.tooLarge(mb(claims.maxBytes)));
+  if (claims.size !== undefined && bytes !== claims.size) return fail.validation(ru.files.errors.incomplete);
+}
+
 /**
  * Шаг 2. Браузер загрузил байты — проверяем и сохраняем. Идемпотентно: повтор с тем же токеном
  * (двойной клик, повтор после сбоя) возвращает тот же файл — ключ выводится из токена, storageKey уникален.
@@ -116,11 +126,11 @@ export async function finalizeUpload(user: CurrentUser, input: { token: string }
   const declared = await provider.size?.(claims.stagingKey);
   if (declared === null) return fail.validation(ru.files.errors.notUploaded);
   try {
-    // Сначала размер по HEAD (S3): объект больше лимита в память не читаем.
-    if (declared !== undefined && declared > claims.maxBytes) return fail.validation(ru.files.errors.tooLarge(mb(claims.maxBytes)));
+    // Сначала размер по HEAD (S3): лишний и неполный объект в память не читаем.
+    if (declared !== undefined) assertSize(declared, claims);
     const raw = await provider.get(claims.stagingKey);
     if (!raw) return fail.validation(ru.files.errors.notUploaded);
-    if (raw.length > claims.maxBytes) return fail.validation(ru.files.errors.tooLarge(mb(claims.maxBytes)));
+    assertSize(raw.length, claims);
     const file = await persist(provider.name, `${base}`, claims.purpose, await processBytes(raw, policy.accepts), { uploadedById: user.id });
     return toUploaded(file);
   } finally {
@@ -128,8 +138,8 @@ export async function finalizeUpload(user: CurrentUser, input: { token: string }
   }
 }
 
-/** Фото мастера, которые показываются карточками и обложками: им нужна уменьшенная копия. */
-const PREVIEW_PURPOSES: ReadonlySet<FilePurpose> = new Set(["PORTFOLIO", "PROGRESS_REPORT", "DELIVERY"]);
+/** Фото, которые показываются списком — карточки, обложки, лента чата: им нужна уменьшенная копия. */
+const PREVIEW_PURPOSES: ReadonlySet<FilePurpose> = new Set(["PORTFOLIO", "PROGRESS_REPORT", "DELIVERY", "REQUEST_ROOM", "MESSAGE"]);
 
 async function persist(
   providerName: string,
@@ -142,7 +152,7 @@ async function persist(
   const storageKey = `${base}.${processed.ext}`;
   const provider = await storageByName(providerName);
   await provider.put(storageKey, processed.bytes, processed.contentType);
-  // Уменьшенная копия — только у фото мастера; не вышло — экран возьмёт исходник (не ошибка загрузки).
+  // Уменьшенная копия не вышла — экран возьмёт исходник (не ошибка загрузки).
   let previewKey: string | null = null;
   if (processed.ext === "jpg" && PREVIEW_PURPOSES.has(purpose)) {
     try {

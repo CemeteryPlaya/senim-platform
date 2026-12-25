@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useEffect } from "react";
+import { act, useEffect, useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { mount } from "@/kit/test-utils";
 import { draftKey, useFormDraft, type FormDraft } from "./form-draft";
@@ -44,5 +44,36 @@ describe("useFormDraft", () => {
     const other = mount(<Probe id="req-2" />);
     expect(other.container.textContent).toBe("||0");
     other.unmount();
+  });
+
+  /** Список, выбранный до гидратации, сообщает о себе из layout-эффекта потомка — раньше, чем форма прочла черновик. */
+  function Early({ onReady }: { onReady: () => void }) {
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useLayoutEffect(onReady, []);
+    return null;
+  }
+  function WithEarly({ patches }: { patches: Partial<typeof EMPTY>[] }) {
+    const draft = useFormDraft(KEY, EMPTY);
+    return (
+      <>
+        <p>{`${draft.values.price}|${draft.values.comment}|${draft.restored}`}</p>
+        <Early onReady={() => patches.forEach((patch) => draft.set(patch))} />
+      </>
+    );
+  }
+
+  it("правка раньше чтения черновика его не стирает: она важнее сохранённого, остальное — из черновика", () => {
+    window.sessionStorage.setItem(KEY, JSON.stringify({ price: "1200000", comment: "Старое" }));
+    const m = mount(<WithEarly patches={[{ comment: "Новое" }]} />);
+    expect(m.container.textContent).toBe("1200000|Новое|1");
+    expect(JSON.parse(window.sessionStorage.getItem(KEY) ?? "null")).toEqual({ price: "1200000", comment: "Новое" });
+    m.unmount();
+  });
+
+  it("черновика не было — ранние правки складываются и записываются", () => {
+    const m = mount(<WithEarly patches={[{ price: "1" }, { comment: "Новое" }]} />);
+    expect(m.container.textContent).toBe("1|Новое|0");
+    expect(JSON.parse(window.sessionStorage.getItem(KEY) ?? "null")).toEqual({ price: "1", comment: "Новое" });
+    m.unmount();
   });
 });

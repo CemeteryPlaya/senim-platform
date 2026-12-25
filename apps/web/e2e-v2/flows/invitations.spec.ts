@@ -7,11 +7,11 @@ import { freshPhone, loginV2, open, passOnboarding, publishTender } from "../sup
 /**
  * Приглашение мастера к заказу (спека 2026-11-17, 3.1–3.2; набор flows: заказ и ответы мастеров меняют данные базы e2e).
  * Новый покупатель публикует заказ «Комфорта» → «Посмотреть мастеров» на карточке заказа →
- * список, открытый для заказа → профиль мастера своей группы (Руслан Ким) → «Пригласить к заказу №N»; у мастера другой
- * группы (Тимур, «Эконом») кнопки нет — «Работает в другой ценовой группе». Ким видит «Вас пригласили» в «Заявках» и на
+ * список, открытый для заказа → профиль мастера своего уровня (Руслан Ким) → «Пригласить к заказу №N»; мастера другого
+ * уровня (Тимур, «Эконом») в этом списке нет, а на его странице вместо приглашения — «К заявке» и строка об уровнях. Ким видит «Вас пригласили» в «Заявках» и на
  * заявке и отказывается с причиной; покупатель видит причину в «Приглашённых мастерах». Второго мастера (Ерлан) покупатель
  * зовёт со страницы мастера без заказа в адресе — выбором заказа в шторке (на компьютере — в окне); Ерлан присылает
- * предложение, и приглашение становится «Прислал предложение».
+ * предложение, и приглашение становится «Прислал предложение»; на странице Ерлана после этого — «К предложению».
  *
  * Покупатель каждый раз новый (свой заказ), поэтому сценарий идёт в обоих проектах flows — в окне своего проекта.
  * Мастера входят через identity один раз за проект (состояние во временной папке ОС). Подписи — только из ru.
@@ -57,12 +57,15 @@ test("покупатель приглашает мастеров к заказу
   await expect(page.getByText(guest.executors.forRequest(number), { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: new RegExp(guest.executors.backToRequest) }).first()).toHaveAttribute("href", `/requests/${requestId}`);
 
-  // Мастер другой ценовой группы: кнопки нет, строка о группе.
+  // Мастер другого уровня: в списке для заказа его нет; на его странице — оба уровня и «К заявке», без новой заявки.
+  await expect(page.locator(`main a[href^="/executors/${timurNo}?"]`)).toHaveCount(0);
   await open(page, `/executors/${timurNo}?request=${requestId}`);
-  await expect(page.getByText(invite.otherSegment, { exact: true })).toBeVisible();
+  await expect(page.getByText(invite.otherSegment(guest.executor.segments.ECONOMY, guest.executor.segments.COMFORT), { exact: true })).toBeVisible();
   await expect(button(page, invite.action(number))).toHaveCount(0);
+  await expect(page.locator("[data-primary-action]")).toHaveText(guest.executor.toRequest);
+  await expect(page.locator("[data-primary-action]")).toHaveAttribute("href", `/requests/${requestId}`);
 
-  // Мастер своей группы — из списка: «Пригласить к заказу №N», после — «Приглашение отправлено».
+  // Мастер своего уровня — из списка: «Пригласить к заказу №N», после — «Приглашение отправлено».
   await open(page, `/executors?request=${requestId}`);
   await page.locator(`main a[href="/executors/${kimNo}?request=${requestId}"]`).click();
   await page.waitForURL(new RegExp(`/executors/${kimNo}\\?request=`));
@@ -124,4 +127,10 @@ test("покупатель приглашает мастеров к заказу
   expect((await invitationsOf(requestId)).get(erlanNo)?.status).toBe("OFFERED");
   // Предложение Ерлана — и среди предложений заказа.
   await expect(page.locator(`main a[href*="/requests/${requestId}/offers/"]`)).toHaveCount(1);
+
+  // Мастер ответил: на его странице для этого заказа приглашать некуда — одна кнопка «К предложению».
+  await open(page, `/executors/${erlanNo}?request=${requestId}`);
+  await expect(page.locator("[data-primary-action]")).toHaveText(invite.toOffer);
+  await page.locator("[data-primary-action]").click();
+  await page.waitForURL(new RegExp(`/requests/${requestId}/offers/[^/]+$`));
 });

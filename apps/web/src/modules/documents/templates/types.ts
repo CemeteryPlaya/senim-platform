@@ -47,7 +47,7 @@ export type AcceptanceActData = {
   money: DealMoney;
   readyAt: Date;
   photos: ActPhoto[];
-  /** GPS-отметка сдачи: null — мастер не дал геолокацию. */
+  /** GPS-отметка сдачи: null — мастер не дал геолокацию; `distanceM: null` — дал, но у адреса заказа нет точки на карте. */
   gps: { distanceM: number | null; withinRadius: boolean | null; radiusM: number; accuracyM: number | null } | null;
   /** Флаг executorHandSignsAct: подписывает ли мастер акт ещё и собственноручно. */
   executorHandSigns: boolean;

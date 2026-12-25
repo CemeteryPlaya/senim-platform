@@ -64,6 +64,16 @@ func (q *Queries) DeleteAllOtpCodes(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const deleteOtpCode = `-- name: DeleteOtpCode :exec
+DELETE FROM otp_codes WHERE id = $1
+`
+
+// Код, SMS с которым точно не отправлена: войти по нему никто не сможет.
+func (q *Queries) DeleteOtpCode(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOtpCode, id)
+	return err
+}
+
 const getActiveOtp = `-- name: GetActiveOtp :one
 SELECT id, phone, code_hash, attempts, expires_at, consumed_at, created_at FROM otp_codes
 WHERE phone = $1 AND consumed_at IS NULL AND expires_at > $2::timestamptz
@@ -92,9 +102,10 @@ func (q *Queries) GetActiveOtp(ctx context.Context, arg GetActiveOtpParams) (Otp
 	return i, err
 }
 
-const insertOtpCode = `-- name: InsertOtpCode :exec
+const insertOtpCode = `-- name: InsertOtpCode :one
 INSERT INTO otp_codes (phone, code_hash, expires_at, created_at)
 VALUES ($1, $2, $3, $4)
+RETURNING id
 `
 
 type InsertOtpCodeParams struct {
@@ -104,19 +115,22 @@ type InsertOtpCodeParams struct {
 	CreatedAt pgtype.Timestamptz
 }
 
-func (q *Queries) InsertOtpCode(ctx context.Context, arg InsertOtpCodeParams) error {
-	_, err := q.db.Exec(ctx, insertOtpCode,
+func (q *Queries) InsertOtpCode(ctx context.Context, arg InsertOtpCodeParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertOtpCode,
 		arg.Phone,
 		arg.CodeHash,
 		arg.ExpiresAt,
 		arg.CreatedAt,
 	)
-	return err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
-const retireOtpCodes = `-- name: RetireOtpCodes :exec
+const retireOtpCodes = `-- name: RetireOtpCodes :many
 UPDATE otp_codes SET consumed_at = $2::timestamptz
 WHERE phone = $1 AND consumed_at IS NULL
+RETURNING id
 `
 
 type RetireOtpCodesParams struct {
@@ -126,8 +140,47 @@ type RetireOtpCodesParams struct {
 
 // Перед выдачей нового кода гасит прежние непогашенные коды номера (в той же транзакции):
 // у номера всегда не больше одного действующего кода, и после входа по последнему более
-// ранний код не оживает.
-func (q *Queries) RetireOtpCodes(ctx context.Context, arg RetireOtpCodesParams) error {
-	_, err := q.db.Exec(ctx, retireOtpCodes, arg.Phone, arg.Now)
-	return err
+// ранний код не оживает. Погашенные id нужны возврату (ReviveOtpCodes), если SMS не ушла.
+func (q *Queries) RetireOtpCodes(ctx context.Context, arg RetireOtpCodesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, retireOtpCodes, arg.Phone, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reviveOtpCodes = `-- name: ReviveOtpCodes :execrows
+UPDATE otp_codes SET consumed_at = NULL
+WHERE otp_codes.id = ANY($1::uuid[]) AND otp_codes.expires_at > $2::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM otp_codes active
+      WHERE active.phone = otp_codes.phone AND active.consumed_at IS NULL AND active.expires_at > $2::timestamptz
+  )
+`
+
+type ReviveOtpCodesParams struct {
+	Ids []uuid.UUID
+	Now pgtype.Timestamptz
+}
+
+// Возвращает в действие коды, погашенные выдачей, которая не состоялась: человек продолжает входить по прежней SMS.
+// Истёкший код не оживает; если у номера уже есть действующий, второго не появится.
+func (q *Queries) ReviveOtpCodes(ctx context.Context, arg ReviveOtpCodesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reviveOtpCodes, arg.Ids, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -2,11 +2,12 @@ import type { DisputeOutcome } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { actorOf, type CurrentUser } from "@/modules/identity";
+import { notifyOperators } from "@/modules/notifications";
 import { isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
 import type { ResolveDispute } from "./contracts";
-import { notifyBoth, notifyOperators, notifyParty, otherParty, partyText } from "./effects";
+import { disputeLink, notifyBoth, notifyParty, orderOf, otherParty, partyText } from "./effects";
 import { freezePayout, processDealMoney, requestPayout, requestRefund, unfreezePayout } from "./money";
 import { attachOwnFiles } from "./ports";
 import { disputePositionSchema, openDisputeSchema, resolveDisputeSchema } from "./schemas";
@@ -55,8 +56,9 @@ export async function openDispute(
         after: { reason: input.reason, openedInStatus: deal.status },
       });
       await freezePayout(tx, deal, dispute.id, user.id);
-      await notifyParty(tx, deal, otherParty(who), "dispute.opened", { title: t.disputeOpened.title, body: t.disputeOpened.body(deal.number) });
-      await notifyOperators(tx, "dispute.opened", { title: t.disputeOpenedOperator.title, body: t.disputeOpenedOperator.body(deal.number) }, `/operator/disputes/${dispute.id}`);
+      await notifyParty(tx, deal, otherParty(who), "dispute.opened", { title: t.disputeOpened.title, body: t.disputeOpened.body(orderOf(deal), t.side[who]) });
+      const { title, body } = t.operators.disputeOpened;
+      await notifyOperators(tx, { kind: "dispute.opened", title, body: body(orderOf(deal)), link: `/operator/disputes/${dispute.id}` });
       return { disputeId: dispute.id };
     });
   } catch (err) {
@@ -128,7 +130,7 @@ export const resolveDispute: ResolveDispute = async (operator, raw) => {
       after: { status: "RESOLVED", outcome: input.outcome, masterShareTiyn: share?.toString() ?? null },
     });
     await applyOutcome(tx, deal, dispute.id, input.outcome, share, operator.id);
-    await notifyBoth(tx, deal, "dispute.resolved", { title: t.disputeResolved.title, body: t.disputeResolved.body(deal.number) });
+    await notifyBoth(tx, deal, "dispute.resolved", { title: t.disputeResolved.title, body: t.disputeResolved.body(orderOf(deal)) }, disputeLink(deal.id));
     return deal.id;
   });
   await processDealMoney(dealId);

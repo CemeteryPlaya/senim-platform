@@ -10,7 +10,7 @@ import { parseInput } from "@/platform/validation";
 import { deliverAfterResponse } from "./dispatch";
 import { safeLink } from "./links";
 import { pushJobKey, SEND_PUSH, sendPushHandler, vapidConfig } from "./push";
-import { createHttpSmsProvider, mockSmsProvider, type SmsProvider } from "./sms";
+import { createSmscProvider, mockSmsProvider, type SmsProvider } from "./sms";
 import { renderTemplate, SMS_KINDS, type TemplateKey, type TemplateParams } from "./templates";
 
 export type { SmsProvider } from "./sms";
@@ -87,13 +87,12 @@ export async function notifyTemplate<K extends TemplateKey>(tx: Db, userId: stri
 }
 
 /**
- * Всем действующим операторам — in-app и push, без SMS: операторы работают в панели, SMS получают стороны.
- * Вызывать в транзакции события (например, открытия спора).
+ * Всем действующим операторам — in-app и push. SMS нет и у важного вида (SMS_KINDS): операторы работают в панели, SMS
+ * получают стороны. Вызывать в транзакции события (например, открытия спора).
  */
-export async function notifyOperators<K extends TemplateKey>(tx: Db, key: K, params: TemplateParams<K>): Promise<void> {
+export async function notifyOperators(tx: Db, input: Omit<NotifyInput, "userId">): Promise<void> {
   const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-  const rendered = renderTemplate(key, params);
-  for (const { id } of operators) await create(tx, { userId: id, kind: key, ...rendered }, false);
+  for (const { id } of operators) await create(tx, { ...input, userId: id }, false);
 }
 
 export async function listNotifications(userId: string, limit = 30) {
@@ -106,6 +105,23 @@ export async function unreadCount(userId: string) {
 
 export async function markAllRead(userId: string) {
   await db.notification.updateMany({ where: { userId, readAt: null }, data: { readAt: new Date() } });
+}
+
+/** Приходило ли человеку уведомление, ведущее на этот экран. */
+export async function wasNotifiedAbout(userId: string, path: string): Promise<boolean> {
+  return (await db.notification.findFirst({ where: { userId, link: path }, select: { id: true } })) !== null;
+}
+
+/** Уведомления об этом экране и о том, что под ним (`/requests/1` — и `/requests/1/offers/2`). */
+const about = (userId: string, path: string) => ({ userId, readAt: null, OR: [{ link: path }, { link: { startsWith: `${path}/` } }] });
+
+export async function hasUnreadAbout(userId: string, path: string): Promise<boolean> {
+  return (await db.notification.findFirst({ where: about(userId, path), select: { id: true } })) !== null;
+}
+
+/** Человек открыл сделку или заявку — её уведомления прочитаны: иначе «оплатите» висело бы и после завершения сделки. */
+export async function markReadAbout(userId: string, path: string): Promise<void> {
+  await db.notification.updateMany({ where: about(userId, path), data: { readAt: new Date() } });
 }
 
 /** Открыть своё уведомление: отметить прочитанным (повтор безопасен) и вернуть, куда перейти. */
@@ -121,18 +137,22 @@ export function smsProvider(): SmsProvider {
   switch (e.SMS_PROVIDER) {
     case "mock":
       return mockSmsProvider;
-    case "http":
-      // env.ts требует SMS_HTTP_URL и SMS_HTTP_TOKEN при SMS_PROVIDER=http.
-      if (!e.SMS_HTTP_URL || !e.SMS_HTTP_TOKEN) return fail.unavailable(ru.notifications.errors.smsNotConfigured);
-      return createHttpSmsProvider({ url: e.SMS_HTTP_URL, token: e.SMS_HTTP_TOKEN, sender: e.SMS_SENDER });
+    case "smsc":
+      // env.ts требует SMSC_API_KEY при SMS_PROVIDER=smsc.
+      if (!e.SMSC_API_KEY) return fail.unavailable(ru.notifications.errors.smsNotConfigured);
+      return createSmscProvider({ baseUrl: e.SMSC_BASE_URL, apiKey: e.SMSC_API_KEY, sender: e.SMSC_SENDER });
   }
 }
 
 const smsPayload = z.object({ notificationId: z.string().min(1) });
 
+/** Метка в lastError задачи: вызов шлюза начат. Обычный отказ заменит её текстом ошибки, успех — очистит. */
+const SEND_STARTED = "sms: отправка начата, исход не записан";
+
 /**
- * Задача notifications.sendSms. Идемпотентна: одна задача на уведомление (dedupeKey при постановке),
- * а при повторе после сбоя шлюз получает тот же Idempotency-Key «notification:<id>».
+ * Задача notifications.sendSms: одна на уведомление (dedupeKey при постановке). Повторяется, только если SMS точно не ушла
+ * (исключение отправителя): при неясном исходе потерянная SMS лучше второй такой же — событие есть и в приложении.
+ * Неясен исход и у прерванной отправки (процесс убит, итог не записался): её выдаёт метка SEND_STARTED.
  */
 export function createSendSmsHandler(provider: () => SmsProvider): JobHandler {
   return async (payload, ctx) => {
@@ -146,12 +166,24 @@ export function createSendSmsHandler(provider: () => SmsProvider): JobHandler {
       return;
     }
     const url = notification.link ? new URL(safeLink(notification.link), env().APP_URL).toString() : null;
+    const marked = await db.job.updateMany({
+      where: { id: ctx.jobId, OR: [{ lastError: null }, { lastError: { not: SEND_STARTED } }] },
+      data: { lastError: SEND_STARTED },
+    });
+    if (marked.count === 0) return ctx.log.warn("sms.unclear", { notificationId, reason: "interrupted" });
     const result = await provider().send({
       phone: notification.user.phone,
       text: ru.notifications.sms(notification.title, url),
-      idempotencyKey: `notification:${notificationId}`,
+      messageId: `notification-${notificationId}`,
     });
-    ctx.log.info("sms.sent", { notificationId, providerMessageId: result.providerMessageId });
+    switch (result.outcome) {
+      case "sent":
+        return ctx.log.info("sms.sent", { notificationId, providerMessageId: result.providerMessageId });
+      case "undeliverable":
+        return ctx.log.warn("sms.undeliverable", { notificationId, smsc_error: result.smscError });
+      case "unclear":
+        return ctx.log.warn("sms.unclear", { notificationId, reason: result.reason });
+    }
   };
 }
 

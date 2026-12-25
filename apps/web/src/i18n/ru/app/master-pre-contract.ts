@@ -91,7 +91,7 @@ export const masterPreContract = {
     done: "Залог подтверждён",
   },
 
-  schedule: { title: "Время замера", when: v1.scheduleLabel, submit: v1.schedule, done: "Замер назначен" },
+  schedule: { title: "Время замера", date: "Дата замера", time: "Время начала", timePlaceholder: "Выберите время", required: "Укажите дату и время замера", submit: v1.schedule, done: "Замер назначен" },
 
   complete: {
     title: "Итог замера",

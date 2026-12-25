@@ -3,7 +3,8 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CodeField } from "./CodeField";
 import { edit, mount, paste, submit, type Mounted } from "./test-utils";
-import { EMAIL_SUGGEST_PAUSE_MS, EmailField } from "./EmailField";
+import { EmailField } from "./EmailField";
+import { FIX_PAUSE_MS } from "./fix-hint";
 import { IinField } from "./IinField";
 import { MoneyField } from "./MoneyField";
 import { PhoneField } from "./PhoneField";
@@ -62,6 +63,48 @@ describe("CodeField: автоотправка", () => {
     );
     edit(visibleInput(mounted.container), "123456", { inputType: "insertFromPaste", data: "123456" });
     expect(requestSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("CodeField: код не подошёл", () => {
+  const show = (error?: string) => (
+    <form>
+      <CodeField label="Код" name="code" error={error} />
+    </form>
+  );
+  const rerender = (el: ReturnType<typeof show>) => act(() => mounted?.root.render(el));
+  const selected = (input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+
+  it("весь код выделен: следующая цифра заменит его, а не допишется к нему; правка дальше выделения не ставит", () => {
+    mounted = mount(show());
+    const input = visibleInput(mounted.container);
+    act(() => input.focus());
+    edit(input, "111222", { data: "2" });
+    expect(selected(input)).toBe("");
+    rerender(show("Неверный код. Осталось попыток: 4"));
+    expect(document.activeElement).toBe(input);
+    expect(selected(input)).toBe("111222");
+    rerender(show());
+    edit(input, "2", { data: "2" });
+    expect(selected(input)).toBe("");
+    // Та же ошибка второй раз — снова.
+    edit(input, "222333", { data: "3" });
+    rerender(show("Неверный код. Осталось попыток: 4"));
+    expect(selected(input)).toBe("222333");
+  });
+
+  it("набраны не все цифры — не выделяется: недостающую дописывают", () => {
+    mounted = mount(show());
+    const input = visibleInput(mounted.container);
+    act(() => input.focus());
+    edit(input, "12345", { data: "5" });
+    rerender(show("Введите 6 цифр из SMS"));
+    expect(selected(input)).toBe("");
+  });
+
+  it("поле открылось уже с ошибкой — фокус у страницы не отбирает", () => {
+    mounted = mount(show("Введите 6 цифр"));
+    expect(document.activeElement).not.toBe(visibleInput(mounted.container));
   });
 });
 
@@ -131,7 +174,7 @@ describe("EmailField: подсказка опечатки", () => {
       edit(input, "a@mail.ri", { data: "i" });
       expect(mounted.container.querySelector("button")).toBeNull();
       act(() => {
-        vi.advanceTimersByTime(EMAIL_SUGGEST_PAUSE_MS);
+        vi.advanceTimersByTime(FIX_PAUSE_MS);
       });
       const button = mounted.container.querySelector("button");
       expect(button?.textContent).toBe("Возможно, вы имели в виду a@mail.ru?");

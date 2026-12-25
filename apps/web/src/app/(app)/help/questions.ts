@@ -11,6 +11,7 @@ const TITLES: Record<HelpAnchor, string> = {
   [HELP_ANCHORS.price]: h.price.title,
   [HELP_ANCHORS.money]: h.money.title,
   [HELP_ANCHORS.notFit]: h.notFit.title,
+  [HELP_ANCHORS.broken]: h.broken.title,
   [HELP_ANCHORS.cancel]: h.cancel.title,
   [HELP_ANCHORS.contacts]: h.contacts.title,
   [HELP_ANCHORS.documents]: ru.app.profile.documents.title,

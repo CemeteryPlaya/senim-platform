@@ -1,7 +1,7 @@
 import "server-only";
 import { attachFiles } from "@/modules/files";
 import { actorOf, type CurrentUser } from "@/modules/identity";
-import { notify } from "@/modules/notifications";
+import { notify, notifyOperators } from "@/modules/notifications";
 import { recordAudit } from "@/modules/audit";
 import { ru } from "@/i18n/ru";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
@@ -31,10 +31,7 @@ const audit = (tx: Tx, user: CurrentUser, requestId: string, input: Omit<Paramet
 
 /** Заявка ждёт замерщика: уведомление всем операторам. */
 export async function notifyOperatorsSiteMeasure(tx: Tx, r: RequestWithType): Promise<void> {
-  const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-  for (const o of operators) {
-    await notify(tx, { userId: o.id, kind: "request.site_measure", title: pn.siteNeeded.title, body: pn.siteNeeded.body(requestTitle(r)), link: "/operator/requests" });
-  }
+  await notifyOperators(tx, { kind: "request.site_measure", title: pn.siteNeeded.title, body: pn.siteNeeded.body(requestTitle(r)), link: "/operator/requests" });
 }
 
 /** Оператор назначает замерщика на заявку PLATFORM_MEASURING. Повтор и гонка — CONFLICT (один замер на заявку). */

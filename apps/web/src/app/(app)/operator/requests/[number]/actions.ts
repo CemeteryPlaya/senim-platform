@@ -9,7 +9,7 @@ import { action } from "@/platform/action";
 /**
  * «Скрыть» (`hidden: "1"`) и «Вернуть» (`"0"`) файл дизайн-проекта заявки. Права — оператор (`requireUser("OPERATOR")`
  * первой строкой, дальше проверяет и сам модуль); повтор и двойной клик второго эффекта и второй записи аудита не дают
- * (условный `updateMany` в requests). После — страница «Файлы заявки» перерисовывается.
+ * (условный `updateMany` в requests). После — страница заявки перерисовывается.
  */
 export const setRequestFileHiddenAction = action(
   "app.operator.requestFiles.setHidden",

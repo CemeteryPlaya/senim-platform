@@ -56,6 +56,16 @@ describe("progressReportAction", () => {
     expect(await reportsOf(f.dealId)).toHaveLength(1);
   });
 
+  it("хватает одних фото; без фото и без текста — ошибка у поля, отчёта нет", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    await signInAs(f.executor);
+    expect(await progressReportAction({ dealId: f.dealId, text: "  " })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { text: [t.errors.empty] } });
+    expect(await reportsOf(f.dealId)).toHaveLength(0);
+    const photo = await makePhoto(f.executor, "PROGRESS_REPORT");
+    expect((await progressReportAction({ dealId: f.dealId, text: "", photoIds: [photo] })).ok).toBe(true);
+    expect((await reportsOf(f.dealId)).map((r) => r.photos.map((p) => p.id))).toEqual([[photo]]);
+  });
+
   it("короткий текст — ошибка у поля текстом экрана, отчёта нет; до начала работ — отказ «пока идут работы»", async () => {
     const f = await dealAt("IN_PROGRESS");
     await signInAs(f.executor);

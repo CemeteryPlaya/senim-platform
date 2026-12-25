@@ -14,7 +14,7 @@ import { dealMoneyLine, dealProgress, progressCaption, quietChip, stoppedLabel, 
  * (`deal-summary.ts`). Сделку из «Сейчас» главная показывает героем (`DealHero`), эта карточка — для остальных.
  */
 export function DealSummaryCard({ deal, side, chip, progressLabel }: { deal: DealListItem; side: DealSide; chip: DealChip; progressLabel: string }) {
-  const money = dealMoneyLine(deal.money, deal.estimate, side);
+  const money = dealMoneyLine(deal.money, deal.estimate, side, deal.status);
   const progress = dealProgress(deal.status, deal.hasOpenDispute);
   const ordinary = quietChip(chip) === null && progress.kind === "steps" && progress.done < progress.total;
   return (

@@ -14,7 +14,6 @@ const t = requestsApp.wizard.segment;
 
 type Props = {
   base: WizardBase;
-  device: Device;
   /** Выбранный уровень: сохранённый, подсказанный по материалам или уровень мастера прямой заявки. */
   initial: Segment | null;
   options: { value: Segment; label: string; description: string }[];
@@ -24,7 +23,7 @@ type Props = {
   hint?: SegmentHintView | null;
 };
 
-/** «Чем отличаются уровни»: материалы каждого уровня из справочников вертикали — по нажатию. */
+/** «Чем отличаются уровни» по нажатию: что заметит человек, второй строкой — материалы из справочников вертикали. */
 function Differences({ device }: { device: Device }) {
   const d = t.differences;
   return (
@@ -39,13 +38,17 @@ function Differences({ device }: { device: Device }) {
               [d.hardware, m.hardware],
             ] as const;
             return (
-              <p key={segment} className="text-body text-ink">
-                <span className="font-semibold">{SEGMENT_NAMES[segment]}.</span>{" "}
-                {parts
-                  .filter(([, names]) => names.length > 0)
-                  .map(([label, names]) => `${label}: ${names.join(", ")}`)
-                  .join(". ")}
-              </p>
+              <div key={segment} className="flex flex-col gap-1">
+                <p className="text-body text-ink">
+                  <span className="font-semibold">{SEGMENT_NAMES[segment]}.</span> {d.about[segment]}
+                </p>
+                <p className="text-sub text-muted">
+                  {parts
+                    .filter(([, names]) => names.length > 0)
+                    .map(([label, names]) => `${label}: ${names.join(", ")}`)
+                    .join(". ")}
+                </p>
+              </div>
             );
           })}
         </Stack>
@@ -55,14 +58,14 @@ function Differences({ device }: { device: Device }) {
 }
 
 /** Шаг 2 «Какой уровень мебели?»: три карточки (что значит уровень и обычная цена по предложениям мастеров). */
-export function WizardSegment({ base, device, initial, options, priceNote, hint = null }: Props) {
+export function WizardSegment({ base, initial, options, priceNote, hint = null }: Props) {
   const form = useWizardStep("segment", base);
   const [state, setState] = useStepMemory(base.draftId, "segment", { segment: initial ?? "" });
   const lead = base.direct !== null ? t.leadDirect(base.direct) : t.lead;
   return (
     <WizardFrame base={base} title={t.title} lead={lead} form={form}>
       <Stack>
-        {hint && <SegmentHint hint={hint} device={device} />}
+        {hint && <SegmentHint hint={hint} device={base.device} />}
         <RadioGroup legend={t.legend} legendHidden error={form.errors.segment}>
           {options.map((o) => (
             <RadioCard
@@ -77,7 +80,7 @@ export function WizardSegment({ base, device, initial, options, priceNote, hint 
           ))}
         </RadioGroup>
         {priceNote && <p className="text-sub text-muted">{priceNote}</p>}
-        <Differences device={device} />
+        <Differences device={base.device} />
       </Stack>
     </WizardFrame>
   );

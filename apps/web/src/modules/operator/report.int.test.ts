@@ -46,7 +46,22 @@ describe("отчёт", () => {
 
     expect(csv.startsWith("﻿Номер;Название;")).toBe(true);
     expect(csv).toContain('"Кухня ""Лофт""; угловая"');
-    expect(csv).toContain(`;${csvTiyn(PRICE)};${csvTiyn(money.buyerTotalTiyn)};${csvTiyn(money.payoutTiyn)};`);
+    expect(csv).toContain(`;${csvTiyn(PRICE)};${csvTiyn(money.buyerTotalTiyn)};${csvTiyn(money.payoutTiyn)};;`);
+  });
+
+  it("CSV сделок: «Выплачено мастеру» — подтверждённая выплата из журнала; пока банк не подтвердил — пусто", async () => {
+    const operator = await makeOperator();
+    const paid = await paidOut();
+    const waiting = await dealAt("READY", { provider: "manual" });
+    await signAct(waiting.dealId);
+    const lines = (await buildCsv(operator, { kind: "deals", staleDays: 3 })).trim().split("\r\n");
+    const column = lines[0]!.split(";").indexOf("Выплачено мастеру, ₸");
+    const valueOf = async (dealId: string) => {
+      const { number } = await db.deal.findUniqueOrThrow({ where: { id: dealId }, select: { number: true } });
+      return lines.find((l) => l.startsWith(`${number};`))!.split(";")[column];
+    };
+    expect(await valueOf(paid.dealId)).toBe(csvTiyn(money.payoutTiyn));
+    expect(await valueOf(waiting.dealId)).toBe("");
   });
 
   it("CSV журнала денег: строка на каждую операцию с ключом идемпотентности", async () => {
@@ -78,6 +93,20 @@ describe("доход платформы по схеме «6% с мастера»
     expect(csv[2]).toBe(`Итого доход;;${csvTiyn(money.guaranteeTiyn)};${csvTiyn(money.platformIncomeTiyn)};`);
 
     expect((await incomeReport(operator, { from: new Date(Date.now() + DAY), to: new Date(Date.now() + 2 * DAY) })).rows).toEqual([]);
+  });
+
+  it("новые поступления сверху — по дате получения, а не по порядку записей журнала; CSV в том же порядке", async () => {
+    const operator = await makeOperator();
+    const [a, b, c] = [await paidOut(), await paidOut(), await paidOut()];
+    const settle = (dealId: string, hoursAgo: number) => db.moneyTransaction.updateMany({ where: { dealId, type: "SPLIT_PLATFORM" }, data: { settledAt: new Date(Date.now() - hoursAgo * 3_600_000) } });
+    await settle(a.dealId, 1);
+    await settle(b.dealId, 5);
+    await settle(c.dealId, 3);
+    const period = { from: new Date(Date.now() - DAY), to: new Date(Date.now() + DAY) };
+    const { rows } = await incomeReport(operator, period);
+    expect(rows.map((r) => r.dealId)).toEqual([a.dealId, c.dealId, b.dealId]);
+    const csv = (await buildIncomeCsv(operator, period)).trim().split("\r\n").slice(1, -1);
+    expect(csv.map((l) => Number(l.split(";")[0]))).toEqual(rows.map((r) => r.dealNumber));
   });
 });
 

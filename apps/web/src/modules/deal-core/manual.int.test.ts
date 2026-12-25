@@ -68,7 +68,10 @@ describe("manual: оплата и выплата по банковским до�
       [`hold:${f.dealId}`, "FAILED"],
       [`hold:${f.dealId}:2`, "PENDING"],
     ]);
-    expect(await db.notification.count({ where: { kind: "money.hold.failed" } })).toBe(2);
+    // Обе стороны и оператор: без него повторить операцию некому (T10, Т5).
+    expect((await db.notification.findMany({ where: { kind: "money.hold.failed" }, select: { userId: true } })).map((n) => n.userId).sort()).toEqual(
+      [f.client.id, f.executor.id, operator.id].sort(),
+    );
   });
 
   it("выплата: сделка завершается, когда подтверждены раскрытие и обе части", async () => {

@@ -4,7 +4,6 @@
 export const deal = {
   listTitle: "Сделки",
   number: (n: number) => `Сделка №${n}`,
-  clientLabel: "Покупатель",
   createdAt: "Создана",
 
   status: {
@@ -69,18 +68,6 @@ export const deal = {
     events: "История событий",
   },
 
-  /** «Подробнее о заказе» — раскрывающийся блок под блоком денег. */
-  view: {
-    executor: "Мастер",
-    client: "Покупатель",
-    city: "Город",
-    plannedReady: "Плановая готовность",
-    duration: "Срок изготовления",
-    warranty: "Гарантия",
-    signedAt: "Оферта заключена",
-    daysLeft: (days: string) => `Осталось ${days}`,
-  },
-
   pay: {
     redirecting: "Открываем страницу оплаты…",
   },
@@ -105,32 +92,6 @@ export const deal = {
     photosLabel: "Фото",
     photoAlt: (title: string, n: number) => `${title}: фото ${n}`,
     untitled: "Отчёт",
-  },
-
-  dispute: {
-    reason: {
-      QUALITY: "Качество работы",
-      DEADLINE: "Сроки",
-      SCOPE: "Не соответствует оферте",
-      PAYMENT: "Оплата",
-      OTHER: "Другое",
-    },
-    outcome: {
-      CONTINUE: "Продолжить работу",
-      FULL_REFUND: "Полный возврат покупателю",
-      PARTIAL_SPLIT: "Частичный раздел",
-    },
-    open: "Спор открыт",
-    resolved: "Спор решён",
-    openedAt: "Открыт",
-    clientPosition: "Позиция покупателя",
-    executorPosition: "Позиция мастера",
-    noPosition: "Позиция ещё не отправлена",
-    masterShare: "Мастеру из цены заказа",
-    rationale: "Обоснование решения",
-    reasonLabel: "Причина спора",
-    descriptionLabel: "Опишите ситуацию",
-    hint: "Оператор прочитает позиции обеих сторон. Пишите по фактам: что, когда, сколько.",
   },
 
   review: {
@@ -168,7 +129,7 @@ export const deal = {
       "document.created": "Сформирован документ",
       "document.signature.added": "Сторона подписала документ",
       "document.signed": "Документ подписан",
-      "document.superseded": "Документ заменён новой версией",
+      "document.superseded": "Документ больше не действует",
       "document.signing.started": "Сторона начала подпись документа",
       "document.hand_signature.added": "Сторона добавила подпись от руки",
       "document.sigex.attempt": "Документ отправлен на подготовку к подписи ЭЦП",
@@ -188,24 +149,46 @@ export const deal = {
     } as Record<string, string>,
   },
 
+  /**
+   * Уведомления о сделке: `order` — «Кухня, сделка №26» (заказ называют и текстом, и номером). Заголовок уходит в push и SMS:
+   * без сумм, имён и названия заказа.
+   */
   notify: {
-    offerReady: { title: "Оферта готова к подписи", body: (n: number) => `Сделка №${n}: проверьте условия и подпишите оферту.` },
-    signed: {
-      CLIENT: { title: "Оферта заключена", body: (n: number) => `Сделка №${n}: оплатите заказ — деньги будут под защитой банка.` },
-      EXECUTOR: { title: "Оферта заключена", body: (n: number) => `Сделка №${n}: ждём оплату покупателя.` },
+    order: (title: string, n: number) => `${title}, сделка №${n}`,
+    /** Кто это сделал — словом экранов, а не «другая сторона». */
+    side: { CLIENT: "покупатель", EXECUTOR: "мастер" },
+    offerReady: {
+      title: "Оферта готова к подписи",
+      body: (order: string) => `${order}: проверьте условия и подпишите оферту.`,
     },
-    started: { title: "Мастер начал работу", body: (n: number) => `Сделка №${n}: работы начались.` },
-    ready: { title: "Работа сдана", body: (n: number) => `Сделка №${n}: проверьте работу и подпишите акт приёмки.` },
-    accepted: { title: "Акт приёмки подписан", body: (n: number) => `Сделка №${n}: банк проводит выплату мастеру.` },
-    completed: { title: "Сделка завершена", body: (n: number) => `Сделка №${n} завершена.` },
-    cancelled: { title: "Сделка отменена", body: (n: number) => `Сделку №${n} отменила другая сторона.` },
-    refundRequested: { title: "Покупатель отменил сделку", body: (n: number) => `Сделка №${n}: деньги возвращаются покупателю.` },
-    refunded: { title: "Деньги возвращены", body: (n: number) => `Сделка №${n}: деньги вернулись покупателю.` },
-    progress: { title: "Новый отчёт о ходе работ", body: (n: number) => `Сделка №${n}: мастер добавил отчёт.` },
-    disputeOpened: { title: "Открыт спор", body: (n: number) => `По сделке №${n} открыт спор. Отправьте свою позицию.` },
-    disputeOpenedOperator: { title: "Новый спор", body: (n: number) => `По сделке №${n} открыт спор.` },
-    disputeResolved: { title: "Спор решён", body: (n: number) => `Оператор принял решение по сделке №${n}.` },
-    review: { title: "Новый отзыв", body: (rating: number) => `Покупатель поставил оценку ${rating} из 5.` },
+    /** Вместо `offerReady` — тому, чью цену приняла другая сторона. */
+    priceAgreed: {
+      CLIENT: (order: string, amount: string) => ({ title: "Оферта готова к подписи", body: `${order}: мастер согласился на ${amount}. Проверьте условия и подпишите оферту.` }),
+      EXECUTOR: (order: string, amount: string) => ({ title: "Оферта готова к подписи", body: `${order}: покупатель согласился на ${amount}. Проверьте условия и подпишите оферту.` }),
+    },
+    signed: {
+      CLIENT: { title: "Оферта заключена", body: (order: string, amount: string) => `${order}: оплатите ${amount} — деньги будут под защитой банка.` },
+      EXECUTOR: { title: "Оферта заключена", body: (order: string) => `${order}: ждём оплату покупателя.` },
+    },
+    started: { title: "Мастер начал работу", body: (order: string) => `${order}: работы начались.` },
+    ready: { title: "Работа сдана", body: (order: string) => `${order}: проверьте работу и подпишите акт приёмки.` },
+    accepted: {
+      CLIENT: { title: "Акт приёмки подписан", body: (order: string) => `${order}: банк переводит оплату мастеру.` },
+      EXECUTOR: { title: "Акт приёмки подписан", body: (order: string) => `${order}: банк переводит оплату вам.` },
+    },
+    completed: { title: "Сделка завершена", body: (order: string) => `${order}: деньги переведены, сделка закрыта.` },
+    cancelled: { title: "Сделка отменена", body: (order: string, by: string) => `${order}: сделку отменил ${by}.` },
+    refundRequested: { title: "Покупатель отменил сделку", body: (order: string) => `${order}: деньги возвращаются покупателю.` },
+    progress: { title: "Новый отчёт о ходе работ", body: (order: string) => `${order}: мастер добавил отчёт.` },
+    disputeOpened: { title: "Открыт спор", body: (order: string, by: string) => `${order}: ${by} открыл спор. Отправьте свою позицию.` },
+    disputeResolved: { title: "Спор решён", body: (order: string) => `${order}: оператор принял решение — оно в сделке.` },
+    review: { title: "Новый отзыв", body: (order: string, rating: number) => `${order}: покупатель поставил оценку ${rating} из 5.` },
+    /** Операторам. */
+    operators: {
+      disputeOpened: { title: "Новый спор", body: (order: string) => `${order}: открыт спор.` },
+      /** Ручной провайдер: реквизиты покупателю сообщает поддержка. */
+      paymentRequested: { title: "Покупатель ждёт, как перевести деньги", body: (order: string, amount: string) => `${order}: ${amount}` },
+    },
   },
 
   /** Сообщения разбора входа (schemas.ts). */
@@ -218,6 +201,7 @@ export const deal = {
     tooManyPhotos: (max: number) => `Не больше ${max} фото`,
     coordsPair: "Координаты неполные — обновите геолокацию",
     progressText: "Опишите, что сделано",
+    progressEmpty: "Добавьте фото или напишите, что сделано",
     disputeDescription: "Опишите ситуацию подробнее — хотя бы 10 символов",
     disputePosition: "Опишите позицию подробнее — хотя бы 10 символов",
     rationale: "Обоснуйте решение — хотя бы 10 символов",

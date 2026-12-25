@@ -4,7 +4,7 @@ import { Card } from "./Card";
 import { cn } from "./cn";
 import { IntentLink } from "./IntentLink";
 import { Money } from "./Money";
-import { PhotoSlot } from "./PhotoSlot";
+import { PhotoSlot, type PhotoSlotProps } from "./PhotoSlot";
 
 export type WorkCardProps = {
   /** Адрес карточки; без него карточка неинтерактивна (нет ссылки, шеврона, отклика на нажатие и кольца фокуса). */
@@ -24,8 +24,8 @@ export type WorkCardProps = {
   headingLevel?: 2 | 3;
   /** Ширина карточки на экране (`sizes` у фото): по умолчанию — колонка сетки каталога; в сетке из двух колонок задаёт вызывающий. */
   sizes?: string;
-  /** Первый экран: фото грузится сразу (первые карточки первого ряда каталога). */
-  priority?: boolean;
+  /** Первый экран: фото грузится сразу (карточки первого ряда каталога). */
+  eager?: PhotoSlotProps["eager"];
 };
 
 /**
@@ -44,7 +44,7 @@ export type WorkCardProps = {
  * (заглушка `photo-fallback`) цена остаётся в тексте под ним: белый текст на светлой заливке нечитаем. Серверный
  * компонент.
  */
-export function WorkCard({ href, title, meta, byline, priceFrom, media = "none", photo, headingLevel = 3, sizes, priority }: WorkCardProps) {
+export function WorkCard({ href, title, meta, byline, priceFrom, media = "none", photo, headingLevel = 3, sizes, eager = false }: WorkCardProps) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const compact = media === "none";
   const priceOnPhoto = !compact && Boolean(photo?.src) && priceFrom !== undefined;
@@ -98,7 +98,7 @@ export function WorkCard({ href, title, meta, byline, priceFrom, media = "none",
       ) : (
         <>
           <div className="flex flex-1 flex-col p-4">{text}</div>
-          <PhotoSlot ratio="4/3" radius="none" src={photo?.src} alt={photo?.alt ?? ""} priority={priority} {...(sizes ? { sizes } : {})}>
+          <PhotoSlot ratio="4/3" radius="none" src={photo?.src} alt={photo?.alt ?? ""} eager={eager} {...(sizes ? { sizes } : {})}>
             {priceOnPhoto && (
               <>
                 <div aria-hidden className="scrim-photo-soft" />

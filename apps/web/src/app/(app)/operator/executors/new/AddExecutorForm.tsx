@@ -38,16 +38,11 @@ export function AddExecutorForm() {
             label={f.legalForm}
             name="legalForm"
             required
+            options={LEGAL_FORMS.map((value) => ({ value, label: q.legalForms[value] }))}
             value={legalForm}
-            onChange={(event) => setLegalForm(event.currentTarget.value as LegalForm)}
+            onChange={(value) => setLegalForm(value as LegalForm)}
             error={err.legalForm}
-          >
-            {LEGAL_FORMS.map((value) => (
-              <option key={value} value={value}>
-                {q.legalForms[value]}
-              </option>
-            ))}
-          </Select>
+          />
           <TextField
             label={legalForm === "SELF_EMPLOYED" ? f.selfEmployedName : f.legalName}
             name="legalName"
@@ -65,13 +60,7 @@ export function AddExecutorForm() {
             </>
           )}
           {legalForm !== "SELF_EMPLOYED" && <p className="text-sub text-muted">{f.signerNote}</p>}
-          <Select label={f.segment} name="segment" required defaultValue="COMFORT" error={err.segment}>
-            {SEGMENTS.map((value) => (
-              <option key={value} value={value}>
-                {q.segments[value]}
-              </option>
-            ))}
-          </Select>
+          <Select label={f.segment} name="segment" required options={SEGMENTS.map((value) => ({ value, label: q.segments[value] }))} placeholder={f.segmentPlaceholder} error={err.segment} />
           <FormError error={form.error} atField={Object.keys(err).length > 0} />
         </Stack>
       </form>

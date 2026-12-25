@@ -23,6 +23,7 @@ const journal = (rows: FinanceRow[], months: ExecutorFinance["months"]): Executo
   rows,
   receivedTiyn: rows.filter((r) => r.state === "received").reduce((a, r) => a + r.amountTiyn, 0n),
   reservedTiyn: rows.filter((r) => r.state === "reserved").reduce((a, r) => a + r.amountTiyn, 0n),
+  disputedTiyn: rows.filter((r) => r.state === "disputed").reduce((a, r) => a + r.amountTiyn, 0n),
 });
 
 const NOW = new Date("2026-11-14T10:00:00Z");
@@ -88,6 +89,16 @@ describe.each(["mobile", "desktop"] as const)("«Финансы» мастера
     expect(out).toContain(t.awaiting.label);
     expect(out.indexOf(t.awaiting.title)).toBeLessThan(out.indexOf(t.total));
     expect(out).toContain("text-display-amount");
+  });
+
+  it("спор — отдельным блоком без зелёного и без обещания суммы; нет спора — нет блока", () => {
+    const out = render(journal([row({ state: "disputed" })], []), undefined, device);
+    expect(out).toContain(t.disputed.label);
+    expect(out).toContain(t.disputed.note);
+    expect(out).toContain(formatMoney(115_200_000n));
+    expect(out).not.toContain(t.awaiting.label);
+    expect(out).not.toContain("bg-accent-soft");
+    expect(render(WITH_PAYMENTS, undefined, device)).not.toContain(t.disputed.label);
   });
 
   it("месяц переключается симметрично: «‹ Ноябрь 2026 ›» — у текущего месяца «вперёд» погашена, не ссылка; стрелки без серой плиты", () => {

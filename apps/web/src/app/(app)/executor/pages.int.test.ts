@@ -70,6 +70,19 @@ describe("«Заявки» мастера", () => {
     expect(direct).not.toContain(m.incoming.emptyFilter.title);
   });
 
+  it("заявки из разных городов: отбор «Мой город» — по городу мастера из профиля", async () => {
+    const client = await makeClient();
+    const near = await makeOpenRequest(client, { segment: "COMFORT" });
+    const far = await makeOpenRequest(client, { segment: "COMFORT" });
+    await db.request.update({ where: { id: near }, data: { city: "Шымкент" } });
+    const executor = await master({ segment: "COMFORT" });
+    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { city: "Шымкент" } });
+    expect(await render(IncomingPage)).toContain('href="/executor/requests?f=city"');
+    const mine = await render(IncomingPage, { f: "city" });
+    expect(mine).toContain(`href="/executor/requests/${near}"`);
+    expect(mine).not.toContain(`href="/executor/requests/${far}"`);
+  });
+
   it("неодобренный мастер — экран статуса вместо ошибки", async () => {
     await master({ status: "PENDING" });
     const out = await render(IncomingPage);

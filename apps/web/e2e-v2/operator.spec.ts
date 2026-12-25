@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { ru } from "@/i18n/ru";
 import { OPERATOR, OPERATOR_TOTP_SECRET } from "@/seed/data";
 import { passOperatorTotpV2 } from "./operator-support";
 import { loginV2, open } from "./support";
@@ -7,7 +8,7 @@ import { loginV2, open } from "./support";
  * Оператор в v2 (этап 5): вход засеянным оператором как у всех — номер, код с экрана, затем код из приложения по секрету
  * стенда (исключений 2FA нет). Дальше только чтение: каждый раздел меню открывается своей страницей v2 (не заглушкой
  * «раздел переносится»), с заголовком, не шире окна (таблицы прокручиваются внутри своей области) и не больше чем с одной
- * главной кнопкой. Данные не меняются: проекты mobile и desktop, без пересева.
+ * главной кнопкой. Поиск сделки: номер — в адресе, имя — нет. Данные не меняются: проекты mobile и desktop, без пересева.
  */
 
 /** Разделы меню оператора (как в `operatorNav`): путь и заголовок страницы. Цены материалов — за флагом, здесь не проверяются. */
@@ -67,3 +68,18 @@ for (const path of SECTIONS) {
     expect(await page.locator("[data-primary-action]:visible").count()).toBeLessThanOrEqual(1);
   });
 }
+
+test("поиск сделки: по номеру — адресом, по имени — без имени в адресе", async () => {
+  const t = ru.app.operatorDeals.list;
+  await open(page, "/operator/deals");
+  await page.getByLabel(t.number, { exact: true }).fill("10");
+  await page.getByRole("button", { name: t.find, exact: true }).first().click();
+  await expect(page).toHaveURL(/\/operator\/deals\?deal=10$/);
+  await expect(page.getByRole("table").getByRole("link")).toHaveCount(1);
+
+  await open(page, "/operator/deals");
+  await page.getByLabel(t.search.label, { exact: true }).fill("Смирнова Ольга");
+  await page.getByLabel(t.search.label, { exact: true }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: t.search.found(2) })).toBeVisible();
+  await expect(page).toHaveURL(/\/operator\/deals$/);
+});

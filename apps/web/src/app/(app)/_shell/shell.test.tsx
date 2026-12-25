@@ -95,6 +95,10 @@ describe("MobileShell", () => {
     const label = tagWith(m, "data-tab-label");
     expect(hasClass(label, "text-small")).toBe(true);
     expect(label).not.toMatch(/truncate|line-clamp|overflow-hidden|whitespace-nowrap/);
+    // Боковой отступ вкладки 2 px: с 8 px подписи перестают помещаться и скрываются уже при шрифте 120 %.
+    const tab = anchors(m).find((a) => a.includes('href="/deals"')) ?? "";
+    expect(hasClass(tab, "px-0.5")).toBe(true);
+    expect(hasClass(tab, "px-2")).toBe(false);
   });
 
   it("активная вкладка — aria-current=page и цвет ink, остальные — muted", () => {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Download } from "lucide-react";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { Button, buttonClasses, Money, PageTitle, Stack, Stat, StatRow, StatusChip, TextField, TextLink } from "@/kit";
+import { Button, buttonClasses, DateField, Money, PageTitle, Stack, Stat, StatRow, StatusChip, TextLink } from "@/kit";
 import { incomePeriodSchema, incomeReport } from "@/modules/operator";
 import { pageHref, requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
@@ -21,7 +21,7 @@ type Props = { searchParams: Promise<SearchParams> };
 /**
  * Доход платформы по схеме «6% с мастера» (ADR-015) за период — только из журнала денег (`platformIncomeReport`), не из статусов сделок.
  * Период — форма GET (даты в адресе: ссылкой можно поделиться, работает без JavaScript); по умолчанию текущий месяц по
- * Астане. Неверный период — сообщение у поля и отчёт за месяц по умолчанию. Строки — сделки с пометкой «тестовая» у
+ * Астане. Неверный период — сообщение у поля, выбранные даты на месте, отчёт и выгрузка за месяц по умолчанию. Строки — сделки с пометкой «тестовая» у
  * тестовой операции (только оператору); внизу — выгрузка CSV за тот же период (её столбцы не меняются).
  * «Итого» (показатель и столбец) — только когда доход отличается от гарантии (`incomeTotals`, ADR-015).
  */
@@ -40,13 +40,16 @@ export default async function IncomePage({ searchParams }: Props) {
   return (
     <Stack gap="section">
       <PageTitle title={i.title} lead={i.lead} />
-      <form method="get" action={to("/operator/income")} noValidate>
-        <div className="flex flex-col gap-stack-group desktop:flex-row desktop:flex-wrap desktop:items-end">
-          <TextField label={i.from} name="from" type="date" defaultValue={shown.from} />
-          <TextField label={i.to} name="to" type="date" defaultValue={shown.to} {...(parsed.success ? {} : { error: i.periodInvalid })} />
-          <Button type="submit" variant="secondary">
-            {i.apply}
-          </Button>
+      {/* `key`: переход без перезагрузки («назад») иначе оставил бы в полях то, что человек в них поменял. */}
+      <form key={JSON.stringify([raw.from ?? "", raw.to ?? ""])} method="get" action={to("/operator/income")} noValidate>
+        <div className="flex flex-col gap-stack-group desktop:grid desktop:grid-cols-3 desktop:items-end">
+          <DateField label={i.from} name="from" defaultValue={input.from} />
+          <DateField label={i.to} name="to" defaultValue={input.to} error={parsed.success ? undefined : i.periodInvalid} />
+          <div>
+            <Button type="submit" variant="secondary">
+              {i.apply}
+            </Button>
+          </div>
         </div>
       </form>
       <StatRow label={i.title}>

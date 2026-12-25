@@ -176,6 +176,11 @@ export function findRawControl(src: string): Hit[] {
   return matchLines(stripComments(src), /<(?:button|input|select|textarea)(?![\w-])/);
 }
 
+/** Системный выбор даты и списка (правило 20): `type="date"`, `type="datetime-local"`, `<datalist>`, `<select>`. */
+export function findNativePicker(src: string): Hit[] {
+  return matchLines(stripComments(src), /\btype\s*[=:]\s*\{?\s*["'`](?:date|datetime-local)["'`]|<(?:datalist|select)(?![\w-])/);
+}
+
 /** Строки, где `push` / `replace` / `prefetch` берутся из `useRouter()` деструктуризацией (однострочной или многострочной). */
 function destructuredRouterPush(code: string): Hit[] {
   const hits: Hit[] = [];
@@ -836,9 +841,15 @@ const ERROR_BOUNDARY_ONLY: Record<string, string> = {
   "src/app/(app)/_shell/AvatarMenu.tsx": "выход и тема в меню профиля — startTransition без catch: сбой уходит в global-error",
 };
 
+/** Фоновый вызов без участия человека: сбой ему не показывают (он ничего не нажимал), файл глушит его сам. */
+const BACKGROUND_ONLY: Record<string, string> = {
+  "src/app/(app)/_shell/MarkRead.tsx": "уведомления открытой карточки прочитаны — не удалось, останутся непрочитанными",
+};
+
 /** Клиентские файлы, которые вызывают действие через обёртку, а она сама разбирает сбой (и сама проходит сторож). */
 const HANDLED_BY: Record<string, string> = {
   "src/app/(app)/deals/[id]/sign/[docId]/_parts/SignArea.tsx": "src/app/(app)/deals/[id]/sign/[docId]/_parts/sign-call.ts",
+  "src/app/(app)/operator/_parts/ChatModeration.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/consents/_parts/RevocationDecision.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/executors/new/AddExecutorForm.tsx": "src/app/(app)/operator/_parts/form.ts",
   "src/app/(app)/operator/executors/[id]/_parts/ReviewForms.tsx": "src/app/(app)/operator/_parts/form.ts",
@@ -851,14 +862,14 @@ const HANDLED_BY: Record<string, string> = {
 /**
  * 15. Клиентский файл (`"use client"`), который импортирует модуль `"use server"`, разбирает сбой действия сам
  * (`HANDLES_ACTION_ERROR`), через обёртку из `HANDLED_BY` (файл импортирует её, она проходит правило) или стоит в
- * `ERROR_BOUNDARY_ONLY`. Ответ — нарушители (пути).
+ * `ERROR_BOUNDARY_ONLY` или `BACKGROUND_ONLY`. Ответ — нарушители (пути).
  */
 export function findUnhandledActionCallers(files: SourceFile[]): string[] {
   const byRel = new Map(files.map((f) => [f.rel, f]));
   const handles = (f: SourceFile | undefined) => f !== undefined && HANDLES_ACTION_ERROR.test(stripComments(f.text));
   return actionCallers(files)
     .filter(({ file, imported }) => {
-      if (handles(file) || file.rel in ERROR_BOUNDARY_ONLY) return false;
+      if (handles(file) || file.rel in ERROR_BOUNDARY_ONLY || file.rel in BACKGROUND_ONLY) return false;
       const wrapper = HANDLED_BY[file.rel];
       return !(wrapper !== undefined && imported.includes(wrapper) && handles(byRel.get(wrapper)));
     })
@@ -906,8 +917,8 @@ describe("правило 15: каждый клиентский вызов server
     const own = file("src/app/(app)/x/Own.tsx", '"use client";\nimport { handleActionError } from "@/kit";\nimport { goAction } from "./actions";');
     const server = file("src/app/(app)/x/page.tsx", 'import { goAction } from "./actions";\n<form action={goAction} />');
     expect(findUnhandledActionCallers([actions, bare, typeOnly, own, server])).toEqual(["src/app/(app)/x/Bare.tsx"]);
-    // Файлы в ERROR_BOUNDARY_ONLY и HANDLED_BY существуют (переименование не оставит запись-призрак).
-    for (const rel of [...Object.keys(ERROR_BOUNDARY_ONLY), ...Object.keys(HANDLED_BY), ...Object.values(HANDLED_BY)]) {
+    // Файлы в списках существуют (переименование не оставит запись-призрак).
+    for (const rel of [...Object.keys(ERROR_BOUNDARY_ONLY), ...Object.keys(BACKGROUND_ONLY), ...Object.keys(HANDLED_BY), ...Object.values(HANDLED_BY)]) {
       expect(ALL_SRC.some((f) => f.rel === rel), rel).toBe(true);
     }
   });
@@ -915,7 +926,7 @@ describe("правило 15: каждый клиентский вызов server
     // Обход видит настоящие вызовы (на 15.12.2026 — несколько десятков клиентских файлов), а не пустое множество.
     expect(actionCallers(ALL_SRC).length).toBeGreaterThan(50);
     expectClean(
-      "Правило 15: сбой server action — handleActionError (или useActionForm / ConfirmDialog); иначе — HANDLED_BY или ERROR_BOUNDARY_ONLY с причиной.",
+      "Правило 15: сбой server action — handleActionError (или useActionForm / ConfirmDialog); иначе — HANDLED_BY, ERROR_BOUNDARY_ONLY или BACKGROUND_ONLY с причиной.",
       findUnhandledActionCallers(ALL_SRC),
     );
   });
@@ -1147,5 +1158,22 @@ describe("правило 19: _guides/runtime, HowItWorksSheet и scenarios — �
       "Правило 19: _guides/runtime.tsx и HowItWorksSheet.tsx — только через import() или next/dynamic, _guides/scenarios.ts — только из runtime.tsx (import type можно).",
       violations,
     );
+  });
+});
+
+describe("правило 20: дату и список выбирают только через DateField и Select", () => {
+  it("самопроверка", () => {
+    expect(findNativePicker('<TextField type="date" />')).toHaveLength(1);
+    expect(findNativePicker("<TextField type={'datetime-local'} />")).toHaveLength(1);
+    expect(findNativePicker('const props = { type: "date" };')).toHaveLength(1);
+    expect(findNativePicker('<datalist id="cities">')).toHaveLength(1);
+    expect(findNativePicker("<select>")).toHaveLength(1);
+    expect(findNativePicker('<Select options={o} /> <DateField name="date" />')).toHaveLength(0);
+    expect(findNativePicker('{/* <input type="date"> под кнопкой */}')).toHaveLength(0);
+  });
+  it("в src/app и src/kit нет системных полей выбора вне Select.tsx и DateField.tsx", () => {
+    const own = new Set(["src/kit/Select.tsx", "src/kit/DateField.tsx"]);
+    const files = collect(["kit", "app"]).filter((f) => !own.has(f.rel));
+    expectClean("Правило 20: дата — DateField, список — Select, город — CityField из @/kit.", scan(files, findNativePicker));
   });
 });

@@ -2,10 +2,11 @@ import "server-only";
 
 // Публичный API модуля operator. Каждая функция сервиса проверяет роль OPERATOR сама;
 // экраны дополнительно вызывают requireUser("OPERATOR").
-export { searchAudit } from "./audit-log";
-export { decideConsentRevocation } from "./consents";
+export { searchAudit, type AuditRow } from "./audit-log";
+export { decideConsentRevocation, revocationQueue, type RevocationCard } from "./consents";
 export type { AuditView } from "./audit-view";
-export { getOperatorDeal, listOperatorDeals, type DealDocument, type JournalRow, type OperatorDeal, type OperatorDealRow, type ReleasePackage } from "./deals";
+export { getOperatorDeal, listOperatorDeals, searchOperatorDeals, type DealDocument, type JournalRow, type OperatorDeal, type OperatorDealRow, type ReleasePackage } from "./deals";
+export { awaitsBankAfterDispute } from "./settlement";
 export { getDisputeCard, listDisputes, previewDisputeSplit, resolveDispute } from "./disputes";
 export { addExecutor, changeSegment, getExecutorCard, listExecutors, listRegistrationQueue, reviewRegistration } from "./executors";
 export {
@@ -32,7 +33,7 @@ export {
 } from "./money";
 export { buildCsv, buildIncomeCsv, buildReport, incomeReport, type OperationTotal, type StatusTotal } from "./report";
 export { addMaterialPrice, changeMaterialPrice, listMaterialPrices, setMaterialPriceActive, type MaterialPriceRow } from "./material-prices";
-export { listStaleRequests } from "./requests";
+export { getOperatorRequest, listStaleRequests } from "./requests";
 export { platformSettings, type PlatformSettings } from "./settings";
 export {
   buildSubmerchantsXlsx,

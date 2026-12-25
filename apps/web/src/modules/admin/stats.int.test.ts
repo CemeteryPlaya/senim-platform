@@ -88,6 +88,18 @@ describe("админка: статистика платформы", () => {
     expect(stats.funnel).toEqual({ published: 3, withOffer: 3, dealCreated: 2, paid: 2, accepted: 1, paidOut: 1 });
   });
 
+  it("удалённый черновик — не отменённая заявка: в «Заявках по статусам» его нет", async () => {
+    const admin = await makeAdmin();
+    const cancelled = await makeRequest({ publishedHoursAgo: 1 });
+    await db.request.update({ where: { id: cancelled.id }, data: { status: "CANCELLED" } });
+    const draft = await makeRequest({ status: "DRAFT" });
+    await db.request.update({ where: { id: draft.id }, data: { status: "CANCELLED", publishedAt: null } });
+
+    const stats = await adminStats(admin, "all");
+    expect(count(stats.requests, "CANCELLED")).toBe(1);
+    expect(total(stats.requests)).toBe(1);
+  });
+
   it("период: 7 дней отсекают запись, созданную 10 дней назад, и операцию журнала, проведённую тогда же; 30 дней — нет", async () => {
     const admin = await makeAdmin();
     const { refunded } = await platform();

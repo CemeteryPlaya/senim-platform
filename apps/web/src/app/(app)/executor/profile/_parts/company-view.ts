@@ -1,5 +1,5 @@
 import { ru } from "@/i18n/ru";
-import type { MeasurementTerms, RegistrationStatus } from "@/generated/prisma/enums";
+import type { MeasurementTerms, RegistrationStatus, Segment } from "@/generated/prisma/enums";
 import { to } from "../../../_shell/paths";
 
 // Что показывает экран «Компания»: чистые функции над профилем мастера (без сервера и React).
@@ -19,12 +19,14 @@ export type CompanyProfile = {
   measurementTerms: MeasurementTerms;
   measurementFee: number | null;
   city: string;
+  /** Уровень заявок мастера; назначает оператор, `null` — ещё не назначен. */
+  segment: Segment | null;
 };
 
-/** Карточка «Сейчас / Дальше» по статусу профиля. После отказа — ссылка на анкету. */
+/** Карточка «Сейчас / Дальше» по статусу профиля. После отказа — ссылка на анкету; у одобренного — уровень заявок. */
 export type CompanyNow = { title: string; body?: string; next?: string; fixHref?: string; fixLabel?: string };
 
-export function companyNow(profile: Pick<CompanyProfile, "status" | "rejectReason">): CompanyNow {
+export function companyNow(profile: Pick<CompanyProfile, "status" | "rejectReason" | "segment">): CompanyNow {
   switch (profile.status) {
     case "PENDING":
       return { ...t.now.PENDING };
@@ -37,7 +39,10 @@ export function companyNow(profile: Pick<CompanyProfile, "status" | "rejectReaso
         fixLabel: t.now.REJECTED.action,
       };
     case "APPROVED":
-      return { ...t.now.APPROVED };
+      return {
+        title: t.now.APPROVED.title,
+        body: profile.segment ? `${t.now.APPROVED.body} ${t.now.APPROVED.level(t.segments[profile.segment])}` : t.now.APPROVED.body,
+      };
   }
 }
 

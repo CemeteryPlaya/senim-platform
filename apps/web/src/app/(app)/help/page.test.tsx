@@ -4,10 +4,11 @@ import { formatMoney } from "@/kit";
 import { count, html } from "@/kit/test-utils";
 import { HELP_ANCHORS, MASTER_HELP_ANCHORS } from "./anchors";
 
-const h = vi.hoisted(() => ({ guest: true, role: "CLIENT" as "CLIENT" | "EXECUTOR", device: "desktop" as "mobile" | "desktop" }));
+const h = vi.hoisted(() => ({ guest: true, role: "CLIENT" as "CLIENT" | "EXECUTOR", chosen: null as "CLIENT" | "EXECUTOR" | null, device: "desktop" as "mobile" | "desktop" }));
 
 // Барьер первых шагов проверяет onboarding-gate.test.tsx; здесь гость или вошедший, прошедший их.
-vi.mock("../_shell/auth", () => ({ userPastOnboarding: async () => (h.guest ? null : { role: h.role }) }));
+vi.mock("../_shell/auth", () => ({ userPastOnboarding: async () => (h.guest ? null : { role: h.role, executor: null }) }));
+vi.mock("../_shell/role-cookie", () => ({ recallRole: async () => h.chosen }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 
 const { default: HelpPage } = await import("./page");
@@ -17,6 +18,7 @@ const render = async () => html(await HelpPage());
 beforeEach(() => {
   h.guest = true;
   h.role = "CLIENT";
+  h.chosen = null;
   h.device = "desktop";
 });
 
@@ -113,6 +115,14 @@ describe("/help для мастера", () => {
     expect(out).toContain(formatMoney(18_800_000n));
     expect(out).toContain(m.money.paragraphs[0]);
     expect(out).not.toMatch(/2\s?%|Защита сделки/);
+  });
+
+  it("заполняет анкету мастера (роль ещё покупателя) — «Помощь» мастера; выбрал «Заказать мебель» — покупателя", async () => {
+    h.guest = false;
+    h.chosen = "EXECUTOR";
+    expect(await render()).toContain(m.requests.title);
+    h.chosen = "CLIENT";
+    expect(await render()).toContain(t.how.title);
   });
 
   it("покупатель не видит вопросов мастера, мастер — вопросов покупателя", async () => {

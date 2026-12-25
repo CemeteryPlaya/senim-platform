@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, type ChangeEvent, type ComponentProps } from "react";
+import { useEffect, useRef, type ChangeEvent, type ComponentProps } from "react";
+import { digitsOnly } from "@/platform/digits";
 import { codeAutoSubmit } from "./field-logic";
 import { TextField, type FieldProps, type LabelHiddenProp } from "./fields";
 import { useMountFocus } from "./useMountFocus";
@@ -26,6 +27,8 @@ export type CodeFieldProps = FieldProps & LabelHiddenProp & Pick<ComponentProps<
  * (`tabular-nums`, `tracking-code`). Предел ввода — длина × 2, а не длина: вставка «123 456» не теряет цифру;
  * пробелы и прочее убирает схема действия (`digitsOnly` из `@/platform/digits` в zod `.transform`), она же проверяет
  * длину. Ширина — под код (`max-w-code`, 10 rem), а не вся ширина формы; подпись и ошибка остаются у поля.
+ * Код не подошёл (`error`) — весь введённый код выделяется: следующая цифра заменит его, а не допишется к нему. Набраны
+ * не все цифры — не выделяется: недостающую дописывают.
  * WebOTP (`navigator.credentials.get({ otp })`) не подключён: он требует последней строки SMS вида «@домен #код», а текст
  * SMS задаёт identity. Клиентский компонент.
  */
@@ -33,6 +36,10 @@ export function CodeField({ length = 6, autoFocus, autoSubmit = false, ...field 
   const input = useRef<HTMLInputElement>(null);
   const sent = useRef<string | null>(null);
   useMountFocus(input, autoFocus);
+  const { error } = field;
+  useEffect(() => {
+    if (error && digitsOnly(input.current?.value ?? "").length >= length) input.current?.select();
+  }, [error, length]);
 
   function onChange(event: ChangeEvent<HTMLInputElement>) {
     if (!autoSubmit) return;

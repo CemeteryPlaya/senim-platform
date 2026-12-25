@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { parseEnv } from "./env";
 import { featuresFrom } from "./features";
 
-const KEY = Buffer.alloc(32, 1).toString("base64");
+const piiKey = (byte: number) => Buffer.alloc(32, byte).toString("base64");
+const KEY = piiKey(1);
 
 /** Минимальное рабочее окружение production: пилот (APP_ENV=prod, manual), реальные SMS и ЭЦП. */
 const production = {
@@ -11,12 +12,11 @@ const production = {
   DATABASE_URL: "postgresql://x",
   APP_URL: "https://app.example.kz",
   PII_ENCRYPTION_KEY: KEY,
-  PII_HASH_KEY: KEY,
-  FILE_URL_SECRET: "s",
-  CRON_SECRET: "c",
-  SMS_PROVIDER: "http",
-  SMS_HTTP_URL: "https://sms.example",
-  SMS_HTTP_TOKEN: "t",
+  PII_HASH_KEY: piiKey(2),
+  FILE_URL_SECRET: "f".repeat(32),
+  CRON_SECRET: "c".repeat(32),
+  SMS_PROVIDER: "smsc",
+  SMSC_API_KEY: "k",
   SIGNATURE_PROVIDER: "sigex",
   SIGEX_TLS_CERT_FILE: "/s/c",
   SIGEX_TLS_KEY_FILE: "/s/k",
@@ -85,14 +85,36 @@ describe("env: production", () => {
     expect(problems({ ...production, SMS_PROVIDER: "mock" })).toMatch(/SMS_PROVIDER: mock запрещён при APP_ENV=prod/);
   });
 
-  it("при APP_ENV=prod адрес SMS-шлюза — только https://: по нему идут токен и телефоны", () => {
+  it("при APP_ENV=prod адрес SMSC — только https://: по нему идут ключ и телефоны", () => {
     for (const url of ["http://sms.example", "HTTP://sms.example", "sms.example", "https:sms.example", "ftp://sms.example"]) {
-      const message = problems({ ...production, SMS_HTTP_URL: url });
-      expect(message).toMatch(/SMS_HTTP_URL: должен начинаться с https:\/\/ при APP_ENV=prod/);
+      const message = problems({ ...production, SMSC_BASE_URL: url });
+      expect(message).toMatch(/SMSC_BASE_URL: должен начинаться с https:\/\/ при APP_ENV=prod/);
       expect(message).not.toContain(url);
     }
-    expect(problems({ ...production, SMS_HTTP_URL: "http://sms.example", APP_ENV: "staging", PAYMENT_PROVIDER: "manual" })).not.toMatch(/SMS_HTTP_URL/);
-    expect(problems({ ...production, SMS_HTTP_URL: "" })).toMatch(/SMS_HTTP_URL: обязательна/);
+    expect(problems({ ...production, SMSC_BASE_URL: "http://sms.example", APP_ENV: "staging", PAYMENT_PROVIDER: "manual" })).not.toMatch(/SMSC_BASE_URL/);
+  });
+
+  it.each(["FILE_URL_SECRET", "CRON_SECRET"])("при APP_ENV=prod %s короче 32 символов — ошибка с именем, без значения", (key) => {
+    const short = "короткий-секрет-в-31-символ-xyz";
+    expect(short).toHaveLength(31);
+    const message = problems({ ...production, [key]: short });
+    expect(message).toContain(`${key}: не короче 32 символов при APP_ENV=prod`);
+    expect(message).not.toContain(short);
+  });
+
+  it.each([
+    ["PII_HASH_KEY", "PII_ENCRYPTION_KEY"],
+    ["FILE_URL_SECRET", "PII_HASH_KEY"],
+    ["CRON_SECRET", "FILE_URL_SECRET"],
+    ["CRON_SECRET", "PII_ENCRYPTION_KEY"],
+  ] as const)("при APP_ENV=prod %s не совпадает с %s", (key, other) => {
+    const message = problems({ ...production, [key]: production[other] });
+    expect(message).toContain(`${key}: совпадает с ${other}`);
+    expect(message).not.toContain(production[other]);
+  });
+
+  it("вне prod короткие и одинаковые секреты допустимы: стенд уже настроен с ними", () => {
+    expect(problems({ ...standProduction, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "s" })).toBe("");
   });
 
   it("при APP_ENV=prod запрещает мок подписи — с именем переменной", () => {
@@ -112,7 +134,7 @@ describe("env: production", () => {
   });
 
   it("пароль стенда не нужен: настоящие SMS вне prod, dev-сервер с моком", () => {
-    expect(problems({ ...standProduction, STAND_ACCESS_PASSWORD: "", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t" })).toBe("");
+    expect(problems({ ...standProduction, STAND_ACCESS_PASSWORD: "", SMS_PROVIDER: "smsc" })).toBe("");
     expect(problems({ ...standProduction, NODE_ENV: "development", STAND_ACCESS_PASSWORD: "" })).toBe("");
   });
 
@@ -210,11 +232,12 @@ describe("env: APP_URL при APP_ENV=prod (robots.txt, sitemap.xml, ссылк�
 
 describe("env: APP_ENV=prod без NODE_ENV=production", () => {
   it("секреты обязательны и при контуре prod", () => {
-    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
+    const source = { DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", APP_ENV: "prod", SMS_PROVIDER: "smsc", SMSC_API_KEY: "k", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" };
     for (const key of ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"]) {
       expect(problems(source)).toContain(`${key}: обязательна, когда APP_ENV=prod`);
     }
-    expect(problems({ ...source, PII_ENCRYPTION_KEY: KEY, PII_HASH_KEY: KEY, FILE_URL_SECRET: "s", CRON_SECRET: "c" })).toBe("");
+    const { PII_ENCRYPTION_KEY, PII_HASH_KEY, FILE_URL_SECRET, CRON_SECRET } = production;
+    expect(problems({ ...source, PII_ENCRYPTION_KEY, PII_HASH_KEY, FILE_URL_SECRET, CRON_SECRET })).toBe("");
   });
 });
 
@@ -321,8 +344,33 @@ describe("env: обязательные переменные выбранных 
       .slice(1)
       .map((l) => l.trim());
 
-  it("SMS по HTTP — адрес и токен", () => {
-    expect(lines({ ...dev, SMS_PROVIDER: "http" })).toEqual(["SMS_HTTP_URL: обязательна, когда SMS_PROVIDER=http", "SMS_HTTP_TOKEN: обязательна, когда SMS_PROVIDER=http"]);
+  it("SMSC.kz — ключ; имя отправителя и адрес необязательны (пусто — нет)", () => {
+    expect(lines({ ...dev, SMS_PROVIDER: "smsc" })).toEqual(["SMSC_API_KEY: обязательна, когда SMS_PROVIDER=smsc"]);
+    expect(parseEnv({ ...dev, SMS_PROVIDER: "smsc", SMSC_API_KEY: "k", SMSC_SENDER: "", SMSC_BASE_URL: "" })).toMatchObject({
+      SMSC_API_KEY: "k",
+      SMSC_SENDER: undefined,
+      SMSC_BASE_URL: "https://smsc.kz",
+    });
+  });
+
+  it.each([" k9f3b", "k9f3b ", "k9 f3b", "k9f3b\n"])("ключ SMSC с пробелом (%j) — ошибка с именем, без значения", (value) => {
+    const message = problems({ ...dev, SMS_PROVIDER: "smsc", SMSC_API_KEY: value });
+    expect(message).toMatch(/SMSC_API_KEY: .*без пробелов/);
+    expect(message).not.toContain(value.trim());
+  });
+
+  it("имя отправителя SMSC: до 11 знаков латиницей или до 15 цифр", () => {
+    const smsc = { ...dev, SMS_PROVIDER: "smsc", SMSC_API_KEY: "k" };
+    for (const good of ["ARNA", "ARNA.kz 24h", "770012345678901"]) expect(problems({ ...smsc, SMSC_SENDER: good })).toBe("");
+    for (const bad of ["ARNA Kitchen", "7700123456789012", "АРНА", "AR\tNA"]) {
+      const message = problems({ ...smsc, SMSC_SENDER: bad });
+      expect(message).toMatch(/SMSC_SENDER: до 11 знаков латиницей или до 15 цифр/);
+      expect(message).not.toContain(bad);
+    }
+  });
+
+  it("при SMS_PROVIDER=mock переменные SMSC не проверяются", () => {
+    expect(problems({ ...dev, SMSC_API_KEY: "две части", SMSC_SENDER: "АРНА" })).toBe("");
   });
 
   it("S3 — все пять параметров; Vercel Blob — токен", () => {
@@ -340,7 +388,7 @@ describe("env: обязательные переменные выбранных 
   });
 
   it("production без секретов — по строке на каждый, в прежнем порядке", () => {
-    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "http", SMS_HTTP_URL: "https://sms.example", SMS_HTTP_TOKEN: "t", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" })).toEqual(
+    expect(lines({ NODE_ENV: "production", APP_ENV: "prod", DATABASE_URL: "postgresql://x", APP_URL: "https://app.example.kz", TRUST_PROXY: "true", SMS_PROVIDER: "smsc", SMSC_API_KEY: "k", SIGNATURE_PROVIDER: "sigex", SIGEX_TLS_CERT_FILE: "/s/c", SIGEX_TLS_KEY_FILE: "/s/k" })).toEqual(
       ["PII_ENCRYPTION_KEY", "PII_HASH_KEY", "FILE_URL_SECRET", "CRON_SECRET"].map((k) => `${k}: обязательна, когда NODE_ENV=production`),
     );
   });

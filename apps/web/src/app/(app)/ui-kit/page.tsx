@@ -10,6 +10,7 @@ import {
   Button,
   ButtonLink,
   Card,
+  DateField,
   Checkbox,
   Chips,
   CodeField,
@@ -65,6 +66,7 @@ import { MaskSamples } from "./MaskSamples";
 import { MasterKit } from "./MasterKit";
 import { OperatorKit } from "./OperatorKit";
 import { OverlaySamples } from "./OverlaySamples";
+import { PlaceSamples } from "./PlaceSamples";
 
 const s = ru.app.kit.showcase;
 
@@ -339,6 +341,7 @@ function Buttons() {
 
 function Fields() {
   const f = s.fields;
+  const select = { label: f.selectLabel, placeholder: f.selectPlaceholder, options: f.selectOptions };
   return (
     <div className="grid grid-cols-1 gap-stack-group desktop:grid-cols-3">
       <Card className="flex flex-col gap-4">
@@ -371,45 +374,40 @@ function Fields() {
       </Card>
       <Card className="flex flex-col gap-4">
         <Specimen label={f.states.empty}>
-          <SelectField name="select-empty" />
+          <Select {...select} name="select-empty" />
         </Specimen>
         <Specimen label={f.states.filled}>
-          <SelectField name="select-filled" defaultValue={f.selectOptions[0]} />
+          <Select {...select} name="select-filled" defaultValue="kitchen" />
+        </Specimen>
+        <Specimen label={f.states.any}>
+          <Select {...select} name="select-any" placeholder={undefined} emptyLabel={f.selectAny} />
         </Specimen>
         <Specimen label={f.states.error}>
-          <SelectField name="select-error" error={f.selectError} />
+          <Select {...select} name="select-error" error={f.selectError} />
         </Specimen>
         <Specimen label={f.states.disabled}>
-          <SelectField name="select-disabled" defaultValue={f.selectOptions[0]} disabled />
+          <Select {...select} name="select-disabled" defaultValue="kitchen" disabled />
         </Specimen>
       </Card>
+      <Card className="flex flex-col gap-4">
+        <Specimen label={f.states.empty}>
+          <DateField label={f.dateLabel} name="date-empty" />
+        </Specimen>
+        <Specimen label={f.states.filled}>
+          <DateField label={f.dateLabel} name="date-filled" defaultValue="2027-01-15" />
+        </Specimen>
+        <Specimen label={f.states.range}>
+          <DateField label={f.dateLabel} name="date-range" defaultValue="2027-01-15" min="2027-01-10" max="2027-02-20" />
+        </Specimen>
+        <Specimen label={f.states.error}>
+          <DateField label={f.dateLabel} name="date-error" error={f.dateError} />
+        </Specimen>
+        <Specimen label={f.states.disabled}>
+          <DateField label={f.dateLabel} name="date-disabled" defaultValue="2027-01-15" disabled />
+        </Specimen>
+      </Card>
+      <PlaceSamples />
     </div>
-  );
-}
-
-function SelectField({
-  name,
-  defaultValue = "",
-  error,
-  disabled,
-}: {
-  name: string;
-  defaultValue?: string;
-  error?: string;
-  disabled?: boolean;
-}) {
-  const f = s.fields;
-  return (
-    <Select label={f.selectLabel} name={name} defaultValue={defaultValue} error={error} disabled={disabled}>
-      <option value="" disabled>
-        {f.selectPlaceholder}
-      </option>
-      {f.selectOptions.map((city) => (
-        <option key={city} value={city}>
-          {city}
-        </option>
-      ))}
-    </Select>
   );
 }
 
@@ -675,10 +673,10 @@ export default async function UiKit({ searchParams }: { searchParams: Promise<Re
           <Narrow>
             <Stack>
               <Specimen label={s.filters.middle}>
-                <Pagination page={2} pageCount={5} hrefFor={pageHref} label={s.filters.pagesLabel} />
+                <Pagination page={2} pageCount={5} hrefFor={pageHref} label={s.filters.middle} />
               </Specimen>
               <Specimen label={s.filters.first}>
-                <Pagination page={1} pageCount={3} hrefFor={pageHref} label={s.filters.pagesLabel} />
+                <Pagination page={1} pageCount={3} hrefFor={pageHref} label={s.filters.first} />
               </Specimen>
             </Stack>
           </Narrow>

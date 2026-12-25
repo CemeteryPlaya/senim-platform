@@ -20,6 +20,8 @@ export type ListDealInput = {
   title: string;
   status: DealStatus;
   hasOpenDispute: boolean;
+  /** Открытый спор ждёт моей позиции (`DealListItem.needsPosition`). */
+  needsPosition?: boolean;
   money: MoneyBlock;
   estimate: { totalTiyn: bigint };
   paymentProvider: string;
@@ -84,7 +86,7 @@ function cardOf(deal: ListDealInput, next: NextStep | null, bankWait: boolean, s
         : progress.reason === "refunded"
           ? null
           : { kind: "stopped", label: stoppedLabel(progress.reason, side) },
-    money: dealMoneyLine(deal.money, deal.estimate, side),
+    money: dealMoneyLine(deal.money, deal.estimate, side, deal.status),
   };
 }
 

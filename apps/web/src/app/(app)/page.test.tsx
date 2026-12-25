@@ -40,7 +40,7 @@ describe("главная /", () => {
     const out = html(await V2Home());
     expect(out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1]).toBe(ru.app.guest.home.title);
     expect(count(out, "data-primary-action")).toBe(1);
-    expect(out).toContain('href="/login?role=client"');
+    expect(out).toContain('href="/login?role=client&amp;next=%2Frequests%2Fnew"');
   });
 
   it("гость на телефоне получает ту же главную", async () => {

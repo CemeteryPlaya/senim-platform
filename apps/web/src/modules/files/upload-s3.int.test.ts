@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ru } from "@/i18n/ru";
 import { resetEnvCache } from "@/platform/env";
 import { isAppError } from "@/platform/errors";
 import { makeClient } from "../../../test/factories";
-import { createUpload, finalizeUpload } from "./index";
+import { createUpload, finalizeUpload, openUploadToken } from "./index";
 
 /** S3 в памяти: какие команды ушли и какие объекты лежат. Подменяем только сеть — провайдер настоящий. */
 const s3 = vi.hoisted(() => ({ sent: [] as string[], objects: new Map<string, Uint8Array>() }));
@@ -70,6 +71,19 @@ describe("загрузка в S3: размер по HEAD до чтения", () 
     expect(s3.sent).toContain(`HeadObjectCommand ${stagingKey}`);
     expect(s3.sent).not.toContain(`GetObjectCommand ${stagingKey}`);
     expect(s3.sent).toContain(`DeleteObjectCommand ${stagingKey}`);
+    expect(s3.objects.has(stagingKey)).toBe(false);
+  });
+
+  it("объект короче заявленного — «дошёл не целиком»: не читается в память и удаляется", async () => {
+    const client = await makeClient();
+    const { token } = await createUpload(client, { purpose: "REQUEST_ROOM", contentType: "image/jpeg", size: 100 });
+    const { stagingKey } = openUploadToken(token)!;
+    s3.objects.set(stagingKey, new Uint8Array(60));
+
+    const error = await finalizeUpload(client, { token }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && error.message).toBe(ru.files.errors.incomplete);
+    expect(s3.sent).not.toContain(`GetObjectCommand ${stagingKey}`);
     expect(s3.objects.has(stagingKey)).toBe(false);
   });
 

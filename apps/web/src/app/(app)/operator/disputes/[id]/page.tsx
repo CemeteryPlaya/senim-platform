@@ -3,13 +3,17 @@ import { notFound } from "next/navigation";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { operatorNameOf } from "@/modules/identity";
-import { Card, KeyValueList, List, ListRow, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
-import { getDisputeCard } from "@/modules/operator";
+import { getDealView } from "@/modules/deal-core";
+import { Card, Disclosure, DisclosureList, KeyValueList, List, ListRow, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
+import { awaitsBankAfterDispute, getDisputeCard } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
-import { disputeMoney, disputeTone, historyTimeline, moneyTimeline, openedLine } from "../dispute-view";
+import { reasonText } from "../../../deals/[id]/dispute/dispute-view";
+import { ChatSection, loadChat } from "../../_parts/ChatSection";
+import { PhotoRow } from "../../_parts/PhotoRow";
+import { disputeMoney, disputeTone, historyTimeline, moneyTimeline, openedLine, workView, type WorkView } from "../dispute-view";
 import { RESOLVED_PARAM } from "./preview";
 import { ResolveForm } from "./ResolveForm";
 import { ResolvedSection } from "./ResolvedSection";
@@ -32,13 +36,14 @@ async function loadCard(user: Awaited<ReturnType<typeof requireOperator>>, id: s
 
 type Card_ = Awaited<ReturnType<typeof loadCard>>;
 
-/** Позиция стороны: заголовок и текст строкой «подпись — значение»; нет текста — «сторона ещё не написала». */
+/** Позиции: первой — кто открыл спор и что случилось. «Сторона ещё не написала» — только о другой: открывшая уже всё описала. */
 function positions(d: Card_) {
-  const text = (value: string | null) => <span className="whitespace-pre-line">{value ?? c.noPosition}</span>;
+  const text = (value: string) => <span className="whitespace-pre-line">{value}</span>;
+  const missing = (side: Card_["openedBySide"]) => (side === d.openedBySide ? c.describedAbove : c.noPosition);
   return [
-    { label: c.description, value: text(d.description) },
-    { label: c.clientPosition, value: text(d.clientPosition) },
-    { label: c.executorPosition, value: text(d.executorPosition) },
+    { label: c.openedBy[d.openedBySide], value: text(d.description) },
+    { label: c.clientPosition, value: text(d.clientPosition ?? missing("CLIENT")) },
+    { label: c.executorPosition, value: text(d.executorPosition ?? missing("EXECUTOR")) },
   ];
 }
 
@@ -75,9 +80,72 @@ function Decision({ d, mobile, justResolved }: { d: Card_; mobile: boolean; just
   );
 }
 
+/** Фото сдачи, где сдано, и отчёты мастера — чтобы решать спор, не выходя из карточки. Координат и адреса здесь нет. */
+function Work({ view }: { view: WorkView }) {
+  const w = c.work;
+  return (
+    <Section title={w.title} id="work">
+      <Card>
+        {view.ready ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-body text-ink">{view.ready.line}</p>
+            {view.ready.far ? <Notice tone="warn">{view.ready.place}</Notice> : <p className="text-body text-muted">{view.ready.place}</p>}
+            {view.ready.photos.length > 0 && <PhotoRow photos={view.ready.photos} />}
+          </div>
+        ) : (
+          <p className="text-body text-muted">{w.notReady}</p>
+        )}
+      </Card>
+      <Card>
+        {view.reports.length === 0 ? (
+          <p className="text-body text-muted">{w.noReports}</p>
+        ) : (
+          <ol aria-label={w.reports} className="flex flex-col">
+            {view.reports.map((report) => (
+              <li key={report.id} className="flex min-w-0 flex-col gap-2 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+                <p className="text-headline wrap-break-word text-ink">{report.title}</p>
+                {report.text && <p className="text-body wrap-break-word whitespace-pre-line text-ink">{report.text}</p>}
+                {report.photos.length > 0 && <PhotoRow photos={report.photos} />}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
+    </Section>
+  );
+}
+
+/** Фото к спору миниатюрами; контрольные суммы — под раскрытием: нужны только для сверки оригинала. */
+function Attachments({ items }: { items: Card_["attachments"] }) {
+  if (items.length === 0) {
+    return (
+      <Card>
+        <p className="text-body text-muted">{c.noAttachments}</p>
+      </Card>
+    );
+  }
+  return (
+    <>
+      <Card>
+        <PhotoRow photos={items.map((a, i) => ({ id: a.id, src: a.url, alt: c.attachmentAlt(i + 1) }))} />
+      </Card>
+      <DisclosureList label={c.attachmentHashes}>
+        <Disclosure title={c.attachmentHashes}>
+          {items.map((a, i) => (
+            <p key={a.id} className="text-sub wrap-anywhere">
+              {c.attachmentHash(i + 1, a.sha256)}
+            </p>
+          ))}
+        </Disclosure>
+      </DisclosureList>
+    </>
+  );
+}
+
 /**
- * Карточка спора: что сейчас (статус, причина, этап сделки), позиции сторон, решение; рядом — деньги сделки по журналу,
- * стороны и вложения (раздел — только когда они есть); ниже — журнал денег и история сделки. Открытый спор — форма решения с расчётом раздела и кодом из
+ * Карточка спора: что сейчас (статус, причина, этап сделки), позиции сторон (первой — кто открыл спор),
+ * фото к спору, решение, «Сдача и ход работ», переписка сторон; рядом — деньги сделки по журналу и стороны; ниже — журнал
+ * денег и история сделки (новые сверху). Открытый спор — форма решения с расчётом раздела и кодом из
  * приложения. Единственное главное действие — «Принять решение» (у решённого спора его нет). Несуществующий спор — 404.
  */
 export default async function DisputeCardPage({ params, searchParams }: Props) {
@@ -86,7 +154,10 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
   const user = await requireOperator(to(`/operator/disputes/${encodeURIComponent(id)}`));
   const [d, device] = await Promise.all([loadCard(user, id), getDevice()]);
   const { deal } = d;
-  const money = disputeMoney(d.money);
+  const work = await getDealView(user, deal.id);
+  const chat = await loadChat(user, work.offerId);
+  const masterRejected = d.moneyHistory.filter((m) => m.type === "SPLIT_MASTER").at(-1)?.status === "FAILED";
+  const money = disputeMoney(d.money, masterRejected);
 
   return (
     <Stack gap="section">
@@ -98,8 +169,8 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
               <Card>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusChip tone={disputeTone(d.status)}>{t.disputes.status[d.status]}</StatusChip>
-                  <StatusChip tone="neutral">{t.disputes.reasons[d.reason]}</StatusChip>
-                  <StatusChip tone="neutral">{t.dealStatus[deal.status]}</StatusChip>
+                  <StatusChip tone="neutral">{reasonText(d.reason, d.openedBySide)}</StatusChip>
+                  <StatusChip tone="neutral">{awaitsBankAfterDispute(deal.status, [d]) ? t.settledAwaitsBank : t.dealStatus[deal.status]}</StatusChip>
                 </div>
                 <p className="mt-3 text-body text-muted">{openedLine(d.createdAt, d.openedInStatus, deal.status)}</p>
               </Card>
@@ -113,7 +184,13 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
                 </List>
               </Card>
             </Section>
+            {/* До решения: на телефоне колонка одна, и решать раньше, чем видны фото, нельзя. */}
+            <Section title={c.attachments} id="attachments">
+              <Attachments items={d.attachments} />
+            </Section>
             <Decision d={d} mobile={device === "mobile"} justResolved={justResolved} />
+            <Work view={workView(work.ready, work.progressReports)} />
+            <ChatSection chat={chat} device={device} />
           </Stack>
         }
         aside={
@@ -134,24 +211,6 @@ export default async function DisputeCardPage({ params, searchParams }: Props) {
               </Card>
               <TextLink href={to(`/operator/deals/${encodeURIComponent(deal.id)}`)}>{c.openDeal}</TextLink>
             </Section>
-            {d.attachments.length > 0 && (
-              <Section title={c.attachments} id="attachments">
-                <Card>
-                  <ul className="flex flex-col gap-3">
-                    {d.attachments.map((a) => (
-                      <li key={a.id} className="flex flex-col gap-1">
-                        <TextLink href={a.url} external>
-                          {c.attachment(a.contentType, Math.ceil(a.size / 1024))}
-                        </TextLink>
-                        <p className="text-small wrap-anywhere text-muted">
-                          {c.attachmentHash}: {a.sha256}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </Card>
-              </Section>
-            )}
           </Stack>
         }
       />

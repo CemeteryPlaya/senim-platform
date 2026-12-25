@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dealAt, dealOf, journalOf, makeDeal, PRICE } from "../../../test/factories/deal";
 import { computeDealMoney, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { cancelDeal, openDispute, payForDeal, startWork } from "./index";
+import { cancelDeal, getDealView, openDispute, payForDeal, startWork } from "./index";
 
 const money = computeDealMoney(PRICE);
 
@@ -16,6 +16,18 @@ describe("отмена до оплаты (CREATED)", () => {
     expect(await journalOf(f.dealId)).toEqual([]);
     const other = who === "client" ? f.executor : f.client;
     expect(await db.notification.count({ where: { userId: other.id, kind: "deal.cancelled" } })).toBe(1);
+  });
+
+  it("неподписанная оферта снимается с подписи вместе с отменой, заключённая остаётся документом", async () => {
+    const contractOf = async (dealId: string) => (await db.document.findFirstOrThrow({ where: { dealId, kind: "CONTRACT" } })).status;
+    const draft = await makeDeal();
+    await cancelDeal(draft.executor, { dealId: draft.dealId });
+    expect(await contractOf(draft.dealId)).toBe("SUPERSEDED");
+    expect(await getDealView(draft.client, draft.dealId)).toMatchObject({ status: "CANCELLED", contract: null });
+
+    const signed = await dealAt("SIGNED");
+    await cancelDeal(signed.client, { dealId: signed.dealId });
+    expect(await contractOf(signed.dealId)).toBe("SIGNED");
   });
 
   it("пока оплата в банке (manual PENDING) — отменить нельзя", async () => {

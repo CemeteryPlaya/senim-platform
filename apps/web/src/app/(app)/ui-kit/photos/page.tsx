@@ -37,8 +37,8 @@ export default async function PhotosPage() {
       </Section>
       <Section title={t.choices}>
         <PhotoChoiceGroup legend={t.legend}>
-          <PhotoChoice name="sample" value="kitchen" label={t.kitchen} photo={{ src: standPhoto("kitchen-sage").src }} defaultChecked />
-          <PhotoChoice name="sample" value="closet" label={t.closet} photo={{ src: standPhoto("report-closet-1").src }} />
+          <PhotoChoice name="sample" value="kitchen" label={t.kitchen} photo={{ src: standPhoto("kitchen-corner-oak").src }} defaultChecked />
+          <PhotoChoice name="sample" value="closet" label={t.closet} photo={{ src: standPhoto("closet-bedroom-oak").src }} />
           <PhotoChoice name="sample" value="other" label={t.other} description={t.otherNote} icon={<LayoutGrid aria-hidden className="size-10 text-muted" />} />
         </PhotoChoiceGroup>
       </Section>

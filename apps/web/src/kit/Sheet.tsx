@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { Drawer } from "vaul";
 import { kit } from "@/i18n/ru/app/kit";
+import { useCloseWatcher } from "./close-watcher";
 import { cn } from "./cn";
 import { useOpenState, useReturnFocus } from "./overlay-state";
 
@@ -31,7 +32,7 @@ export type SheetProps = {
   description?: string;
   /** Кнопка, открывающая шторку (один элемент: `Button` или `<button>`); получает `aria-haspopup="dialog"`. */
   trigger?: ReactElement;
-  /** `false` — шторку нельзя закрыть жестом, затемнением и Esc (например, пока идёт действие). */
+  /** `false` — шторку нельзя закрыть жестом, затемнением, Esc и «Назад» Android (например, пока идёт действие). */
   dismissible?: boolean;
   /**
    * Первый фокус при открытии. По умолчанию — сама шторка (контейнер), а не первое поле: иначе на телефоне
@@ -60,8 +61,8 @@ export type SheetProps = {
  * Форма — iOS 26 (`sheetShape`): сплошной `raised` (не стекло), неполной высоты висит в 8 px от краёв и низа со
  * скруглением 32 px; дотянувшись до 11/12 окна, прилегает к краям со скруглением 24 px сверху (ResizeObserver).
  *
- * Окно — Radix Dialog внутри vaul: Tab ходит по кругу внутри, фокус возвращается на триггер, Esc и нажатие
- * на затемнение закрывают, прокрутка страницы заблокирована (её держит `Drawer.Overlay`).
+ * Окно — Radix Dialog внутри vaul: Tab ходит по кругу внутри, фокус возвращается на триггер, Esc, нажатие на затемнение
+ * и системная «Назад» Android (`useCloseWatcher`) закрывают, прокрутка страницы заблокирована (её держит `Drawer.Overlay`).
  * `prefers-reduced-motion` — проявление вместо выезда (overlays.css); `prefers-reduced-transparency` —
  * затемнение плотнее (утилита `scrim`).
  */
@@ -77,6 +78,7 @@ export function Sheet({
   children,
 }: SheetProps) {
   const [isOpen, setOpen] = useOpenState(open, onOpenChange);
+  useCloseWatcher(isOpen && dismissible, () => setOpen(false));
   const returnFocus = useReturnFocus(isOpen, trigger === undefined, returnFocusTo);
   const content = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);

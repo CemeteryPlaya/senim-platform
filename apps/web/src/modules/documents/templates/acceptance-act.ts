@@ -12,9 +12,10 @@ import type { AcceptanceActData } from "./types";
  * (`dealMoneyWords`).
  */
 
-/** «в радиусе 500 м» / «вне радиуса — предупреждение»; без геолокации — честно «не передана». */
+/** «в радиусе 500 м» / «вне радиуса — предупреждение»; без геолокации — «не передана», без точки у адреса — «есть, сравнить не с чем». */
 export function gpsLine(gps: AcceptanceActData["gps"]): string {
-  if (!gps || gps.distanceM === null || gps.withinRadius === null) return "Геолокация при сдаче не передана.";
+  if (!gps) return "Геолокация при сдаче не передана.";
+  if (gps.distanceM === null || gps.withinRadius === null) return "Отметка геолокации сдачи есть; расстояние не определено: у адреса заказа нет точки на карте.";
   const accuracy = gps.accuracyM !== null ? `, точность ±${gps.accuracyM} м` : "";
   const verdict = gps.withinRadius ? `в радиусе ${gps.radiusM} м` : `вне радиуса ${gps.radiusM} м — предупреждение`;
   return `Отметка геолокации сдачи: ${gps.distanceM} м до адреса заказа${accuracy} — ${verdict}.`;

@@ -3,7 +3,7 @@ import { dealAt, PRICE, signAct } from "../../../test/factories/deal";
 import { makeClient } from "../../../test/factories";
 import { computeDealMoney } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { getExecutorFinance, monthOf, processDealMoney } from "./index";
+import { getExecutorFinance, monthOf, openDispute, processDealMoney } from "./index";
 
 const money = computeDealMoney(PRICE);
 
@@ -24,6 +24,24 @@ describe("финансы мастера — из журнала", () => {
       [done.dealId, "received"],
       [reserved.dealId, "reserved"],
     ].sort());
+  });
+
+  it("открытый спор: деньги — «в споре», а не «до приёмки»; сумма карточек прежняя", async () => {
+    const quiet = await dealAt("IN_PROGRESS");
+    const disputed = await dealAt("IN_PROGRESS", { executor: quiet.executor });
+    const before = await getExecutorFinance(quiet.executor);
+    expect([before.reservedTiyn, before.disputedTiyn]).toEqual([2n * money.payoutTiyn, 0n]);
+
+    await openDispute(disputed.client, { dealId: disputed.dealId, reason: "OTHER", description: "Фасады другого цвета, чем в оферте" });
+
+    const after = await getExecutorFinance(quiet.executor);
+    expect([after.reservedTiyn, after.disputedTiyn, after.receivedTiyn]).toEqual([money.payoutTiyn, money.payoutTiyn, 0n]);
+    expect(after.rows.map((r) => [r.dealId, r.state]).sort()).toEqual(
+      [
+        [quiet.dealId, "reserved"],
+        [disputed.dealId, "disputed"],
+      ].sort(),
+    );
   });
 
   it("месяц — по времени Казахстана (UTC+5); только для мастера", async () => {

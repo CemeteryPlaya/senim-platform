@@ -12,8 +12,12 @@ import { enforceRateLimit } from "@/platform/rate-limit";
 
 const t = ru.app.guest.executor.invite.errors;
 
-/** 20 приглашений в час на покупателя (повтор нажатия тоже считается). */
+/**
+ * 20 приглашений в час и 30 в сутки на покупателя (повтор нажатия тоже считается): приглашение — платная SMS мастеру.
+ * Два ключа, потому что окно у ключа одно.
+ */
 const INVITE_RATE = { limit: 20, windowSec: 3600 };
+const INVITE_DAY_RATE = { limit: 30, windowSec: 86_400 };
 
 /** Отказ модуля → тот же код с текстом экрана по `details.reason` и коду. Прочее — как есть. */
 function retext(e: unknown): unknown {
@@ -41,6 +45,7 @@ function retext(e: unknown): unknown {
 export const inviteExecutorAction = action("app.executor.invite", inviteExecutorSchema, async (input) => {
   const user = await requireUser("CLIENT");
   await enforceRateLimit(`invite:${user.id}`, INVITE_RATE, t.rateLimited);
+  await enforceRateLimit(`invite.day:${user.id}`, INVITE_DAY_RATE, t.rateLimitedDay);
   try {
     return await inviteExecutor(user, input);
   } catch (e) {

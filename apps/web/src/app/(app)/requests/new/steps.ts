@@ -13,6 +13,7 @@ import {
   type StepFormInput,
   type WizardScreen,
 } from "@/modules/requests/client";
+import { todayAstana } from "@/platform/astana";
 import { COUNTERTOPS, FACADES, HARDWARE, POPULAR_FURNITURE_TYPES, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
 
@@ -187,20 +188,6 @@ export function selfMeasureAdvanced(state: AdvancedState): AdvancedState {
   return { ...state, open: true, sizeKnown: true };
 }
 
-/** Часовой пояс Казахстана (Астана и Алматы) — UTC+5 без перехода на летнее время. */
-const ASTANA_OFFSET_MS = 5 * 3_600_000;
-
-/** Сегодняшняя дата в Астане («2026-11-16»): нижняя граница желаемой даты заявки. */
-export function todayAstana(now: number = Date.now()): string {
-  return new Date(now + ASTANA_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-/** Дата через `days` дней от `from` («2026-11-16» → «2026-12-16»): быстрые сроки заявки. */
-export function addDays(from: string, days: number): string {
-  const [y, m, d] = from.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days)).toISOString().slice(0, 10);
-}
-
 // ─── начальные значения ────────────────────────────────────────────────────────────────────────────────────────────
 
 export type FurnitureType = { id: string; slug: string; name: string };
@@ -318,6 +305,28 @@ export function segmentPriceNote(prices: Readonly<Record<Segment, PriceHint | nu
   return notes.length > 0 ? notes.join(" ") : null;
 }
 
+// ─── прямая заявка и заявка заново ─────────────────────────────────────────────────────────────────────────────────
+
+/** Вида мебели нет среди тех, что делает мастер (`furnitureMadeBy`). Мастер ничего не указал или это «свой вариант» — сравнивать не с чем. */
+export function otherType(furnitureTypeId: string | null, furniture: readonly { id: string }[]): boolean {
+  return furnitureTypeId !== null && furniture.length > 0 && !furniture.some((s) => s.id === furnitureTypeId);
+}
+
+/** Черновик из отменённой заявки: прямая стала заявкой всем; файлы проекта нужно приложить заново. */
+export type Repeated = { toAll: boolean; designLeft: boolean };
+
+/** Адрес черновика после «Отправить заново»: `repeated=1`, с пометками — `repeated=all,design`. */
+export function repeatedHref(draftId: string, r: Repeated): string {
+  const marks = [r.toAll && "all", r.designLeft && "design"].filter(Boolean).join(",") || "1";
+  return `${wizardHref({ draft: draftId })}&${new URLSearchParams({ repeated: marks })}`;
+}
+
+export function parseRepeated(raw: string | undefined): Repeated | null {
+  if (!raw) return null;
+  const marks = raw.split(",");
+  return { toAll: marks.includes("all"), designLeft: marks.includes("design") };
+}
+
 // ─── сводка ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** То, что сводке нужно от черновика (подмножество `Draft` модуля). */
@@ -334,43 +343,45 @@ export type SummaryDraft = {
   design: readonly { id: string }[];
 };
 
-export type SummaryRow = { label: string; value: string; href: string };
+/** `key` — что это за строка: подпись «Не указано» бывает у нескольких строк. */
+export type SummaryRow = { key: string; label: string; value: string; href: string };
 
 type MissingKey = keyof typeof t.send.missing.names;
 
 /**
  * Строки сводки последнего шага: каждая ведёт на шаг, где её поменять. Показано только то, что человек указал;
- * неуказанное (стиль «не важно», размеры «не знаю», без фото, без даты…) — одной последней строкой «Не указано: …»,
- * она ведёт на первый по порядку шаг, где это можно указать. Материалы — только указанные.
+ * неуказанное (стиль «не важно», размеры «не знаю», без фото, без даты…) — последними строками «Не указано: …», по одной
+ * на шаг: каждая ведёт на свой. Материалы — только указанные.
  */
 export function summaryRows(draft: SummaryDraft): SummaryRow[] {
   const s = t.send;
   const d = draft.details;
   const at = (screen: WizardScreen) => wizardHref({ draft: draft.id, step: screen });
-  const missing: { key: MissingKey; href: string }[] = [];
+  const missing = new Map<WizardScreen, MissingKey[]>();
   /** Строка, если значение есть; иначе — пометка в «Не указано». */
   const row = (key: MissingKey, label: string, value: string | null, screen: WizardScreen): SummaryRow | null => {
-    if (value) return { label, value, href: at(screen) };
-    missing.push({ key, href: at(screen) });
+    if (value) return { key, label, value, href: at(screen) };
+    missing.set(screen, [...(missing.get(screen) ?? []), key]);
     return null;
   };
   const style = draft.style && draft.style in STYLES ? STYLES[draft.style as StyleKey].name : null;
   const rows: (SummaryRow | null)[] = [
-    { label: s.type, value: draft.title, href: at("start") },
+    { key: "type", label: s.type, value: draft.title, href: at("start") },
     row("style", s.style, style, "start"),
     row("size", s.size, d.widthCm ? s.sizeValue(d.widthCm, d.heightCm, d.depthCm) : null, "start"),
-    d.facade ? { label: s.facade, value: FACADES[d.facade].name, href: at("start") } : null,
-    d.countertop ? { label: s.countertop, value: COUNTERTOPS[d.countertop].name, href: at("start") } : null,
-    d.hardware ? { label: s.hardware, value: HARDWARE[d.hardware].name, href: at("start") } : null,
+    d.facade ? { key: "facade", label: s.facade, value: FACADES[d.facade].name, href: at("start") } : null,
+    d.countertop ? { key: "countertop", label: s.countertop, value: COUNTERTOPS[d.countertop].name, href: at("start") } : null,
+    d.hardware ? { key: "hardware", label: s.hardware, value: HARDWARE[d.hardware].name, href: at("start") } : null,
     row("segment", s.segment, draft.segment ? SEGMENT_NAMES[draft.segment] : null, "segment"),
     row("photos", s.photos, draft.photos.length > 0 ? s.photosCount(draft.photos.length) : null, "room"),
-    draft.design.length > 0 ? { label: s.design, value: s.designCount(draft.design.length), href: at("room") } : null,
-    d.description ? { label: s.description, value: d.description, href: at("room") } : null,
-    { label: s.city, value: draft.city, href: at("place") },
+    draft.design.length > 0 ? { key: "design", label: s.design, value: s.designCount(draft.design.length), href: at("room") } : null,
+    d.description ? { key: "description", label: s.description, value: d.description, href: at("room") } : null,
+    { key: "city", label: s.city, value: draft.city, href: at("place") },
     row("date", s.date, draft.desiredDate ? formatDate(draft.desiredDate) : null, "place"),
   ];
-  const first = missing[0];
-  if (first) rows.push({ label: s.missing.label, value: s.missing.list(missing.map((m) => s.missing.names[m.key])), href: first.href });
+  for (const [screen, keys] of missing) {
+    rows.push({ key: `missing-${screen}`, label: s.missing.label, value: s.missing.list(keys.map((k) => s.missing.names[k])), href: at(screen) });
+  }
   return rows.filter((r): r is SummaryRow => r !== null);
 }
 

@@ -1,5 +1,6 @@
 import type { MoneyTransaction } from "@/generated/prisma/client";
 import { ru } from "@/i18n/ru";
+import { notifyOperators } from "@/modules/notifications";
 import {
   computeSplit,
   enqueueExecution,
@@ -14,7 +15,7 @@ import {
 import type { Tx } from "@/platform/db";
 import { logger } from "@/platform/logger";
 import { formatTiyn } from "@/features/format/format";
-import { dealLink, notifyBoth, notifyOperators, SYSTEM_ACTOR } from "./effects";
+import { notifyBoth, operatorDealLink, orderOf, SYSTEM_ACTOR } from "./effects";
 import { requests } from "./ports";
 import { canMove, lockDeal, moveDeal, type DealState } from "./state";
 
@@ -83,37 +84,59 @@ export async function unfreezePayout(tx: Tx, deal: DealState, disputeId: string,
 
 const n = ru.payments.notify;
 
-function messagesFor(t: MoneyTransaction, dealNumber: number) {
+/**
+ * Что сказать сторонам; null — операция их не касается. Доход платформы (`SPLIT_PLATFORM`) — внутренний: о нём не пишем ни при
+ * успехе, ни при отказе. Успешное раскрытие (`RELEASE`) — служебное, стороны узнают о деньгах по `SPLIT_MASTER`; отказ
+ * раскрытия роняет выплату без её собственного уведомления (`trySettle`), поэтому говорит о ней он.
+ */
+function partyMessages(t: MoneyTransaction, order: string, buyerTotalTiyn: bigint) {
   const amount = formatTiyn(t.amountTiyn);
-  if (t.status === "FAILED") return t.type === "HOLD" ? { CLIENT: n.HOLD.FAILED.CLIENT(dealNumber), EXECUTOR: n.HOLD.FAILED.EXECUTOR(dealNumber) } : { CLIENT: n.failed.CLIENT(dealNumber), EXECUTOR: n.failed.EXECUTOR(dealNumber) };
-  if (t.status !== "SUCCEEDED") return null;
+  const both = <T>(m: Record<"CLIENT" | "EXECUTOR", (order: string, amount: string) => T>) => ({ CLIENT: m.CLIENT(order, amount), EXECUTOR: m.EXECUTOR(order, amount) });
+  const failed = t.status === "FAILED";
+  if (!failed && t.status !== "SUCCEEDED") return null;
   switch (t.type) {
     case "HOLD":
-      return { CLIENT: n.HOLD.SUCCEEDED.CLIENT(dealNumber, amount), EXECUTOR: n.HOLD.SUCCEEDED.EXECUTOR(dealNumber, amount) };
+      if (!failed) return both(n.HOLD.SUCCEEDED);
+      return both(t.provider === "MANUAL" ? n.HOLD.WITHDRAWN : n.HOLD.FAILED);
+    case "RELEASE":
+      return failed ? both(n.payoutFailed) : null;
+    case "SPLIT_MASTER":
+      return both(failed ? n.payoutFailed : n.SPLIT_MASTER);
+    case "REFUND":
+      if (failed) return both(n.refundFailed);
+      return both(t.amountTiyn < buyerTotalTiyn ? n.refundSplit : n.REFUND);
     case "FREEZE":
     case "UNFREEZE":
-      return { CLIENT: n[t.type].CLIENT(dealNumber), EXECUTOR: n[t.type].EXECUTOR(dealNumber) };
-    case "SPLIT_MASTER":
-    case "REFUND":
-      return { CLIENT: n[t.type].CLIENT(dealNumber, amount), EXECUTOR: n[t.type].EXECUTOR(dealNumber, amount) };
-    default:
-      // RELEASE и SPLIT_PLATFORM — служебные: стороны узнают о выплате по SPLIT_MASTER.
+      return both(n[t.type]);
+    case "SPLIT_PLATFORM":
       return null;
   }
 }
 
+/** Снятие приостановки: при возврате и разделе о деньгах скажут сами операции, поэтому пишем, только если сделка продолжается. */
+async function dealContinues(tx: Tx, unfreeze: MoneyTransaction): Promise<boolean> {
+  if (!unfreeze.disputeId) return true;
+  const dispute = await tx.dispute.findUniqueOrThrow({ where: { id: unfreeze.disputeId }, select: { outcome: true } });
+  return dispute.outcome === "CONTINUE";
+}
+
 /**
- * Единая точка «изменились деньги» (ТЗ п. 4, решение владельца 2.1.8): in-app уведомление ОБЕИМ сторонам
- * на каждую операцию с итогом; отказ банка (кроме оплаты) — ещё и операторам.
+ * Единая точка «изменились деньги» (ТЗ п. 4, решение владельца 2.1.8): in-app уведомление ОБЕИМ сторонам на операцию с
+ * итогом, которая их касается; операторам — любой отказ, своим текстом: операция, сумма, сделка и причина.
  * Web push дублирует каждое уведомление сам (notifications.notify): отдельной отправки здесь нет.
  */
 export async function onMoneyChanged(tx: Tx, dealId: string, transaction: MoneyTransaction): Promise<void> {
-  const deal = await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { id: true, number: true, clientId: true, executor: { select: { userId: true } } } });
-  const messages = messagesFor(transaction, deal.number);
-  if (!messages) return;
+  if (transaction.type === "UNFREEZE" && !(await dealContinues(tx, transaction))) return;
+  const deal = await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { id: true, number: true, title: true, buyerTotalTiyn: true, clientId: true, executor: { select: { userId: true } } } });
   const kind = `money.${transaction.type.toLowerCase()}.${transaction.status.toLowerCase()}`;
-  await notifyBoth(tx, deal, kind, messages);
-  if (transaction.status === "FAILED" && transaction.type !== "HOLD") await notifyOperators(tx, kind, messages.CLIENT, dealLink(deal.id));
+  const messages = partyMessages(transaction, orderOf(deal), deal.buyerTotalTiyn);
+  if (messages) await notifyBoth(tx, deal, kind, messages);
+  if (transaction.status === "FAILED") {
+    const { title, body } = n.operators.failed;
+    const operation = ru.app.operatorDeals.moneyTypes[transaction.type];
+    const text = body(orderOf(deal), formatTiyn(transaction.amountTiyn), operation, transaction.error ?? ru.payments.history.status.FAILED);
+    await notifyOperators(tx, { kind, title, body: text, link: operatorDealLink(deal.id) });
+  }
 }
 
 // ─── итог операции → статус сделки ───────────────────────────────────────────
@@ -127,7 +150,7 @@ async function finishIfSettled(tx: Tx, deal: DealState): Promise<void> {
     if (from === "ACCEPTED") {
       await tx.grade.upsert({ where: { executorId: deal.executorId }, create: { executorId: deal.executorId, completedOrdersCount: 1 }, update: { completedOrdersCount: { increment: 1 } } });
     }
-    await notifyBoth(tx, deal, "deal.completed", { title: ru.deal.notify.completed.title, body: ru.deal.notify.completed.body(deal.number) });
+    await notifyBoth(tx, deal, "deal.completed", { title: ru.deal.notify.completed.title, body: ru.deal.notify.completed.body(orderOf(deal)) });
     return;
   }
   if (canMove(deal, "REFUNDED", "SYSTEM")) {

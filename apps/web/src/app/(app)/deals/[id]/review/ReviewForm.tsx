@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { ActionDock, Button, Card, Narrow, PageTitle, RadioCard, RadioGroup, Section, Stack, TextArea, toast } from "@/kit";
 import { useClientKey } from "../../../_shell/client-key";
@@ -35,11 +35,13 @@ export function ReviewForm({ dealId, dealTitle, backHref, showcase, device }: Pr
   const [rating, setRating] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<ShowcaseChoice>(showcase.initial);
-  const [local, setLocal] = useState<string | undefined>();
+  // Форма — хуку: ошибка поля прокручивается к глазам и снимается, как только его правят.
+  const formRef = useRef<HTMLFormElement>(null);
   const [done, setDone] = useState(false);
   // Ключ повтора: обрыв связи после записи отзыва и повторная отправка того же не дадут второго отзыва; правка — новая отправка.
   const retry = useClientKey();
   const form = useActionForm(leaveReviewAction, {
+    formRef,
     toInput: () => {
       const sent = { dealId, rating: rating ?? 0, text, showcase: choice };
       return { ...sent, clientKey: retry.keyFor(sent) };
@@ -51,15 +53,11 @@ export function ReviewForm({ dealId, dealTitle, backHref, showcase, device }: Pr
       router.replace(backHref);
     },
   });
-  const ratingError = local ?? form.fieldErrors.rating;
+  const ratingError = form.fieldErrors.rating;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (rating === null) {
-      setLocal(t.errors.rating);
-      return;
-    }
-    setLocal(undefined);
+    if (rating === null) return form.reject({ rating: t.errors.rating });
     void form.submit(new FormData());
   }
 
@@ -68,7 +66,7 @@ export function ReviewForm({ dealId, dealTitle, backHref, showcase, device }: Pr
       <Stack gap="section">
         <PageTitle title={t.title} back={{ href: backHref, label: dealTitle }} lead={t.lead} />
         <Card>
-          <form id={FORM} method="post" onSubmit={submit} noValidate>
+          <form id={FORM} ref={formRef} method="post" onSubmit={submit} noValidate>
             <Stack gap="section">
               <RadioGroup legend={t.ratingLegend} {...(ratingError ? { error: ratingError } : {})}>
                 {RATINGS.map((n) => (

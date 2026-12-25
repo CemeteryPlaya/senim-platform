@@ -3,8 +3,8 @@ import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
 import type { Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
-import { NAME_MASK_SELECT } from "./catalog";
-import { maskPublicText } from "./mask";
+import { maskPublicText, NAME_MASK_SELECT } from "./mask";
+import { isKnownCity } from "./public-city";
 
 /** Исполнитель, действующий над своим профилем и портфолио. Подтверждения оператора не требуется: профиль заполняют до проверки. */
 export function requireExecutor(user: CurrentUser): { executorId: string } {
@@ -22,6 +22,17 @@ export async function sanitizePublicText(client: Db, executorId: string, text: s
     select: NAME_MASK_SELECT,
   });
   return maskPublicText(text, profile);
+}
+
+/**
+ * Город мастера на записи: контакты, наименование или ФИО в нём — отказ у поля, а не маска (в отличие от «о себе», рядом с
+ * названием города сказать нечего).
+ */
+export async function ownCity(client: Db, executorId: string, city: string): Promise<string> {
+  if (isKnownCity(city)) return city;
+  const clean = await sanitizePublicText(client, executorId, city);
+  const { cityOnly } = ru.companies.address.errors;
+  return clean.masked ? fail.validation(cityOnly, { fieldErrors: { city: [cityOnly] } }) : clean.text;
 }
 
 /** Все переданные типы мебели существуют и включены оператором. */

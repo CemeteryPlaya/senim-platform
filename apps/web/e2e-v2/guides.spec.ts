@@ -225,6 +225,9 @@ test("мастер: знакомство, готовность профиля и
     await open(page, "/");
     await walkGuide(page);
     await expect(page.getByRole("heading", { level: 2, name: master.readiness.label(4, 5), exact: true })).toBeVisible();
+    // Работ 2 из 3: следующий шаг называет, сколько осталось.
+    const works = master.readiness.items.works;
+    await expect(page.getByRole("link", { name: `${master.readiness.nextStep} ${works.more(1)} — ${works.gain}`, exact: true })).toBeVisible();
     // Отметки уходят на сервер в фоне: дождаться их, чтобы запоздавшая запись не легла после уборки.
     await expect.poll(() => marksOf(saved.userId)).toEqual(expect.arrayContaining(["intro:EXECUTOR", "progress:profile-partial", "guide:master-home"]));
   } finally {

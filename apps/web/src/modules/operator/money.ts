@@ -13,7 +13,7 @@ import {
   type FailedOperation,
   type PendingManualOperation,
 } from "@/modules/payments";
-import { fail } from "@/platform/errors";
+import { fail, isAppError } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { assertOperator } from "./access";
 
@@ -96,5 +96,12 @@ export async function saveBankDocument(operator: CurrentUser, bytes: Uint8Array)
   assertOperator(operator);
   if (bytes.length === 0) return fail.validation(ru.payments.validation.bankDocFile, { fieldErrors: { scan: [ru.payments.validation.bankDocFile] } });
   // Тип, размер и очистку метаданных проверяет files по PURPOSE_POLICY.BANK_DOCUMENT (только оператор, фото или PDF).
-  return (await saveFile({ purpose: "BANK_DOCUMENT", bytes, uploadedById: operator.id })).id;
+  try {
+    return (await saveFile({ purpose: "BANK_DOCUMENT", bytes, uploadedById: operator.id })).id;
+  } catch (e) {
+    if (!isAppError(e) || e.code !== "VALIDATION") throw e;
+    // Отказ — у поля скана, а не у формы: с новым файлом он снимается. Список форматов — тот же, что под полем.
+    const message = e.message === ru.files.errors.notImageOrPdf ? ru.payments.validation.bankDocType : e.message;
+    return fail.validation(message, { fieldErrors: { scan: [message] } });
+  }
 }

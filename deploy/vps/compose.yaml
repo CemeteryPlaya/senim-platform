@@ -3,7 +3,7 @@
 # режима — compose.stand.yaml (стенд) или compose.prod.yaml (боевой). Файл режима только добавляет ключи environment, тома с
 # новым путём и свои сервисы (tools/standinit, mergeMode): остальное у общих сервисов — здесь.
 # Запуск — только командой senim (она выбирает пару файлов по режиму каталога, передаёт --env-file stand.vars и имя проекта):
-#   senim up | admin | reseed | memo | backup | restore <набор> | logs [сервис] | down
+#   senim up | admin | operator | sms-check | reseed | memo | backup | restore <набор> | logs [сервис] | down
 # Каталог стенда (SENIM_DIR, по умолчанию /opt/senim): файлы compose, envoy/, скрипты — комплект образа tools (senim install);
 # stand.vars, certs/, postgres/init/, nats/, mode (режим каталога) — senim init; tls/ — сертификаты Cloudflare, в prod ещё
 # secrets/sigex/ — сертификат и ключ SIGEX (кладёт владелец); backups/ — копии.
@@ -95,7 +95,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # Разовые запуски identity (grant-admin — senim admin, grant-operator — senim operator; mfa-reset) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
+  # Разовые запуски identity (grant-admin — senim admin, grant-operator — senim operator, sms-check — senim sms-check; mfa-reset) — этим же сервисом: docker compose … run --rm --no-deps identity <команда>
   # (с теми же -p, -f и --env-file, что у senim).
   identity:
     <<: *identity

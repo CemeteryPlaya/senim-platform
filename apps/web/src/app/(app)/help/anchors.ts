@@ -4,6 +4,7 @@ export const HELP_ANCHORS = {
   price: "price",
   money: "money",
   notFit: "not-fit",
+  broken: "broken",
   cancel: "cancel",
   contacts: "contacts",
   /** Публичная оферта и политика конфиденциальности (у гостя они ещё и в подвале). */

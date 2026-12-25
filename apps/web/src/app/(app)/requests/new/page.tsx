@@ -34,7 +34,7 @@ import { parseAssisted } from "./_ai/ai-view";
 import { DescribeAssistant } from "./_ai/DescribeAssistant";
 import type { SegmentHintView } from "./_ai/SegmentHint";
 import { VisualizationPanel } from "./_ai/VisualizationPanel";
-import { advancedFrom, parseExecutorNumber, segmentOptions, segmentPriceNote, selfMeasureAdvanced, sendFootnote, summaryRows, typeChoice, wizardBack } from "./steps";
+import { advancedFrom, otherType, parseExecutorNumber, parseRepeated, segmentOptions, segmentPriceNote, selfMeasureAdvanced, sendFootnote, summaryRows, typeChoice, wizardBack } from "./steps";
 
 export const metadata: Metadata = { title: ru.app.requests.wizard.metaTitle };
 
@@ -93,6 +93,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
       : like
         ? { publicNumber: like.executor.publicNumber, label: like.executor.label }
         : direct;
+  const device = await getDevice();
   const base: WizardBase = {
     draftId: draft?.id ?? null,
     like: like?.id ?? null,
@@ -100,6 +101,8 @@ export default async function NewRequestPage({ searchParams }: Props) {
     index,
     back: wizardBack(index, draft?.id ?? null, profile),
     direct: profile?.label ?? null,
+    device,
+    repeated: draft ? parseRepeated(one(params.repeated)) : null,
   };
   // Компонент шага пересоздаётся на каждом шаге и черновике (и после переноса полей помощником — новая метка `assisted`):
   // начальные значения берутся из сохранённого заново.
@@ -112,7 +115,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
 
   if (screen === "start" || !draft) {
     // Подсказки (спека 2026-12-15, §4.2): сценарий «buyer-request-new» — только на первом шаге, его цели стоят там.
-    const [types, guides] = await Promise.all([listFurnitureTypes(), getDevice().then((device) => guideProps(user, { device, scenario: "buyer-request-new" }))]);
+    const [types, guides] = await Promise.all([listFurnitureTypes(), guideProps(user, { device, scenario: "buyer-request-new" })]);
     return (
       <>
         <WizardStart
@@ -133,7 +136,6 @@ export default async function NewRequestPage({ searchParams }: Props) {
       </>
     );
   }
-  const device = await getDevice();
   switch (screen) {
     case "segment": {
       const prices = await segmentPriceHints(draft.furnitureTypeId, draft.details);
@@ -141,7 +143,6 @@ export default async function NewRequestPage({ searchParams }: Props) {
         <WizardSegment
           key={key}
           base={base}
-          device={device}
           initial={draft.segment ?? draft.segmentSuggested ?? draft.target?.segment ?? direct?.segment ?? null}
           options={segmentOptions(prices)}
           priceNote={segmentPriceNote(prices)}
@@ -165,7 +166,14 @@ export default async function NewRequestPage({ searchParams }: Props) {
         />
       );
     case "place":
-      return <WizardPlace key={key} base={base} initial={{ city: draft.city, desiredDate: draft.desiredDate ? draft.desiredDate.toISOString().slice(0, 10) : "" }} />;
+      return (
+        <WizardPlace
+          key={key}
+          base={base}
+          initial={{ city: draft.city, desiredDate: draft.desiredDate ? draft.desiredDate.toISOString().slice(0, 10) : "" }}
+          target={draft.target && { city: draft.target.city, otherType: otherType(draft.furnitureTypeId, draft.target.furniture) }}
+        />
+      );
     case "send":
       return (
         <WizardSend

@@ -6,7 +6,7 @@ import { notifyTemplate } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
-import { auditByUser, loadExecutor, loadOwnRequest, requestTitle } from "./access";
+import { auditByUser, loadExecutor, loadOwnRequest, requestTitle, requireClient } from "./access";
 import { pathOf, TZ_PATH } from "./flows";
 import { declineInvitationSchema, INVITATIONS_PER_REQUEST, inviteExecutorSchema } from "./schema";
 import { INVITATION_TRANSITIONS, transition } from "./transitions";
@@ -57,7 +57,7 @@ export async function inviteExecutor(user: CurrentUser, raw: { requestId: string
         entity: { type: "invitation", id: invitation.id },
         after: { executorId: executor.id, status: "INVITED" },
       });
-      await notifyTemplate(tx, executor.userId, "request.invited", { requestId: r.id, requestTitle: requestTitle(r) });
+      await notifyTemplate(tx, executor.userId, "request.invited", { requestId: r.id, request: ru.requests.notify.requestLine(requestTitle(r), r.number, r.city) });
       return { invitationId: invitation.id, created: true };
     });
   } catch (err) {
@@ -101,6 +101,19 @@ async function notifyDeclined(tx: Tx, requestId: string, executorId: string, rea
   const r = await tx.request.findUniqueOrThrow({ where: { id: requestId }, include: { furnitureType: { select: { name: true } } } });
   const who = (await executorDisplayOf(tx, executorId)).label;
   await notifyTemplate(tx, r.clientId, "request.invitation_declined", { requestId, requestTitle: requestTitle(r), who, reason });
+}
+
+/**
+ * Приглашения одного мастера к своим заявкам из списка (страница мастера, «Пригласить к заказу»): заявка → состояние.
+ * Один запрос на весь список; чужие заявки в ответ не попадают.
+ */
+export async function invitationsOfExecutor(user: CurrentUser, publicNumber: number, requestIds: readonly string[]): Promise<Map<string, InvitationStatus>> {
+  requireClient(user);
+  const rows = await db.requestInvitation.findMany({
+    where: { requestId: { in: [...requestIds] }, request: { clientId: user.id }, executor: { publicNumber } },
+    select: { requestId: true, status: true },
+  });
+  return new Map(rows.map((x) => [x.requestId, x.status]));
 }
 
 /** Приглашения своей заявки: мастер — по режиму показа имени (ADR-006), причина уже в маске. */

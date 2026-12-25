@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { HighlightCard, PortfolioCard, PublicExecutorView } from "@/modules/companies";
 import type { DealHistoryItem, ExecutorStats } from "@/modules/deal-core";
-import { executorView, parsePublicNumber, type ExecutorPageData } from "./executor-view";
+import { catalogOf, executorView, parsePublicNumber, type ExecutorPageData } from "./executor-view";
 
 const t = ru.app.guest.executor;
 
@@ -82,42 +82,39 @@ describe("parsePublicNumber", () => {
 });
 
 describe("executorView: шапка с числами", () => {
-  it("рейтинг (число отзывов подписью), сделок, «Успешных 93%»", () => {
+  it("оценка (число отзывов подписью), завершено сделок, доля с пояснением, из чего она", () => {
     expect(executorView(page()).stats).toEqual([
-      { value: "4,8", label: "12 отзывов" },
-      { value: "15", label: "Сделок" },
-      { value: "93%", label: t.stats.success },
+      { value: "4,8", label: "Оценка · 12\u00a0отзывов" },
+      { value: "13", label: "Завершено сделок" },
+      { value: "93%", label: "Завершено 13 из 14" },
     ]);
   });
 
-  it("нет отзывов, сделок и оконченных: прочерк и подпись, чего нет; ноль сделок — приглушён", () => {
+  it("нет отзывов — прочерк и подпись; ноль завершённых приглушён, доли нет: её не из чего считать", () => {
     const stats = executorView(
       page({ view: viewOf({ ratingAvg: 0, reviewsCount: 0 }), stats: { deals: 0, ended: 0, successful: 0, successRate: null } }),
     ).stats;
     expect(stats).toEqual([
       { value: t.emptyValue, label: ru.app.kit.rating.none, muted: true },
-      { value: "0", label: "Сделок", muted: true },
-      { value: t.emptyValue, label: t.stats.successNone, muted: true },
+      { value: "0", label: "Завершено сделок", muted: true },
     ]);
-    expect(t.stats.successNone.toLowerCase()).toBe("пока нет завершённых сделок");
   });
 
-  it("сделки идут, но оконченных нет — процента нет", () => {
+  it("сделки идут, но оконченных нет — завершено ноль, процента нет", () => {
     const stats = executorView(page({ stats: { deals: 2, ended: 0, successful: 0, successRate: null } })).stats;
-    expect(stats[1]).toEqual({ value: "2", label: "Сделки" });
-    expect(stats[2]).toEqual({ value: t.emptyValue, label: t.stats.successNone, muted: true });
+    expect(stats.slice(1)).toEqual([{ value: "0", label: "Завершено сделок", muted: true }]);
   });
 
   it("ноль успешных из оконченных — «0%», не прочерк", () => {
-    expect(executorView(page({ stats: { deals: 1, ended: 1, successful: 0, successRate: 0 } })).stats[2]).toEqual({ value: "0%", label: t.stats.success });
+    expect(executorView(page({ stats: { deals: 1, ended: 1, successful: 0, successRate: 0 } })).stats[2]).toEqual({ value: "0%", label: "Завершено 0 из 1" });
   });
 });
 
 describe("executorView: условия", () => {
-  const find = (v: PublicExecutorView, label: string) => executorView(page({ view: v })).conditions.find((r) => r.label === label);
+  const find = (v: PublicExecutorView, label: string) => executorView(page({ view: v }), { measurement: true }).conditions.find((r) => r.label === label);
 
   it("строки: специализация, замер, где работает, стаж; вид задан явно", () => {
-    const rows = executorView(page()).conditions;
+    const rows = executorView(page(), { measurement: true }).conditions;
     expect(rows.map((r) => r.label)).toEqual([t.rows.specializations, t.rows.measurement, t.rows.address, t.rows.experience]);
     expect(rows[0]).toMatchObject({ value: "Кухни, Шкафы", layout: "stacked" });
     expect(rows[1]).toMatchObject({ value: t.measurement.FREE, layout: "inline" });
@@ -127,7 +124,15 @@ describe("executorView: условия", () => {
 
   it("нет специализаций, адреса и стажа — строк нет", () => {
     const labels = executorView(page({ view: viewOf({ specializations: [], address: " ", yearsExperience: 0 }) })).conditions.map((r) => r.label);
-    expect(labels).toEqual([t.rows.measurement]);
+    expect(labels).toEqual([]);
+  });
+
+  it("замеры до оферты выключены — строки «Замер» нет при любых условиях: сервис их сейчас не ведёт, а «за выезд» пугает доплатой", () => {
+    for (const measurementTerms of ["FREE", "INCLUDED", "FEE_IF_NO_DEAL"] as const) {
+      const { conditions } = executorView(page({ view: viewOf({ measurementTerms, measurementFee: 10_000 }) }));
+      expect(conditions.map((r) => r.label)).not.toContain(t.rows.measurement);
+      expect(conditions.some((r) => r.feeTiyn !== undefined || r.note !== undefined)).toBe(false);
+    }
   });
 
   it("замер: входит в стоимость", () => {
@@ -152,15 +157,24 @@ describe("executorView: условия", () => {
 });
 
 describe("executorView: заголовок, «О мастере»", () => {
-  it("«Назад» ведёт в список мастеров; с заказом в адресе — с тем же ?request=", () => {
-    expect(executorView(page()).backHref).toBe("/executors");
-    expect(executorView(page(), { requestId: "r1" }).backHref).toBe("/executors?request=r1");
+  it("«Назад» — туда, откуда пришли: список, список для заявки, каталог с отбором, предложение", () => {
+    expect(executorView(page()).back).toEqual({ href: "/executors", label: "Мастера" });
+    expect(executorView(page(), { requestId: "r1" }).back).toEqual({ href: "/executors?request=r1", label: "Мастера" });
+    const catalog = { type: "kitchen", price: "300-700" as const, page: 2 };
+    expect(executorView(page(), { catalog }).back).toEqual({ href: "/catalog?type=kitchen&price=300-700&page=2", label: "Работы мастеров" });
+    expect(executorView(page(), { requestId: "r1", offerHref: "/requests/r1/offers/o1" }).back).toEqual({ href: "/requests/r1/offers/o1", label: "Предложение" });
+  });
+
+  it("отбор каталога из адреса — только разобранный: чужие значения отброшены, без from=catalog — не каталог", () => {
+    expect(catalogOf({ from: "catalog", type: "kitchen", price: "300-700", page: "2" })).toEqual({ type: "kitchen", price: "300-700", page: 2 });
+    expect(catalogOf({ from: "catalog", type: "//evil.example", price: "x" })).toEqual({ page: 1 });
+    expect(catalogOf({ from: "https://evil.example", type: "kitchen" })).toBeNull();
+    expect(catalogOf({ type: "kitchen" })).toBeNull();
   });
 
   it("заголовок — публичная подпись (ADR-006)", () => {
     const v = executorView(page({ view: viewOf({ label: "ТОО «Мебель Сити»", nameShown: true }) }));
     expect(v.title).toBe("ТОО «Мебель Сити»");
-    expect(v.backHref).toBe("/executors");
     expect(executorView(page()).title).toBe("Исполнитель №17");
   });
 

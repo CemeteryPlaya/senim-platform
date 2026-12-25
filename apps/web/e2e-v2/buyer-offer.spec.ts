@@ -57,6 +57,11 @@ test("цена мастера: «Принять X», смета без допл�
   await expect(main.getByText(t.money.caption, { exact: true })).toBeVisible();
   await expect(main.getByText(formatMoney(m.buyerTotalTiyn)).first()).toBeVisible();
   await expect(main).not.toContainText("Защита сделки");
+  // Профиль мастера открывается с адресом возврата к этому предложению (nb-12, db-16).
+  await expect(main.getByRole("link", { name: t.actions.profile })).toHaveAttribute(
+    "href",
+    `/executors/${offer.publicNumber}?request=${offer.requestId}&offer=${offer.offerId}`,
+  );
 
   // Пояснение «деньги в банке под защитой»: шторка на телефоне, поповер на компьютере.
   await page.getByRole("button", { name: t.money.explain.label }).click();

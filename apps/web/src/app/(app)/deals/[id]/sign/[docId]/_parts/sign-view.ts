@@ -116,6 +116,11 @@ export function farWarning(kind: SignKind, ready: ReadyGps | null, side: DealSid
 /** Заголовок экрана по стороне: покупателю акт — «Примите мебель: подпишите акт», мастеру — «Подпишите акт приёмки». */
 export const signTitle = (kind: SignKind, side: DealSide): string => (side === "EXECUTOR" ? tm.title[kind] : t.title[kind]);
 
+const sameName = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("ru").normalize("NFD").replaceAll("\u0308", "");
+
+/** Введено не то ФИО, что в документе: регистр, лишние пробелы и точки над «ё» (U+0308) — не в счёт. ФИО в профиле нет — сверять не с чем. */
+export const otherName = (typed: string, fullName: string): boolean => fullName.trim() !== "" && sameName(typed) !== sameName(fullName);
+
 /**
  * Способы ЭЦП. Ключ (NCALayer) — программа на компьютере: на телефоне его не предлагаем; SIGEX подписывает только через
  * eGov Mobile, поэтому при нём ключа нет и на компьютере.

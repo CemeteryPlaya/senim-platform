@@ -1662,8 +1662,9 @@ type RequestOtpResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Phone     string                 `protobuf:"bytes,1,opt,name=phone,proto3" json:"phone,omitempty"`
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// Код для показа на экране: пуст, кроме IDENTITY_OTP_PROVIDER=mock (в prod мок запрещён
-	// конфигом); повтор по ключу возвращает его пустым.
+	// Код для показа на экране, когда SMS не уходит: при IDENTITY_OTP_PROVIDER=mock — у любого
+	// номера (в prod мок запрещён конфигом), при smsc — только у засеянных людей стенда. Иначе
+	// пуст; повтор по ключу возвращает его пустым.
 	ShownCode     string `protobuf:"bytes,4,opt,name=shown_code,json=shownCode,proto3" json:"shown_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

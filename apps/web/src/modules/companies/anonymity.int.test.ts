@@ -156,6 +156,23 @@ describe("publicExecutorView", () => {
   });
 });
 
+describe("завершённые сделки мастера — одно число (executorStats().successful)", () => {
+  it("сделка дошла до выплаты, отзыва нет — считается; идущая и отменённая — нет; пакетно — то же число у каждого", async () => {
+    const master = await makeExecutor();
+    const other = await makeExecutor();
+    await makeOfferThread({ executor: master, dealStatus: "SPLIT_PAYOUT" });
+    await makeOfferThread({ executor: master, dealStatus: "SPLIT_PAYOUT" });
+    await makeOfferThread({ executor: master, dealStatus: "IN_PROGRESS" });
+    await makeOfferThread({ executor: master, dealStatus: "CANCELLED" });
+    // Столбец профиля обновляется только с отзывом: здесь он отстал, и экран его не читает.
+    expect((await db.executorProfile.findUniqueOrThrow({ where: { id: master.executor.id } })).completedDeals).toBe(0);
+
+    expect((await publicExecutorView(master.executor.id)).completedDeals).toBe(2);
+    const views = await publicExecutorViews([master.executor.id, other.executor.id]);
+    expect([master, other].map((e) => views.get(e.executor.id)?.completedDeals)).toEqual([2, 0]);
+  });
+});
+
 describe("recalculateRating", () => {
   it("считает средний рейтинг, число отзывов и завершённых сделок", async () => {
     const executor = await makeExecutor();

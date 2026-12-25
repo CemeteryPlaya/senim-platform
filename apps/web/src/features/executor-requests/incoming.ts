@@ -7,7 +7,7 @@ import { ACTIVE_DEAL } from "@/features/deal-progress/active-deal";
  * Без текстов: подписи чипов и статусов — у экрана.
  */
 
-/** Параметры адреса входящих: `?f=new|direct` или `?type=<название типа>`. */
+/** Параметры адреса входящих: `?f=new|direct|city` или `?type=<название типа>`. Раздел «Мой город» считает экран: город мастера знает он. */
 export type IncomingSearch = { f?: string; type?: string };
 
 export type IncomingFilter = { key: string; keep: (r: IncomingListItem) => boolean };

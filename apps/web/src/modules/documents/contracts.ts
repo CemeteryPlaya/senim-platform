@@ -3,7 +3,7 @@ import type { Tx } from "@/platform/db";
 
 /**
  * Межмодульные контракты documents (ADR-009). Порт для deal-core — DocumentsPort из @/modules/deal-core
- * (createContract, createAcceptanceAct); его реализация — documentsPort из index.ts.
+ * (createContract, createAcceptanceAct, withdrawContract); его реализация — documentsPort из index.ts.
  */
 
 export type CreatedDocument = { documentId: string; sha256: string };

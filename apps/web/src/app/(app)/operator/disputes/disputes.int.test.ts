@@ -2,10 +2,11 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
+import { openDispute } from "@/modules/deal-core";
 import { computeSplit } from "@/modules/payments";
 import { db } from "@/platform/db";
 import { makeClient, makeOperator } from "../../../../../test/factories";
-import { dealOf, journalOf, PRICE } from "../../../../../test/factories/deal";
+import { ADDRESS, dealAt, dealOf, journalOf, makePhoto, PRICE } from "../../../../../test/factories/deal";
 import { freshBrowser } from "../../../../../test/factories/identity";
 import { makeDispute, makeOffer, makeRequest } from "../../../../../test/factories/operator";
 import { signInAs } from "../../../../../test/factories/session";
@@ -181,9 +182,19 @@ describe("экраны", () => {
     const f = await makeDispute();
     const html = await render(DisputesPage());
     expect(html).toContain(`href="/operator/disputes/${f.disputeId}"`);
-    expect(html).toContain(t.disputes.reasons.QUALITY);
+    expect(html).toContain(ru.app.deal.dispute.reasons.QUALITY);
     expect(html).toContain(t.disputes.status.OPEN);
     expect(html).toContain(`aria-label="${ru.app.kit.table.region(t.disputes.title)}"`);
+  });
+
+  it("причина — словами того, кто открыл спор: у мастера и у покупателя подписи разные, и в списке, и в карточке", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const { disputeId } = await openDispute(f.executor, { dealId: f.dealId, reason: "QUALITY", description: "Просит переделать то, чего нет в оферте" });
+    await operatorSession(1);
+    for (const html of [await render(DisputesPage()), await render(cardPage(disputeId))]) {
+      expect(html).toContain(ru.app.masterDispute.reasons.QUALITY);
+      expect(html).not.toContain(ru.app.deal.dispute.reasons.QUALITY);
+    }
   });
 
   it("карточка открытого спора: позиции сторон, форма решения, деньги заморожены; решённого — итог без формы", async () => {
@@ -208,6 +219,47 @@ describe("экраны", () => {
     expect(done).toContain(t.disputes.outcomes.CONTINUE);
   });
 
+  it("доказательства в карточке: кто открыл, фото к спору, сдача с местом и отчёты — без координат и адреса", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    await db.progressReport.create({ data: { dealId: f.dealId, authorId: f.executor.id, title: "Корпус собран", text: "Фасады завтра" } });
+    const bare = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Царапина на фасаде" });
+    await operatorSession(1);
+    const html = await render(cardPage(bare.disputeId));
+    expect(html).toContain(t.card.openedBy.CLIENT);
+    expect(html).toContain(t.card.noAttachments);
+    expect(html).toContain(t.card.work.notReady);
+    expect(html).toContain("Корпус собран");
+    expect(html).toContain("Фасады завтра");
+
+    const done = await dealAt("READY");
+    const withPhoto = await openDispute(done.executor, { dealId: done.dealId, reason: "OTHER", description: "Не подписывает акт", photoIds: [await makePhoto(done.executor, "DISPUTE")] });
+    const ready = await render(cardPage(withPhoto.disputeId));
+    expect(ready).toContain(t.card.openedBy.EXECUTOR);
+    expect(ready).toContain(`alt="${t.card.attachmentAlt(1)}"`);
+    expect(ready).toContain(t.card.attachmentHashes);
+    // Доказательства — до решения: на телефоне всё в одну колонку, и решать раньше фото нельзя.
+    for (const page of [html, ready]) expect(page.indexOf(`>${t.card.attachments}<`)).toBeLessThan(page.indexOf(`>${t.decision.title}<`));
+    expect(ready).toContain(t.card.work.near(0));
+    expect(ready).toContain(`alt="${t.card.work.readyPhoto(1)}"`);
+    for (const secret of [String(ADDRESS.lat), String(ADDRESS.lng)]) expect(ready).not.toContain(secret);
+  });
+
+  it("кто открыл спор, уже всё описал: «ещё не написала» — только у другой стороны, а своя позиция показана", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Царапина на фасаде" });
+    await operatorSession(1);
+    const count = (html: string, text: string) => html.split(text).length - 1;
+    const fresh = await render(cardPage(disputeId));
+    expect(count(fresh, t.card.describedAbove)).toBe(1);
+    expect(count(fresh, t.card.noPosition)).toBe(1);
+    expect(fresh.indexOf(t.card.describedAbove)).toBeLessThan(fresh.indexOf(t.card.noPosition));
+
+    await db.dispute.update({ where: { id: disputeId }, data: { clientPosition: "Прошу заменить фасад" } });
+    const written = await render(cardPage(disputeId));
+    expect(written).toContain("Прошу заменить фасад");
+    expect(written).not.toContain(t.card.describedAbove);
+  });
+
   it("несуществующий спор — 404", async () => {
     await operatorSession(1);
     await expect(cardPage("no-such-dispute")).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_HTTP_ERROR_FALLBACK;404") });
@@ -220,24 +272,26 @@ describe("экраны", () => {
     const answered = await makeRequest({ publishedHoursAgo: 30 });
     await makeOffer(answered.id);
     const week = await makeRequest({ publishedHoursAgo: 100 });
+    /** Номер заявки — ссылка в её карточку. */
+    const link = (r: { number: number }) => `href="/operator/requests/${r.number}"`;
 
     const day = await render(requestsPage());
-    expect(day).toContain(t.requests.request(stale.number));
-    expect(day).toContain(t.requests.request(week.number));
-    expect(day).not.toContain(t.requests.request(fresh.number));
-    expect(day).not.toContain(t.requests.request(answered.number));
+    expect(day).toContain(link(stale));
+    expect(day).toContain(link(week));
+    expect(day).not.toContain(link(fresh));
+    expect(day).not.toContain(link(answered));
     expect(day).toContain('href="/operator/requests?hours=72"');
 
     const long = await render(requestsPage("72"));
-    expect(long).toContain(t.requests.request(week.number));
-    expect(long).not.toContain(t.requests.request(stale.number));
+    expect(long).toContain(link(week));
+    expect(long).not.toContain(link(stale));
 
     // Значение не из списка — своим чипом; мусор — как по умолчанию.
     expect(await render(requestsPage("5"))).toContain(t.requests.custom(5));
-    expect(await render(requestsPage("abc"))).toContain(t.requests.request(stale.number));
+    expect(await render(requestsPage("abc"))).toContain(link(stale));
   });
 
-  it("заявки: пусто — обучающий экран; телефон заказчика — ссылкой", async () => {
+  it("заявки: пусто — обучающий экран; телефон покупателя — ссылкой", async () => {
     await operatorSession(1);
     expect(await render(requestsPage())).toContain(t.requests.empty.title);
     const request = await makeRequest({ publishedHoursAgo: 48 });

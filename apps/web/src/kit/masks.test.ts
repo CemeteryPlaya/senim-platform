@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { kzCheckDigit } from "@/platform/kz-id";
-import { codeAutoSubmit, editDistance, instagramEdit, instagramName, suggestEmail } from "./field-logic";
+import { codeAutoSubmit, editDistance, instagramEdit, instagramName, suggestCity, suggestEmail } from "./field-logic";
 import { checkIban, checkIdentity } from "./id-check";
 import { applyEdit, fromRaw, IBAN_MASK, IIN_MASK, PHONE_MASK, phoneValue, pasteInto, type Edited, type Mask } from "./mask-logic";
-import { MAX_PRICE_KZT } from "@/modules/requests/client";
+import { MAX_PRICE_KZT, SUGGESTED_CITIES } from "@/modules/requests/client";
 import { MONEY_MAX_DIGITS, MONEY_MASK, parseMoneyText, tiynOfDigits } from "./money-logic";
 
 const NBSP = " ";
@@ -356,5 +356,32 @@ describe("Instagram: имя или ссылка", () => {
     expect(instagramEdit("@dala mebel", 5)).toEqual({ value: "dalamebel", caret: 4, post: false });
     // Пробел после курсора курсор не сдвигает.
     expect(instagramEdit("da|la ".replace("|", ""), 2)).toEqual({ value: "dala", caret: 2, post: false });
+  });
+});
+
+describe("suggestCity: обрывок и опечатка в городе", () => {
+  it.each([
+    ["Кар", "Караганда"],
+    ["Кораганда", "Караганда"],
+    ["Карагонда", "Караганда"],
+    ["г. Караг", "Караганда"],
+    ["Қарағанды", "Караганда"],
+    ["Қостанай", "Костанай"],
+    ["Ақтөбе", "Актобе"],
+    ["Түркістан", "Туркестан"],
+    ["Алмата", "Алматы"],
+    ["Усть Каменагорск", "Усть-Каменогорск"],
+  ])("«%s» → «%s»", (typed, city) => {
+    expect(suggestCity(typed, SUGGESTED_CITIES)).toBe(city);
+  });
+
+  it("написан верно, подходит несколько или ни одного — вопроса нет", () => {
+    for (const typed of ["Караганда", "караганда", "г. Алматы", "Ак", "Ко", "К", "", "Нура"]) expect(suggestCity(typed, SUGGESTED_CITIES), typed).toBeNull();
+  });
+
+  it("настоящие города Казахстана не из списка — не опечатки", () => {
+    const towns =
+      "Абай,Акколь,Аксай,Аксу,Алга,Алтай,Аральск,Аркалык,Арыс,Атбасар,Аягоз,Байконур,Балхаш,Булаево,Державинск,Ерейментау,Есик,Есиль,Жанаозен,Жанатас,Жаркент,Жем,Жетысай,Житикара,Зайсан,Казалинск,Кандыагаш,Каражал,Каратау,Каркаралинск,Каскелен,Кентау,Косшы,Кулсары,Курчатов,Ленгер,Лисаковск,Макинск,Мамлютка,Приозёрск,Риддер,Рудный,Сарань,Сарканд,Сарыагаш,Сатпаев,Сергеевка,Серебрянск,Степногорск,Степняк,Тайынша,Талгар,Текели,Темир,Темиртау,Тобыл,Ушарал,Уштобе,Форт-Шевченко,Хромтау,Шалкар,Шар,Шардара,Шахтинск,Шемонаиха,Шу,Щучинск,Экибастуз,Эмба,Бурабай,Отеген-Батыр,Узынагаш";
+    for (const town of towns.split(",")) expect(suggestCity(town, SUGGESTED_CITIES), town).toBeNull();
   });
 });

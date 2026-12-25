@@ -1,31 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { filterChips } from "./filters";
-import { operatorHome } from "./home";
+import { operatorHome, type QueueCounts } from "./home";
 
 const t = ru.app.operator.home;
 
+/** Дел нет: каждый тест поднимает только свои очереди. */
+const QUIET: QueueCounts = { money: 0, failed: 0, registrations: 0, openDisputes: 0, kyc: 0, revocations: { count: 0, overdue: 0 }, stale: 0 };
+
 describe("operatorHome: что требует внимания", () => {
   it("непустые очереди — по срочности, деньги первыми; адреса разделов v2", () => {
-    const view = operatorHome({ money: 2, registrations: 1, openDisputes: 3, kyc: 5, stale: 11 });
+    const view = operatorHome({ ...QUIET, money: 2, failed: 3, registrations: 1, openDisputes: 3, kyc: 5, revocations: { count: 4, overdue: 0 }, stale: 11 });
     expect(view.todo).toEqual([
       { href: "/operator/money", text: "2 операции ждут документа банка" },
+      { href: "/operator/money#failed", text: "3 операции отклонены банком" },
       { href: "/operator/executors", text: "1 регистрация ждёт проверки" },
       { href: "/operator/disputes", text: "3 открытых спора" },
       { href: "/operator/kyc", text: "5 мастеров ждут проверки документов" },
+      { href: "/operator/consents", text: "Отзывы согласий: 4" },
       { href: "/operator/requests", text: "11 заявок без откликов дольше суток" },
     ]);
   });
 
   it("пустые очереди не попадают в «что требует внимания»: ни нулей, ни отдельной сводки", () => {
-    const view = operatorHome({ money: 0, registrations: 0, openDisputes: 1, kyc: 0, stale: 0 });
+    const view = operatorHome({ ...QUIET, openDisputes: 1 });
     expect(view.todo.map((item) => item.href)).toEqual(["/operator/disputes"]);
     expect(view).not.toHaveProperty("tiles");
-    expect(operatorHome({ money: 0, registrations: 0, openDisputes: 0, kyc: 0, stale: 0 }).todo).toEqual([]);
+    expect(operatorHome(QUIET).todo).toEqual([]);
+  });
+
+  it("отзывы согласий: срок истёк — сказано у скольких; identity молчит — «нет связи», главная не падает", () => {
+    expect(operatorHome({ ...QUIET, revocations: { count: 90, overdue: 7 } }).todo).toEqual([{ href: "/operator/consents", text: "Отзывы согласий: 90, срок истёк у 7" }]);
+    expect(operatorHome({ ...QUIET, revocations: null }).todo).toEqual([{ href: "/operator/consents", text: "Отзывы согласий: нет связи" }]);
   });
 
   it("identity не ответил (kyc null) — строка «Документы мастеров: нет связи» на месте документов, остальное как было", () => {
-    const view = operatorHome({ money: 1, registrations: 0, openDisputes: 0, kyc: null, stale: 2 });
+    const view = operatorHome({ ...QUIET, money: 1, kyc: null, stale: 2 });
     expect(view.todo).toEqual([
       { href: "/operator/money", text: "1 операция ждёт документа банка" },
       { href: "/operator/kyc", text: t.kycUnavailable },

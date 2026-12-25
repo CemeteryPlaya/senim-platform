@@ -8,7 +8,7 @@ import { contractSpec } from "./contract";
 import { moneyStatementSpec } from "./money-statement";
 import { releaseReceiptSpec } from "./release-receipt";
 import { signatureSheetSpec } from "./signature-sheet";
-import { subjectDetails } from "./subject";
+import { hasSubjectParams, hasSubjectWords, subjectDetails, subjectRows } from "./subject";
 import type { AcceptanceActData, ContractData, DealMoney, MoneyStatementData, ReleaseReceiptData, SignatureSheetData } from "./types";
 
 // Суммы форматируются с неразрывными пробелами; в ожиданиях — обычные.
@@ -155,7 +155,7 @@ describe("оферта", () => {
 
   it("в колонтитуле — номер, версия и редакция шаблона; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
     const real = contractSpec(contract());
-    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-01, ТЗ MVP v1.0");
+    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-24, ТЗ MVP v1.0");
     expect(plainText(real)).not.toMatch(/тестов/i);
     expect(plainText(contractSpec(contract({ provider: "MOCK" })))).toBe(plainText(real));
   });
@@ -184,6 +184,8 @@ describe("акт приёмки (макет стр. 18)", () => {
     expect(gpsLine({ distanceM: 120, withinRadius: true, radiusM: 500, accuracyM: 15 })).toBe("Отметка геолокации сдачи: 120 м до адреса заказа, точность ±15 м — в радиусе 500 м.");
     expect(gpsLine({ distanceM: 1800, withinRadius: false, radiusM: 500, accuracyM: null })).toBe("Отметка геолокации сдачи: 1800 м до адреса заказа — вне радиуса 500 м — предупреждение.");
     expect(gpsLine(null)).toBe("Геолокация при сдаче не передана.");
+    // Место отмечено, а точки у адреса нет: геолокация передана, сравнить её не с чем.
+    expect(gpsLine({ distanceM: null, withinRadius: null, radiusM: 500, accuracyM: 15 })).toBe("Отметка геолокации сдачи есть; расстояние не определено: у адреса заказа нет точки на карте.");
   });
 
   it("распоряжение о выплате: деньги в банке или на счёте платёжного партнёра — по виду партнёра", () => {
@@ -295,6 +297,44 @@ describe("параметры заказа из заявки", () => {
   it("неожиданный JSON не ломает оферту", () => {
     expect(subjectDetails({ furnitureType: null, style: null, details: { widthCm: "много" }, wishes: "Без ручек" })).toEqual(["Пожелания: Без ручек"]);
     expect(subjectDetails({ furnitureType: null, style: null, details: null, wishes: "" })).toEqual([]);
+  });
+
+  it("экрану — те же параметры строками «подпись, значение»: слова экрана и п. 1.2 оферты не расходятся", () => {
+    const request = { furnitureType: "Кухня", style: "modern", details: { widthCm: 320, facade: "mdf_enamel" }, wishes: "Без ручек: только профиль" };
+    expect(subjectRows(request)).toEqual([
+      { label: "Тип мебели", value: "Кухня" },
+      { label: "Стиль", value: "Современный" },
+      { label: "Размеры", value: "ширина 320 см" },
+      { label: "Фасады", value: "МДФ эмаль" },
+      { label: "Пожелания", value: "Без ручек: только профиль" },
+    ]);
+    expect(subjectDetails(request)).toEqual(subjectRows(request).map((r) => `${r.label}: ${r.value}`));
+  });
+
+  it("свои слова покупателя, пожелания к стилю и «Дополнительно» — в оферте: форма пишет их в details, а не в wishes", () => {
+    const request = {
+      furnitureType: "Шкаф-купе",
+      style: "modern",
+      details: { styleNote: "светлее, чем на фото", extras: ["lighting", "sockets"], description: "Две двери, одна зеркальная.\nБелый цвет." },
+      wishes: "",
+    };
+    expect(subjectRows(request)).toEqual([
+      { label: "Тип мебели", value: "Шкаф-купе" },
+      { label: "Стиль", value: "Современный" },
+      { label: "Пожелания к стилю", value: "светлее, чем на фото" },
+      { label: "Дополнительно", value: "Подсветка, Розетки" },
+      { label: "Описание", value: "Две двери, одна зеркальная.\nБелый цвет." },
+    ]);
+    expect(subjectDetails(request)).toContain("Описание: Две двери, одна зеркальная. Белый цвет");
+    expect(hasSubjectWords(request)).toBe(true);
+    expect(hasSubjectWords({ ...request, details: { description: "  " } })).toBe(false);
+    expect(hasSubjectWords({ ...request, details: null, wishes: "Без ручек" })).toBe(true);
+  });
+
+  it("параметров нет — это ни размеров, ни материалов: вид мебели, стиль и пожелания их не заменяют", () => {
+    expect(hasSubjectParams({ depthCm: 60 })).toBe(true);
+    expect(hasSubjectParams({ color: "белый" })).toBe(true);
+    for (const details of [null, {}, { widthCm: 0, facade: "" }, { widthCm: "много" }]) expect(hasSubjectParams(details)).toBe(false);
   });
 });
 

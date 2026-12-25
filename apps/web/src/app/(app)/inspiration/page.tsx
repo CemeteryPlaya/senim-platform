@@ -7,7 +7,7 @@ import { getDevice } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { pageHref, userPastOnboarding } from "../_shell/auth";
 import { to } from "../_shell/paths";
-import { cardMedia } from "../_parts/work-card";
+import { cardMedia, onFirstScreen } from "../_parts/work-card";
 import { feedView } from "./_parts/inspiration-view";
 
 const t = ru.companies.inspiration;
@@ -47,7 +47,7 @@ export default async function InspirationPage({ searchParams }: { searchParams: 
             media={cardMedia(view.media, tile, device)}
             {...(tile.photo ? { photo: tile.photo } : {})}
             headingLevel={2}
-            priority={index < (device === "desktop" ? 3 : 1)}
+            eager={onFirstScreen(index, device)}
           />
         ))}
       </Columns>

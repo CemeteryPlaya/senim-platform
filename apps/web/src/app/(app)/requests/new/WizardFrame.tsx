@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { useEffect, useRef, useTransition, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { requests as requestsApp } from "@/i18n/ru/app/requests";
 import { ActionDock, Button, Notice, Stack, toast, WizardHeader } from "@/kit";
 import { WIZARD_SCREENS, type WizardScreen } from "@/modules/requests/client";
+import type { Device } from "@/platform/device";
 import { FormError } from "../../_shell/FormError";
 import { useClientKey } from "../../_shell/client-key";
 import { useActionForm } from "../../_shell/form";
 import { saveStepAction } from "./actions";
-import { readStep, stepErrors, TOTAL_STEPS } from "./steps";
-import { forgetStep } from "./wizard-memory";
+import { DeleteDraft } from "./DeleteDraft";
+import { readStep, stepErrors, TOTAL_STEPS, wizardHref, type Repeated } from "./steps";
+import { forgetWizardKey, setUnsaved, unsavedStep, wizardKey } from "./wizard-memory";
 
 const t = requestsApp.wizard;
 
@@ -27,6 +30,9 @@ export type WizardBase = {
   back: { href: string; label: string };
   /** Подпись мастера прямой заявки из модуля («Исполнитель №N» по режиму показа имени) или `null`. */
   direct: string | null;
+  device: Device;
+  /** Черновик из отменённой заявки только что создан: что перенеслось, говорит плашка над полями. */
+  repeated?: Repeated | null;
 };
 
 export type WizardForm = {
@@ -44,10 +50,9 @@ export type WizardForm = {
 
 /**
  * Форма шага «Дальше»: поля проверяет та же схема шага, что и сервер (ошибки сразу у полей, запрос не уходит), затем
- * `saveStepAction` сохраняет черновик и ведёт на следующий шаг; несохранённый ввод шага (sessionStorage) после этого
- * забывается. Повторное нажатие, пока идёт сохранение или переход, гасит `useActionForm` (один эффект). `blocked` —
+ * `saveStepAction` сохраняет черновик и ведёт на следующий шаг. Повторное нажатие, пока идёт сохранение или переход, гасит `useActionForm` (один эффект). `blocked` —
  * отправлять рано (идёт загрузка фото): `onBlocked` объясняет почему. `saveOnBack` — «Назад» тоже сохраняет шаг (шаг фото:
- * загруженные фото иначе потерялись бы) и ведёт на прошлый. `check` — своя проверка шага поверх схемы (не на «Назад»).
+ * загруженные фото иначе потерялись бы) и ведёт на прошлый. `onSave` — шаг проверен и уходит; `onRefused` — сервер отказал или связь оборвалась. `check` — своя проверка шага поверх схемы (не на «Назад»).
  */
 export function useWizardStep(
   screen: WizardScreen,
@@ -57,13 +62,35 @@ export function useWizardStep(
     saveOnBack?: boolean;
     /** Своя проверка шага поверх схемы (онлайн-замер: размеры и фото обязательны); `null` — верно. */
     check?: (fd: FormData) => Record<string, string> | null;
+    onSave?: (fd: FormData) => void;
+    onRefused?: () => void;
   } = {},
 ): WizardForm {
   const formRef = useRef<HTMLFormElement>(null);
-  // Первый шаг без черновика создаёт его: ключ повтора — чтобы обрыв связи после записи не дал второго черновика (тот же
-  // ввод — тот же ключ; поправленный ввод — новая отправка).
+  // Первый шаг без черновика создаёт его. Хранилища вкладки нет — ключ хотя бы от обрыва связи: тот же ввод — тот же ключ.
   const retry = useClientKey();
-  const form = useActionForm(saveStepAction, {
+  const refused = () => {
+    setUnsaved(base.draftId, screen, true);
+    options.onRefused?.();
+  };
+  const saveStep: typeof saveStepAction = async (input) => {
+    // Снимается до ответа: набранное, пока шаг сохраняется, — уже новая правка и помечает его снова.
+    setUnsaved(base.draftId, screen, false);
+    try {
+      const result = await saveStepAction(input);
+      if (!result.ok) {
+        if (!base.draftId && result.code === "CONFLICT") forgetWizardKey();
+        refused();
+      }
+      return result;
+    } catch (error) {
+      // Переход на следующий шаг — это успех.
+      unstable_rethrow(error);
+      refused();
+      throw error;
+    }
+  };
+  const form = useActionForm(saveStep, {
     formRef,
     // Тип мебели собирается из трёх полей: правка любого из них снимает ошибку выбора типа; правка любого поля — общую ошибку шага.
     clears: (name) => (["furnitureType", "furnitureTypeOther", "customType"].includes(name) ? ["furnitureTypeId", "customType", "form"] : ["form"]),
@@ -74,7 +101,7 @@ export function useWizardStep(
         requestId: base.draftId,
         like: base.draftId ? null : base.like,
         executor: base.draftId ? null : base.executor,
-        ...(base.draftId ? {} : { clientKey: retry.keyFor({ step, like: base.like, executor: base.executor }) }),
+        ...(base.draftId ? {} : { clientKey: wizardKey() ?? retry.keyFor({ step, like: base.like, executor: base.executor }) }),
         step,
         ...(typeof goto === "string" ? { goto: goto as WizardScreen } : {}),
       };
@@ -92,7 +119,7 @@ export function useWizardStep(
       form.reject(found);
       return;
     }
-    forgetStep(base.draftId, screen);
+    options.onSave?.(fd);
     if (goto) fd.set("goto", goto);
     void form.submit(fd);
   }
@@ -105,6 +132,13 @@ export function useWizardStep(
   const previous = base.index > 0 ? WIZARD_SCREENS[base.index - 1] : null;
   const onBack = options.saveOnBack && previous && base.draftId ? (el: HTMLFormElement) => save(new FormData(el), previous) : undefined;
   return { pending: form.pending, error: form.error, errors: form.fieldErrors, formRef, onSubmit, onBack };
+}
+
+/** Адрес недописанного шага раньше открытого. Просят прямо другой шаг (`step` в адресе) — не мешает; проверке мешает всегда. */
+function unsavedHref({ draftId, index }: WizardBase): string | null {
+  if (index < TOTAL_STEPS - 1 && new URLSearchParams(window.location.search).has("step")) return null;
+  const step = unsavedStep(draftId, index);
+  return step && wizardHref({ draft: draftId, step });
 }
 
 type FrameProps = {
@@ -127,15 +161,30 @@ type FrameProps = {
  * Рамка шага: «Назад», «Шаг N из 5» с полосой и единственный `<h1>` (WizardHeader), строка прямой заявки, пояснение,
  * поля, общая ошибка над кнопкой и одна главная кнопка в доке. После неудачной проверки фокус — на первое поле с ошибкой
  * (диктор прочитает её текст), у группы карточек — на её первый вариант. Тосты прошлого шага закрываются при открытии
- * этого. Компьютер — колонка формы не шире 560 px по центру; телефон — кнопка над панелью вкладок.
+ * этого. Человек дополнил пройденный шаг и ушёл без «Дальше» — черновик открывается на этом шаге, а не дальше: иначе заявка
+ * ушла бы без правки (проверка не открывается и по своему адресу). Компьютер — колонка формы не шире 560 px по центру; телефон — кнопка над панелью вкладок.
  */
 export function WizardFrame({ base, title, lead, form, submitLabel = t.next, busy = false, footer, action, children }: FrameProps) {
   const ownRef = useRef<HTMLFormElement>(null);
   const formRef = form.formRef ?? ownRef;
   const { onBack } = form;
+  const router = useRouter();
+  const [leaving, leave] = useTransition();
   useEffect(() => {
     toast.dismiss();
   }, []);
+  useEffect(() => {
+    const href = unsavedHref(base);
+    if (href) leave(() => router.replace(href));
+  }, [base, router]);
+
+  /** Кнопку нажали раньше, чем открылся недописанный шаг: ведёт на него, а не отправляет. */
+  function submit(event: FormEvent<HTMLFormElement>) {
+    const href = unsavedHref(base);
+    if (!href) return form.onSubmit(event);
+    event.preventDefault();
+    leave(() => router.replace(href));
+  }
 
   /** «Назад» шапки — ссылка kit; когда шаг сохраняется и на «Назад», обычный переход заменяется сохранением. */
   function interceptBack(event: MouseEvent<HTMLDivElement>) {
@@ -166,11 +215,18 @@ export function WizardFrame({ base, title, lead, form, submitLabel = t.next, bus
           {base.direct !== null && <p className="text-body text-ink">{t.directFor(base.direct)}</p>}
           {lead && <p className="text-body text-muted">{lead}</p>}
         </Stack>
+        {base.repeated && (
+          <Notice tone="info" title={t.repeated.title}>
+            <p>{t.repeated.body}</p>
+            {base.repeated.toAll && <p>{t.repeated.toAll}</p>}
+            {base.repeated.designLeft && <p>{t.repeated.design}</p>}
+          </Notice>
+        )}
         <form
           id={WIZARD_FORM}
           ref={formRef}
           method="post"
-          onSubmit={form.onSubmit}
+          onSubmit={submit}
           noValidate
         >
           <Stack gap="section">
@@ -184,8 +240,9 @@ export function WizardFrame({ base, title, lead, form, submitLabel = t.next, bus
           </Stack>
         </form>
         {footer}
+        {base.draftId !== null && <DeleteDraft draftId={base.draftId} device={base.device} />}
         <ActionDock>
-          <Button type="submit" form={WIZARD_FORM} pending={form.pending || busy}>
+          <Button type="submit" form={WIZARD_FORM} pending={form.pending || busy || leaving}>
             {submitLabel}
           </Button>
         </ActionDock>

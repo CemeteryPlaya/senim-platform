@@ -13,7 +13,7 @@ export async function inviteContext(user: CurrentUser | null, requestId: string 
   if (!user || user.role !== "CLIENT" || !requestId) return null;
   try {
     const request = await getClientRequest(user, requestId);
-    return invitable(request) ? { requestId: request.id, number: request.number } : null;
+    return invitable(request) ? { requestId: request.id, number: request.number, segment: request.segment, city: request.city } : null;
   } catch (e) {
     if (isAppError(e) && (e.code === "NOT_FOUND" || e.code === "FORBIDDEN")) return null;
     throw e;

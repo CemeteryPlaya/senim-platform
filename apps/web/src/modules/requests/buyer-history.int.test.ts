@@ -137,6 +137,13 @@ describe("история заказов покупателя: счётчики �
     expect(h.counts).toEqual({ orders: 0, deals: 0, successful: 0 });
   });
 
+  it("удалённый черновик — не отменённый заказ: ни строки, ни счёта", async () => {
+    const client = await makeClient();
+    await db.request.create({ data: { clientId: client.id, mode: "TENDER", status: "CANCELLED", publishedAt: null } });
+
+    expect(await buyerHistory(client)).toEqual({ counts: { orders: 0, deals: 0, successful: 0 }, rows: [] });
+  });
+
   it("чужие заявки не видны", async () => {
     const mine = await makeClient();
     const other = await makeClient();

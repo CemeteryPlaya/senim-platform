@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,6 +69,20 @@ describe("pruneLocalFiles", () => {
 
     const missing = path.join(root, "missing");
     expect(await pruneLocalFiles({ root: missing, referenced: new Set(), now: NOW })).toEqual({ removed: 0, removedBytes: 0, kept: 0 });
+  });
+
+  it("файл забрали между чтением папки и проверкой (finalizeUpload на живом сервере) — обход идёт дальше", async () => {
+    await put("uploads/a");
+    await put("uploads/b");
+    /** Проверка первого файла (порядок обхода любой) уносит соседа — как параллельный finalizeUpload. */
+    class Racing extends Set<string> {
+      override has(key: string) {
+        rmSync(path.join(root, key === "uploads/a" ? "uploads/b" : "uploads/a"), { force: true });
+        return false;
+      }
+    }
+    expect(await pruneLocalFiles({ root, referenced: new Racing(), now: NOW })).toEqual({ removed: 1, removedBytes: 10, kept: 0 });
+    expect(await keys()).toEqual([]);
   });
 });
 

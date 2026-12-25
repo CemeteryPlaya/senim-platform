@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { kit as kitTexts } from "@/i18n/ru/app/kit";
-import { Button, DecisionQueue, QueueCard, useQueueDecision } from "@/kit";
+import { Button, DecisionQueue, QueueCard, toast, useQueueDecision } from "@/kit";
 
 const t = kitTexts.showcase.operator;
 
-/** Кнопка решения в карточке образца: объявляет итог очереди и убирает карточку (как обновление экрана после действия). */
+/** Кнопка решения в карточке образца: говорит итог тостом и убирает карточку (как обновление экрана после действия). */
 function Decide({ n, onDone }: { n: number; onDone: (n: number) => void }) {
   const decided = useQueueDecision();
   return (
@@ -14,7 +14,8 @@ function Decide({ n, onDone }: { n: number; onDone: (n: number) => void }) {
       variant="secondary"
       size="sm"
       onClick={(event) => {
-        decided?.(t.queueDone(n), event.currentTarget);
+        toast(t.queueDone(n));
+        decided?.(event.currentTarget);
         onDone(n);
       }}
     >
@@ -23,7 +24,7 @@ function Decide({ n, onDone }: { n: number; onDone: (n: number) => void }) {
   );
 }
 
-/** Очередь решений: после «Решить» итог в области статуса, фокус — на заголовок следующей карточки, в конце — на пустое состояние. */
+/** Очередь решений: после «Решить» итог тостом, фокус — на заголовок следующей карточки, в конце — на пустое состояние. */
 export function QueueSample() {
   const [items, setItems] = useState([41, 38, 35]);
   const done = (n: number) => setItems((current) => current.filter((item) => item !== n));

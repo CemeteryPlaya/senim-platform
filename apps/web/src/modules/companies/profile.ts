@@ -6,7 +6,7 @@ import { recordAudit } from "@/modules/audit";
 import { actorOf, addressFields, type CurrentUser } from "@/modules/identity";
 import { db, transaction } from "@/platform/db";
 import { parseInput } from "@/platform/validation";
-import { assertActiveFurnitureTypes, requireExecutor, sanitizePublicText } from "./own";
+import { assertActiveFurnitureTypes, ownCity, requireExecutor, sanitizePublicText } from "./own";
 
 const t = ru.companies.profile;
 
@@ -97,6 +97,7 @@ export async function updateProfile(user: CurrentUser, raw: ProfileInput): Promi
   return transaction(async (tx) => {
     await assertActiveFurnitureTypes(tx, input.specializationIds);
     const about = await sanitizePublicText(tx, executorId, input.about);
+    const city = await ownCity(tx, executorId, input.city);
     const before = await tx.executorProfile.findUniqueOrThrow({
       where: { id: executorId },
       select: {
@@ -114,7 +115,7 @@ export async function updateProfile(user: CurrentUser, raw: ProfileInput): Promi
         yearsExperience: input.yearsExperience,
         measurementTerms: input.measurementTerms,
         measurementFee: input.measurementFee,
-        city: input.city,
+        city,
         specializations: { set: input.specializationIds.map((id) => ({ id })) },
       },
     });
@@ -129,7 +130,7 @@ export async function updateProfile(user: CurrentUser, raw: ProfileInput): Promi
         measurementTerms: input.measurementTerms,
         measurementFee: input.measurementFee,
         specializations: input.specializationIds,
-        city: input.city,
+        city,
         aboutMasked: about.masked,
       },
     });

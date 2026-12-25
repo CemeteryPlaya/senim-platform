@@ -114,7 +114,8 @@ describe("Bars", () => {
     expect(count(table, "<tr")).toBe(4);
     expect(table).toContain(`Ноябрь 2026, ${ru.app.kit.bars.current}`);
     expect(table).not.toContain(`Октябрь 2026, ${ru.app.kit.bars.current}`);
-    expect(hasClass(table.slice(0, 40), "sr-only")).toBe(true);
+    // Прячет обёртка: таблица уже своего содержимого не бывает, и с sr-only на ней самой страница шире телефона.
+    expect(out).toContain('<div class="sr-only"><table>');
   });
 
   it("без имени подпись столбика идёт в таблицу", () => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { masterCompany } from "@/i18n/ru/app/master-company";
+import { isCityName } from "@/modules/identity/client";
 
 // Компания мастера v2: проверка полей формы (без React и сервера). Правила те же, что у `profileInputSchema` модуля
 // companies, тексты — v2 (`masterCompany.company.form.errors`). Всё, что пропускает эта схема, пропускает и схема
@@ -23,7 +24,7 @@ export const companySchema = z
     measurementTerms: z.enum(MEASUREMENT_TERMS),
     measurementFee: z.number().int().nullable(),
     // Место мастера — только город (ADR-016): района и адреса мастерской нет.
-    city: z.string().trim().min(2, t.city).max(100, t.city),
+    city: z.string().trim().min(2, t.city).max(100, t.city).refine(isCityName, t.cityOnly),
   })
   .superRefine((v, ctx) => {
     if (v.measurementTerms !== "FEE_IF_NO_DEAL") return;

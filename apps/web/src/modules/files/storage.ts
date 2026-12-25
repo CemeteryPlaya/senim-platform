@@ -4,7 +4,7 @@ export type { StorageName } from "./signing";
 
 /**
  * Хранилище файлов. В БД лежат только метаданные (StoredFile), байты — у провайдера:
- *  - local: папка на диске, только разработка; ссылки подписывает HMAC (/api/files/<ключ>);
+ *  - local: папка на диске — разработка и сервер с томом; ссылки подписывает HMAC (/api/files/<ключ>);
  *  - s3: любое S3-совместимое хранилище, в том числе облако в РК;
  *  - vercel-blob: стенд на Vercel (приватное хранилище, подписанные ссылки);
  *  - static: только чтение из public/ — файлы сида стенда (ключ — путь внутри public/).
@@ -22,11 +22,20 @@ export interface StorageProvider {
    * не ограничен на входе (подписанный PUT в S3 его не ограничивает): проверить до чтения в память.
    */
   size?(key: string): Promise<number | null>;
+  /**
+   * Запись потока с пределом, не держа файл в памяти. Только local: в s3 и blob браузер пишет сам, мимо нас.
+   * Под ключом появляется только целый файл (stored); сбой записи на диск — исключение. Под один ключ — один приём за раз:
+   * второй, пока идёт первый, — interrupted.
+   */
+  putStream?(key: string, body: ReadableStream<Uint8Array>, maxBytes: number): Promise<StreamOutcome>;
   /** Ссылка на скачивание с ограниченным сроком жизни. */
   downloadUrl(key: string, opts: { expiresInSec: number; fileName?: string }): Promise<string>;
   /** Цель для прямой загрузки из браузера, минуя тело запроса к функции (лимит Vercel 4,5 МБ). */
   uploadTarget?(key: string, opts: UploadTargetOpts): Promise<UploadTarget>;
 }
+
+/** Чем кончился приём потока: принят, тело пустое, больше предела, связь оборвалась. */
+export type StreamOutcome = "stored" | "empty" | "tooLarge" | "interrupted";
 
 export type UploadTargetOpts = {
   contentType: string;

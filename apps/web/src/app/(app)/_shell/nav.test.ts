@@ -323,7 +323,8 @@ describe("isTabRoot: корневой экран вкладки", () => {
 describe("navFor: подсказки и «Как это работает» (спека 2026-12-15, R5, §4.4)", () => {
   it("покупатель и мастер (в том числе неодобренный и идущий к профилю мастера) — роль подсказок и чья память вкладки", () => {
     expect(navFor(client, OFF).guides).toEqual({ role: "CLIENT", owner: "u-client" });
-    expect(navFor({ ...client, becomingMaster: true }, OFF).guides).toEqual({ role: "CLIENT", owner: "u-client" });
+    // Идёт в мастера: «Как работает сервис» — словами мастера, хотя роль ещё покупателя.
+    expect(navFor({ ...client, becomingMaster: true }, OFF).guides).toEqual({ role: "EXECUTOR", owner: "u-client" });
     expect(navFor(executor("APPROVED"), OFF).guides).toEqual({ role: "EXECUTOR", owner: "u-master" });
     expect(navFor(executor("PENDING"), OFF).guides).toEqual({ role: "EXECUTOR", owner: "u-master" });
   });

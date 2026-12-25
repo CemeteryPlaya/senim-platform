@@ -57,6 +57,13 @@ describe("dealListView", () => {
     });
   });
 
+  it("отменена до оплаты: «Оплаты не было» обеим сторонам, без суммы", () => {
+    for (const side of ["CLIENT", "EXECUTOR"] as const) {
+      const [card] = dealListView([deal("d", "CANCELLED", { money: { ...awaiting, payment: "FAILED" } })], none, undefined, new Set(), side).cards;
+      expect(card?.money).toEqual({ amountTiyn: null, label: "Оплаты не было" });
+    }
+  });
+
   it("обычный ход (мастер делает мебель, деньги под защитой) — без плашки: шаг и деньги и так на карточке", () => {
     const nexts = new Map<string, NextStep>([
       ["b", { action: "waitReady", mine: false }],
@@ -78,6 +85,13 @@ describe("dealListView", () => {
   it("спор — плашка «Идёт спор», ход остановлен", () => {
     const [card] = dealListView([deal("s", "READY", { hasOpenDispute: true })], none, undefined).cards;
     expect(card).toMatchObject({ chip: { text: ru.app.deal.status.dispute, tone: "warn" }, progress: { kind: "stopped" } });
+  });
+
+  it("спор ждёт моей позиции — плашка называет мой шаг, у обеих сторон", () => {
+    for (const side of ["CLIENT", "EXECUTOR"] as const) {
+      const [card] = dealListView([deal("s", "READY", { hasOpenDispute: true, needsPosition: true })], none, undefined, new Set(), side).cards;
+      expect(card?.chip).toEqual({ text: "Напишите свою позицию", tone: "warn" });
+    }
   });
 
   it("оплата закрыта до согласия мастера: плашка «Ждём согласие мастера», не оранжевая", () => {

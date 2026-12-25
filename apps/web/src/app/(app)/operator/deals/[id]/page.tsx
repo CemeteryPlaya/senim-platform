@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { Card, KeyValueList, Money, MoneyPanel, Notice, PageTitle, Section, Split, Stack, StatusChip, TextLink, Timeline } from "@/kit";
-import { formatPhone } from "@/modules/identity";
 import { getOperatorDeal, type OperatorDeal, type ReleasePackage } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { documentPdfHref } from "../../../deals/[id]/money/money-view";
+import { ChatSection, loadChat } from "../../_parts/ChatSection";
+import { Party } from "../../_parts/Party";
 import { DealDocuments } from "../_parts/DealDocuments";
 import { dealMoney, journalTimeline } from "../_parts/deal-view";
 import { ReceiptForm } from "./ReceiptForm";
@@ -37,6 +38,13 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
       {label}
     </TextLink>
   );
+  /** Отклонённая часть остаётся со своей суммой и пометкой, пока операцию не повторят. */
+  const part = (tiyn: bigint, rejected: boolean) => (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Money tiyn={tiyn} />
+      {rejected && <StatusChip tone="danger">{r.rejected}</StatusChip>}
+    </span>
+  );
   return (
     <Section title={r.title} id="release">
       <p className="text-body text-muted desktop:max-w-measure">{pack.done ? r.done : r.lead}</p>
@@ -44,8 +52,8 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
         <KeyValueList
           items={[
             { label: r.total, value: <Money tiyn={pack.releaseTiyn} /> },
-            { label: r.master, value: <Money tiyn={pack.masterTiyn} /> },
-            { label: r.platform, value: <Money tiyn={pack.platformTiyn} /> },
+            { label: r.master, value: part(pack.masterTiyn, pack.masterRejected) },
+            { label: r.platform, value: part(pack.platformTiyn, pack.platformRejected) },
             { label: r.act, value: pack.act ? link(pack.act.id, t.documents.open(t.documents.kinds.ACCEPTANCE_ACT, pack.act.number)) : r.actMissing },
             {
               label: r.receipt,
@@ -65,22 +73,18 @@ function ReleaseSection({ dealId, pack }: { dealId: string; pack: ReleasePackage
   );
 }
 
-/**
- * Сторона сделки: имя, под ним телефон полностью, ссылкой «позвонить» (решение владельца 22.11.2026: оператор сверяет данные
- * и звонит для уточнения). Одна строка списка на человека.
- */
-function Party({ name, phone }: { name: string; phone: string }) {
-  return (
-    <span className="flex flex-col items-start">
-      <span>{name}</span>
-      <TextLink href={`tel:${phone}`}>
-        <span className="tabular-nums">{formatPhone(phone)}</span>
-      </TextLink>
-    </span>
-  );
-}
-
-function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
+function Summary({ deal, settlement }: Pick<OperatorDeal, "deal" | "settlement">) {
+  // Спор решён разделом или возвратом: суммы оферты уже не действуют и рядом с журналом читались бы как ошибка.
+  const amounts = settlement
+    ? [
+        { label: c.settlement.payout, value: <Money tiyn={settlement.masterTiyn} /> },
+        { label: c.settlement.refund, value: <Money tiyn={settlement.refundTiyn} /> },
+        { label: c.settlement.platformIncome, value: <Money tiyn={settlement.platformTiyn} /> },
+      ]
+    : [
+        { label: c.payout, value: <Money tiyn={deal.payoutTiyn} /> },
+        { label: c.platformIncome, value: <Money tiyn={deal.platformIncomeTiyn} /> },
+      ];
   return (
     <Section title={c.summary} id="summary">
       <Card padded={false}>
@@ -92,8 +96,7 @@ function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
             { label: c.price, value: <Money tiyn={deal.priceTiyn} /> },
             // ADR-015: покупатель платит ровно цену — строка повторяла бы её. Остаётся у старых сделок с защитой сделки 2 %.
             ...(deal.buyerTotalTiyn !== deal.priceTiyn ? [{ label: c.buyerTotal, value: <Money tiyn={deal.buyerTotalTiyn} /> }] : []),
-            { label: c.payout, value: <Money tiyn={deal.payoutTiyn} /> },
-            { label: c.platformIncome, value: <Money tiyn={deal.platformIncomeTiyn} /> },
+            ...amounts,
             { label: c.provider, value: t.providers[deal.provider] },
           ]}
         />
@@ -105,8 +108,8 @@ function Summary({ deal }: { deal: OperatorDeal["deal"] }) {
 /**
  * Карточка сделки оператора: деньги первым блоком — по журналу, а не по статусу; ждущие операции manual со ссылкой в очередь
  * денег (подтверждение и отказ банка там, со свежим кодом); пакет для банка на раскрытие и «Сформировать расписку»; журнал денег
- * с пометкой тестовой операции (она и чип «тестовая» видны только оператору); сделка, документы с подписями и хэшами; ссылки
- * «Файлы заявки» и «История в журнале аудита» — одной группой. Главной кнопки нет:
+ * с пометкой тестовой операции (она и чип «тестовая» видны только оператору); переписка сторон; сделка, документы с подписями и хэшами; ссылки
+ * «Заявка и её файлы» и «История в журнале аудита» — одной группой. Главной кнопки нет:
  * это экран чтения, расписка — второстепенное действие. Несуществующая сделка — 404.
  */
 export default async function OperatorDealPage({ params }: Props) {
@@ -114,7 +117,8 @@ export default async function OperatorDealPage({ params }: Props) {
   const user = await requireOperator(to(`/operator/deals/${encodeURIComponent(id)}`));
   const [card, device] = await Promise.all([load(user, id), getDevice()]);
   const { deal } = card;
-  const money = dealMoney(card.money);
+  const chat = await loadChat(user, deal.offerId);
+  const money = dealMoney(card.money, card.releasePackage?.masterRejected);
 
   return (
     <Stack gap="section">
@@ -124,7 +128,7 @@ export default async function OperatorDealPage({ params }: Props) {
           <Stack gap="section">
             <Section title={c.now} id="money">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusChip tone="neutral">{t.dealStatus[deal.status]}</StatusChip>
+                <StatusChip tone="neutral">{card.awaitsBank ? t.settledByDispute : t.dealStatus[deal.status]}</StatusChip>
                 {deal.isTest && <StatusChip tone="neutral">{t.testMark}</StatusChip>}
               </div>
               <MoneyPanel tone={money.tone} title={money.title} amount={money.amount} rows={money.rows} device={device} />
@@ -153,11 +157,12 @@ export default async function OperatorDealPage({ params }: Props) {
                 )}
               </Card>
             </Section>
+            <ChatSection chat={chat} device={device} />
           </Stack>
         }
         aside={
           <Stack gap="section">
-            <Summary deal={deal} />
+            <Summary deal={deal} settlement={card.settlement} />
             <Section title={c.documents} id="documents">
               <DealDocuments documents={card.documents} />
             </Section>

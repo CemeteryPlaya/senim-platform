@@ -8,7 +8,7 @@ import type { LegalForm } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { attachFiles, fileUrl } from "@/modules/files";
-import { notify } from "@/modules/notifications";
+import { notify, notifyOperators } from "@/modules/notifications";
 import { db, transaction, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
@@ -109,6 +109,8 @@ export async function getOwnKyc(user: CurrentUser): Promise<OwnKyc> {
  */
 export async function submitKycDocuments(user: CurrentUser, raw: KycSubmitInput): Promise<void> {
   const executorId = ownExecutorId(user);
+  // Анкета отклонена: документы «на проверке» закрыли бы её исправление (identity не меняет реквизиты под проверкой).
+  if (user.executor?.status === "REJECTED") fail.conflict(t.errors.registrationRejected);
   const input = parseInput(kycSubmitSchema, raw);
   const idFileIds = [...new Set(input.idFileIds)];
   const registrationFileIds = [...new Set(input.registrationFileIds)];
@@ -151,10 +153,7 @@ export async function submitKycDocuments(user: CurrentUser, raw: KycSubmitInput)
   await transaction(async (tx) => {
     await projectParty(party, tx);
     const { legalName } = await tx.executorProfile.findUniqueOrThrow({ where: { id: executorId }, select: { legalName: true } });
-    const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-    for (const op of operators) {
-      await notify(tx, { userId: op.id, kind: "kyc.submitted", title: t.notifyOperator.title, body: t.notifyOperator.body(legalName), link: "/operator/kyc" });
-    }
+    await notifyOperators(tx, { kind: "kyc.submitted", title: t.notifyOperator.title, body: t.notifyOperator.body(legalName), link: "/operator/kyc" });
   });
 }
 
@@ -199,10 +198,14 @@ async function listKycQueue() {
   }
 }
 
-/** Сколько мастеров ждут проверки — для панели оператора: без ссылок на документы и без записей о выдаче. */
+/**
+ * Сколько мастеров ждут проверки — для панели оператора: без ссылок на документы и без записей о выдаче. Считаются те же, кого
+ * покажет очередь: у кого есть профиль в web.
+ */
 export async function kycQueueCount(operator: CurrentUser): Promise<number> {
   requireOperator(operator);
-  return (await listKycQueue()).parties.length;
+  const { parties } = await listKycQueue();
+  return db.executorProfile.count({ where: { userId: { in: parties.map((p) => p.userId) } } });
 }
 
 type QueueFile = { id: string; purpose: string; contentType: string; createdAt: Date; provider: string; storageKey: string; executorProfileId: string | null };
@@ -299,12 +302,30 @@ async function recordLinksIssued(operator: CurrentUser, items: KycQueueItem[]): 
 }
 
 /**
+ * Анкета отклонена, а документы мастера ждут проверки: они отклоняются с ней. Иначе исправленную анкету не принять —
+ * identity не меняет реквизиты, пока документы на проверке (party_exists), и мастер остался бы без выхода. Решение по
+ * анкете уже записано, поэтому сбой здесь его не отменяет: документы остаются в очереди, оператор отклонит их там.
+ */
+export async function rejectKycWithRegistration(operator: CurrentUser, userId: string, reason: string): Promise<void> {
+  try {
+    const { parties } = await listKycQueue();
+    const at = parties.find((p) => p.userId === userId)?.kycSubmittedAt;
+    if (!at) return;
+    const text = t.rejectedWithRegistration(reason).slice(0, KYC_REASON_MAX);
+    await reviewKyc(operator, userId, { decision: "REJECTED", reason: text, submittedAt: exactTime(at) }, { silent: true });
+  } catch (error) {
+    logger.error("identity.kyc.reject_with_registration_failed", { userId, error });
+  }
+}
+
+/**
  * Решение оператора (ReviewKyc → проекция → уведомление мастеру): VERIFIED или REJECTED с причиной (3–500 символов).
  * Переход и журнал — в identity (условный переход: двойной клик и два оператора дают одно решение, второму — CONFLICT
  * «уже рассмотрены»; мастер подал документы заново после открытия очереди — тот же CONFLICT, решение не ложится на
- * документы, которых оператор не видел); уведомление — только после принятого решения.
+ * документы, которых оператор не видел); уведомление — только после принятого решения (`silent` — без него: мастер
+ * узнаёт об отказе из уведомления об анкете).
  */
-export async function reviewKyc(operator: CurrentUser, userId: string, decision: KycDecision): Promise<void> {
+export async function reviewKyc(operator: CurrentUser, userId: string, decision: KycDecision, options: { silent?: boolean } = {}): Promise<void> {
   requireOperator(operator);
   const target = parseInput(userIdField, userId);
   const input = parseInput(kycDecisionSchema, decision);
@@ -322,6 +343,7 @@ export async function reviewKyc(operator: CurrentUser, userId: string, decision:
   const party = ownParty(target, res.party);
   await transaction(async (tx) => {
     await projectParty(party, tx);
+    if (options.silent) return;
     const n = t.notifyExecutor;
     await notify(
       tx,

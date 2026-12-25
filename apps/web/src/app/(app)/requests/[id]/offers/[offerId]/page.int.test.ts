@@ -70,7 +70,7 @@ describe("экран предложения: состояния торга", () 
     expect(primaries(out)).toEqual([t.actions.accept(formatMoney(m.priceTiyn))]);
     expect(out).toContain(t.actions.propose);
     expect(out).toContain(`href="/requests/${requestId}"`);
-    expect(out).toContain(`href="/executors/${executor.executor.publicNumber}"`);
+    expect(out).toContain(`href="/executors/${executor.executor.publicNumber}?request=${requestId}&amp;offer=${offerId}"`);
     expect(out).toContain(`href="/chats/${offerId}"`);
     const plain = text(out);
     expect(plain).toContain(t.money.title);

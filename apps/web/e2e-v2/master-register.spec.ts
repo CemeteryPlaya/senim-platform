@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { testBin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
 import { IIN_MASK } from "@/kit/mask-logic";
@@ -8,12 +8,12 @@ import { confirmEmail, freshIin, freshPhone, loginV2, open, passOnboarding } fro
  * Регистрация мастера в новом интерфейсе (`/register/executor`): гость видит, что нужно, и входит с возвратом; новый
  * человек, выбравший «Я мастер», после первых шагов (согласие и имя) попадает в анкету по шагам; ТОО вводит БИН и ИИН
  * директора, самозанятый — ФИО и свой ИИН (`ownIin`): номера не попадают ни в адрес, ни в хранилище вкладки и на экране
- * показаны последними 4 цифрами; перезагрузка не теряет остальное. Почта — условие отправки: без неё главная кнопка шага
- * проверки — «Добавить почту» → экран почты → снова анкета. Отправка ведёт на экран «на проверке». Номера, ИИН и адреса
+ * показаны последними 4 цифрами; перезагрузка не теряет остальное. Почту просят сразу после первого шага: экран почты →
+ * снова анкета на шаге 2, ИИН вводится один раз. Отправка ведёт на экран «на проверке». Номера, ИИН и адреса
  * каждый раз новые (identity стенда помнит их между прогонами).
  * Путь «Я мастер» не показывает главную покупателя: до отправки анкеты `/` ведёт на анкету — и у нового номера, и у
  * засеянного покупателя без профиля мастера (Айгерим, +7 700 000 01 01: её данные сценарий не меняет — выходит из анкеты
- * кнопкой «Сначала заказать мебель»). Подписи — только из ru.
+ * кнопкой «Я хочу заказать мебель»). Подписи — только из ru.
  */
 
 const t = ru.app.masterRegister;
@@ -53,7 +53,7 @@ function freshBin(): string {
 
 /**
  * Первый шаг анкеты у того, кто идёт к профилю мастера: оболочка с меню, но без «Заказать мебель»; «Назад» нет — выход
- * «Сначала заказать мебель».
+ * «Я хочу заказать мебель».
  */
 async function expectMasterFirstStep(page: Page) {
   await expect(page).toHaveURL(PATH);
@@ -86,14 +86,14 @@ test("новый мастер (ТОО): анкета по шагам, номер
   await loginV2(page, freshPhone().typed, { role: "executor" });
   await passOnboarding(page);
   await page.waitForURL((url) => url.pathname === PATH);
-  // Почту — заранее, экраном почты с возвратом в анкету (путь «Добавить почту» с шага проверки — во втором сценарии).
+  // Почту — заранее, экраном почты с возвратом в анкету (почта после первого шага — во втором сценарии).
   await open(page, `/email?${new URLSearchParams({ next: PATH })}`);
   await confirmEmail(page);
   await page.waitForURL((url) => url.pathname === PATH);
 
-  // Шаг 1: без выбора — ошибка у группы; «Назад» нет (идёт к профилю мастера) — выход «Сначала заказать мебель».
+  // Шаг 1: без выбора — ошибка у группы; «Назад» нет (идёт к профилю мастера) — выход «Я хочу заказать мебель».
   await expectMasterFirstStep(page);
-  await expect(page.getByText(t.form.keepsBuyer)).toBeVisible();
+  await expect(page.getByText(t.form.keepsBuyer)).toHaveCount(0);
   await primary(page, t.next).click();
   await expect(page.getByText(t.errors.legalForm)).toBeVisible();
   await page.getByText(t.form.legalForms.TOO, { exact: true }).click();
@@ -137,7 +137,9 @@ test("новый мастер (ТОО): анкета по шагам, номер
   await expect(page.getByLabel(t.name.bin)).toHaveValue(IIN_MASK.format(bin));
   await primary(page, t.next).click();
   await expect(heading(page, t.steps.place)).toBeVisible();
-  await expect(page.getByLabel(t.place.city, { exact: true })).toHaveValue(t.place.defaultCity);
+  // Город не подставлен: чужой легко не заметить.
+  await expect(page.getByLabel(t.place.city, { exact: true })).toHaveValue("");
+  await page.getByLabel(t.place.city, { exact: true }).fill("Шымкент");
   await page.getByLabel(t.place.experience).fill("7");
   await primary(page, t.next).click();
 
@@ -170,7 +172,7 @@ test("новый мастер (ТОО): анкета по шагам, номер
   await expect(heading(page, t.status.title)).toBeVisible();
 });
 
-test("новый номер, «Я мастер», самозанятый: ФИО и свой ИИН в анкете; без почты — «Добавить почту» и возврат; после отправки — статус с «Как взять заказ»", async ({
+test("новый номер, «Я мастер», самозанятый: почта сразу после первого шага, ФИО и свой ИИН вводятся один раз; после отправки — статус с «Как взять заказ»", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -185,49 +187,59 @@ test("новый номер, «Я мастер», самозанятый: ФИО
   // Самозанятый: ФИО полностью и свой ИИН (ИИН личности ещё не записан); пусто — ошибки у полей.
   await page.getByText(t.form.legalForms.SELF_EMPLOYED, { exact: true }).click();
   await primary(page, t.next).click();
+  await page.waitForURL((url) => url.pathname === "/email");
+  expect(new URL(page.url()).searchParams.get("next")).toBe(`${PATH}?step=name`);
+
+  // «Назад» с почты — первый шаг с тем же выбором: почту так не обойти.
+  await page.waitForLoadState("networkidle");
+  await back(page, ru.app.onboarding.email.back).click();
+  await expect(heading(page, t.steps.form)).toBeVisible();
+  await expect(page).toHaveURL(`${PATH}?step=form`);
+  await expect(page.getByRole("radio", { name: t.form.legalForms.SELF_EMPLOYED })).toBeChecked();
+  await primary(page, t.next).click();
+  await page.waitForURL((url) => url.pathname === "/email");
+  await page.waitForLoadState("networkidle");
+  await confirmEmail(page);
+
+  // Возврат — на шаг 2; номеров ещё не вводили, «введите снова» не просим.
+  await page.waitForURL((url) => url.pathname === PATH);
+  await expect(heading(page, t.steps.name)).toBeVisible();
+  await expect(page.getByText(t.name.ownIinNotSaved)).toHaveCount(0);
+
+  // «Назад» браузера — сразу первый шаг: экранов почты («Новая почта») в истории нет; «Дальше» почту второй раз не просит.
+  // Браузер показывает прежний ответ сервера; анкета тут же спрашивает почту заново — ждём конца этого запроса. Дочитанный
+  // ответ Next Chrome может назвать отменённым, а `response.finished()` отменённого не дождётся никогда.
+  const isRefresh = (r: Request) => r.headers()["rsc"] === "1" && r.url().includes(`${PATH}?step=form`);
+  const refreshed = Promise.race([page.waitForEvent("requestfinished", isRefresh), page.waitForEvent("requestfailed", isRefresh)]);
+  await page.goBack();
+  await expect(heading(page, t.steps.form)).toBeVisible();
+  await refreshed;
+  await page.waitForTimeout(300);
+  await primary(page, t.next).click();
   await expect(heading(page, t.steps.name)).toBeVisible();
   const legalName = page.getByLabel(t.name.legalName.SELF_EMPLOYED);
   const ownIin = page.getByLabel(ru.identity.registration.ownIinLabel);
   await expect(legalName).toHaveValue("");
   await primary(page, t.next).click();
   await expect(ownIin).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText(t.errors.selfEmployedName, { exact: true })).toBeVisible();
   await expect(page.getByText(ru.identity.clientIdentity.iinRequired, { exact: true })).toBeVisible();
   const iin = freshIin();
   await legalName.fill("Нурланов Арман");
   await ownIin.fill(iin);
   await primary(page, t.next).click();
   await expect(heading(page, t.steps.place)).toBeVisible();
+  await page.getByLabel(t.place.city, { exact: true }).fill("Шымкент");
   await page.getByLabel(t.place.experience).fill("3");
   await primary(page, t.next).click();
 
-  // Проверка без почты: строка «Почта — Не указана», главная кнопка — «Добавить почту» (не «Отправить»); ИИН — 4 цифрами.
+  // Проверка: почта подтверждена — сразу «Отправить»; ИИН — 4 цифрами.
   await expect(heading(page, t.steps.check)).toBeVisible();
   await expectScreenRules(page);
-  await expect(page.getByText(t.check.noEmail, { exact: true })).toBeVisible();
+  await expect(page.getByText(t.check.noEmail, { exact: true })).toHaveCount(0);
   await expect(page.getByText(t.check.masked(iin.slice(-4)))).toBeVisible();
   expect(await page.content()).not.toContain(iin);
-  const addEmail = page.locator("[data-primary-action]");
-  await expect(addEmail).toHaveText(t.check.addEmail);
-  await expect(primary(page, t.submit)).toHaveCount(0);
-  await addEmail.click();
-  await page.waitForURL((url) => url.pathname === "/email");
-  expect(new URL(page.url()).searchParams.get("next")).toBe(`${PATH}?step=check`);
-  await page.waitForLoadState("networkidle");
-  await confirmEmail(page);
-
-  // Возврат в анкету: остальное восстановлено, свой ИИН в браузере не хранится — его вводят снова.
-  await page.waitForURL((url) => url.pathname === PATH);
-  await expect(heading(page, t.steps.name)).toBeVisible();
-  await expect(page.getByText(t.name.ownIinNotSaved)).toBeVisible();
-  await expect(legalName).toHaveValue("Нурланов Арман");
-  await expect(ownIin).toHaveValue("");
   expect(await tabStorage(page)).not.toContain(iin);
-  await ownIin.fill(iin);
-  await primary(page, t.next).click();
-  await expect(heading(page, t.steps.place)).toBeVisible();
-  await primary(page, t.next).click();
-  await expect(heading(page, t.steps.check)).toBeVisible();
-  await expect(page.getByText(t.check.noEmail, { exact: true })).toHaveCount(0);
   await expect(page.locator("[data-primary-action]")).toHaveText(t.submit);
   await primary(page, t.submit).click();
 
@@ -248,7 +260,7 @@ test("новый номер, «Я мастер», самозанятый: ФИО
   expect(await page.content()).not.toContain(iin);
 });
 
-test("засеянный покупатель без профиля мастера, «Я мастер»: сразу анкета; «Сначала заказать мебель» — на главную покупателя", async ({
+test("засеянный покупатель без профиля мастера, «Я мастер»: сразу анкета; «Я хочу заказать мебель» — на главную покупателя", async ({
   page,
 }) => {
   await loginV2(page, SEED_BUYER, { role: "executor" });

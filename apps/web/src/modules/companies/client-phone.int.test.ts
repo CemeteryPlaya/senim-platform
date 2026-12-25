@@ -78,7 +78,7 @@ describe("показать телефон: кто видит", () => {
     expect(JSON.stringify(audit, (_, v: unknown) => (typeof v === "bigint" ? String(v) : v))).not.toContain(digits(t.client.phone));
     const notice = await db.notification.findFirstOrThrow({ where: { kind: "offer.client_phone_shared" } });
     expect(notice.userId).toBe(t.executor.id);
-    expect(notice.title).toBe("Заказчик открыл вам свой телефон");
+    expect(notice).toMatchObject({ title: "Покупатель открыл вам свой телефон", link: `/chats/${t.offerId}` });
     expect(`${notice.title} ${notice.body}`).not.toContain(digits(t.client.phone).slice(-7));
   });
 

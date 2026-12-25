@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../test/factories";
 import { makeDealWithReport, makePortfolioItem } from "../../../test/factories/companies";
@@ -152,6 +153,17 @@ describe("лучшие работы: публичная витрина", () => {
     await db.portfolioItem.delete({ where: { id: b.id } });
     expect(await db.executorHighlight.count({ where: { executorId: executor.executor.id } })).toBe(1);
     expect(await publicHighlights(executor.executor.id)).toEqual([]);
+  });
+
+  it("у работы убрали последнее фото — покупатели её не видят и в числе выбранных её нет; выбрать работу без фото нельзя", async () => {
+    const executor = await makeExecutor();
+    const a = await makePortfolioItem(executor);
+    const b = await makePortfolioItem(executor);
+    await setHighlights(executor, { items: [work(a.id), work(b.id)] });
+    await db.storedFile.deleteMany({ where: { portfolioItemId: a.id } });
+    expect((await publicHighlights(executor.executor.id)).map((c) => c.id)).toEqual([b.id]);
+    expect(await countHighlights(executor)).toBe(1);
+    await expect(setHighlights(executor, { items: [work(a.id)] })).rejects.toMatchObject({ code: "VALIDATION", message: ru.companies.highlights.errors.workWithoutPhoto });
   });
 
   it("мастер не виден (заблокирован, не одобрен) — пусто; название сделки проходит маску", async () => {

@@ -137,7 +137,7 @@ describe("экран имени: шаг входа", () => {
     expect(out).not.toMatch(/<input(?=[^>]*name="name")(?=[^>]*value="[^"])[^>]*>/);
     expect(count(out, "<input")).toBe(2); // имя и скрытый next
     expect(out).toMatch(/<form[^>]*method="post"/);
-    // ФИО и ИИН на входе не спрашиваются (ADR-018): ни их полей, ни строки «Нужны для оферты».
+    // ФИО и ИИН на входе не спрашиваются (ADR-018): ни их полей, ни строки «ФИО и ИИН нужны для оферты».
     const person = ru.identity.clientIdentity;
     for (const old of [ru.app.offer.identity.lead, person.fullName, person.iin]) expect(text(page)).not.toContain(old);
   });

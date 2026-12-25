@@ -1,6 +1,7 @@
 // Тексты зоны «notifications»: страница уведомлений, колокольчик, шаблоны in-app и SMS.
 // Деньги и даты приходят уже отформатированными (formatMoney, formatDateTime).
 import { brand } from "@/config/brand";
+import { sentence } from "./phrase";
 
 type Text = { title: string; body: string };
 
@@ -51,14 +52,15 @@ export const notifications = {
   },
   segments: { ECONOMY: "Эконом", COMFORT: "Комфорт", PREMIUM: "Премиум" },
   templates: {
-    requestNew: (summary: string): Text => ({ title: "Новая заявка в вашем сегменте", body: summary }),
+    requestNew: (summary: string): Text => ({ title: "Новая заявка", body: summary }),
     requestDirect: (portfolioTitle: string): Text => ({
-      title: "Заказчик хочет похожее",
-      body: `Новая заявка по вашей работе «${portfolioTitle}».`,
+      title: "Прямая заявка вам",
+      body: `Покупатель хочет похожее на вашу работу «${portfolioTitle}».`,
     }),
-    requestInvited: (requestTitle: string): Text => ({
+    /** `request` — «Кухня · №46 · Караганда»: одинаковых заявок у мастера бывает несколько. */
+    requestInvited: (request: string): Text => ({
       title: "Вас приглашают к заказу",
-      body: `Покупатель приглашает вас по заказу «${requestTitle}». Посмотрите заказ и предложите цену или откажитесь.`,
+      body: `${request}. Посмотрите заказ и предложите цену или откажитесь.`,
     }),
     invitationDeclined: (requestTitle: string, who: string, reason: string): Text => ({
       title: "Мастер отказался от приглашения",
@@ -70,16 +72,16 @@ export const notifications = {
       body: `«${requestTitle}»: ${price}, срок ${days(durationDays)}.`,
     }),
     offerChosen: (requestTitle: string): Text => ({
-      title: "Отклик выбран",
-      body: `Адрес передан исполнителю по заявке «${requestTitle}». Договоритесь о замере в чате.`,
+      title: "Мастер выбран",
+      body: `Заявка «${requestTitle}»: договоритесь с мастером о замере в чате.`,
     }),
     offerAccepted: (requestTitle: string): Text => ({
-      title: "Ваш отклик выбран",
-      body: `Заявка «${requestTitle}»: адрес заказчика открыт. Договоритесь о замере в чате.`,
+      title: "Ваше предложение выбрано",
+      body: `Заявка «${requestTitle}»: договоритесь с покупателем о замере в чате.`,
     }),
     offerDeclined: (requestTitle: string): Text => ({
-      title: "Заказчик выбрал другой отклик",
-      body: `По заявке «${requestTitle}» выбран другой исполнитель.`,
+      title: "Покупатель выбрал другое предложение",
+      body: `По заявке «${requestTitle}» выбран другой мастер.`,
     }),
     measurementScheduled: (requestTitle: string, when: string): Text => ({
       title: "Замер назначен",
@@ -92,8 +94,8 @@ export const notifications = {
     measurementNoDeal: (requestTitle: string, fee: string | null): Text => ({
       title: "Замер завершён без сделки",
       body: fee
-        ? `По заявке «${requestTitle}» сделка не состоялась. Плата за выезд — ${fee}, оплачивается напрямую исполнителю. Заявка снова открыта для откликов.`
-        : `По заявке «${requestTitle}» сделка не состоялась. Заявка снова открыта для откликов.`,
+        ? `По заявке «${requestTitle}» сделка не состоялась. Плата за выезд — ${fee}, оплачивается напрямую мастеру. Мастера снова могут присылать предложения.`
+        : `По заявке «${requestTitle}» сделка не состоялась. Мастера снова могут присылать предложения.`,
     }),
     disputeOpened: (dealTitle: string): Text => ({
       title: "Открыт спор",
@@ -108,17 +110,17 @@ export const notifications = {
       body: `Оценка ${rating} из 5 по сделке «${dealTitle}».`,
     }),
     registrationReceived: (): Text => ({
-      title: "Заявка на регистрацию принята",
+      title: "Анкета принята",
       body: "Оператор проверит данные в течение рабочего дня.",
     }),
     registrationPending: (summary: string): Text => ({ title: "Новая регистрация исполнителя", body: summary }),
     registrationApproved: (segment: string): Text => ({
       title: "Профиль подтверждён",
-      body: `Вам присвоен сегмент «${segment}». Теперь вы видите заявки этого сегмента.`,
+      body: `Вам присвоен уровень «${segment}». Теперь вы видите заявки этого уровня.`,
     }),
     registrationRejected: (reason: string): Text => ({
       title: "Регистрация отклонена",
-      body: `${reason} Исправьте данные и подайте заявку снова.`,
+      body: `${sentence(reason)} Исправьте данные и отправьте анкету снова.`,
     }),
   },
 } as const;

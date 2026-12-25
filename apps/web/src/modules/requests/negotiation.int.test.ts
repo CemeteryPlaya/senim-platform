@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
+import { formatTiyn } from "@/features/format/format";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makeExecutorWithTerms, makeOpenRequest, offerInput, openProposal, withFeature } from "../../../test/factories/requests";
@@ -69,6 +71,12 @@ describe("торг: раунды предложений", () => {
     ]);
     expect(await db.notification.count({ where: { userId: executor.id, kind: "price.proposed" } })).toBe(1);
     expect(await db.notification.count({ where: { userId: client.id, kind: "price.proposed" } })).toBe(1);
+    // Номер заявки — в тексте: у мастера таких заявок несколько, по «Кухня» их не различить.
+    const { number } = await db.request.findUniqueOrThrow({ where: { id: requestId } });
+    expect(await db.notification.findFirstOrThrow({ where: { userId: executor.id, kind: "price.proposed" } })).toMatchObject({
+      title: "Вам предложили цену",
+      body: expect.stringMatching(new RegExp(`^Кухня · №${number}: 420`)),
+    });
     expect(await db.auditEvent.count({ where: { action: "price.countered", scope: `request:${requestId}` } })).toBe(2);
     expect(await statusOf(requestId)).toBe("OPEN");
   });
@@ -80,7 +88,9 @@ describe("торг: раунды предложений", () => {
     await expect(withdrawPrice(client, { proposalId: opening.id })).rejects.toThrow(code("FORBIDDEN"));
     await withdrawPrice(executor, { proposalId: opening.id });
     await expect(withdrawPrice(executor, { proposalId: opening.id })).rejects.toThrow(code("CONFLICT"));
-    expect(await db.notification.count({ where: { userId: client.id, kind: "price.withdrawn" } })).toBe(1);
+    const { number } = await db.request.findFirstOrThrow({ where: { clientId: client.id } });
+    const withdrawn = await db.notification.findMany({ where: { userId: client.id, kind: "price.withdrawn" } });
+    expect(withdrawn.map((x) => x.body)).toEqual([expect.stringMatching(new RegExp(`^Кухня · №${number}: цена 500`))]);
 
     await proposePrice(client, { offerId, amountKzt: 430_000 });
     expect(await openProposal(offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 430_000_00n });
@@ -106,6 +116,60 @@ describe("торг: раунды предложений", () => {
     const mine = await openProposal(offerId);
     await withdrawPrice(client, { proposalId: mine.id });
     await expect(acceptPrice(executor, { proposalId: mine.id })).rejects.toThrow(code("CONFLICT"));
+  });
+});
+
+describe("предел цены покупателя: не выше открытой цены мастера (db-6)", () => {
+  const above = (kzt: number) =>
+    expect.objectContaining({
+      code: "VALIDATION",
+      message: ru.requests.errors.aboveMasterPrice(formatTiyn(BigInt(kzt) * 100n)),
+      details: { reason: "aboveMasterPrice", priceTiyn: String(BigInt(kzt) * 100n) },
+    });
+
+  it("на тенге выше — отказ с ценой мастера, раундов и уведомлений не прибавилось; ровно та же — sameAmount; ниже — можно", async () => {
+    const { client, executor, offerId } = await offered();
+
+    await expect(proposePrice(client, { offerId, amountKzt: 500_001 })).rejects.toThrow(above(500_000));
+    await expect(proposePrice(client, { offerId, amountKzt: 1_500_000 })).rejects.toThrow(above(500_000));
+    await expect(proposePrice(client, { offerId, amountKzt: 500_000 })).rejects.toThrow(
+      expect.objectContaining({ code: "VALIDATION", message: ru.requests.errors.sameAmount, details: { reason: "sameAmount" } }),
+    );
+    expect((await proposals(offerId)).map((p) => [p.party, p.status])).toEqual([["EXECUTOR", "PROPOSED"]]);
+    expect(await db.notification.count({ where: { userId: executor.id, kind: "price.proposed" } })).toBe(0);
+
+    await proposePrice(client, { offerId, amountKzt: 499_999 });
+    expect(await openProposal(offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 499_999_00n });
+  });
+
+  it("предел — последняя открытая цена мастера, а не цена отклика", async () => {
+    const { client, executor, offerId } = await offered();
+    await proposePrice(client, { offerId, amountKzt: 420_000 });
+    await proposePrice(executor, { offerId, amountKzt: 470_000 });
+
+    await expect(proposePrice(client, { offerId, amountKzt: 480_000 })).rejects.toThrow(above(470_000));
+    await proposePrice(client, { offerId, amountKzt: 460_000 });
+    expect(await openProposal(offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 460_000_00n });
+  });
+
+  it("мастера предел не касается: на цену покупателя он отвечает ценой выше — и выше своей первой", async () => {
+    const { client, executor, offerId } = await offered();
+    await proposePrice(client, { offerId, amountKzt: 420_000 });
+    await proposePrice(executor, { offerId, amountKzt: 560_000 });
+    expect(await openProposal(offerId)).toMatchObject({ party: "EXECUTOR", amountTiyn: 560_000_00n });
+  });
+
+  it("открытой цены мастера нет (свою отозвал он или покупатель) — покупатель может назвать цену выше прежней", async () => {
+    const byMaster = await offered();
+    await withdrawPrice(byMaster.executor, { proposalId: (await openProposal(byMaster.offerId)).id });
+    await proposePrice(byMaster.client, { offerId: byMaster.offerId, amountKzt: 510_000 });
+    expect(await openProposal(byMaster.offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 510_000_00n });
+
+    const byBuyer = await offered();
+    const { proposalId } = await proposePrice(byBuyer.client, { offerId: byBuyer.offerId, amountKzt: 450_000 });
+    await withdrawPrice(byBuyer.client, { proposalId });
+    await proposePrice(byBuyer.client, { offerId: byBuyer.offerId, amountKzt: 520_000 });
+    expect(await openProposal(byBuyer.offerId)).toMatchObject({ party: "CLIENT", amountTiyn: 520_000_00n });
   });
 });
 

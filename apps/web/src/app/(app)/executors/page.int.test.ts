@@ -57,8 +57,8 @@ describe("/executors", () => {
     expect(out).toContain(t.title);
     expect(out).toContain(`Исполнитель №${executor.executor.publicNumber}`);
     expect(out).toContain(`href="/executors/${executor.executor.publicNumber}"`);
-    expect(out).toContain("4,8 · 12 отзывов");
-    expect(out).toContain("Сделок: 0");
+    expect(out).toContain("Оценка 4,8 · 12 отзывов");
+    expect(out).toContain("Завершено сделок: 0");
     expect(out).not.toContain(`Исполнитель №${blocked.executor.publicNumber}<`);
     expect(out).not.toContain(`Исполнитель №${pending.executor.publicNumber}<`);
     for (const secret of Object.values(SECRETS)) expect(out).not.toContain(secret);
@@ -83,6 +83,25 @@ describe("/executors", () => {
     const out = await render({ request: requestId });
     expect(out).toContain(t.forRequest(number));
     expect(out).toContain(`href="/requests/${requestId}"`);
+  });
+
+  it("для заявки — только мастера её уровня и их город; таких нет — называем уровень и ведём к заявке", async () => {
+    const same = await makeExecutor({ segment: "COMFORT" });
+    const other = await makeExecutor({ segment: "ECONOMY" });
+    const client = await buyer();
+    const comfort = await makeOpenRequest(client, { segment: "COMFORT" });
+    const premium = await makeOpenRequest(client, { segment: "PREMIUM" });
+    await signInAs(client);
+
+    const out = await render({ request: comfort });
+    expect(out).toContain(`href="/executors/${same.executor.publicNumber}?request=${comfort}"`);
+    expect(out).toContain("Астана · Комфорт");
+    expect(out).not.toContain(`/executors/${other.executor.publicNumber}`);
+
+    const empty = await render({ request: premium });
+    expect(empty).toContain("Мастеров уровня «Премиум» пока нет");
+    expect(empty).toContain(`href="/requests/${premium}"`);
+    expect(empty).not.toContain("Исполнитель №");
   });
 
   it("чужая, отменённая, прямая, не путь ТЗ, несуществующая заявка и гость — обычный список без ошибки", async () => {

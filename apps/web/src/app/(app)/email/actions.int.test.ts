@@ -19,6 +19,11 @@ import { requestEmailCodeAction, verifyEmailCodeAction } from "./actions";
 const h = vi.hoisted(() => ({ revalidated: [] as unknown[][] }));
 vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => void h.revalidated.push(args) }));
 vi.mock("next/headers", async () => (await import("../../../../test/factories/identity")).nextHeadersMock);
+// Переход из действия по умолчанию — новая запись в истории (push), а вне Next, как здесь, — replace: умолчание — как в браузере.
+vi.mock("next/navigation", async (original) => {
+  const real = await original<typeof import("next/navigation")>();
+  return { ...real, redirect: (url: string, type = real.RedirectType.push) => real.redirect(url, type) };
+});
 
 const t = ru.app.onboarding.email;
 const e = ru.app.login.email.errors;
@@ -39,6 +44,17 @@ async function run<T>(p: Promise<ActionResult<T>>): Promise<{ redirect: string }
     if (!isRedirectError(err)) throw err;
     return { redirect: err.digest.split(";")[2] };
   }
+}
+
+/** Как переход меняет историю браузера: `push` — новая запись, `replace` — на месте текущей. */
+async function historyOf(p: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await p;
+  } catch (err) {
+    if (isRedirectError(err)) return err.digest.split(";")[1];
+    throw err;
+  }
+  return undefined;
 }
 
 const callsOf = (method: string) => identityFake.calls.filter((c) => c.method === method);
@@ -217,6 +233,17 @@ describe("verifyEmailCodeAction", () => {
       fieldErrors: { code: [e.codeFormat] },
     });
     expect(callsOf("verifyEmailCode")).toHaveLength(0);
+  });
+
+  it("после подтверждения экрана почты в истории нет — и по коду, и по повтору кода, и когда почта уже подтверждена", async () => {
+    const user = await atEmail();
+    const code = await sentCode();
+    expect(await historyOf(verifyEmailCodeAction({ code, email: ADDRESS, next: NEXT }))).toBe("replace");
+    expect(await historyOf(verifyEmailCodeAction({ code, email: ADDRESS, next: NEXT }))).toBe("replace");
+    // Отставшая проекция: переход сразу с шага адреса.
+    await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    identityFake.now = () => new Date(Date.now() + 61_000);
+    expect(await historyOf(requestEmailCodeAction({ email: ADDRESS, next: NEXT }))).toBe("replace");
   });
 
   it("повтор того же кода из второй вкладки — не ошибка: дальше в next", async () => {

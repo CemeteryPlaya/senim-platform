@@ -9,17 +9,20 @@
 #                            стенд, а с --prod — боевой (и каталог secrets/sigex/); повторно — отказ
 #   senim up                 (есть данные — копия и ревизия для отката) → pull → права tls/ → сервисы → сид, если база
 #                            пуста → проверка здоровья → адрес → чистка старых образов стенда. В prod сначала проверка
-#                            данных владельца, файлов SIGEX и Cloudflare (строка на каждую проблему); сида нет
+#                            данных владельца, файлов SIGEX и Cloudflare (строка на каждую проблему); сида нет. На
+#                            стенде сначала проверка, что для настоящих SMS (IDENTITY_OTP_PROVIDER=smsc) есть ключ
 #   senim admin              сделать человека администратором: телефон — со стандартного ввода, не аргументом
 #   senim operator           сделать человека оператором: телефон — так же, со стандартного ввода. Оператор проверяет
 #                            мастеров, оплаты и споры; один человек — одна роль сотрудника
+#   senim sms-check          проверить ключ и счёт SMSC.kz, не отправляя SMS: телефон — так же, со стандартного ввода.
+#                            Работает до первого up и до переключения стенда на настоящие SMS
 #   senim reseed             пересев стенда (стирает данные): подтверждение — домен стенда (без терминала — SENIM_CONFIRM),
 #                            перед пересевом — страховочный набор копий; в prod — отказ
 #   senim memo               памятка для PayLink (адрес, телефоны, маршрут сделки, QR 2FA оператора); в prod — отказ
 #   senim backup             набор копий backups/<ГГГГ-ММ-ДД-ЧЧММ>/ с ревизиями образов, с которыми работает стенд, в
 #                            manifest; эти образы получают тег своей ревизии (sha-xxxxxxx) — откат без реестра
 #   senim restore <набор>    страховочный набор текущего состояния, затем восстановить обе базы и файлы из набора; набор
-#                            другого режима — отказ (набор без строки mode= — стенда); в prod сначала те же проверки, что в up
+#                            другого режима — отказ (набор без строки mode= — стенда); сначала те же проверки, что в up
 #   senim logs [сервис] [параметры docker compose logs]   последние 200 строк (-f — следить)
 #   senim down               остановить стенд (данные остаются)
 #
@@ -484,7 +487,8 @@ check_tls() {
 }
 
 # owner_value KEY — непустой вывод, если у KEY есть значение для docker compose: переменная окружения (и пустая) важнее
-# stand.vars, пробелы, пустые кавычки и комментарий вместо значения — пусто. Вывод — только для проверки на пустоту.
+# stand.vars, пробелы, пустые кавычки и комментарий вместо значения — пусто. Вывод — для проверки на пустоту и сравнения
+# с известными словами (mock, smsc); само значение не печатать: в нём может быть секрет.
 owner_value() {
   if eval "[ -n \"\${$1+set}\" ]"; then
     eval "printf '%s' \"\$$1\""
@@ -498,6 +502,22 @@ problem() {
   problems=1
 }
 
+# need_smsc_key — ключ SMSC.kz задан: без него identity с IDENTITY_OTP_PROVIDER=smsc не стартует.
+need_smsc_key() {
+  [ -n "$(owner_value SMSC_API_KEY)" ] ||
+    die "SMSC_API_KEY пуст: впишите в $VARS ключ API SMSC.kz (личный кабинет, раздел API)"
+}
+
+# check_stand_sms — отправитель кода входа на стенде: mock (код на экране; пусто — тоже mock, как в compose.stand.yaml) или
+# smsc (настоящие SMS). Чужое значение не печатается: вместо провайдера могли вписать ключ.
+check_stand_sms() {
+  case "$(owner_value IDENTITY_OTP_PROVIDER)" in
+    '' | mock) ;;
+    smsc) need_smsc_key ;;
+    *) die "IDENTITY_OTP_PROVIDER — не mock и не smsc (строка в $VARS или переменная окружения): mock — код на экране, smsc — SMS через SMSC.kz" ;;
+  esac
+}
+
 # check_prod — всё, чего не хватает для запуска в prod (спека 2026-12-17-prod-launch-design.md, 4.6): строка на каждую
 # проблему, до первого вызова docker. Значения не печатаются. Моки, слабые секреты и адрес проверяют сами сервисы.
 check_prod() {
@@ -505,14 +525,13 @@ check_prod() {
   while IFS='|' read -r key what; do
     [ -n "$(owner_value "$key")" ] || problem "в stand.vars пусто: $key — $what"
   done <<'EOF'
-SMS_HTTP_URL|данные SMS-провайдера
-SMS_HTTP_TOKEN|данные SMS-провайдера
-SMS_SENDER|данные SMS-провайдера (имя отправителя)
-IDENTITY_OTP_PROVIDER|провайдер кода входа в identity
+SMSC_API_KEY|ключ API SMSC.kz (личный кабинет, раздел API)
 IDENTITY_EMAIL_PROVIDER|провайдер кода почты в identity
 FEATURE_REVIEWS|отзывы: true или false
 FEATURE_DEAL_PORTFOLIO|портфолио сделок: true или false
 EOF
+  [ -n "$(owner_value SMSC_SENDER)" ] ||
+    say "предупреждение: SMSC_SENDER пуст — SMS уйдут от имени по умолчанию из кабинета SMSC.kz"
   link=$(sigex_link)
   [ -z "$link" ] || problem "$(is_link "$link")"
   for f in $SIGEX_FILES; do
@@ -621,18 +640,27 @@ cmd_backup() {
   say "набор копий: ${set_dir##*/}"
 }
 
+# has_data — в томе базы есть файлы. Пустой том создаёт и senim sms-check до первого up: compose run заводит тома зависимостей.
+# Том не прочитан — отказ, а не «пусто»: иначе обновление прошло бы без копии.
+has_data() {
+  docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1 || return 1
+  files=$(compose run --rm --no-deps -T --entrypoint ls postgres -A /var/lib/postgresql/data </dev/null) ||
+    die "том ${PROJECT}_pg-data не прочитан (причина — выше): без копии данных обновлять нельзя"
+  [ -n "$files" ]
+}
+
 cmd_up() {
   [ $# -eq 0 ] || usage
   need_vars
   need_nats
   domain=$(var SENIM_DOMAIN)
   [ -n "$domain" ] || die "SENIM_DOMAIN пуст в $VARS"
-  if [ "$MODE" = prod ]; then check_prod; fi
+  if [ "$MODE" = prod ]; then check_prod; else check_stand_sms; fi
   mkdir -p "$SENIM_DIR/backups"
   chmod 0700 "$SENIM_DIR/backups"
 
   # Данные уже есть: копия до pull и миграций, ревизия для отката.
-  if docker volume inspect "${PROJECT}_pg-data" >/dev/null 2>&1; then
+  if has_data; then
     compose up -d --wait postgres
     # Набор перед обновлением; его образы получают тег своей ревизии (cmd_backup) — откат пройдёт без реестра.
     cmd_backup
@@ -686,16 +714,21 @@ read_phone() {
   phone=$(printf '%s' "$phone" | tr -d ' ()\r-')
 }
 
-# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator. С терминала номер
-# спрашивается дважды: снять роль, выданную не тому человеку, команды нет.
-grant_staff() {
-  need_vars
-  if is_terminal; then printf 'Телефон %s (+77001234567): ' "$3"; fi
+# ask_phone <чей или для чего телефон> — read_phone с приглашением (в терминале) и отказом, если введён не номер.
+ask_phone() {
+  if is_terminal; then printf 'Телефон %s (+77001234567): ' "$1"; fi
   read_phone
   # Формат полностью проверяет identity (мобильный номер РК); здесь — чтобы лишнее не ушло в аргументы docker.
   case "${phone#+}" in
     '' | *[!0-9]*) die "нужен мобильный номер РК вида +77001234567 — введённое не похоже на номер" ;;
   esac
+}
+
+# grant_staff <команда identity> <кто> <чей телефон> — общее тело senim admin и senim operator. С терминала номер
+# спрашивается дважды: снять роль, выданную не тому человеку, команды нет.
+grant_staff() {
+  need_vars
+  ask_phone "$3"
   if is_terminal; then
     typed=$phone
     printf 'Тот же номер ещё раз: '
@@ -716,6 +749,18 @@ cmd_admin() {
 cmd_operator() {
   [ $# -eq 0 ] || usage
   grant_staff grant-operator оператор оператора
+}
+
+# Ключ и счёт SMSC.kz: identity спрашивает баланс и стоимость SMS, ничего не отправляя. Запущенный identity, в отличие от
+# grant_staff, не нужен: ключ проверяют до первого up и до переключения стенда на smsc.
+cmd_sms_check() {
+  [ $# -eq 0 ] || usage
+  need_vars
+  need_smsc_key
+  ask_phone "для проверки"
+  compose run --rm --no-deps -T identity sms-check --phone "$phone" </dev/null ||
+    die "проверка не прошла: причина — в строках identity выше. Если там «использование: identity …», образ identity старше комплекта — обновите его (docs/deploy/vps.md, раздел 11)"
+  say "готово: баланс и цена SMS — в строках identity выше. SMS не отправлена; доставку и имя отправителя эта проверка не показывает"
 }
 
 # Старые образы стенда: висячие и ${SENIM_IMAGE_PREFIX}/*, чей Id не текущий и не из манифестов хранимых наборов копий
@@ -789,8 +834,8 @@ cmd_restore() {
   set_mode=${set_mode:-stand}
   [ "$set_mode" = "$MODE" ] ||
     die "набор $set_name — режима $set_mode, каталог — $MODE: восстанавливать можно только набор своего режима"
-  # После замены баз web должен подняться: всё, что проверяет up, — до неё и до первого вызова docker.
-  if [ "$MODE" = prod ]; then check_prod; fi
+  # После замены баз web и identity должны подняться: всё, что проверяет up, — до неё и до первого вызова docker.
+  if [ "$MODE" = prod ]; then check_prod; else check_stand_sms; fi
   # База нужна и для страховочного набора, и для restore (в том числе после senim down).
   compose up -d --wait postgres
   # Страховочный набор текущего состояния: восстановление не того набора обратимо. Восстанавливаемый набор счёт
@@ -834,6 +879,7 @@ case "$cmd" in
   up) cmd_up "$@" ;;
   admin) cmd_admin "$@" ;;
   operator) cmd_operator "$@" ;;
+  sms-check) cmd_sms_check "$@" ;;
   reseed) cmd_reseed "$@" ;;
   memo) cmd_memo "$@" ;;
   backup) cmd_backup "$@" ;;

@@ -3,20 +3,36 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { disputeOpenedBy, disputeScreen, disputeTexts, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
   const resolved = { status: "RESOLVED" as const };
   it.each([
-    ["спора нет, открыть можно — форма", null, true, "form"],
-    ["спора нет, открыть нельзя — карточка сделки", null, false, "back"],
-    ["спор открыт — его состояние", open, false, "open"],
-    ["спор открыт (даже если модуль «разрешает») — его состояние", open, true, "open"],
-    ["спор решён, открыть нельзя — итог", resolved, false, "resolved"],
-    ["спор решён, сделка продолжается и открыть можно — форма", resolved, true, "form"],
-  ] as const)("%s", (_name, dispute, canOpen, expected) => {
-    expect(disputeScreen(dispute, canOpen)).toBe(expected);
+    ["спора нет, открыть можно — форма", null, true, false, "form"],
+    ["спора нет, просят новый — та же форма", null, true, true, "form"],
+    ["спора нет, открыть нельзя — карточка сделки", null, false, true, "back"],
+    ["спор открыт — его состояние", open, false, false, "open"],
+    ["спор открыт, просят новый (и модуль «разрешает») — его состояние", open, true, true, "open"],
+    ["спор решён, сделка продолжается — сначала решение оператора", resolved, true, false, "resolved"],
+    ["спор решён, сделка продолжается, просят новый — форма", resolved, true, true, "form"],
+    ["спор решён, открыть нельзя — итог, даже если просят новый", resolved, false, true, "resolved"],
+  ] as const)("%s", (_name, dispute, canOpen, wantsNew, expected) => {
+    expect(disputeScreen(dispute, canOpen, wantsNew)).toBe(expected);
+  });
+});
+
+describe("resolvedText: решение словами стороны", () => {
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: «продолжить» обещает оплату после приёмки, только пока сделка идёт", (side) => {
+    const r = disputeTexts(side).resolved;
+    expect(resolvedText(side, "CONTINUE", true)).toEqual(r.outcome.CONTINUE);
+    expect(resolvedText(side, "CONTINUE", false)).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
+    expect(r.continueOver).not.toMatch(/получит/);
+  });
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
+    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT"] as const) {
+      for (const going of [true, false]) expect(resolvedText(side, outcome, going)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
+    }
   });
 });
 
@@ -84,6 +100,27 @@ describe("спор мастера", () => {
     expect(positionsOf("EXECUTOR", d)).toEqual({ mine: "мастер", other: "покупатель" });
   });
 
+  it("открывшему позицию «не отправлена» не пишем: он описал её при открытии; второй стороне — «Описана выше»", () => {
+    const d = { openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
+    const [client, master] = [disputeTexts("CLIENT").open, disputeTexts("EXECUTOR").open];
+    expect(positionRows("CLIENT", d)).toEqual({ mine: client.describedByYou, other: client.noPosition });
+    expect(positionRows("EXECUTOR", d)).toEqual({ mine: master.noPosition, other: master.describedByOther });
+    expect(positionRows("CLIENT", { ...d, clientPosition: "Дополнение", executorPosition: "Ответ" })).toEqual({ mine: "Дополнение", other: "Ответ" });
+  });
+
+  it("«Дополнить» — только открывшему и пока он ничего не дописал", () => {
+    const d = { openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
+    expect(canSupplement("EXECUTOR", d)).toBe(true);
+    expect(canSupplement("CLIENT", d)).toBe(false);
+    expect(canSupplement("EXECUTOR", { ...d, executorPosition: "Дополнение" })).toBe(false);
+  });
+
+  it("причины мастера — его словами: «Качество работы» он бы выбрал против себя", () => {
+    const buyer = ru.app.deal.dispute.reasons;
+    const master = ru.app.masterDispute.reasons;
+    for (const reason of ["QUALITY", "DEADLINE", "SCOPE"] as const) expect(master[reason], reason).not.toBe(buyer[reason]);
+  });
+
   it("resolvedShare: часть мастера только при разделе; возврат целиком и деньги в банке — нет", () => {
     const completed = (paid: bigint, refunded: bigint) => ({ kind: "completed", paidToMasterTiyn: paid, refundedTiyn: refunded }) as MoneyBlock;
     expect(resolvedShare(completed(40n, 60n))).toBe(40n);
@@ -93,18 +130,10 @@ describe("спор мастера", () => {
   });
 });
 
-describe("кто открыл спор и как называется причина", () => {
-  it("открывший — по последнему событию dispute.opened; нет события или оператор — null", () => {
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "EXECUTOR" }])).toBe("EXECUTOR");
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "EXECUTOR" }, { action: "dispute.resolved", actorRole: "OPERATOR" }, { action: "dispute.opened", actorRole: "CLIENT" }])).toBe("CLIENT");
-    expect(disputeOpenedBy([{ action: "deal.paid", actorRole: "CLIENT" }])).toBeNull();
-    expect(disputeOpenedBy([{ action: "dispute.opened", actorRole: "OPERATOR" }])).toBeNull();
-  });
-
-  it("причина — словами открывшей стороны: мастер — нейтрально, покупатель и неизвестно — как у покупателя", () => {
+describe("как называется причина", () => {
+  it("причина — словами открывшей стороны: мастер — нейтрально, покупатель — своими", () => {
     expect(reasonText("SCOPE", "EXECUTOR")).toBe(ru.app.masterDispute.reasons.SCOPE);
     expect(reasonText("SCOPE", "CLIENT")).toBe(ru.app.deal.dispute.reasons.SCOPE);
-    expect(reasonText("SCOPE", null)).toBe(ru.app.deal.dispute.reasons.SCOPE);
     expect(ru.app.masterDispute.reasons.SCOPE).not.toBe(ru.app.deal.dispute.reasons.SCOPE);
   });
 

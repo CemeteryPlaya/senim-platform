@@ -12,7 +12,8 @@ import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import { nextStep, type NextStep } from "./next-step";
 import { executorDisplayOf, executorDisplays } from "./ports";
-import { plannedReadyAt } from "./schedule";
+import { needsPosition } from "./dispute-position";
+import { plannedReadyAt, warrantyUntil } from "./schedule";
 import { partiesDone } from "./signatures";
 import { signingFlags } from "./signing-flags";
 import { roleIn, scopeOf } from "./state";
@@ -68,6 +69,9 @@ export async function dealRefsOf(user: Pick<CurrentUser, "id">, dealIds: string[
 const LAST_DISPUTE = { orderBy: { createdAt: "desc" }, take: 1 } as const satisfies Prisma.Deal$disputesArgs;
 const lastDisputeOpen = (disputes: readonly { status: string }[]) => disputes[0]?.status === "OPEN";
 
+/** Кто открыл спор — по самой сделке: активная роль человека с двумя ролями могла смениться. */
+const openedBy = (dispute: { openedById: string }, deal: { clientId: string }): Party => (dispute.openedById === deal.clientId ? "CLIENT" : "EXECUTOR");
+
 export type DealListItem = {
   id: string;
   number: number;
@@ -79,7 +83,12 @@ export type DealListItem = {
   money: MoneyBlock;
   /** Последний спор по сделке открыт — то же правило, что у экрана сделки (виден серый ход сделки). */
   hasOpenDispute: boolean;
-  /** Провайдер оплаты сделки: `MANUAL` — перевод по реквизитам (плашка «Ждём ваш перевод»). */
+  /** Открытый спор ждёт позиции смотрящего: открыла его другая сторона, а своей позиции ещё нет. */
+  needsPosition: boolean;
+  /** Когда оплачено и плановая готовность (от начала работ) — по ним видно, что мастер опаздывает (`startLate`, `readyOverdue`). */
+  paidAt?: Date | null;
+  plannedReadyAt?: Date | null;
+  /** Провайдер оплаты сделки: `MANUAL` — ручной перевод (плашка «Запрос отправлен»). */
   paymentProvider: DealView["paymentProvider"];
   executorLabel: string;
   updatedAt: Date;
@@ -100,6 +109,7 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
   const shown = await executorDisplays(db, deals.map((d) => d.executorId));
   return deals.map((d) => {
     const myRole = user.role === "OPERATOR" ? null : partyOf(user.id, d);
+    const dispute = d.disputes[0];
     return {
       id: d.id,
       number: d.number,
@@ -109,6 +119,9 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
       estimate: partyEstimate(myRole ?? "CLIENT", d.priceTiyn),
       money: projectMoney(d.transactions.map(toLedgerEntry), d),
       hasOpenDispute: lastDisputeOpen(d.disputes),
+      needsPosition: dispute !== undefined && needsPosition(myRole ?? "OPERATOR", { ...dispute, openedBy: openedBy(dispute, d) }),
+      paidAt: d.paidAt,
+      plannedReadyAt: plannedReadyAt(d),
       paymentProvider: d.paymentProvider,
       executorLabel: shown.get(d.executorId)?.label ?? ru.common.executorLabel(d.executor.publicNumber),
       updatedAt: d.updatedAt,
@@ -118,6 +131,7 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
 }
 
 const viewInclude = {
+  client: { select: { displayName: true } },
   executor: { select: { publicNumber: true, userId: true } },
   request: {
     select: {
@@ -181,8 +195,7 @@ export type ReportPhoto = { id: string; src: string; reportTitle: string };
  * Отчётов с фото нет — null.
  */
 export async function latestReportPhoto(user: CurrentUser, dealId: string): Promise<ReportPhoto | null> {
-  const deal = await db.deal.findUnique({ where: { id: dealId }, select: { clientId: true, executorId: true } });
-  if (!deal || !roleIn(user, deal)) return fail.notFound(ru.deal.errors.notFound);
+  await requireVisible(user, dealId);
   const report = await db.progressReport.findFirst({
     where: { dealId, photos: { some: {} } },
     orderBy: { createdAt: "desc" },
@@ -191,6 +204,25 @@ export async function latestReportPhoto(user: CurrentUser, dealId: string): Prom
   const photo = report?.photos[0];
   if (!report || !photo) return null;
   return { id: photo.id, src: await previewUrl(photo), reportTitle: report.title };
+}
+
+/** Первое фото сдачи (уменьшенная копия). */
+export type ReadyPhoto = { id: string; src: string };
+
+/** Обложка сделки после сдачи — готовая мебель, а не фото из цеха: первое фото сдачи. Права — как у `latestReportPhoto`; фото нет — null. */
+export async function firstReadyPhoto(user: CurrentUser, dealId: string): Promise<ReadyPhoto | null> {
+  await requireVisible(user, dealId);
+  const photo = await db.storedFile.findFirst({
+    where: { dealId, purpose: "DELIVERY" },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, provider: true, storageKey: true, previewKey: true },
+  });
+  return photo && { id: photo.id, src: await previewUrl(photo) };
+}
+
+async function requireVisible(user: CurrentUser, dealId: string): Promise<void> {
+  const deal = await db.deal.findUnique({ where: { id: dealId }, select: { clientId: true, executorId: true } });
+  if (!deal || !roleIn(user, deal)) fail.notFound(ru.deal.errors.notFound);
 }
 
 async function loadView(user: CurrentUser, dealId: string): Promise<Loaded> {
@@ -282,7 +314,10 @@ export async function getDealView(user: CurrentUser, dealId: string) {
       acceptedAt: deal.acceptedAt,
       completedAt: deal.completedAt,
       cancelledAt: deal.cancelledAt,
+      /** От начала работ; мастер ещё не начал — null. */
       plannedReadyAt: plannedReadyAt(deal),
+      /** Гарантия мастера до этой даты — от приёмки; не принята (и раздел по спору) или срок ноль — null. */
+      warrantyUntil: warrantyUntil(deal),
     },
     durationDays: deal.durationDays,
     warrantyMonths: deal.warrantyMonths,
@@ -296,6 +331,8 @@ export async function getDealView(user: CurrentUser, dealId: string) {
     },
     /** Свой дизайн-проект покупателя (фото или PDF) без скрытых оператором. */
     design: await designFiles(deal.requestId),
+    /** Имя покупателя — только мастеру и под тем же условием, что телефон: оферта заключена. Не указано — null. */
+    buyerName: viewer === "EXECUTOR" && deal.signedAt ? deal.client.displayName?.trim() || null : null,
     executorLabel: shown.label,
     executorAddress: shown.address,
     contract,
@@ -303,6 +340,8 @@ export async function getDealView(user: CurrentUser, dealId: string) {
     ready: deal.readyAt && {
       at: deal.readyAt,
       photos: await photoUrls(deal.deliveryPhotos),
+      /** Мастер отметил место сдачи; `distanceM` при этом null, если у адреса сделки нет точки на карте. */
+      marked: deal.readyLat !== null,
       distanceM: deal.readyDistanceM,
       withinRadius: deal.readyWithinRadius,
       accuracyM: deal.readyAccuracyM,
@@ -314,6 +353,7 @@ export async function getDealView(user: CurrentUser, dealId: string) {
     dispute: lastDispute && {
       id: lastDispute.id,
       status: lastDispute.status,
+      openedBy: openedBy(lastDispute, deal),
       reason: lastDispute.reason,
       description: lastDispute.description,
       clientPosition: lastDispute.clientPosition,

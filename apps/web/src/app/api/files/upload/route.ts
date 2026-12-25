@@ -7,7 +7,7 @@ import { errorResponse } from "../http";
 const query = z.object({ token: z.string().min(10).max(4000) });
 
 /**
- * Приём байтов для local-хранилища (разработка): цель загрузки из createUpload.
+ * Приём байтов для local-хранилища (разработка и сервер с томом): цель загрузки из createUpload.
  * s3 и vercel-blob загружают напрямую в хранилище и сюда не приходят.
  */
 export async function PUT(request: Request) {

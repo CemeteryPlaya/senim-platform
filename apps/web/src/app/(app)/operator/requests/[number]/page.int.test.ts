@@ -79,7 +79,7 @@ async function operatorSession() {
   return op;
 }
 
-describe("права: «Файлы заявки» — только оператор со вторым шагом", () => {
+describe("права: страница заявки — только оператор со вторым шагом", () => {
   it("гость — на вход с возвратом; без второго шага — на экран кода; покупатель — не на экран оператора", async () => {
     const { number } = await openRequest();
     const here = `/operator/requests/${number}`;
@@ -132,6 +132,38 @@ describe("страница /operator/requests/[number]", () => {
     expect(html).toContain('href="/operator/requests"');
   });
 
+  it("сверху — карточка заявки: вид мебели, город, уровень, статус, покупатель; адреса и ИИН нет", async () => {
+    const { client, requestId, number } = await openRequest();
+    await db.user.update({ where: { id: client.id }, data: { fullName: "Асель Нурланова" } });
+    await db.request.update({ where: { id: requestId }, data: { city: "Алматы", customType: "Кухня угловая", furnitureTypeId: null, address: "Абая 10, кв 5" } });
+    const { iinLast4 } = await db.user.findUniqueOrThrow({ where: { id: client.id }, select: { iinLast4: true } });
+    await operatorSession();
+    const html = await render(filesPage(String(number)));
+    for (const part of ["Кухня угловая", "Алматы", ru.app.operatorDisputes.requests.segments.COMFORT, ru.requests.status.OPEN, "Асель Нурланова", t.summary.published]) expect(html).toContain(part);
+    expect(html).not.toContain("Абая");
+    if (iinLast4) expect(html).not.toContain(iinLast4);
+  });
+
+  it("что просит покупатель — теми же строками, что у мастера: описание, пожелания, размеры, фото помещения; телефон — ссылкой", async () => {
+    const { client, requestId, number } = await openRequest();
+    await db.request.update({ where: { id: requestId }, data: { wishes: "Без ручек, тихие петли", details: { description: "Кухня буквой Г", widthCm: 320 } } });
+    await file(requestId, client.id, { purpose: "REQUEST_ROOM", contentType: "image/jpeg" });
+    const { phone } = await db.user.findUniqueOrThrow({ where: { id: client.id }, select: { phone: true } });
+    await operatorSession();
+    const html = await render(filesPage(String(number)));
+    for (const part of [t.contentTitle, "Кухня буквой Г", "Без ручек, тихие петли", "320", ru.app.masterOffer.request.photoAlt(1, 1), `href="tel:${phone}"`]) expect(html).toContain(part);
+  });
+
+  it("черновик: содержание видит только покупатель", async () => {
+    const { requestId, number } = await openRequest();
+    await db.request.update({ where: { id: requestId }, data: { status: "DRAFT", publishedAt: null, wishes: "Секретное пожелание" } });
+    await operatorSession();
+    const html = await render(filesPage(String(number)));
+    expect(html).toContain(t.contentDraft);
+    expect(html).not.toContain(t.filesTitle);
+    expect(html).not.toContain("Секретное пожелание");
+  });
+
   it("проекта нет — понятная строка вместо таблицы", async () => {
     const { number } = await openRequest();
     await operatorSession();
@@ -175,7 +207,7 @@ describe("как оператор попадает на страницу", () =>
     expect(bad).toContain(t.notFound);
   });
 
-  it("карточка сделки — ссылка «Файлы заявки» на номер её заявки", async () => {
+  it("карточка сделки — ссылка «Заявка и её файлы» на номер её заявки", async () => {
     const f = await dealAt("SIGNED");
     const { number } = await db.request.findFirstOrThrow({ where: { deal: { id: f.dealId } }, select: { number: true } });
     await operatorSession();

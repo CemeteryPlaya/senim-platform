@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sendOffer } from "@/modules/requests";
+import { randomUUID } from "node:crypto";
+import { cancelRequest, sendOffer } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../../test/factories";
 import { freshBrowser } from "../../../../../test/factories/identity";
 import { makeExecutorWithTerms, makeOpenRequest, offerInput } from "../../../../../test/factories/requests";
 import { signInAs } from "../../../../../test/factories/session";
-import { cancelRequestAction, chooseOfferSort } from "./actions";
+import { cancelRequestAction, chooseOfferSort, repeatRequestAction } from "./actions";
 
 vi.mock("next/headers", async () => (await import("../../../../../test/factories/identity")).nextHeadersMock);
 
@@ -63,6 +64,31 @@ describe("cancelRequestAction", () => {
     await signInAs(await makeClient());
     const result = await cancelRequestAction({ requestId: "" });
     expect(result.ok ? null : result.code).toBe("VALIDATION");
+  });
+});
+
+describe("repeatRequestAction", () => {
+  it("отменённая заявка — новый черновик и переход к нему; повтор с тем же ключом — тот же черновик", async () => {
+    const client = await makeClient();
+    const requestId = await makeOpenRequest(client);
+    await cancelRequest(client, { requestId });
+    await signInAs(client);
+    const input = { requestId, clientKey: randomUUID() };
+    const first = await repeatRequestAction(input).catch((e: { digest: string }) => e.digest);
+    const draft = await db.request.findFirstOrThrow({ where: { clientId: client.id, status: "DRAFT" } });
+    expect(first).toContain(`/requests/new?draft=${draft.id}&repeated=1`);
+    expect(await repeatRequestAction(input).catch((e: { digest: string }) => e.digest)).toBe(first);
+    expect(await db.request.count({ where: { clientId: client.id } })).toBe(2);
+  });
+
+  it("открытая заявка — конфликт, чужая — не найдена, ключ не UUID — отказ схемы", async () => {
+    const client = await makeClient();
+    const requestId = await makeOpenRequest(client);
+    await signInAs(client);
+    expect(await repeatRequestAction({ requestId, clientKey: randomUUID() })).toMatchObject({ ok: false, code: "CONFLICT" });
+    expect(await repeatRequestAction({ requestId, clientKey: "1" })).toMatchObject({ ok: false, code: "VALIDATION" });
+    await signInAs(await makeClient());
+    expect(await repeatRequestAction({ requestId, clientKey: randomUUID() })).toMatchObject({ ok: false, code: "NOT_FOUND" });
   });
 });
 

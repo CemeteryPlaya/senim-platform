@@ -3,7 +3,7 @@ import { isFreshIncoming } from "@/features/executor-requests/incoming";
 import { ru } from "@/i18n/ru";
 import { getExecutorFinance, listDeals, monthOf, nextStepsOf, type NextStep } from "@/modules/deal-core";
 import { nameOf, type CurrentUser } from "@/modules/identity";
-import { getNegotiation, listIncomingRequests, listMyOffers } from "@/modules/requests";
+import { listIncomingRequests, listMyOffers, type MyOfferItem } from "@/modules/requests";
 import type { Device } from "@/platform/device";
 import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
@@ -13,6 +13,7 @@ import { guideProps } from "../_guides/screen";
 import type { MasterStatus } from "../_shell/auth";
 import { to } from "../_shell/paths";
 import { dealCover } from "../_parts/deal-cover";
+import { masterPaid } from "../_parts/deal-summary";
 import { consentMissingOf } from "../_parts/pay-waits";
 import { readForMaster } from "../executor/_parts/approved";
 import { MasterGate } from "../executor/_parts/MasterGate";
@@ -21,28 +22,9 @@ import { READINESS_MARK, readinessSeen, readinessView } from "../executor/_parts
 import { MasterHomeView, type MasterHomeData } from "./MasterHomeView";
 import { masterHome, masterReadiness, profileReady, shownDeals, SHOWN_REQUESTS, type MasterCounterInput, type MasterHomeInput } from "./master-home";
 
-/** Сколько отправленных предложений проверяем на встречную цену покупателя (свежие первыми): чтение — по одному на каждое. */
-const COUNTER_CHECKED = 8;
-
-type MyOffers = Awaited<ReturnType<typeof listMyOffers>>;
-
-/** Встречные цены покупателя по моим отправленным предложениям: торг идёт, открытое предложение — покупателя. */
-async function countersOf(user: CurrentUser, all: MyOffers): Promise<MasterCounterInput[]> {
-  const offers = all.filter((o) => o.status === "SENT").slice(0, COUNTER_CHECKED);
-  const states = await Promise.all(
-    offers.map((o) =>
-      getNegotiation(user, { offerId: o.id }).catch((error: unknown) => {
-        // Сбой чтения торга не роняет главную: предложение просто не попадёт в «Сейчас».
-        logger.warn("home negotiation failed", { offerId: o.id, error });
-        return null;
-      }),
-    ),
-  );
-  return offers.flatMap((o, index) => {
-    const open = states[index]?.open;
-    return open && open.party === "CLIENT" ? [{ requestId: o.requestId, requestTitle: ru.requests.requestTitle(o.number, o.title), amountTiyn: open.amountTiyn }] : [];
-  });
-}
+/** Встречные цены покупателя: торг идёт, открытое предложение — покупателя. */
+const countersOf = (offers: readonly MyOfferItem[]): MasterCounterInput[] =>
+  offers.flatMap((o) => (o.buyerPriceTiyn === null ? [] : [{ requestId: o.requestId, requestTitle: ru.requests.requestTitle(o.number, o.title), amountTiyn: o.buyerPriceTiyn }]));
 
 /**
  * Главная одобренного мастера. Данные читает здесь (страница не знает про модули), показ — в `MasterHomeView`. «Что дальше»
@@ -60,7 +42,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
       listIncomingRequests(user),
       listDeals(user),
       getExecutorFinance(user),
-      offers.then((all) => countersOf(user, all)),
+      offers.then(countersOf),
       readiness,
       guideProps(user, {
         device,
@@ -92,7 +74,7 @@ export async function MasterHome({ user, status, device }: { user: CurrentUser; 
   const missing = await consentMissingOf(user, nexts);
   const fresh = incoming.filter(isFreshIncoming);
   const input: MasterHomeInput = {
-    deals: mine.map((d) => ({ id: d.id, title: d.title, status: d.status, hasOpenDispute: d.hasOpenDispute, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id) })),
+    deals: mine.map((d) => ({ id: d.id, title: d.title, status: d.status, hasOpenDispute: d.hasOpenDispute, needsPosition: d.needsPosition, next: nexts.get(d.id) ?? null, consentMissing: missing.has(d.id), paid: masterPaid(d.money), manual: d.paymentProvider === "MANUAL" })),
     counters,
     freshCount: fresh.length,
     docs: ready.docs,

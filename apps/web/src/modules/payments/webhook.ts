@@ -1,6 +1,6 @@
 import type { MoneyTransaction, Prisma } from "@/generated/prisma/client";
 import { ru } from "@/i18n/ru";
-import { notify } from "@/modules/notifications";
+import { notifyOperators } from "@/modules/notifications";
 import { lockDealRow, transaction } from "@/platform/db";
 import { logger } from "@/platform/logger";
 import { formatTiyn } from "@/features/format/format";
@@ -57,9 +57,8 @@ function outcomeConflict(current: MoneyTransaction, event: Settled): string | nu
 async function alertOperators(tx: Tx, dealId: string, problem: string, externalEventId: string): Promise<void> {
   logger.warn("payment webhook contradicts ledger", { dealId, externalEventId, problem });
   const deal = await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { number: true } });
-  const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
   const { title, body } = ru.payments.conflictNotice;
-  for (const { id } of operators) await notify(tx, { userId: id, kind: "money.webhook.conflict", title, body: body(deal.number), link: `/operator/deals/${dealId}` });
+  await notifyOperators(tx, { kind: "money.webhook.conflict", title, body: body(deal.number), link: `/operator/deals/${dealId}` });
 }
 
 async function processSettled(tx: Tx, kind: ReturnType<typeof providerKindOf>, event: Settled, onSettled: SettledHook): Promise<WebhookOutcome["processed"]> {

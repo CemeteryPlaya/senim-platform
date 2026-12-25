@@ -50,13 +50,14 @@ function ConsentGiven() {
   );
 }
 
-/** Оплата переводом: через платёжного партнёра, как перевести — подскажет поддержка (ссылка на почту); сумма и назначение, PDF оферты. */
+/** Ручной провайдер: что сделает кнопка и как передумать — до согласия и нажатия; ссылка на почту поддержки, сумма и назначение, PDF оферты. */
 function ManualHint({ amount, offerHref, copy }: { amount: string; offerHref: string | null; copy: { amount: string; purpose: string } }) {
   const m = t.manual;
   return (
     <Card>
       <Stack gap="tight">
         <p className="text-body text-ink">{m.hint(amount)}</p>
+        <p className="text-body text-ink">{m.changedMind}</p>
         <div>
           <TextLink href={companyMailto}>{m.support}</TextLink>
         </div>
@@ -88,8 +89,8 @@ function ManualHint({ amount, offerHref, copy }: { amount: string; offerHref: st
 }
 
 /**
- * Согласие для банка и оплата. Мастер согласие дал — форма оплаты: текст согласия, отметка (если своего ещё нет), при
- * переводе — что сделать после нажатия, и одно главное действие «Оплатить (переводом) N ₸» в `ActionDock`:
+ * Согласие для банка и оплата. Мастер согласие дал — форма оплаты: при переводе — что даст нажатие, текст согласия, отметка
+ * (если своего ещё нет) и одно главное действие «Оплатить N ₸» или «Запросить, как перевести» в `ActionDock`:
  * одним нажатием сохраняет отметку и оплачивает. Пока отметки нет, кнопка отключена, причина — видимым текстом рядом.
  * Мастер не дал — своё согласие можно дать заранее: это главное действие этого состояния (как в v1: отметка и оплата —
  * раздельные действия модуля); своё дано — действий нет. После оплаты: страница банка — переход по адресу модуля; иначе
@@ -124,7 +125,7 @@ function PayStep({ dealId, dealHref, amount, manual, consentGiven, document: doc
         return;
       }
       setLeaving("deal");
-      toast(paidToast(data, manual !== null));
+      toast(paidToast(data, manual !== null, amount));
       router.push(dealHref);
     },
   });
@@ -136,6 +137,7 @@ function PayStep({ dealId, dealHref, amount, manual, consentGiven, document: doc
 
   return (
     <>
+      {manual && <ManualHint amount={amount} offerHref={manual.offerHref} copy={manual.copy} />}
       <Section title={t.consent.section}>
         {consentGiven ? (
           <ConsentGiven />
@@ -174,7 +176,6 @@ function PayStep({ dealId, dealHref, amount, manual, consentGiven, document: doc
             )}
           </Stack>
         </form>
-        {manual && <ManualHint amount={amount} offerHref={manual.offerHref} copy={manual.copy} />}
       </Section>
       <ActionDock>
         <Button type="submit" form={PAY_FORM} pending={form.pending || leaving !== null} disabled={!ready} aria-describedby={ready ? undefined : reasonId}>

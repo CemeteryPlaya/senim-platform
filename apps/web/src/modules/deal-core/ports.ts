@@ -30,6 +30,8 @@ export type DocumentsPort = {
   createContract: (tx: Tx, dealId: string) => Promise<CreatedDocument>;
   /** Акт приёмки (ACCEPTANCE_ACT) с фото и GPS сдачи — при переходе в READY, в той же транзакции. */
   createAcceptanceAct: (tx: Tx, dealId: string) => Promise<CreatedDocument>;
+  /** Снять с подписи незаключённую оферту — при отмене сделки, в той же транзакции. Подписанную не трогает. */
+  withdrawContract: (tx: Tx, dealId: string) => Promise<void>;
 };
 
 /**
@@ -67,6 +69,9 @@ async function documentWithoutPdf(tx: Tx, dealId: string, kind: DocumentKind, pr
 const unregisteredDocuments: DocumentsPort = {
   createContract: (tx, dealId) => documentWithoutPdf(tx, dealId, "CONTRACT", "Д"),
   createAcceptanceAct: (tx, dealId) => documentWithoutPdf(tx, dealId, "ACCEPTANCE_ACT", "А"),
+  withdrawContract: async (tx, dealId) => {
+    await tx.document.updateMany({ where: { dealId, kind: "CONTRACT", status: "SIGNING" }, data: { status: "SUPERSEDED" } });
+  },
 };
 
 const unregisteredRequests = (event: keyof RequestsPort) => async (_tx: Tx, dealId: string) => {

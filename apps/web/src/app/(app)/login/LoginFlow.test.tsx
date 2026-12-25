@@ -61,7 +61,12 @@ describe("CodeStep: поле → «Войти» → повтор; к номер�
       const line = out.slice(out.lastIndexOf("<p", at(out, "data-login-terms")), out.indexOf("</p>", at(out, "data-login-terms")));
       expect(hasClass(line, "text-sub")).toBe(true);
       expect(hasClass(line, "text-muted")).toBe(true);
-      expect(line).toMatch(new RegExp(`<a [^>]*href="/offer"[^>]*>${t.terms.link}</a>`));
+      // Новая вкладка: уход со страницы стёр бы номер и отправленный код (они живут только в памяти страницы).
+      const link = line.match(/<a [^>]*href="\/offer"[^>]*>.*?<\/a>/)?.[0] ?? "";
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+      expect(link).toContain(`>${t.terms.link}<span class="sr-only">`);
+      expect(link).toContain(ru.app.kit.externalHint);
       expect(hasClass(line.match(/<a [^>]*>/)?.[0] ?? "", "min-h-control")).toBe(true);
       // Одна главная кнопка: строка — не действие.
       expect(count(out, "data-primary-action")).toBe(1);

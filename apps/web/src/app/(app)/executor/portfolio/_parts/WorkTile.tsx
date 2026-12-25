@@ -4,7 +4,7 @@ import type { WorkRow } from "./work-view";
 
 /**
  * Карточка своей работы: фото 4 : 3 во всю ширину карточки сверху (или ровная заглушка), под ним название-ссылка на правку
- * (растянута на карточку), плашка «Скрыта» нейтральным чипом — только у скрытой (опубликованная — обычный случай), вторая
+ * (растянута на карточку), плашка «Скрыта» нейтральным чипом — только у скрытой (опубликованная — обычный случай), у работы без фото — подсказка добавить его, вторая
  * строка — тип и стиль, цена «от» отдельной строкой. Сетка — две колонки на телефоне и три на компьютере (`page.tsx`), поэтому фото просим для
  * половины экрана. Вложенных интерактивных элементов нет.
  */
@@ -20,6 +20,7 @@ export function WorkTile({ row, media }: { row: WorkRow; media: "none" | "slot" 
           </IntentLink>
         </h2>
         <p className="text-sub text-muted">{row.details}</p>
+        {row.hint && <p className="text-sub text-ink">{row.hint}</p>}
         {row.priceFrom !== undefined && (
           <p className="text-body font-medium text-ink">
             {ru.app.kit.workCard.priceFrom} <Money tiyn={row.priceFrom} />

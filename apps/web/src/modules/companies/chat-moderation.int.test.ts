@@ -33,6 +33,7 @@ describe("закрытие чата оператором (№19): разрешё
     });
     const notices = await db.notification.findMany({ where: { kind: "chat.closed" } });
     expect(notices.map((n) => n.userId).sort()).toEqual([t.client.id, t.executor.id].sort());
+    expect(notices.map((n) => n.link)).toEqual([`/chats/${t.offerId}`, `/chats/${t.offerId}`]);
   });
 
   it("оператор открывает чат снова — стороны снова пишут; в журнале — прежняя причина", async () => {

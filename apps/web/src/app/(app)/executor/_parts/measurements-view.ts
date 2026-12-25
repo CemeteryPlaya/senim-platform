@@ -19,7 +19,7 @@ const GROUP: Record<MeasurementStatus, MeasurementGroup> = { SCHEDULED: "upcomin
 export type AwaitingItem = Awaited<ReturnType<typeof listAwaitingMeasurement>>[number];
 
 /** Заявка с выбранным предложением, по которой выезд ещё не назначен: назначают его на экране заявки. */
-export type AwaitingRow = { id: string; title: string; href: string; address: string | null };
+export type AwaitingRow = { id: string; title: string; href: string };
 
 export type MeasurementRow = {
   id: string;
@@ -27,8 +27,7 @@ export type MeasurementRow = {
   title: string;
   /** Статус строкой — только в разделе «Без сделки и отменённые»: в остальных он один на весь раздел. */
   status: string | null;
-  /** Когда, адрес (если модуль его отдал) и плата за выезд. */
-  meta: string[];
+  when: string;
   /** Итоговая цена после замера (модуль хранит целые тенге — здесь тиыны для `Money`), иначе `null`. */
   finalPriceTiyn: bigint | null;
   /** Плата за выезд к оплате покупателем напрямую мастеру (тиыны), иначе `null`. */
@@ -47,7 +46,7 @@ const requestHref = (requestId: string): string => to(`/executor/requests/${enco
 const groupHref = (g: MeasurementGroup): string => `${to("/executor/measurements")}?${new URLSearchParams({ show: g })}`;
 
 export function awaitingRow(a: AwaitingItem): AwaitingRow {
-  return { id: a.offerId, title: ru.requests.requestTitle(a.number, a.title), href: requestHref(a.requestId), address: a.address };
+  return { id: a.offerId, title: ru.requests.requestTitle(a.number, a.title), href: requestHref(a.requestId) };
 }
 
 export function measurementRow(m: MeasurementListItem, group: MeasurementGroup): MeasurementRow {
@@ -56,7 +55,7 @@ export function measurementRow(m: MeasurementListItem, group: MeasurementGroup):
     href: requestHref(m.request.id),
     title: ru.requests.requestTitle(m.request.number, m.request.title),
     status: group === "other" ? t.status[m.status] : null,
-    meta: [formatDateTime(m.scheduledAt), ...(m.request.address ? [m.request.address] : [])],
+    when: formatDateTime(m.scheduledAt),
     finalPriceTiyn: m.finalPrice === null ? null : kztToTiyn(m.finalPrice),
     feeTiyn: m.feeAccrued === null ? null : kztToTiyn(m.feeAccrued),
   };

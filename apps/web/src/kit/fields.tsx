@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { kit } from "@/i18n/ru/app/kit";
 import { cn } from "./cn";
@@ -12,29 +12,31 @@ export type FieldProps = {
 
 type Ids = { id: string; errorId: string | undefined };
 
+// Помощники полей kit (useFieldIds, describedBy, labelClass, controlClass, borderFor, ErrorText) — для файлов kit: из `@/kit` не выходят.
+
 /** Идентификаторы поля: ошибка связывается с ним через aria-describedby. */
-function useFieldIds(explicitId: string | undefined, error: string | undefined): Ids {
+export function useFieldIds(explicitId: string | undefined, error: string | undefined): Ids {
   const auto = useId();
   const id = explicitId ?? auto;
   return { id, errorId: error ? `${id}-error` : undefined };
 }
 
 /** Свой aria-describedby вызывающего + связь с ошибкой. */
-function describedBy(own: string | undefined, errorId: string | undefined): string | undefined {
+export function describedBy(own: string | undefined, errorId: string | undefined): string | undefined {
   return [own, errorId].filter(Boolean).join(" ") || undefined;
 }
 
 /** Подпись поля и группы — 15 px / 500 в обеих версиях. */
-const labelClass = "text-sub font-medium text-ink";
+export const labelClass = "text-sub font-medium text-ink";
 
-const controlClass = cn(
+export const controlClass = cn(
   "w-full rounded-field border bg-surface px-4 text-body text-ink",
   "placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50",
 );
 
-const borderFor = (invalid: boolean) => (invalid ? "border-danger" : "border-line-strong");
+export const borderFor = (invalid: boolean) => (invalid ? "border-danger" : "border-line-strong");
 
-function ErrorText({ id, children }: { id: string | undefined; children: ReactNode }) {
+export function ErrorText({ id, children }: { id: string | undefined; children: ReactNode }) {
   if (!children) return null;
   return (
     <p id={id} role="alert" className="text-sub text-danger">
@@ -63,6 +65,7 @@ export function TextField(props: TextFieldProps) {
  *   называет, что вводить), нажатие сквозь неё попадает в поле.
  * - `after` — строка под полем и ошибкой (подсказка исправления, расчёт «Вы получите»).
  * - `trailing` — кнопка 48 px внутри рамки справа (стрелка списка у поля «Город»); вместо `suffix`.
+ * - `layer` — слой поверх страницы, привязанный к рамке поля (подсказки поля «Город»); только вместе с `trailing`.
  */
 export type InputFieldProps = Omit<ComponentProps<"input">, "prefix"> & LabelHiddenProp & {
   label: string;
@@ -71,9 +74,10 @@ export type InputFieldProps = Omit<ComponentProps<"input">, "prefix"> & LabelHid
   suffix?: string;
   after?: ReactNode;
   trailing?: ReactNode;
+  layer?: ReactNode;
 };
 
-export function InputField({ label, labelHidden = false, error, id: explicitId, className, prefix, suffix, after, trailing, ...rest }: InputFieldProps) {
+export function InputField({ label, labelHidden = false, error, id: explicitId, className, prefix, suffix, after, trailing, layer, ...rest }: InputFieldProps) {
   const { id, errorId } = useFieldIds(explicitId, error);
   const input = (
     <input
@@ -102,6 +106,7 @@ export function InputField({ label, labelHidden = false, error, id: explicitId, 
         <div className="relative">
           {input}
           {trailing && <div className="absolute inset-y-0 right-0 flex items-center">{trailing}</div>}
+          {layer}
           {prefix && (
             <span aria-hidden className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-body text-ink">
               {prefix}
@@ -162,41 +167,6 @@ export function TextArea({ label, error, id: explicitId, className, rows = 4, mi
           {count.text}
         </p>
       )}
-      <ErrorText id={errorId}>{error}</ErrorText>
-    </div>
-  );
-}
-
-export type SelectProps = Omit<ComponentProps<"select">, "name"> & FieldProps;
-
-/**
- * Выпадающий список. Подсказка пустого выбора — вариант `<option value="">`: пока выбран он, текст поля muted, как
- * placeholder текстового поля; выбранное значение и сам список вариантов — ink.
- */
-export function Select({ label, error, id: explicitId, className, children, ...rest }: SelectProps) {
-  const { id, errorId } = useFieldIds(explicitId, error);
-  return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className={labelClass}>
-        {label}
-      </label>
-      <div className="relative">
-        <select
-          id={id}
-          aria-invalid={error ? true : undefined}
-          className={cn(
-            controlClass,
-            "h-control appearance-none pr-12 has-[option[value='']:checked]:text-muted [&>option]:text-ink",
-            borderFor(Boolean(error)),
-            className,
-          )}
-          {...rest}
-          aria-describedby={describedBy(rest["aria-describedby"], errorId)}
-        >
-          {children}
-        </select>
-        <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-4 size-5 -translate-y-1/2 text-muted" />
-      </div>
       <ErrorText id={errorId}>{error}</ErrorText>
     </div>
   );
@@ -297,15 +267,18 @@ export type RadioGroupProps = {
   children: ReactNode;
 };
 
-/** Группа карточек выбора: `fieldset` с `legend` и одной общей ошибкой. */
+/**
+ * Группа карточек выбора: `fieldset` с `legend` и одной общей ошибкой — сразу под заголовком: под вариантами её закрывал бы
+ * док с кнопкой. Форма прокручивает к самому `fieldset` (`below-top-bar` — запас под шапку).
+ */
 export function RadioGroup({ legend, error, legendHidden = false, children }: RadioGroupProps) {
   const id = useId();
   const errorId = error ? `${id}-error` : undefined;
   return (
-    <fieldset aria-describedby={errorId} className="flex min-w-0 flex-col gap-2 border-0 p-0">
+    <fieldset aria-describedby={errorId} className="flex min-w-0 flex-col gap-2 border-0 p-0 below-top-bar">
       <legend className={legendHidden ? "sr-only" : cn(labelClass, "mb-2")}>{legend}</legend>
-      {children}
       <ErrorText id={errorId}>{error}</ErrorText>
+      {children}
     </fieldset>
   );
 }

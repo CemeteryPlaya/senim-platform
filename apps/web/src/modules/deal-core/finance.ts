@@ -5,13 +5,14 @@ import { fail } from "@/platform/errors";
 
 /**
  * «Финансы мастера» — только из журнала денег: получено = подтверждённые SPLIT_MASTER по месяцам
- * (время Казахстана, UTC+5); зарезервировано = сделки, где деньги покупателя в банке, а выплаты ещё нет.
+ * (время Казахстана, UTC+5); зарезервировано = сделки, где деньги покупателя в банке, а выплаты ещё нет; в споре — те же
+ * деньги, пока спор держит выплату: их судьбу решает спор, с резервом они не складываются.
  */
 
 export type MonthKey = `${number}-${string}`;
 export type MonthEarnings = { month: MonthKey; receivedTiyn: bigint; deals: number };
-export type FinanceRow = { dealId: string; dealNumber: number; title: string; amountTiyn: bigint; at: Date; state: "received" | "reserved" };
-export type ExecutorFinance = { months: MonthEarnings[]; reservedTiyn: bigint; receivedTiyn: bigint; rows: FinanceRow[] };
+export type FinanceRow = { dealId: string; dealNumber: number; title: string; amountTiyn: bigint; at: Date; state: "received" | "reserved" | "disputed" };
+export type ExecutorFinance = { months: MonthEarnings[]; reservedTiyn: bigint; disputedTiyn: bigint; receivedTiyn: bigint; rows: FinanceRow[] };
 
 const KZ_OFFSET_MS = 5 * 3600 * 1000;
 
@@ -22,13 +23,14 @@ export function monthOf(at: Date): MonthKey {
 
 type FinanceDeal = { id: string; number: number; title: string; payoutTiyn: bigint; entries: LedgerEntry[] };
 
-/** Строки одной сделки: каждая подтверждённая выплата и, пока деньги в банке без выплаты, — резерв. */
+/** Строки одной сделки: каждая подтверждённая выплата и, пока деньги в банке без выплаты, — резерв (или «в споре»). */
 function rowsOf(d: FinanceDeal): FinanceRow[] {
   const row = (amountTiyn: bigint, at: Date, state: FinanceRow["state"]): FinanceRow => ({ dealId: d.id, dealNumber: d.number, title: d.title, amountTiyn, at, state });
   const received = d.entries.filter((e) => e.type === "SPLIT_MASTER" && e.status === "SUCCEEDED").map((e) => row(e.amountTiyn, e.settledAt ?? e.createdAt, "received"));
   // Резерв — деньги в банке, выплаты ещё не было и возврат не запрошен (выплата в банке — тоже резерв).
-  const { heldEntry, refundEntry } = moneyFacts(d.entries);
-  return heldEntry && received.length === 0 && !refundEntry ? [...received, row(d.payoutTiyn, heldEntry.settledAt ?? heldEntry.createdAt, "reserved")] : received;
+  const { heldEntry, refundEntry, frozenEntry } = moneyFacts(d.entries);
+  if (!heldEntry || received.length > 0 || refundEntry) return received;
+  return [row(d.payoutTiyn, heldEntry.settledAt ?? heldEntry.createdAt, frozenEntry ? "disputed" : "reserved")];
 }
 
 function byMonth(rows: FinanceRow[]): MonthEarnings[] {
@@ -46,9 +48,8 @@ function byMonth(rows: FinanceRow[]): MonthEarnings[] {
 /** Чистая сборка по записям журнала сделок мастера. */
 export function financeOf(deals: FinanceDeal[]): ExecutorFinance {
   const rows = deals.flatMap(rowsOf).sort((a, b) => b.at.getTime() - a.at.getTime());
-  const received = rows.filter((r) => r.state === "received");
-  const total = (list: FinanceRow[]) => list.reduce((a, r) => a + r.amountTiyn, 0n);
-  return { months: byMonth(received), reservedTiyn: total(rows.filter((r) => r.state === "reserved")), receivedTiyn: total(received), rows };
+  const total = (state: FinanceRow["state"]) => rows.reduce((a, r) => (r.state === state ? a + r.amountTiyn : a), 0n);
+  return { months: byMonth(rows.filter((r) => r.state === "received")), reservedTiyn: total("reserved"), disputedTiyn: total("disputed"), receivedTiyn: total("received"), rows };
 }
 
 export async function getExecutorFinance(user: CurrentUser): Promise<ExecutorFinance> {

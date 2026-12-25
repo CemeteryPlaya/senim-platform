@@ -4,6 +4,8 @@ import { Card, Section, TextLink } from "@/kit";
 import { getDevice } from "@/platform/device";
 import { userPastOnboarding } from "../_shell/auth";
 import { to } from "../_shell/paths";
+import { becomingMaster } from "../_shell/role-choice";
+import { recallRole } from "../_shell/role-cookie";
 import { SUPPORT_HREF } from "../_shell/support";
 import { HELP_ANCHORS } from "./anchors";
 import { DocumentsSection, HelpFrame, Paragraphs } from "./_parts/HelpFrame";
@@ -16,19 +18,20 @@ export const metadata: Metadata = { title: t.metaTitle };
 /**
  * «Помощь»: вопросы и ответы покупателя простыми разделами с якорями (без раскрывающихся блоков): как это работает, сколько
  * стоит (одной фразой: покупатель платит цену мастера, пример «200 000 = 200 000» ничего не добавлял), где деньги, если
- * мебель не подошла, как отменить, контакты мастера, документы сервиса (оферта и политика), поддержка (заголовок-вопрос и ссылка). Открыта и гостю, и вошедшему
+ * мебель не подошла или сломалась после приёмки, как отменить, контакты мастера, документы сервиса (оферта и политика), поддержка (заголовок-вопрос и ссылка). Открыта и гостю, и вошедшему
  * (вошедший с непройденными первыми шагами уходит на шаг с возвратом сюда). Главного действия на экране нет; на компьютере
  * справа оглавление, на телефоне оно сверху.
  */
 export default async function HelpPage() {
   const [user, device] = await Promise.all([userPastOnboarding(to("/help")), getDevice()]);
-  // Мастер видит свои вопросы; покупатель, гость, оператор — вопросы покупателя (как раньше).
-  if (user?.role === "EXECUTOR") return <MasterHelp device={device} />;
+  // Мастер видит свои вопросы — и пока заполняет анкету (роль ещё покупателя); покупатель, гость, оператор — вопросы покупателя.
+  if (user && (user.role === "EXECUTOR" || becomingMaster(user, await recallRole()))) return <MasterHelp device={device} />;
   const toc = [
     { id: HELP_ANCHORS.how, label: t.how.title },
     { id: HELP_ANCHORS.price, label: t.price.title },
     { id: HELP_ANCHORS.money, label: t.money.title },
     { id: HELP_ANCHORS.notFit, label: t.notFit.title },
+    { id: HELP_ANCHORS.broken, label: t.broken.title },
     { id: HELP_ANCHORS.cancel, label: t.cancel.title },
     { id: HELP_ANCHORS.contacts, label: t.contacts.title },
     { id: HELP_ANCHORS.documents, label: ru.app.profile.documents.title },
@@ -56,6 +59,9 @@ export default async function HelpPage() {
       </Section>
       <Section id={HELP_ANCHORS.notFit} title={t.notFit.title}>
         <Paragraphs items={t.notFit.paragraphs} />
+      </Section>
+      <Section id={HELP_ANCHORS.broken} title={t.broken.title}>
+        <Paragraphs items={t.broken.paragraphs} />
       </Section>
       <Section id={HELP_ANCHORS.cancel} title={t.cancel.title}>
         <Paragraphs items={t.cancel.paragraphs} />

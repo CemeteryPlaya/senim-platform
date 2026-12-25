@@ -56,6 +56,12 @@ describe("токен загрузки", () => {
     expect(openUploadToken(token, { now: NOW + 1000, secret: SECRET })).toEqual(claims);
   });
 
+  it("заявленный размер едет в токене; токен, выданный без него, открывается как прежде", () => {
+    const sized = { ...claims, size: 12 };
+    expect(openUploadToken(sealUploadToken(sized, SECRET), { now: NOW, secret: SECRET })).toEqual(sized);
+    expect(openUploadToken(sealUploadToken(claims, SECRET), { now: NOW, secret: SECRET })?.size).toBeUndefined();
+  });
+
   it("истёкший, подделанный или чужим секретом — null", () => {
     const token = sealUploadToken(claims, SECRET);
     expect(openUploadToken(token, { now: NOW + 60_001, secret: SECRET })).toBeNull();

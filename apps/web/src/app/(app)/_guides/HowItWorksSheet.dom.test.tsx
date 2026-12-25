@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockedFunction } 
 import { buyerGuides } from "@/i18n/ru/app/buyer-guides";
 import { guides as text } from "@/i18n/ru/app/guides";
 import { kit } from "@/i18n/ru/app/kit";
+import { masterGuides } from "@/i18n/ru/app/master-guides";
 import { mount, type Mounted } from "@/kit/test-utils";
 import type { Device } from "@/platform/device";
 import type { GuideMountProps } from "./GuideMount";
@@ -283,6 +284,27 @@ describe("лист «Как это работает»", () => {
     await vi.waitFor(() => expect(document.querySelector("[data-guide-card]")).not.toBeNull(), { timeout: 2000 });
     expect(sheet()).toBeNull();
     expect(document.querySelector("[data-guide-card]")?.textContent).toContain(buyerGuides.scenarios["buyer-home"][0].title);
+  });
+
+  it("идущий в мастера: на своей сделке покупателя — подсказки экрана, а «Как работает сервис» — знакомство мастера", async () => {
+    addTarget("deal-now");
+    await render(
+      <>
+        <GuideMount {...screenProps({ scenario: "buyer-deal", marks: ["guide:buyer-deal"] })} />
+        <HowItWorksButton variant="title" />
+      </>,
+      "mobile",
+      "EXECUTOR",
+    );
+    await click(howButton());
+    await click(item(text.sheet.screen));
+    await vi.waitFor(() => expect(document.querySelector("[data-guide-card]")?.textContent).toContain(buyerGuides.scenarios["buyer-deal"][0].title), { timeout: 2000 });
+
+    act(() => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === kit.guide.skip || b.textContent?.trim() === kit.guide.done)?.click());
+    await settle();
+    await click(howButton());
+    await click(item(text.sheet.intro));
+    await vi.waitFor(() => expect(document.body.textContent).toContain(masterGuides.intro[0].title), { timeout: 2000 });
   });
 
   it("«Как работает сервис»: сначала лист уходит, потом знакомство — двух окон сразу нет; закрытие ставит отметку", async () => {

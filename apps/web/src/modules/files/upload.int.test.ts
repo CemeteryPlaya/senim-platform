@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
 import { db } from "@/platform/db";
 import { resetEnvCache } from "@/platform/env";
 import { isAppError } from "@/platform/errors";
 import { makeClient, makeExecutor } from "../../../test/factories";
-import { attachFiles, createUpload, discardUpload, fileUrl, findSimilar, finalizeUpload, previewUrl, saveFile, storage } from "./index";
+import { attachFiles, createUpload, discardUpload, fileUrl, findSimilar, finalizeUpload, openUploadToken, previewUrl, saveFile, storage } from "./index";
+import { sealUploadToken } from "./signing";
 
 let dir: string;
 beforeAll(async () => {
@@ -104,6 +106,44 @@ describe("загрузка по подписанной цели", () => {
     const error = await finalizeUpload(client, { token }).catch((e: unknown) => e);
     expect(isAppError(error) && error.message).toMatch(/больше 25 МБ/);
     expect(await (await storage()).get(stagingKey)).toBeNull();
+  });
+
+  it("файл дошёл не целиком — отказ, а не обрезок в заявке; временный файл удалён", async () => {
+    const client = await makeClient();
+    const pdf = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF");
+    const { token } = await createUpload(client, { purpose: "REQUEST_DESIGN", contentType: "application/pdf", size: pdf.length });
+    const { stagingKey } = openUploadToken(token)!;
+    await (await storage()).put(stagingKey, pdf.slice(0, -5), "application/pdf");
+
+    const error = await finalizeUpload(client, { token }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && error.message).toBe(ru.files.errors.incomplete);
+    expect(await db.storedFile.count()).toBe(0);
+    expect(await (await storage()).get(stagingKey)).toBeNull();
+  });
+
+  it("токен без размера (выдан до обновления сайта) работает по-прежнему", async () => {
+    const client = await makeClient();
+    const bytes = new Uint8Array(await scene("#7a5", 40));
+    const { token } = await createUpload(client, { purpose: "REQUEST_ROOM", contentType: "image/jpeg", size: 100 });
+    const claims = openUploadToken(token)!;
+    await (await storage()).put(claims.stagingKey, bytes, "image/jpeg");
+
+    const { id } = await finalizeUpload(client, { token: sealUploadToken({ ...claims, size: undefined }) });
+
+    expect(await db.storedFile.findUniqueOrThrow({ where: { id } })).toMatchObject({ purpose: "REQUEST_ROOM", width: 640 });
+  });
+
+  it("за сутки — не больше 200 файлов: своё окно и свой текст, часовой счётчик тут ни при чём", async () => {
+    const client = await makeClient();
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await db.rateLimitBucket.create({ data: { key: `files.upload.day:${client.id}`, windowStart: twoHoursAgo, count: 199 } });
+    const next = () => createUpload(client, { purpose: "REQUEST_ROOM", contentType: "image/jpeg", size: 100 });
+
+    await next(); // двухсотый
+    const error = await next().catch((e: unknown) => e);
+
+    expect(isAppError(error) && { code: error.code, message: error.message }).toEqual({ code: "RATE_LIMITED", message: ru.files.errors.dailyLimit(200) });
   });
 
   it("рисунок подписи: PNG с прозрачностью и без метаданных; JPEG и PDF — нет", async () => {
@@ -210,7 +250,7 @@ describe("поиск повторов по dHash", () => {
 
 describe("fileUrl", () => {
   it("static — публичный путь в public/, local — подписанная ссылка", async () => {
-    expect(await fileUrl({ provider: "static", storageKey: "stand-photos/kitchen-sage.webp" })).toBe("/stand-photos/kitchen-sage.webp");
+    expect(await fileUrl({ provider: "static", storageKey: "stand-photos/kitchen-corner-oak.webp" })).toBe("/stand-photos/kitchen-corner-oak.webp");
     expect(await fileUrl({ provider: "local", storageKey: "a/b.jpg" })).toMatch(/^\/api\/files\/a\/b\.jpg\?exp=\d+&sig=/);
   });
 
@@ -233,7 +273,7 @@ describe("fileUrl", () => {
   });
 });
 
-describe("уменьшенная копия фото мастера", () => {
+describe("уменьшенная копия фото", () => {
   const big = () => sharp({ create: { width: 2560, height: 1920, channels: 3, background: "#b0a090" } }).jpeg().toBuffer();
 
   it("фото работы 2560×1920 — превью JPEG ≤ 1024 px по длинной стороне, исходник цел; ссылка превью — своя", async () => {
@@ -247,13 +287,20 @@ describe("уменьшенная копия фото мастера", () => {
     expect(await previewUrl(file)).not.toBe(await fileUrl(file));
   });
 
-  it("PDF и фото не мастера (комната заявки) — без превью; ссылка превью — та же, что у файла", async () => {
+  it.each(["REQUEST_ROOM", "MESSAGE"] as const)("фото %s показывают списком (обложка заявки, лента чата) — копия есть", async (purpose) => {
     const client = await makeClient();
-    const room = await saveFile({ purpose: "REQUEST_ROOM", bytes: new Uint8Array(await big()), uploadedById: client.id });
+    const file = await saveFile({ purpose, bytes: new Uint8Array(await big()), uploadedById: client.id });
+    expect(file.previewKey).toMatch(/\.preview\.jpg$/);
+    expect(await previewUrl(file)).toContain(".preview.jpg");
+  });
+
+  it("PDF и фото спора — без превью; ссылка превью — та же, что у файла", async () => {
+    const client = await makeClient();
+    const dispute = await saveFile({ purpose: "DISPUTE", bytes: new Uint8Array(await big()), uploadedById: client.id });
     const pdf = await saveFile({ purpose: "DOCUMENT", bytes: new TextEncoder().encode("%PDF-1.7\n%%EOF\n") });
-    expect(room.previewKey).toBeNull();
+    expect(dispute.previewKey).toBeNull();
     expect(pdf.previewKey).toBeNull();
-    expect(await previewUrl(room)).toBe(await fileUrl(room));
+    expect(await previewUrl(dispute)).toBe(await fileUrl(dispute));
   });
 
   it("брошенный файл удаляется вместе с превью", async () => {

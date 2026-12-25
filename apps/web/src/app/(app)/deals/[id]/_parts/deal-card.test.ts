@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { brand } from "@/config/brand";
 import { ru } from "@/i18n/ru";
-import { formatDateTime } from "@/features/format/format";
+import { formatDateTime, formatDays, formatMonths } from "@/features/format/format";
 import { formatMoney } from "@/kit";
 import type { NextAction } from "@/modules/deal-core";
 import type { MoneyBlock, MoneyView } from "@/modules/payments";
@@ -38,8 +38,13 @@ const base: NowInput = {
   bank: null,
   plannedReadyAt: null,
   needsPosition: false,
+  cancelled: false,
   refundAll: true,
   disputeOutcome: null,
+  today: "2026-12-07",
+  paidAt: null,
+  chatHref: "/chats/o1",
+  canDispute: false,
 };
 const now = (action: NextAction, mine: boolean, over: Partial<NowInput> = {}) => nowView({ ...base, next: { action, mine }, ...over });
 const pay = { label: n.pay.action(formatMoney(102_000_00n)), href: "/deals/d1/pay" };
@@ -58,7 +63,7 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "оплата закрыта: нет отметки мастера, своей тоже нет", action: "pay", mine: true, over: { bank: { mine: false, other: false } }, kind: "pay-wait-master", title: n.payWaitMaster.title, primary: null },
   { name: "оплата закрыта: своя отметка дана, ждём мастера", action: "pay", mine: true, over: { bank: { mine: true, other: false } }, kind: "pay-wait-master", title: n.payWaitMaster.titleMineGiven, primary: null },
   { name: "онлайн-оплата ждёт подтверждения банка", action: "waitPaymentConfirmation", mine: false, kind: "pay-pending", title: n.payPending.title, primary: null },
-  { name: "ручной провайдер: переведите N ₸ на счёт сделки", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "pay-transfer", title: n.payTransfer.title(formatMoney(102_000_00n)), primary: null },
+  { name: "ручной провайдер: запрос отправлен, как перевести N ₸ — подскажет поддержка", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "pay-transfer", title: n.payTransfer.title(formatMoney(102_000_00n)), primary: null },
   { name: "ждём начала работ", action: "waitStart", mine: false, kind: "wait-start", title: n.waitStart.title, primary: null },
   { name: "ждём готовности", action: "waitReady", mine: false, kind: "wait-ready", title: n.waitReady.title, primary: null },
   { name: "принять мебель (акт)", action: "signAct", mine: true, kind: "accept", title: n.accept.title, primary: { label: n.accept.action, href: "/deals/d1/sign/a1" } },
@@ -68,6 +73,8 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "банк возвращает деньги целиком (отмена после оплаты)", action: "waitRefund", mine: false, kind: "wait-refund", title: n.waitRefund.title, primary: null },
   { name: "деньги уходят частями без решения спора в данных", action: "waitRefund", mine: false, over: { refundAll: false }, kind: "wait-settlement", title: n.waitSettlement.title, primary: null },
   { name: "открыт спор: без главной кнопки", action: "waitDispute", mine: false, kind: "dispute", title: n.dispute.title, primary: null },
+  { name: "спор открыл мастер, моей позиции нет — мой шаг", action: "waitDispute", mine: false, over: { needsPosition: true }, kind: "dispute", title: n.disputeMine.title, primary: { label: n.dispute.position, href: "/deals/d1/dispute" } },
+  { name: "отменена до оплаты, отзыв можно оставить: сначала — что отменена", action: "leaveReview", mine: true, over: { cancelled: true }, kind: "cancelled", title: n.cancelled.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "оставить отзыв", action: "leaveReview", mine: true, kind: "review", title: n.review.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "сделка завершена", action: "done", mine: false, kind: "done", title: n.done.title, primary: null },
   { name: "отменена", action: "cancelled", mine: false, kind: "cancelled", title: n.cancelled.title, primary: null },
@@ -78,6 +85,7 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "спор решён разделом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "спор решён возвратом: деньги возвращаются", action: "waitRefund", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.pending, primary: null },
   { name: "спор решён возвратом: деньги вернулись", action: "refunded", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: null },
+  { name: "спор решён возвратом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "спор решён «продолжить»: обычная строка", action: "waitReady", mine: false, over: { disputeOutcome: "CONTINUE" }, kind: "wait-ready", title: n.waitReady.title, primary: null },
   // Шаги мастера и оператора: покупателю модуль их не отдаёт; если вдруг — без кнопки.
   ...(["waitPayment", "startWork", "submitReady", "signActEcp", "waitAct", "resolveDispute", "none"] as const).map((action) => ({
@@ -112,8 +120,10 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("leaveReview", false)).toMatchObject({ kind: "done", primary: null });
   });
 
-  it("ручной провайдер: не «платить не нужно», а перевод через платёжного партнёра; как — подскажет поддержка (ссылка на почту); дальше — банк подтвердит", () => {
+  it("ручной провайдер: «Запрос отправлен», как перевести — подскажет поддержка (ссылка на почту); передумал — напишет, запрос снимут; дальше — банк подтвердит", () => {
     const view = now("waitPaymentConfirmation", false, { manual: true });
+    expect(view.title).toBe(`Запрос отправлен. Поддержка подскажет, как перевести ${formatMoney(102_000_00n)}`);
+    expect(view.body).toBe("Если передумаете, напишите в поддержку: мы снимем запрос, и сделку можно будет отменить.");
     expect(view).toMatchObject({ next: n.payTransfer.next, body: n.payTransfer.body, link: { label: n.payTransfer.support, href: `mailto:${brand.support.email}` } });
     expect(view.link?.label).toContain(brand.support.email);
     // Реквизитов в оферте нет, вид партнёра не утверждается: ни «реквизитов из оферты», ни нового «счёта в банке».
@@ -147,9 +157,66 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("waitReady", false).body).toBe(n.waitReady.body);
   });
 
-  it("спор: «Изложить свою позицию» — ссылкой на экран спора, только когда позиции ещё нет", () => {
-    expect(now("waitDispute", false, { needsPosition: true }).link).toEqual({ label: n.dispute.position, href: "/deals/d1/dispute" });
-    expect(now("waitDispute", false).link).toBeNull();
+  it.each([
+    ["в день оплаты", "2026-12-07", false],
+    ["на 3-й день", "2026-12-10", false],
+    ["на 4-й день", "2026-12-11", true],
+    ["через месяц", "2027-01-07", true],
+  ])("мастер не начал, %s", (_name, today, late) => {
+    // Оплачено 7 декабря в 23:30 по Астане: дни — календарные, а не сутки от оплаты.
+    const view = now("waitStart", false, { paidAt: new Date("2026-12-07T18:30:00Z"), today });
+    expect(view).toMatchObject({ kind: "wait-start", primary: null });
+    if (!late) {
+      expect(view).toMatchObject({ title: n.waitStart.title, body: n.waitStart.body, link: null });
+      return;
+    }
+    expect(view.title).toBe("Мастер ещё не начал работу");
+    expect(view.body).toMatch(/^Деньги внесены 7 декабря( 2026)?\. Пока мастер не начал, можно отменить сделку — вернётся вся сумма\.$/);
+    expect(view.link).toEqual({ label: t.master.write, href: "/chats/o1" });
+  });
+
+  it("срок изготовления прошёл — «Срок был …» и «Открыть спор», когда спор открыть можно; в срок и в последний день — прежний текст", () => {
+    const plannedReadyAt = new Date("2026-12-21T06:00:00Z");
+    const at = (today: string, canDispute = true) => now("waitReady", false, { plannedReadyAt, today, canDispute });
+    for (const today of ["2026-12-10", "2026-12-21"]) expect(at(today)).toMatchObject({ body: n.waitReady.readyBy("21 декабря 2026"), link: null });
+    expect(at("2026-12-22").body).toContain("Срок был 21 декабря");
+    expect(at("2026-12-22").body).not.toContain("ничего не требуется");
+    expect(at("2026-12-22").link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
+    expect(at("2026-12-22", false).body).toContain("Срок был 21 декабря");
+    expect(at("2026-12-22", false).link).toEqual({ label: t.master.write, href: "/chats/o1" });
+  });
+
+  it("приёмка: «Есть замечания» — ссылкой на спор, только когда его можно открыть", () => {
+    expect(now("signAct", true, { canDispute: true }).link).toEqual({ label: "Есть замечания", href: "/deals/d1/dispute?new=1" });
+    expect(now("signAct", true).link).toBeNull();
+  });
+
+  it("отменена до оплаты: «Заказать мебель снова» — на новую заявку; с предложением отзыва «Деньги не списывались» и ссылка остаются", () => {
+    const again = { label: "Заказать мебель снова", href: "/requests/new" };
+    expect(now("cancelled", false).link).toEqual(again);
+    expect(now("leaveReview", true, { cancelled: true })).toMatchObject({ body: "Деньги не списывались.", link: again });
+  });
+
+  it("деньги вернулись: «Заказать мебель снова»; работа сделана и оплачена — ссылки нет", () => {
+    const again = { label: "Заказать мебель снова", href: "/requests/new" };
+    expect(now("refunded", false).link).toEqual(again);
+    expect(now("leaveReview", true, { refundAll: true }).link).toEqual(again);
+    expect(now("leaveReview", true, { refundAll: false }).link).toBeNull();
+  });
+
+  it("спор: ждут мою позицию — «Мастер открыл спор» и кнопка без второй ссылки; не ждут — «Посмотреть спор»", () => {
+    const mine = now("waitDispute", false, { needsPosition: true });
+    expect(mine).toMatchObject({ title: "Мастер открыл спор", link: null });
+    expect(mine.body).toContain("Напишите свою позицию");
+    expect(now("waitDispute", false).link).toEqual({ label: "Посмотреть спор", href: "/deals/d1/dispute" });
+  });
+
+  it("решённый спор: из «Сейчас» — ссылка на решение оператора", () => {
+    const decision = { label: "Решение оператора", href: "/deals/d1/dispute" };
+    expect(now("waitRefund", false, { disputeOutcome: "PARTIAL_SPLIT", refundAll: false }).link).toEqual(decision);
+    expect(now("leaveReview", true, { disputeOutcome: "PARTIAL_SPLIT" }).link).toEqual(decision);
+    expect(now("refunded", false, { disputeOutcome: "FULL_REFUND" }).link).toEqual(decision);
+    expect(now("leaveReview", true, { disputeOutcome: "FULL_REFUND" })).toMatchObject({ body: n.disputeRefund.bodyDone, link: decision });
   });
 
   it("id в адресах экранируется", () => {
@@ -174,7 +241,12 @@ describe("moneyView: блок денег из журнала", () => {
     ]);
   });
 
-  it("оплата в обработке: онлайн — «Оплата в обработке», ручной провайдер — «Ждём ваш перевод»; не прошла — своё", () => {
+  it("ручной провайдер, запрос снят оператором: не «Оплата не прошла», а «Запрос на перевод снят»", () => {
+    const note = money(block({ kind: "awaiting", payment: "FAILED" }), true).note;
+    expect(note).toBe("Запрос на перевод снят. Его можно отправить ещё раз или отменить сделку.");
+  });
+
+  it("оплата в обработке: онлайн — «Оплата в обработке», ручной провайдер — «Запрос отправлен»; не прошла — своё", () => {
     expect(money(block({ kind: "awaiting", payment: "PENDING" }))).toMatchObject({ tone: "awaiting", title: t.money.pending.title, amount: 100_000_00n });
     expect(money(block({ kind: "awaiting", payment: "PENDING" }), true)).toMatchObject({ title: t.money.transfer.title, note: t.money.transfer.note, amount: 100_000_00n });
     expect(money(block({ kind: "awaiting", payment: "FAILED" }))).toMatchObject({ tone: "awaiting", title: t.money.failed.title, note: t.money.failed.note });
@@ -213,10 +285,11 @@ describe("moneyView: блок денег из журнала", () => {
   it("раздел по спору: «Возвращено вам» строкой, текст о части оплаты мастеру", () => {
     const split = money(block({ kind: "completed", paidToMasterTiyn: 48_000_00n, protectionTiyn: 1_000_00n, refundedTiyn: 51_000_00n, settled: true, completedAt: new Date(), paidTiyn: 102_000_00n }));
     expect(split).toMatchObject({ amount: 102_000_00n, note: t.money.completed.splitDone });
-    expect(split.rows.at(-1)).toEqual({ label: t.money.refundedRow, amount: 51_000_00n });
-    expect(money(block({ kind: "completed", paidToMasterTiyn: 48_000_00n, protectionTiyn: 1_000_00n, refundedTiyn: 51_000_00n, settled: false, completedAt: null })).note).toBe(
-      t.money.completed.splitPending,
-    );
+    expect(split.rows.at(-1)).toEqual({ label: "Возвращено вам", amount: 51_000_00n });
+    // Банк ещё возвращает: «Возвращено» было бы неправдой.
+    const pending = money(block({ kind: "completed", paidToMasterTiyn: 48_000_00n, protectionTiyn: 1_000_00n, refundedTiyn: 51_000_00n, settled: false, completedAt: null }));
+    expect(pending.note).toBe(t.money.completed.splitPending);
+    expect(pending.rows.at(-1)).toEqual({ label: "Вернётся вам", amount: 51_000_00n });
   });
 
   it("возврат: сумма возврата; идёт — «Возвращается вам», завершён — «Возвращено вам»", () => {
@@ -297,16 +370,16 @@ describe("cancelText: последствия отмены по факту cancel
   const protectedBlock = block({ kind: "protected", amountTiyn: 102_000_00n, reservedAt, operationRef: null });
   const awaitingBlock = block({ kind: "awaiting", payment: "none" });
   it("до оплаты — денег не было", () => {
-    expect(cancelText({ side: "CLIENT", canCancel: true, status: "CREATED", block: awaitingBlock, manual: false })).toBe("Сделка будет отменена. Деньги не списывались.");
+    expect(cancelText({ side: "CLIENT", canCancel: true, status: "CREATED", block: awaitingBlock, manual: false })).toBe("Сделка будет отменена. Деньги не списывались. Заявка тоже закроется.");
   });
   it("после онлайн-оплаты — вся зарезервированная сумма вернётся на карту, включая защиту", () => {
     expect(cancelText({ side: "CLIENT", canCancel: true, status: "PAID_HOLD", block: protectedBlock, manual: false })).toBe(
-      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся на вашу карту.`,
+      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся на вашу карту. Заявка тоже закроется.`,
     );
   });
   it("после перевода по реквизитам — «вернутся вам», не «на карту»", () => {
     expect(cancelText({ side: "CLIENT", canCancel: true, status: "PAID_HOLD", block: protectedBlock, manual: true })).toBe(
-      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся вам.`,
+      `Сделка будет отменена, ${formatMoney(102_000_00n)} вернутся вам. Заявка тоже закроется.`,
     );
   });
   it("отмена недоступна — пункта нет", () => {
@@ -318,7 +391,7 @@ describe("cancelText: последствия отмены по факту cancel
 describe("заказ", () => {
   const master = (address: string | null, signed = true, location: { lat: number; lng: number } | null = null) => ({ side: "EXECUTOR" as const, signed, address, location });
   const buyer = (address: string | null, addressHref: string | null = "/deals/d1/address", location: { lat: number; lng: number } | null = null) => ({ side: "CLIENT" as const, address, location, addressHref });
-  const order = { city: "Астана", place: master(null, false), plannedReadyAt: null, durationDays: 30, warrantyMonths: 12, readyShownInNow: false };
+  const order = { city: "Астана", place: master(null, false), plannedReadyAt: null, durationDays: 30, warrantyMonths: 12, warrantyUntil: null, readyShownInNow: false };
   it("адрес мастеру: ссылки на карты — по точке заказа, а без точки — поиск по адресу", () => {
     const withPoint = orderRows({ ...order, place: master("Астана, Абая 1", true, { lat: 51.1, lng: 71.4 }) }).find((r) => r.map);
     expect(withPoint?.map).toEqual({ point: { lat: 51.1, lng: 71.4 }, address: "Астана, Абая 1" });
@@ -335,6 +408,11 @@ describe("заказ", () => {
     expect(rows.map((r) => r.label)).toEqual([t.order.city, t.order.readyBy, t.order.warranty]);
     expect(rows[1]?.value).toBe("20 декабря 2026");
   });
+  it("работа не начата: срок — с начала работы; приёмки нет — гарантия месяцами, принято — «до …»", () => {
+    expect(orderRows(order).find((r) => r.label === t.order.duration)?.value).toBe(`${formatDays(30)} с начала работы`);
+    expect(orderRows(order).at(-1)).toEqual({ label: t.order.warranty, value: formatMonths(12) });
+    expect(orderRows({ ...order, warrantyUntil: new Date("2027-12-06T19:00:00Z") }).at(-1)).toEqual({ label: "Гарантия", value: "до 7 декабря 2027" });
+  });
   it("дату уже назвала карточка «Сейчас» — здесь не повторяется", () => {
     const rows = orderRows({ ...order, plannedReadyAt: new Date("2026-12-20T10:00:00Z"), readyShownInNow: true });
     expect(rows.map((r) => r.label)).not.toContain(t.order.readyBy);
@@ -350,7 +428,7 @@ describe("заказ", () => {
   });
   it("покупатель с адресом: адрес вместо города, ссылки на карты и «Изменить»; сделка окончена — без «Изменить»", () => {
     const [row, ...rest] = orderRows({ ...order, place: buyer("ул. Достык, 5", "/deals/d1/address", { lat: 51.1, lng: 71.4 }) });
-    expect(row).toEqual({ label: t.order.address, value: "ул. Достык, 5", map: { point: { lat: 51.1, lng: 71.4 }, address: "ул. Достык, 5" }, link: { label: t.order.addressChange, href: "/deals/d1/address" } });
+    expect(row).toEqual({ label: t.order.address, value: "ул. Достык, 5", map: { point: { lat: 51.1, lng: 71.4 }, address: "Астана, ул. Достык, 5" }, link: { label: t.order.addressChange, href: "/deals/d1/address" } });
     expect(rest.map((r) => r.label)).toEqual([t.order.duration, t.order.warranty]);
     expect(orderRows({ ...order, place: buyer("ул. Достык, 5", null) })[0]?.link).toBeUndefined();
   });
@@ -484,6 +562,19 @@ describe("historyView: события словами покупателя", () =
     expect(historyView(events(list), { all: true, limit: 3 }, "CLIENT")).toMatchObject({ more: false });
     expect(historyView(events(list), { all: true, limit: 3 }, "CLIENT").items).toHaveLength(7);
   });
+
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: у последнего «Спор решён» — ссылка на решение оператора; у прежних и без решения — нет", (side) => {
+    const list: [string, string][] = [
+      ["dispute.opened", "CLIENT"],
+      ["dispute.resolved", "OPERATOR"],
+      ["dispute.opened", "EXECUTOR"],
+      ["dispute.resolved", "OPERATOR"],
+      ["deal.ready", "EXECUTOR"],
+    ];
+    const decision = { label: "Решение оператора", href: "/deals/d1/dispute" };
+    expect(historyView(events(list), { all: true, limit: 3, decision }, side).items.map((i) => i.link ?? null)).toEqual([null, decision, null, null, null]);
+    expect(historyView(events(list), { all: true, limit: 3, decision: null }, side).items.map((i) => i.link ?? null)).toEqual([null, null, null, null, null]);
+  });
 });
 
 // ─── Сторона мастера ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -507,7 +598,7 @@ const MASTER_TABLE: { name: string; action: NextAction; mine: boolean; over?: Pa
   { name: "оферта заключена, своего согласия для банка нет — дать согласие", action: "waitPayment", mine: false, over: { bank: { mine: false, other: true } }, kind: "bank-consent", title: mn.bankConsent.title, primary: { label: mn.bankConsent.action, href: "/deals/d1/sign/c1" } },
   { name: "согласия нет и оферты нет — без кнопки", action: "waitPayment", mine: false, over: { bank: { mine: false, other: false }, contractId: null }, kind: "bank-consent", title: mn.bankConsent.title, primary: null },
   { name: "оплата у банка", action: "waitPaymentConfirmation", mine: false, kind: "pay-pending", title: mn.payPending.title, primary: null },
-  { name: "оплата переводом у банка — то же для мастера", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "pay-pending", title: mn.payPending.title, primary: null },
+  { name: "запрос на перевод отправлен, денег ещё нет — ждём оплату", action: "waitPaymentConfirmation", mine: false, over: { manual: true }, kind: "wait-pay", title: mn.waitPay.title, primary: null },
   { name: "начать работу", action: "startWork", mine: true, kind: "start", title: mn.start.title, primary: { label: mn.start.action, href: "/deals/d1/start" } },
   { name: "сдать работу", action: "submitReady", mine: true, kind: "ready", title: mn.ready.title, primary: { label: mn.ready.action, href: "/deals/d1/ready" } },
   { name: "подписать акт ЭЦП", action: "signActEcp", mine: true, kind: "sign-act", title: mn.signAct.title, primary: { label: mn.signAct.action, href: "/deals/d1/sign/a1" } },
@@ -570,13 +661,47 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("submitReady", true, { plannedReadyAt: new Date("2026-12-20T10:00:00Z") }).body).toBe(mn.ready.readyBy("20 декабря 2026"));
   });
 
-  it("спор: «Изложить свою позицию» — ссылкой на экран спора, только когда позиции ещё нет", () => {
-    expect(master("waitDispute", false, { needsPosition: true }).link).toEqual({ label: mn.dispute.position, href: "/deals/d1/dispute" });
-    expect(master("waitDispute", false).link).toBeNull();
+  it("спор: ждут мою позицию — «Покупатель открыл спор» и кнопка без второй ссылки; не ждут — «Посмотреть спор»", () => {
+    const mine = master("waitDispute", false, { needsPosition: true });
+    expect(mine).toMatchObject({ title: "Покупатель открыл спор", primary: { label: mn.dispute.position, href: "/deals/d1/dispute" }, link: null });
+    expect(mine.body).toContain("Напишите свою позицию");
+    expect(master("waitDispute", false).link).toEqual({ label: "Посмотреть спор", href: "/deals/d1/dispute" });
+  });
+
+  it("решённый спор: из «Сейчас» — ссылка на решение оператора", () => {
+    const decision = { label: "Решение оператора", href: "/deals/d1/dispute" };
+    expect(master("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).link).toEqual(decision);
+    expect(master("waitRefund", false, { disputeOutcome: "FULL_REFUND" }).link).toEqual(decision);
+  });
+
+  it("покупатель не принимает: «Покупатель молчит?» и «Открыть спор», когда спор открыть можно", () => {
+    const view = master("waitAct", false, { canDispute: true });
+    expect(view.body).toContain("Покупатель молчит? Напишите ему или откройте спор.");
+    expect(view.body).not.toContain("ничего не требуется");
+    expect(view.link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
+    expect(master("waitAct", false)).toMatchObject({ body: mn.waitAct.body, link: null });
+  });
+
+  it("оплата уже у мастера, а банк проводит остальное — «оплата получена», а не «банк переводит»", () => {
+    expect(master("waitPayout", false, { paid: true })).toMatchObject({ kind: "wait-payout", title: mn.paid.title, body: mn.paid.body, primary: null });
+    expect(master("waitPayout", false, { paid: false }).title).toBe(mn.waitPayout.title);
+  });
+
+  it("оферта: что дальше — по тому, подписал ли её покупатель", () => {
+    expect(master("signContract", true).next).toBe(mn.signOffer.next);
+    expect(master("signContract", true, { buyerSigned: true }).next).toBe(mn.signOffer.nextBuyerSigned);
+  });
+
+  it("мастеру — ни «мастер ещё не начал», ни «срок был»: это строки покупателя", () => {
+    const late = { today: "2027-02-01", paidAt: new Date("2026-12-07T06:00:00Z"), plannedReadyAt: new Date("2026-12-21T06:00:00Z"), canDispute: true };
+    expect(master("startWork", true, late)).toMatchObject({ title: mn.start.title, body: mn.start.body, link: null });
+    expect(master("submitReady", true, late).body).toBe(mn.ready.readyBy("21 декабря 2026"));
+    expect(master("cancelled", false).link).toBeNull();
   });
 
   it("решённый спор: текст по деньгам — идёт или завершено", () => {
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.pending);
+    expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT", paid: true }).body).toBe(mn.disputeSplit.paid);
     expect(master("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.done);
     expect(master("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(mn.disputeRefund.bodyDone);
   });
@@ -604,7 +729,7 @@ describe("cancelText мастера: только до оплаты", () => {
   const awaitingBlock = block({ kind: "awaiting", payment: "none" });
   const protectedBlock = block({ kind: "protected", amountTiyn: 102_000_00n, reservedAt, operationRef: null });
   it("до оплаты — покупатель ещё не платил", () => {
-    expect(cancelText({ side: "EXECUTOR", canCancel: true, status: "CREATED", block: awaitingBlock, manual: false })).toBe(m.actions.cancelBeforePay);
+    expect(cancelText({ side: "EXECUTOR", canCancel: true, status: "CREATED", block: awaitingBlock, manual: false })).toBe("Сделка будет отменена. Покупатель ещё не оплатил заказ. Заявка тоже закроется.");
   });
   it("после оплаты мастер не отменяет — текста нет (и суммы покупателя тоже)", () => {
     expect(cancelText({ side: "EXECUTOR", canCancel: true, status: "PAID_HOLD", block: protectedBlock, manual: false })).toBeNull();
@@ -682,7 +807,7 @@ describe("masterMoneyView: блок денег мастера из журнал�
   const amounts = (v: ReturnType<typeof master>) => [v.amount, ...v.rows.map((r) => r.amount)];
 
   // Заголовок называет сумму мастера («Вы получите после приёмки», пока оплаты мастеру нет); состояние — первой фразой пояснения.
-  const CASES: { name: string; block: MoneyBlock; tone: string; title: string; amount: bigint; note?: string; total?: string }[] = [
+  const CASES: { name: string; block: MoneyBlock; tone: string; title: string; amount: bigint; note?: string; total?: string | null }[] = [
     { name: "ждём оплату покупателя", block: block({ kind: "awaiting", payment: "none" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.awaiting },
     { name: "оплата обрабатывается", block: block({ kind: "awaiting", payment: "PENDING" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.pending },
     { name: "оплата покупателя не прошла", block: block({ kind: "awaiting", payment: "FAILED" }), tone: "awaiting", title: md.youGetAfter, amount: 96_000_00n, note: md.failed },
@@ -701,6 +826,8 @@ describe("masterMoneyView: блок денег мастера из журнал�
       title: md.frozen.title,
       amount: 96_000_00n,
       note: md.frozen.note,
+      // Сколько получит мастер, решит оператор: обещания «Вы получите» во время спора нет.
+      total: null,
     },
     {
       name: "банк переводит оплату",
@@ -726,7 +853,7 @@ describe("masterMoneyView: блок денег мастера из журнал�
     if (note) expect(v.note).toBe(note);
     // Состояние — первой фразой пояснения, а не заголовком: заголовок ни в одном случае не говорит о деньгах покупателя.
     expect(v.title).not.toMatch(/покупател/i);
-    expect(v.rows).toEqual(offerRows(amount, total));
+    expect(v.rows).toEqual(total === null ? offerRows(amount).slice(0, 2) : offerRows(amount, total));
     for (const sum of BUYER_SUMS) expect(amounts(v)).not.toContain(sum);
   });
 
@@ -737,13 +864,41 @@ describe("masterMoneyView: блок денег мастера из журнал�
     expect(held.proof).toBe(md.reservedAt("14 ноября 2026"));
   });
 
-  it("раздел по спору: главная сумма — часть мастера из журнала, строк сметы нет, кроме цены; остаток — словами", () => {
-    const pending = master(block({ kind: "completed", paidToMasterTiyn: 31_999_99n, protectionTiyn: 666_67n, refundedTiyn: 68_000_01n, settled: false, completedAt: null }));
+  it("ручной провайдер: запрос отправлен — «после оплаты деньги будут…», а не «банк подтверждает»; снят — «Запрос … снят»", () => {
+    const manual = (payment: "PENDING" | "FAILED") => masterMoneyView({ block: block({ kind: "awaiting", payment }), estimate: mine, manual: true });
+    expect(manual("PENDING").note).toBe(md.awaiting);
+    expect(manual("FAILED").note).toBe("Запрос покупателя на перевод снят: он может отправить его ещё раз или отменить сделку.");
+  });
+
+  it("раздел по спору: возвращено покупателю и гарантия — строками из журнала; вместе с частью мастера это цена", () => {
+    const split = { kind: "completed", paidToMasterTiyn: 47_000_00n, protectionTiyn: 0n, refundedTiyn: 50_000_00n, completedAt: null } as const;
+    const v = master(block({ ...split, platformTiyn: 3_000_00n, settled: true }));
+    expect(v.rows).toEqual([
+      { label: md.price, amount: 100_000_00n },
+      { label: "Возвращено покупателю", amount: 50_000_00n },
+      { label: md.guarantee, amount: 3_000_00n },
+    ]);
+    // Гарантии в журнале нет (часть ещё не создана) — строки нет, сами ничего не считаем. Банк ещё возвращает — не «возвращено».
+    expect(master(block({ ...split, settled: false })).rows.map((r) => r.label)).toEqual([md.price, "Вернётся покупателю"]);
+  });
+
+  it("раздел сделки со сбором покупателя (до ADR-015): с ценой сумма возврата не сойдётся — только цена, остаток словами", () => {
+    const pending = master(block({ kind: "completed", paidToMasterTiyn: 31_999_99n, protectionTiyn: 666_67n, refundedTiyn: 68_000_01n, platformTiyn: 2_000_00n, settled: false, completedAt: null }));
     expect(pending).toMatchObject({ tone: "completed", title: md.completed.splitPending, amount: 31_999_99n, note: md.completed.splitNotePending });
     expect(pending.rows).toEqual([{ label: md.price, amount: 100_000_00n }]);
     expect(amounts(pending)).not.toContain(68_000_01n);
     const done = master(block({ kind: "completed", paidToMasterTiyn: 31_999_99n, protectionTiyn: 666_67n, refundedTiyn: 68_000_01n, settled: true, completedAt: reservedAt }));
     expect(done).toMatchObject({ title: md.completed.splitDone, note: md.completed.splitNote });
+  });
+
+  it("оплата уже у мастера, а банк проводит остальное — «Вы получили»; возврат покупателю — ещё «вернётся»", () => {
+    const paid = master(block({ kind: "completed", paidToMasterTiyn: 96_000_00n, protectionTiyn: 0n, refundedTiyn: 0n, settled: false, masterPaid: true, completedAt: null, paidTiyn: 100_000_00n }));
+    expect(paid).toMatchObject({ title: md.completed.done, amount: 96_000_00n });
+    expect(paid.rows.at(-1)).toEqual({ label: md.youGot, amount: 96_000_00n, total: true });
+    expect(paid.explain?.body).toBe(md.explain.paid);
+    const split = master(block({ kind: "completed", paidToMasterTiyn: 47_000_00n, protectionTiyn: 0n, refundedTiyn: 50_000_00n, platformTiyn: 3_000_00n, settled: false, masterPaid: true, completedAt: null }));
+    expect(split).toMatchObject({ title: md.completed.splitDone, note: md.completed.splitNotePending });
+    expect(split.rows.map((r) => r.label)).toContain(md.refundingRow);
   });
 
   it("возврат покупателю: «Вы получите по этой сделке» — 0 ₸, строка цены, состояние в пояснении; сумма возврата не показывается", () => {
@@ -776,7 +931,7 @@ describe("masterMoneyView: блок денег мастера из журнал�
 });
 
 describe("заказ мастера и ход работ", () => {
-  const order = { city: "Астана", plannedReadyAt: null, durationDays: 30, warrantyMonths: 12, readyShownInNow: false };
+  const order = { city: "Астана", plannedReadyAt: null, durationDays: 30, warrantyMonths: 12, warrantyUntil: null, readyShownInNow: false };
   it("после оферты: адрес — вместо города; покупатель не указал — город и подсказка уточнить в чате", () => {
     const md = ru.app.masterDeal.card.order;
     const signed = (address: string | null) => ({ ...order, place: { side: "EXECUTOR" as const, signed: true, address, location: null } });
@@ -800,7 +955,7 @@ describe("заказ мастера и ход работ", () => {
 
 describe("deliveryView: блок «Сдача работы» — фото и место сдачи обеим сторонам", () => {
   const at = new Date("2026-11-20T10:00:00Z");
-  const ready = { at, photos: [{ id: "p1", src: "/f/p1" }, { id: "p2", src: "/f/p2" }], distanceM: 36, withinRadius: true, radiusM: 500 };
+  const ready = { at, photos: [{ id: "p1", src: "/f/p1" }, { id: "p2", src: "/f/p2" }], marked: true, distanceM: 36, withinRadius: true, radiusM: 500 };
 
   it("в радиусе: фото с подписью; «у адреса заказа» без метров (они — в акте)", () => {
     const v = deliveryView(ready);
@@ -819,8 +974,13 @@ describe("deliveryView: блок «Сдача работы» — фото и м�
     expect(v?.far).toBe(true);
   });
 
-  it("без геолокации — так и сказано; не сдано — блока нет", () => {
-    expect(deliveryView({ ...ready, distanceM: null, withinRadius: null })?.place).toBe(t.delivery.noGps);
+  it("место отмечено, а точки адреса нет — не «геолокация недоступна», а «сравнить не с чем»", () => {
+    expect(deliveryView({ ...ready, distanceM: null, withinRadius: null })).toMatchObject({ place: "Место отмечено. Сравнить не с чем: у адреса нет точки на карте", far: false });
+  });
+
+  it("мастер место не отметил — так и сказано, без догадки о причине; не сдано — блока нет", () => {
+    expect(deliveryView({ ...ready, marked: false, distanceM: null, withinRadius: null })?.place).toBe("Мастер не отметил место сдачи");
+    expect(deliveryView({ ...ready, marked: false, distanceM: null, withinRadius: null }, "EXECUTOR")?.place).toBe("Вы не отметили место сдачи");
     expect(deliveryView(null)).toBeNull();
   });
 });

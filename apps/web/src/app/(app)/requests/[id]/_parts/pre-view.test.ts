@@ -209,6 +209,7 @@ describe("предложения на доофертном пути (как `Off
     live: true,
     priceTiyn: 50_000_000n,
     withDeal: false,
+    open: null,
     durationDays: 30,
     warrantyMonths: 12,
     createdAt: new Date("2026-12-01T10:00:00Z"),
@@ -222,5 +223,7 @@ describe("предложения на доофертном пути (как `Off
     expect(pre).toMatchObject({ priceLabel: t.offer.price, measurement: t.offer.terms.FEE_IF_NO_DEAL(money(5_000)) });
     const [tz] = offersView({ id: "r1", status: "OPEN" }, [row], "price").rows;
     expect(tz).toMatchObject({ priceLabel: null, measurement: null });
+    // Торга на доофертном пути нет: «цена не действует» была бы неправдой.
+    expect(pre.bargain).toBeNull();
   });
 });

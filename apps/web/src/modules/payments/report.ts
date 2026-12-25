@@ -26,7 +26,8 @@ export async function platformIncomeReport(operator: CurrentUser, period: { from
   if (operator.role !== "OPERATOR") return fail.forbidden();
   const ops = await db.moneyTransaction.findMany({
     where: { type: "SPLIT_PLATFORM", status: "SUCCEEDED", settledAt: { gte: period.from, lt: period.to } },
-    orderBy: { seq: "asc" },
+    // Дата дохода — подтверждение банка; порядок записей журнала с ней не совпадает (распоряжение могло ждать неделю).
+    orderBy: [{ settledAt: "desc" }, { deal: { number: "desc" } }],
     include: {
       deal: { select: { number: true, priceTiyn: true } },
       parent: { select: { dispute: { select: { masterShareTiyn: true } } } },

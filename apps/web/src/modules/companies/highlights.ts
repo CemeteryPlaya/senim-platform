@@ -7,9 +7,9 @@ import { actorOf, type CurrentUser } from "@/modules/identity";
 import { db, isUniqueViolation, transaction, type Prisma } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { parseInput } from "@/platform/validation";
-import { NAME_MASK_SELECT, VISIBLE_EXECUTOR } from "./catalog";
+import { VISIBLE_EXECUTOR } from "./catalog";
 import { ENDED_DEAL, isEndedSigned } from "./deal-stats";
-import { maskPublicText } from "./mask";
+import { maskPublicText, NAME_MASK_SELECT } from "./mask";
 import { requireExecutor } from "./own";
 import { DEAL_PHOTOS, itemFiles, OWN_PHOTOS, toPhotoViews } from "./photos";
 
@@ -60,7 +60,7 @@ export async function setHighlights(user: CurrentUser, raw: { items: HighlightRe
 
   await transaction(async (tx) => {
     const [works, deals, before] = await Promise.all([
-      tx.portfolioItem.findMany({ where: { id: { in: workIds }, executorId }, select: { id: true, published: true, dealId: true } }),
+      tx.portfolioItem.findMany({ where: { id: { in: workIds }, executorId }, select: { id: true, published: true, dealId: true, _count: { select: { photos: true } } } }),
       tx.deal.findMany({ where: { id: { in: dealIds }, executorId }, select: { id: true, status: true, signedAt: true, showcase: { select: { photos: true } } } }),
       tx.executorHighlight.findMany({ where: { executorId }, orderBy: { position: "asc" }, select: { portfolioItemId: true, dealId: true } }),
     ]);
@@ -68,6 +68,7 @@ export async function setHighlights(user: CurrentUser, raw: { items: HighlightRe
     for (const w of works) {
       if (!w.published) fail.validation(t.workNotPublished);
       if (w.dealId !== null) fail.validation(t.workFromDeal);
+      if (w._count.photos === 0) fail.validation(t.workWithoutPhoto);
     }
     for (const d of deals) {
       if (!isEndedSigned(d) || d.showcase?.photos !== true) fail.validation(t.dealNotShowable);
@@ -131,10 +132,11 @@ async function dealCard(row: DealRow, mask: Mask): Promise<HighlightCard> {
 
 const ENDED_SHOWN = { status: { in: [...ENDED_DEAL] }, signedAt: { not: null }, showcase: { photos: true } } satisfies Prisma.DealWhereInput;
 
-/** Сколько работ и сделок мастер выбрал (для ссылки в портфолио; дешевле, чем список кандидатов). */
+/** Сколько лучших работ видят покупатели (для ссылки в портфолио): снятая с публикации и оставшаяся без фото не считаются. */
 export async function countHighlights(user: CurrentUser): Promise<number> {
   const executorId = requireApprovedExecutor(user);
-  return db.executorHighlight.count({ where: { executorId } });
+  const rows = await db.executorHighlight.findMany({ where: { executorId }, select: SHOWN_ROW_SELECT });
+  return rows.filter((row) => shown(row) !== null).length;
 }
 
 /** Строка витрины для показа: работа или сделка с полями правила видимости. */
@@ -146,12 +148,12 @@ const SHOWN_ROW_SELECT = {
 type ShownRow = Prisma.ExecutorHighlightGetPayload<{ select: typeof SHOWN_ROW_SELECT }>;
 
 /**
- * Можно ли показать строку витрины публично: работа опубликована, вне площадки и её тип мебели включён; сделка своя,
+ * Можно ли показать строку витрины публично: работа опубликована, с фото, вне площадки и её тип мебели включён; сделка своя,
  * оконченная с офертой и покупатель разрешил фото. Одно правило для страницы мастера и обложки в списке мастеров.
  */
 function shown(row: ShownRow): { work: WorkRow } | { deal: DealRow } | null {
   const { portfolioItem: w, deal: d } = row;
-  if (w) return w.published && w.dealId === null && w.furnitureType.active ? { work: w } : null;
+  if (w) return w.published && w.dealId === null && w.furnitureType.active && itemFiles(w).length > 0 ? { work: w } : null;
   if (d) return isEndedSigned(d) && d.executorId === row.executorId && d.showcase?.photos === true ? { deal: d } : null;
   return null;
 }
@@ -202,14 +204,14 @@ export async function highlightCovers(executorIds: readonly string[], maskOf: (e
 }
 
 /**
- * Кандидаты мастера: свои опубликованные работы без сделки и оконченные сделки с «фото: да», с пометкой выбора.
+ * Кандидаты мастера: свои опубликованные работы с фото без сделки и оконченные сделки с «фото: да», с пометкой выбора.
  * `hiddenDeals` — свои оконченные сделки с офертой, где покупатель не разрешил показ фото (в кандидатах их нет).
  */
 export async function listHighlightCandidates(user: CurrentUser): Promise<{ items: HighlightCandidate[]; hiddenDeals: number }> {
   const executorId = requireApprovedExecutor(user);
   const [executor, works, deals, chosen, hiddenDeals] = await Promise.all([
     db.executorProfile.findUniqueOrThrow({ where: { id: executorId }, select: NAME_MASK_SELECT }),
-    db.portfolioItem.findMany({ where: { executorId, published: true, dealId: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: WORK_SELECT }),
+    db.portfolioItem.findMany({ where: { executorId, published: true, dealId: null, photos: { some: {} } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: WORK_SELECT }),
     db.deal.findMany({ where: { executorId, ...ENDED_SHOWN }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: DEAL_SELECT }),
     db.executorHighlight.findMany({ where: { executorId }, select: { portfolioItemId: true, dealId: true, position: true } }),
     db.deal.count({ where: { executorId, status: { in: [...ENDED_DEAL] }, signedAt: { not: null }, NOT: { showcase: { photos: true } } } }),

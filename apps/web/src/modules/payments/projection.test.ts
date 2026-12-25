@@ -125,9 +125,15 @@ describe("блок денег — только из журнала", () => {
       paidToMasterTiyn: split.masterTiyn,
       protectionTiyn: computeDealMoney(share).protectionTiyn,
       refundedTiyn: split.refundTiyn,
+      platformTiyn: split.platformTiyn,
       settled: true,
       bankBalanceTiyn: 0n,
     });
+    // Три суммы раздела — из журнала и вместе дают оплаченное: экрану вычитать нечего.
+    expect(split.masterTiyn + split.platformTiyn + split.refundTiyn).toBe(money.buyerTotalTiyn);
+    // Дохода платформы в журнале нет — нет и суммы, а не ноль.
+    const [release, master] = payout("SUCCEEDED", share);
+    expect(view([entry("HOLD", money.buyerTotalTiyn), release, master])).not.toHaveProperty("platformTiyn");
   });
 
   it("тестовые операции помечены", () => {
@@ -233,6 +239,15 @@ describe("повторы после отказа банка — по после�
     expect(moneyFacts(entries)).toMatchObject({ payoutSettled: true, paidToMasterTiyn: money.payoutTiyn });
     expect(view(entries)).toMatchObject({ kind: "completed", settled: true, paidToMasterTiyn: money.payoutTiyn, bankBalanceTiyn: 0n });
     expect(moneyFacts([hold(), release, failed, platform]).payoutSettled).toBe(false);
+  });
+
+  it("мастеру уже заплачено, а доход платформы банк ещё проводит — это видно отдельно от завершения", () => {
+    const [release, master, platform] = payout();
+    const waiting = { ...platform, status: "PENDING" as const, settledAt: null };
+    expect(view([hold(), release, master, waiting])).toMatchObject({ kind: "completed", settled: false, masterPaid: true, paidToMasterTiyn: money.payoutTiyn });
+    expect(view([hold(), ...payout("PENDING")])).not.toHaveProperty("masterPaid");
+    expect(view([hold(), ...payout("FAILED")])).not.toHaveProperty("masterPaid");
+    expect(view([hold(), ...payout()])).not.toHaveProperty("masterPaid");
   });
 
   it("раскрытие отклонено и повторено целиком — завершение по новому раскрытию и его частям", () => {

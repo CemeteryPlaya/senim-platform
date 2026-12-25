@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { getDealAddress } from "@/modules/requests";
 import { getDevice } from "@/platform/device";
+import { env } from "@/platform/env";
 import { pageHref } from "../../../_shell/auth";
 import { dealEnded, dealHrefs } from "../_parts/deal-card";
 import { buyerDeal } from "../_parts/gate";
@@ -29,6 +30,8 @@ export default async function DealAddressPage({ params, searchParams }: Props) {
       dealTitle={deal.title}
       backHref={hrefs.card}
       city={deal.subject.city ?? ""}
+      // Мок-геокодер узнаёт только город, а такую точку не сохраняем: кнопка всегда отвечала бы «не нашли».
+      canFind={env().GEOCODER_PROVIDER !== "mock"}
       initial={{ address: saved.address ?? "", location: saved.location }}
       device={await getDevice()}
     />

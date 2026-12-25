@@ -546,6 +546,23 @@ describe("нужно согласие для банка, а отметки на 
     expect(h.hand).toHaveBeenLastCalledWith({ dealId: "d1", documentId: "doc1", typedName: "Сапарова Айгерим", agreed: "on", version: CONSENT.document.version });
   });
 
+  it("введено не то ФИО, что в документе — просьба проверить, кнопка доступна; исправлено — просьбы нет", async () => {
+    area("mobile", { step: HAND });
+    await press(button(ru.app.kit.signature.typeName));
+    expect(text()).not.toContain(t.hand.otherName("Сапарова Айгерим"));
+    const field = root().querySelector("input") as HTMLInputElement;
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    type("Сапарова Айгери");
+    expect(text()).toContain(t.hand.otherName("Сапарова Айгерим"));
+    expect(button(t.hand.submit.CONTRACT)?.disabled).toBe(false);
+    type("сапарова  айгерим");
+    expect(text()).not.toContain(t.hand.otherName("Сапарова Айгерим"));
+  });
+
   it("отказ на «Я подписал», отметка на экране есть — экран прокручен к ней, фокус на ней: текст выше кнопки не теряется", async () => {
     h.start.mockResolvedValueOnce(session());
     area("mobile", { side: "EXECUTOR", consent: CONSENT });

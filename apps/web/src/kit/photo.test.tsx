@@ -67,11 +67,15 @@ describe("PhotoChoice", () => {
     expect(out).not.toContain("<img");
     expect(out).toContain("data-icon");
   });
-  it("группа: legend для диктора, две колонки, ошибка", () => {
+  it("группа: legend для диктора, две колонки; ошибка — до плиток: под ними на телефоне её не видно", () => {
     const out = html(<PhotoChoiceGroup legend="Что" error="Выберите"><PhotoChoice name="r" value="a" label="А" /></PhotoChoiceGroup>);
     expect(out).toContain('<legend class="sr-only">Что</legend>');
     expect(hasClass(out, "grid-cols-2")).toBe(true);
     expect(out).toContain('role="alert"');
+    expect(out.indexOf('role="alert"')).toBeLessThan(out.indexOf('type="radio"'));
+  });
+  it("eager у плитки первого ряда", () => {
+    expect(html(<PhotoChoice name="r" value="a" label="Кухня" photo={{ src: "/stand-photos/a.webp" }} eager />)).toContain('loading="eager"');
   });
 });
 
@@ -95,6 +99,14 @@ describe("PhotoGallery (закрытая)", () => {
     expect(out).not.toContain('alt="Работа 1"');
     expect(out).toContain("Шаг 2 из 5");
   });
+  it("обложка и первый снимок мозаики — первый экран: грузятся сразу", () => {
+    const eager = (layout: "cover" | "mosaic" | "strip", props: { eager?: boolean } = {}) => count(html(<PhotoGallery photos={photos} layout={layout} label="Р" {...props} />), 'loading="eager"');
+    expect(eager("cover")).toBe(1);
+    expect(eager("mosaic")).toBe(0);
+    expect(eager("mosaic", { eager: true })).toBe(1);
+    expect(eager("strip")).toBe(0);
+    expect(eager("strip", { eager: true })).toBe(1);
+  });
   it("пусто — ничего", () => {
     expect(html(<PhotoGallery photos={[]} layout="mosaic" label="x" />)).toBe("");
   });
@@ -106,8 +118,13 @@ describe("WorkCard: порядок и приоритет", () => {
     expect(out.indexOf("Кухня")).toBeLessThan(out.indexOf("от "));
     expect(hasClass(out, "flex-col-reverse")).toBe(true);
   });
-  it("priority: фото без ленивой загрузки", () => {
-    const out = html(<WorkCard title="К" meta="М" media="slot" photo={{ src: "/f/1.jpg", alt: "К" }} priority />);
-    expect(out).not.toContain('loading="lazy"');
+  it("eager: фото первого экрана грузится сразу и видно до гидратации, без проявления", () => {
+    const card = (eager?: boolean | "main") => html(<WorkCard title="К" meta="М" media="slot" photo={{ src: "/f/1.jpg", alt: "К" }} {...(eager ? { eager } : {})} />);
+    expect(card()).toContain('loading="lazy"');
+    expect(hasClass(card(), "photo-reveal")).toBe(true);
+    expect(card(true)).toContain('loading="eager"');
+    expect(hasClass(card(true), "photo-reveal")).toBe(false);
+    expect(card(true)).not.toMatch(/fetchpriority="high"/i);
+    expect(card("main")).toMatch(/<img[^>]*fetchpriority="high"/i);
   });
 });

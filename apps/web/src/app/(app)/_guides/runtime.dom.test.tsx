@@ -293,7 +293,7 @@ describe("регистрация экрана в контексте", () => {
     );
     mounted = mount(tree(<GuideMount key="a" {...props({ marks: ["guides:off", "guide:buyer-home"] })} />));
     await settle();
-    expect(seen.value?.screen).toEqual({ scenario: "buyer-home", off: true });
+    expect(seen.value?.screen).toEqual({ scenario: "buyer-home", role: "CLIENT", off: true });
 
     // Новый экран зарегистрировался раньше, чем старый ушёл: старый не снимает чужую регистрацию.
     act(() =>
@@ -307,10 +307,10 @@ describe("регистрация экрана в контексте", () => {
       ),
     );
     await settle();
-    expect(seen.value?.screen).toEqual({ scenario: "buyer-deal", off: false });
+    expect(seen.value?.screen).toEqual({ scenario: "buyer-deal", role: "CLIENT", off: false });
     act(() => mounted?.root.render(tree(<GuideMount key="b" {...props({ scenario: "buyer-deal", marks: ["guide:buyer-deal"] })} />)));
     await settle();
-    expect(seen.value?.screen).toEqual({ scenario: "buyer-deal", off: false });
+    expect(seen.value?.screen).toEqual({ scenario: "buyer-deal", role: "CLIENT", off: false });
 
     act(() => mounted?.root.render(tree(null)));
     await settle();

@@ -205,16 +205,54 @@ func TestVerifyFiveWrongAttemptsLockTheCode(t *testing.T) {
 	}
 }
 
+// 20 неверных вводов по живым кодам закрывают номер на сутки: следующий код не принимается, даже верный.
 func TestVerifyPhoneDailyLimit20(t *testing.T) {
 	h := newHarness(t, nil)
 	phone := newPhone()
-	// Кода нет: каждая проверка — otp_expired, но засчитывается в лимит номера.
-	for i := range 20 {
-		_, err := h.verify(phone, "000000", fmt.Sprintf("198.51.100.%d", i))
-		h.wantRefusal(err, connect.CodeInvalidArgument, "otp_expired")
+	for range 4 {
+		code := h.issued(phone)
+		for range 4 {
+			_, err := h.verify(phone, wrongOf(code), "")
+			h.wantRefusal(err, connect.CodeInvalidArgument, "otp_wrong_code")
+		}
+		_, err := h.verify(phone, wrongOf(code), "")
+		h.wantRefusal(err, connect.CodeResourceExhausted, "otp_attempts_exhausted")
+		h.clock.advance(61 * time.Second)
 	}
-	_, err := h.verify(phone, "000000", "203.0.113.200")
+	_, err := h.verify(phone, h.issued(phone), "")
 	h.wantRefusal(err, connect.CodeResourceExhausted, "otp_too_many_today")
+}
+
+// Проверка, которой нечего проверять, суточный предел номера не тратит: иначе посторонний, зная только номер, закрыл бы
+// его владельцу вход на сутки. Кода нет вовсе или его пять попыток уже исчерпаны — одинаково.
+func TestVerifyWithoutUsableCodeDoesNotSpendPhoneLimit(t *testing.T) {
+	spam := func(h *harness, phone string, code connect.Code, reason string) {
+		for i := range 25 {
+			_, err := h.verify(phone, "000000", fmt.Sprintf("198.51.100.%d", i))
+			h.wantRefusal(err, code, reason)
+		}
+	}
+	t.Run("кода нет", func(t *testing.T) {
+		h := newHarness(t, nil)
+		phone := newPhone()
+		spam(h, phone, connect.CodeInvalidArgument, "otp_expired")
+		if _, err := h.verify(phone, h.issued(phone), verifyIP); err != nil {
+			t.Fatalf("вход владельца номера: %v", err)
+		}
+	})
+	t.Run("попытки кода исчерпаны", func(t *testing.T) {
+		h := newHarness(t, nil)
+		phone := newPhone()
+		code := h.issued(phone)
+		for range 5 {
+			_, _ = h.verify(phone, wrongOf(code), "")
+		}
+		spam(h, phone, connect.CodeResourceExhausted, "otp_attempts_exhausted")
+		h.clock.advance(61 * time.Second)
+		if _, err := h.verify(phone, h.issued(phone), verifyIP); err != nil {
+			t.Fatalf("вход владельца номера: %v", err)
+		}
+	})
 }
 
 func TestVerifyIPHourlyLimit50(t *testing.T) {

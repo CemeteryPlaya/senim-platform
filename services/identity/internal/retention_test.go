@@ -77,11 +77,12 @@ func TestRetentionDeletesOnlyOld(t *testing.T) {
 	execAll(t, pool, sess, user.ID, young(cfg.RetainSessions), nil)
 	execAll(t, pool, sess, user.ID, now.Add(time.Hour), young(cfg.RetainSessions))
 
-	// Outbox: опубликованная давно / опубликованная недавно / неопубликованная давняя.
-	ob := `INSERT INTO outbox (id, subject, envelope, created_at, published_at) VALUES (gen_random_uuid(), 'senim.identity.x', '\x00', $1, $2)`
-	execAll(t, pool, ob, old(cfg.RetainOutbox), old(cfg.RetainOutbox))
-	execAll(t, pool, ob, young(cfg.RetainOutbox), young(cfg.RetainOutbox))
-	execAll(t, pool, ob, old(cfg.RetainOutbox), nil)
+	// Outbox: опубликованная давно / опубликованная недавно / неопубликованная давняя / опубликованная давно запись аудита.
+	ob := `INSERT INTO outbox (id, subject, envelope, created_at, published_at) VALUES (gen_random_uuid(), $1, '\x00', $2, $3)`
+	execAll(t, pool, ob, "senim.identity.x", old(cfg.RetainOutbox), old(cfg.RetainOutbox))
+	execAll(t, pool, ob, "senim.identity.x", young(cfg.RetainOutbox), young(cfg.RetainOutbox))
+	execAll(t, pool, ob, "senim.identity.x", old(cfg.RetainOutbox), nil)
+	execAll(t, pool, ob, subjectAudit, old(cfg.RetainOutbox), old(cfg.RetainOutbox))
 
 	res, err := runRetention(context.Background(), pool, cfg, now)
 	if err != nil {
@@ -91,7 +92,7 @@ func TestRetentionDeletesOnlyOld(t *testing.T) {
 	if res != want {
 		t.Fatalf("удалено %+v, want %+v", res, want)
 	}
-	for table, left := range map[string]int{"otp_codes": 1, "email_codes": 1, "sessions": 2, "rate_limits": 1, "idempotency": 1, "outbox": 2} {
+	for table, left := range map[string]int{"otp_codes": 1, "email_codes": 1, "sessions": 2, "rate_limits": 1, "idempotency": 1, "outbox": 3} {
 		if got := rows(t, pool, table); got != left {
 			t.Errorf("%s: осталось %d, want %d", table, got, left)
 		}
@@ -100,6 +101,31 @@ func TestRetentionDeletesOnlyOld(t *testing.T) {
 	var unpublished int
 	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM outbox WHERE published_at IS NULL`).Scan(&unpublished); err != nil || unpublished != 1 {
 		t.Errorf("неопубликованных %d (err %v), want 1", unpublished, err)
+	}
+	// Журнал раскрытий ИИН и смены ролей живёт только в outbox: получателя у него ещё нет.
+	var audit int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM outbox WHERE subject = $1`, subjectAudit).Scan(&audit); err != nil || audit != 1 {
+		t.Errorf("записей аудита %d (err %v), want 1", audit, err)
+	}
+}
+
+// Записей аудита накопилось больше пачки: остальные старые события за ними всё равно удаляются.
+func TestRetentionAuditDoesNotBlockOutbox(t *testing.T) {
+	pool, _ := migratedDB(t)
+	cleanRetentionTables(t, pool)
+	now := time.Now().UTC().Truncate(time.Second)
+	cfg := retentionCfg()
+	insert := `INSERT INTO outbox (id, subject, envelope, created_at, published_at)
+		SELECT gen_random_uuid(), $1, '\x00', $2::timestamptz, $2::timestamptz FROM generate_series(1, $3::int)`
+	published := now.Add(-cfg.RetainOutbox - time.Hour)
+	execAll(t, pool, insert, subjectAudit, published, retentionBatch+1)
+	execAll(t, pool, insert, "senim.identity.x", published, 5)
+	res, err := runRetention(context.Background(), pool, cfg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := rows(t, pool, "outbox"); res.Outbox != 5 || left != retentionBatch+1 {
+		t.Fatalf("удалено %d, осталось %d, want 5 и %d", res.Outbox, left, retentionBatch+1)
 	}
 }
 

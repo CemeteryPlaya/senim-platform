@@ -40,6 +40,13 @@ export const operatorQueues = {
       REFUND: "Возврат покупателю",
     },
     deal: (n: number, title: string) => `Сделка №${n}: ${title}`,
+    /** Кому и от кого идут деньги — сверить с заявлением в банк. */
+    parties: (client: string, master: string) => `Покупатель: ${client}. Мастер: ${master}`,
+    payoutIban: (masked: string) => `Счёт мастера: ${masked}`,
+    payoutIbanMissing: "Счёт мастера не указан",
+    awaitsRelease: "Станет доступно после распоряжения о раскрытии.",
+    /** Операция одной строкой — в итоге решения и в окнах: «Выплата мастеру, 94 000 ₸, сделка №5». */
+    operation: (type: string, amount: string, deal: number) => `${type}, ${amount}, сделка №${deal}`,
     waiting: (days: number) => (days === 0 ? "Ждёт с сегодняшнего дня" : `Ждёт ${days} ${word(days, "день", "дня", "дней")}`),
     // Экран — «Деньги в банке», других документов в форме нет: «банка» в подписях не повторяем.
     bankDocNumber: "Номер документа",
@@ -58,15 +65,27 @@ export const operatorQueues = {
       SPLIT_PLATFORM: "Доход платформы получен",
       REFUND: "Возврат выполнен",
     },
-    confirmed: "Операция подтверждена",
+    confirmed: (operation: string) => `Операция подтверждена. ${operation}`,
+    /** Окно перед записью: только выплата мастеру и возврат — деньги уходят человеку, и запись нельзя отменить. */
+    confirmWindow: {
+      title: { SPLIT_MASTER: "Банк выплатил мастеру?", REFUND: "Банк вернул деньги покупателю?" },
+      master: (operation: string, name: string, account: string) => `${operation}. Получатель — ${name}. ${account}. Отменить запись нельзя.`,
+      client: (operation: string, name: string) => `${operation}. Получатель — ${name}. Отменить запись нельзя.`,
+      cancel: "Не сейчас",
+    },
     fail: {
       open: "Банк отклонил операцию",
       title: "Отказ банка",
-      description: "Причину увидят стороны сделки в уведомлении.",
       reason: "Причина отказа банка",
       submit: "Отметить отказ банка",
-      done: "Отказ банка записан",
-    } satisfies ReasonTexts,
+    } satisfies Omit<ReasonTexts, "description" | "done">,
+    failed: (operation: string) => `Отказ банка записан. ${operation}`,
+    /** Кто узнает об отказе: о доходе платформы стороны не знают и письма не получают. */
+    failLead: {
+      common: "Причину увидят операторы. Стороны узнают, что операция не прошла.",
+      platform: "Причину увидят только операторы.",
+      hold: "Покупатель передумал — отметьте отказ с причиной: он сможет отменить сделку.",
+    },
     failedTitle: "Отклонены банком",
     failedLead: "Повтор создаёт новую попытку той же операции, прежняя остаётся в журнале. Распоряжение о раскрытии повторяется вместе с частями выплаты.",
     failedLabel: "Операции, отклонённые банком",
@@ -74,7 +93,7 @@ export const operatorQueues = {
     failedAt: (date: string) => `Отклонена ${date}`,
     failedReason: (reason: string) => `Причина: ${reason}`,
     retry: "Повторить операцию",
-    retried: "Новая попытка создана",
+    retried: (operation: string) => `Новая попытка создана. ${operation}`,
   },
 
   kyc: {
@@ -87,6 +106,8 @@ export const operatorQueues = {
     person: (name: string) => `ФИО: ${name}`,
     submitted: (date: string) => `Документы загружены ${date}`,
     purposes: { KYC_ID: "Удостоверение личности", KYC_REGISTRATION: "Регистрация ИП или ТОО" },
+    /** Самозанятый не регистрирует ИП: вторым документом он приносит подтверждение статуса. */
+    selfEmployedStatus: "Документ о статусе самозанятого",
     documents: "Документы",
     openCard: "Карточка исполнителя",
     incomplete: "Не все документы найдены — решение пока принять нельзя. Попросите мастера загрузить документы заново.",
@@ -114,8 +135,21 @@ export const operatorQueues = {
     iin: (last4: string) => `ИИН •••• ${last4}`,
     requested: (date: string) => `Заявка подана ${date}`,
     due: (date: string) => `Ответить до ${date}`,
+    /** Незавершённые сделки человека — до решения: отказать можно и потому, что сделка ещё идёт. */
+    openDeals: "Незавершённые сделки",
+    openDeal: (n: number) => `№${n}`,
+    noOpenDeals: "Незавершённых сделок нет",
+    openDealsWarning: (n: number) => `У человека ${n} ${word(n, "незавершённая сделка", "незавершённые сделки", "незавершённых сделок")}.`,
     overdue: "Срок истёк",
     complete: "Отзыв исполнен",
+    /** Окно перед решением: согласие после него не вернуть. */
+    confirm: {
+      title: "Исполнить отзыв согласия?",
+      body: (person: string, openDeals: string | null) =>
+        `${person}.${openDeals ? ` ${openDeals}` : ""} Согласие будет отозвано: без нового согласия человек не сможет пользоваться сервисом, а его сделки пропадут из профилей мастеров. Отменить это решение нельзя.`,
+      submit: "Отозвать согласие",
+      cancel: "Не сейчас",
+    },
     completed: "Отзыв исполнен: согласие отозвано",
     refuse: {
       open: "Отказать",
@@ -216,6 +250,8 @@ export const operatorQueues = {
       directorIin: "ИИН директора",
       signerNote: "Договор от ИП подписывает владелец, от ТОО — директор своей ЭЦП.",
       segment: "Сегмент",
+      /** Заранее не выбран: уровень решает оператор. */
+      segmentPlaceholder: "Выберите уровень",
       submit: "Добавить исполнителя",
     },
   },

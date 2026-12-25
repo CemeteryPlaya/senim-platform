@@ -22,14 +22,20 @@ function feeTiyn(raw: string): bigint | null {
   return n === null || !Number.isInteger(n) || n < 0 ? null : kztToTiyn(n);
 }
 
-type Props = { initial: CompanyValues; types: readonly { id: string; name: string }[]; device: Device };
+type Props = {
+  initial: CompanyValues;
+  types: readonly { id: string; name: string }[];
+  /** Замеры до оферты включены (`preContractFlows`): иначе условия замера нигде не видны покупателю — и спрашивать их незачем. */
+  measurement: boolean;
+  device: Device;
+};
 
 /**
- * Форма компании: о себе, опыт, что делаете, условия замера, город. «Сохранить» — главное действие экрана (в доке на
+ * Форма компании: о себе, опыт, что делаете, город; условия замера — при `measurement`, иначе сохранённые уходят прежними. «Сохранить» — главное действие экрана (в доке на
  * телефоне). Ошибки — у полей. После сохранения «О себе» показан так, как его записал сервер (маска убрала контакты и
  * название — об этом плашка). Пояснения — по нажатию, постоянных подсказок под полями нет.
  */
-export function CompanyForm({ initial, types, device }: Props) {
+export function CompanyForm({ initial, types, measurement, device }: Props) {
   const [about, setAbout] = useState(initial.about);
   const [years, setYears] = useState(initial.years);
   const [specs, setSpecs] = useState<ReadonlySet<string>>(new Set(initial.specializationIds));
@@ -122,34 +128,36 @@ export function CompanyForm({ initial, types, device }: Props) {
               )}
             </fieldset>
 
-            <Stack>
-              <RadioGroup legend={t.measurement} {...(err.measurementTerms ? { error: err.measurementTerms } : {})}>
-                {MEASUREMENT_TERMS.map((value) => {
-                  // Подпись — только у варианта, где она добавляет факт (кто платит за выезд).
-                  const option: { label: string; description?: string } = t.measurementOptions[value];
-                  return (
-                    <RadioCard
-                      key={value}
-                      name="measurementTerms"
-                      value={value}
-                      label={option.label}
-                      {...(option.description ? { description: option.description } : {})}
-                      checked={terms === value}
-                      onChange={() => setTerms(value)}
-                    />
-                  );
-                })}
-              </RadioGroup>
-              {terms === "FEE_IF_NO_DEAL" && (
-                <MoneyField
-                  label={t.fee}
-                  name="measurementFee"
-                  defaultTiyn={feeTiyn(fee)}
-                  onValueChange={(tiyn) => setFee(tiyn === null ? "" : (tiyn / 100n).toString())}
-                  error={err.measurementFee}
-                />
-              )}
-            </Stack>
+            {measurement && (
+              <Stack>
+                <RadioGroup legend={t.measurement} {...(err.measurementTerms ? { error: err.measurementTerms } : {})}>
+                  {MEASUREMENT_TERMS.map((value) => {
+                    // Подпись — только у варианта, где она добавляет факт (кто платит за выезд).
+                    const option: { label: string; description?: string } = t.measurementOptions[value];
+                    return (
+                      <RadioCard
+                        key={value}
+                        name="measurementTerms"
+                        value={value}
+                        label={option.label}
+                        {...(option.description ? { description: option.description } : {})}
+                        checked={terms === value}
+                        onChange={() => setTerms(value)}
+                      />
+                    );
+                  })}
+                </RadioGroup>
+                {terms === "FEE_IF_NO_DEAL" && (
+                  <MoneyField
+                    label={t.fee}
+                    name="measurementFee"
+                    defaultTiyn={feeTiyn(fee)}
+                    onValueChange={(tiyn) => setFee(tiyn === null ? "" : (tiyn / 100n).toString())}
+                    error={err.measurementFee}
+                  />
+                )}
+              </Stack>
+            )}
 
             <Stack>
               <h2 className="text-title-2 text-ink">{t.address.title}</h2>

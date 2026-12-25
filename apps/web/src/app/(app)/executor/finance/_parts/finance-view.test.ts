@@ -20,6 +20,7 @@ const finance = (rows: FinanceRow[], months: ExecutorFinance["months"] = [], ove
   rows,
   receivedTiyn: rows.filter((r) => r.state === "received").reduce((a, r) => a + r.amountTiyn, 0n),
   reservedTiyn: rows.filter((r) => r.state === "reserved").reduce((a, r) => a + r.amountTiyn, 0n),
+  disputedTiyn: rows.filter((r) => r.state === "disputed").reduce((a, r) => a + r.amountTiyn, 0n),
   ...over,
 });
 
@@ -96,6 +97,18 @@ describe("месяц «Финансов» мастера", () => {
     // Резерв не попадает в оплаты месяца.
     expect(view.payments.map((p) => p.href)).toEqual(["/deals/d1"]);
     expect(financeView(finance([row()]), undefined, NOW).awaiting).toBeNull();
+  });
+
+  it("«Приостановлено спором» — отдельно от «до приёмки»; вместе они равны деньгам в банке", () => {
+    const reserved = row({ dealId: "d3", state: "reserved", amountTiyn: 48_000_000n });
+    const disputed = row({ dealId: "d4", state: "disputed", amountTiyn: 54_520_000n });
+    const view = financeView(finance([row(), reserved, disputed]), undefined, NOW);
+    expect(view.awaiting).toMatchObject({ totalTiyn: 48_000_000n, rows: [{ href: "/deals/d3" }] });
+    expect(view.disputed).toMatchObject({ totalTiyn: 54_520_000n, rows: [{ href: "/deals/d4" }] });
+    expect(view.payments.map((p) => p.href)).toEqual(["/deals/d1"]);
+    const only = financeView(finance([disputed]), undefined, NOW);
+    expect(only).toMatchObject({ awaiting: null, empty: false });
+    expect(financeView(finance([reserved]), undefined, NOW).disputed).toBeNull();
   });
 
   it("журнал пуст — обучающий экран", () => {

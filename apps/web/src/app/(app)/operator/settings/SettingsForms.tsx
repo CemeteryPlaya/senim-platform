@@ -16,7 +16,7 @@ const t = operatorSettings.settings;
 const MODES = ["HIDDEN", "SHOWN"] as const satisfies readonly ExecutorIdentityMode[];
 
 /**
- * «Как заказчик видит исполнителя» (ADR-006): два режима карточками. Сохранение — со свежим кодом из приложения: если его
+ * «Как покупатель видит мастера» (ADR-006): два режима карточками. Сохранение — со свежим кодом из приложения: если его
  * вводили давно, над кнопкой появится поле кода, и форма повторит сохранение. Главная кнопка экрана.
  */
 export function ExecutorIdentityForm({ current }: { current: ExecutorIdentityMode }) {

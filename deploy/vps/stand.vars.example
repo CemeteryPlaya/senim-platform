@@ -69,6 +69,13 @@ IDENTITY_OTP_VERIFY_PHONE_DAILY_LIMIT=
 IDENTITY_OTP_VERIFY_IP_HOURLY_LIMIT=
 IDENTITY_EMAIL_VERIFY_DAILY_LIMIT=
 
+# Код входа. IDENTITY_OTP_PROVIDER: mock (его пишет init; пусто — то же самое) — код на экране, SMS не уходят; smsc —
+# настоящие SMS через SMSC.kz, нужен SMSC_API_KEY (docs/deploy/vps.md, раздел 11). Имя отправителя SMSC_SENDER можно
+# оставить пустым. В уже созданный stand.vars эти строки дописывают, только чтобы включить настоящие SMS.
+IDENTITY_OTP_PROVIDER=
+SMSC_API_KEY=
+SMSC_SENDER=
+
 # Стенд: режим каталога (stand — тот же, что в файле mode), домен (имя хоста без схемы, пути и порта),
 # тег образов (main), префикс образов (ghcr.io/cemeteryplaya/senim-platform), расписание крона
 # (*/10 * * * *), секреты 2FA засеянных оператора и админа — base32 без '=' от 20 случайных байт.

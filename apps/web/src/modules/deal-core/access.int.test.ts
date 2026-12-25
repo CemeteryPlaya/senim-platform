@@ -3,7 +3,7 @@ import { dealAt, makeDeal, makePhoto } from "../../../test/factories/deal";
 import { actingAs, makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { db } from "@/platform/db";
 import { resetEnvCache } from "@/platform/env";
-import { addProgressReport, cancelDeal, dealPartyOf, getDealView, latestReportPhoto, leaveReview, listDeals, openDispute, payForDeal, startWork, submitReady } from "./index";
+import { addProgressReport, cancelDeal, dealPartyOf, firstReadyPhoto, getDealView, latestReportPhoto, leaveReview, listDeals, openDispute, payForDeal, startWork, submitReady } from "./index";
 
 
 afterEach(() => {
@@ -105,6 +105,24 @@ describe("«Ход работ»", () => {
     expect(await latestReportPhoto(f.client, f.dealId)).toMatchObject({ id: late, reportTitle: "Фасады" });
     expect(await latestReportPhoto(f.executor, f.dealId)).toMatchObject({ id: late });
     await expect(latestReportPhoto(await makeClient(), f.dealId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("отчёт одним фото, без текста", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    const photo = await makePhoto(f.executor, "PROGRESS_REPORT");
+    await addProgressReport(f.executor, { dealId: f.dealId, photoIds: [photo] });
+    expect((await getDealView(f.client, f.dealId)).progressReports).toMatchObject([{ text: "" }]);
+    await expect(addProgressReport(f.executor, { dealId: f.dealId, text: "" })).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+
+  it("первое фото сдачи (обложка после сдачи): по порядку мастера; до сдачи — null; чужому — NOT_FOUND", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    expect(await firstReadyPhoto(f.client, f.dealId)).toBeNull();
+    const photos = [await makePhoto(f.executor), await makePhoto(f.executor)];
+    await submitReady(f.executor, { dealId: f.dealId, photoIds: photos });
+    expect(await firstReadyPhoto(f.client, f.dealId)).toMatchObject({ id: photos[0], src: expect.any(String) });
+    expect(await firstReadyPhoto(f.executor, f.dealId)).toMatchObject({ id: photos[0] });
+    await expect(firstReadyPhoto(await makeClient(), f.dealId)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("до начала работ — нельзя; покупатель — нельзя", async () => {

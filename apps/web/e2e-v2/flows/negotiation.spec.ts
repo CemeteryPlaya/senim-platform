@@ -167,6 +167,14 @@ test("мастер в v2 отправляет и отзывает предлож
   await form.getByLabel(t.propose.amount).fill("0");
   await form.getByRole("button", { name: t.propose.submit }).click();
   await expect(form.getByText(t.errors.amount)).toBeVisible();
+  // Выше открытой цены мастера — отказ у поля с его ценой, окно открыто, предложения нет (db-6).
+  const asked = priced.rounds.find((r) => r.status === "PROPOSED")?.amountTiyn;
+  if (asked === undefined) throw new Error("нет открытой цены мастера");
+  await expect(form).toContainText(t.propose.masterPrice(formatMoney(asked)));
+  await form.getByLabel(t.propose.amount).fill(String(asked / 100n + 1n));
+  await form.getByRole("button", { name: t.propose.submit }).click();
+  await expect(form.getByText(ru.requests.errors.aboveMasterPrice(formatMoney(asked)))).toBeVisible();
+  expect((await buyerOffers(SEED_BUYER.phone)).find((o) => o.offerId === priced.offerId)?.rounds.filter((r) => r.party === "CLIENT")).toHaveLength(0);
   await form.getByLabel(t.propose.amount).fill("1 100 000");
   await form.getByRole("button", { name: t.propose.submit }).dblclick();
   await expect(form).toBeHidden();
@@ -182,6 +190,16 @@ test("мастер в v2 отправляет и отзывает предлож
   await expect(heading2(page, t.now.youWithdrew.title)).toBeVisible();
   await expect(page.locator("[data-primary-action]")).toHaveText(t.actions.propose);
   await expect(page.getByRole("list", { name: t.history.title })).toContainText(t.history.status.WITHDRAWN);
+
+  // Открытой цены нет: в поле — последняя цена мастера; выше неё и ниже половины — предупреждение, не отказ (db-5, db-6).
+  await page.locator("[data-primary-action]").click();
+  await expect(form.getByLabel(t.propose.amount)).toHaveValue(new RegExp(`^${String(asked / 100n).replace(/\B(?=(\d{3})+$)/g, "\\s")}$`));
+  await form.getByLabel(t.propose.amount).fill("5");
+  await expect(form.getByText(t.propose.warnings.low(formatMoney(asked)))).toBeVisible();
+  await form.getByLabel(t.propose.amount).fill(String(asked / 100n + 1n));
+  await expect(form.getByText(t.propose.warnings.above(formatMoney(asked)))).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
 
   // Встречная цена мастера: «Принять X» → подтверждение с суммой к оплате → двойное нажатие → сделка.
   const price = countered.rounds.find((r) => r.status === "PROPOSED")?.amountTiyn;
@@ -258,7 +276,7 @@ test("новый покупатель без ФИО и ИИН: своя цена
   const m = computeDealMoney(kztToTiyn(900_000));
   await openOffer(page, offer);
 
-  // «Предложить свою цену»: под суммой — строка «Нужны для оферты…» и поля ФИО и ИИН; без них — ошибки у полей, цены нет.
+  // «Предложить свою цену»: под суммой — строка «ФИО и ИИН нужны для оферты…» и поля ФИО и ИИН; без них — ошибки у полей, цены нет.
   await page.getByRole("button", { name: t.actions.propose }).click();
   const form = page.getByRole("dialog", { name: t.propose.title });
   await expect(form.getByText(t.identity.lead)).toBeVisible();
@@ -277,7 +295,7 @@ test("новый покупатель без ФИО и ИИН: своя цена
   const accept = page.getByRole("dialog", { name: t.acceptConfirm.title(formatMoney(m.priceTiyn)) });
   await expect(accept).toContainText(t.acceptConfirm.description({ price: formatMoney(m.buyerTotalTiyn) }));
   await expect(accept.getByText(t.identity.lead)).toBeVisible();
-  await expect(accept).not.toContainText(/договор/i);
+  await expect(accept).not.toContainText(/договор(?!ит)/i);
   const fullName = accept.getByLabel(person.fullName);
   const iin = accept.getByLabel(person.iin, { exact: true });
   await expect(fullName).toBeFocused();

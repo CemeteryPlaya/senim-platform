@@ -260,7 +260,7 @@ describe("данные стенда", () => {
     }
     expect(new Set(stored.map((f) => f.storageKey)).size).toBe(stored.length);
     expect(stored.map((f) => f.purpose)).toEqual(Array<string>(20).fill("PORTFOLIO"));
-    expect(seedFile("kitchen-sage")).toMatchObject({ provider: "static", contentType: "image/webp" });
+    expect(seedFile("kitchen-corner-oak")).toMatchObject({ provider: "static", contentType: "image/webp" });
     // Фото «Хода работ» и сдачи — приватные файлы сделки: сид загружает байты через files (обычное хранилище,
     // только подписанная ссылка), а не кладёт публичный static-адрес. Число — по плану сделок сида.
     const steps = DEALS.flatMap((d) => d.steps);

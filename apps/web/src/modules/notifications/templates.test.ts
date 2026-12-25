@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NOTIFICATIONS } from "@/seed/data";
+import { ru } from "@/i18n/ru";
 import { days } from "@/i18n/ru/notifications";
 import { renderTemplate, SMS_KINDS, TEMPLATES } from "./templates";
 
@@ -19,6 +20,40 @@ const sentBy = (source: string, kind: string) => new RegExp(`(?<!action: )"${kin
 
 /** formatMoney ставит неразрывные пробелы — сравниваем текст как его видит человек. */
 const plain = (s: string) => s.replace(/ /g, " ");
+
+/** Все строки словаря; тексты-функции — с образцами аргументов. */
+function strings(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value === "function") return strings((value as (...a: unknown[]) => unknown)("Кухня", "Исп. №3", "Астана"));
+  return value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
+}
+
+describe("слова уведомлений сторонам — те же, что на экранах", () => {
+  const { kyc, payout, registration } = ru.identity;
+  it.each([
+    ["requests.notify", ru.requests.notify],
+    ["notifications.templates", ru.notifications.templates],
+    ["identity", [kyc.notifyExecutor, registration.notifyExecutor, payout.notify.title, payout.notify.body]],
+    ["уведомления сида", NOTIFICATIONS.map((n) => [n.title, n.body])],
+  ])("%s: нет «выплат», «заморо», «заказчик», «отклик»", (_zone, texts) => {
+    const all = strings(texts);
+    expect(all.length).toBeGreaterThan(4);
+    expect(all.filter((s) => /выплат|заморо|заказчик|отклик/i.test(s))).toEqual([]);
+  });
+
+  it("новая заявка и прямая заявка различимы: что за мебель, номер, город", () => {
+    const { newRequest, directRequest } = ru.requests.notify;
+    expect([newRequest.title, directRequest.title]).toEqual(["Новая заявка", "Прямая заявка вам"]);
+    for (const n of [newRequest, directRequest]) expect(n.body("Кухня", 41, "Астана")).toBe("Кухня · №41 · Астана");
+  });
+
+  it("оператору: форма работы не повторяется, если наименование с неё начинается (op-20)", () => {
+    const { body } = registration.notifyOperator;
+    expect(body("ТОО", "ТОО «Ағаш»")).toMatch(/^ТОО «Ағаш»\. /);
+    expect(body("ИП", "Дала Мебель")).toMatch(/^ИП «Дала Мебель»\. /);
+    expect(body("Самозанятый", "Нурланов Арман")).toMatch(/^Самозанятый «Нурланов Арман»\. /);
+  });
+});
 
 describe("шаблоны уведомлений", () => {
   it("каждый вид уведомления из демо-данных — шаблон или вид, который шлёт модуль", async () => {

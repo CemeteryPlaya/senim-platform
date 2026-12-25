@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
-import { notify } from "@/modules/notifications";
+import { notify, notifyOperators } from "@/modules/notifications";
 import { db, transaction, type Db } from "@/platform/db";
 import { parseInput } from "@/platform/validation";
 import { ownExecutorId } from "./executor-guard";
@@ -33,16 +33,12 @@ const n = ru.identity.payout.notify;
 async function notifyPayoutChanged(tx: Db, user: CurrentUser, executorId: string, first: boolean, ibanLast4: string) {
   await notify(tx, { userId: user.id, kind: "executor.payout_iban_changed", title: n.title(first), body: n.body(ibanLast4), link: "/executor/profile/payout" });
   const { legalName } = await tx.executorProfile.findUniqueOrThrow({ where: { id: executorId }, select: { legalName: true } });
-  const operators = await tx.user.findMany({ where: { roles: { has: "OPERATOR" }, blockedAt: null }, select: { id: true } });
-  for (const op of operators) {
-    await notify(tx, {
-      userId: op.id,
-      kind: "executor.payout_iban_changed",
-      title: n.title(first),
-      body: n.operatorBody(legalName, first, ibanLast4),
-      link: `/operator/executors/${executorId}`,
-    });
-  }
+  await notifyOperators(tx, {
+    kind: "executor.payout_iban_changed",
+    title: n.title(first),
+    body: n.operatorBody(legalName, first, ibanLast4),
+    link: `/operator/executors/${executorId}`,
+  });
 }
 
 /**

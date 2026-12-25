@@ -232,7 +232,9 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
   const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
-  const guides = user.role === "CLIENT" || user.role === "EXECUTOR" ? { role: user.role, owner: user.id } : undefined;
+  // Идущий в мастера (роль ещё CLIENT): «Как работает сервис» рассказывает ему о работе мастера.
+  const role = user.role === "CLIENT" && user.becomingMaster ? "EXECUTOR" : user.role;
+  const guides = role === "CLIENT" || role === "EXECUTOR" ? { role, owner: user.id } : undefined;
   return { tabs, sections: tabs, guest: false, focus: false, ...(action ? { action } : {}), ...(guides ? { guides } : {}) };
 }
 

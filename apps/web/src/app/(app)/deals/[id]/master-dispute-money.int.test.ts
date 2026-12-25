@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { formatMoney } from "@/kit";
 import { ru } from "@/i18n/ru";
-import { cancelDeal, processDealMoney, resolveDispute, submitDisputePosition } from "@/modules/deal-core";
+import { cancelDeal, openDispute, processDealMoney, resolveDispute, submitDisputePosition } from "@/modules/deal-core";
 import { db } from "@/platform/db";
 import { makeExecutor, makeOperator } from "../../../../../test/factories";
 import { dealAt, journalOf, makePhoto, signAct } from "../../../../../test/factories/deal";
@@ -39,7 +39,7 @@ async function asMaster(f: Fixture) {
   await signInAs(f.executor);
 }
 
-const disputePage = async (id: string) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
+const disputePage = async (id: string, query: Record<string, string> = {}) => renderToStaticMarkup(await DisputePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
 const moneyPage = async (id: string) => renderToStaticMarkup(await MoneyPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
 const plain = (out: string) => out.replaceAll("Тестовый заказ", "").replace(/<[^>]*>/g, " ").replace(/&nbsp;| | /g, " ").replace(/\s+/g, " ");
 const money = (tiyn: bigint) => formatMoney(tiyn).replace(/[  ]/g, " ");
@@ -180,7 +180,7 @@ describe("спор мастера: открыт", () => {
     return f;
   }
 
-  it("состояние: оплата вам приостановлена и «Вы получите» из сметы мастера; суммы покупателя нет; форма позиции", async () => {
+  it("состояние: оплата вам приостановлена и «Если решат в вашу пользу» из сметы мастера; суммы покупателя нет; открывшему — «Дополнить», не форма", async () => {
     const f = await opened();
     const out = await disputePage(f.dealId);
     const text = plain(out);
@@ -190,10 +190,22 @@ describe("спор мастера: открыт", () => {
     expect(text).toContain(`${td.open.moneyTitle} ${money(YOU_GET)}`);
     expect(text).toContain(td.reasons.DEADLINE);
     expect(text).toContain(DESCRIPTION);
-    expect(out).toContain('name="position"');
-    expect(text).toContain(td.open.positionForm.lead);
-    expect(primaries(out)).toBe(1);
+    expect(text).toContain(`${td.open.yourPosition} ${td.open.describedByYou}`);
+    expect(out).not.toContain('name="position"');
+    expect(text).toContain(td.open.supplement);
+    expect(primaries(out)).toBe(0);
     expectNoBuyerAmounts(out);
+  });
+
+  it("спор открыл покупатель: «Покупатель открыл спор», форма позиции — главное действие", async () => {
+    const f = await dealAt("IN_PROGRESS");
+    await openDispute(f.client, { dealId: f.dealId, reason: "OTHER", description: DESCRIPTION });
+    await asMaster(f);
+    const out = await disputePage(f.dealId);
+    expect(plain(out)).toContain("Покупатель открыл спор Напишите свою позицию");
+    expect(plain(out)).not.toContain(td.open.now.title);
+    expect(out).toContain('name="position"');
+    expect(primaries(out)).toBe(1);
   });
 
   it("фото спора видны мастеру", async () => {
@@ -264,9 +276,15 @@ describe("спор мастера: решён", () => {
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);
   });
 
-  it("сделка продолжается: спор решён, открыть новый можно — форма", async () => {
+  it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolvedDeal("CONTINUE");
-    expect(h1s(await disputePage(f.dealId))).toEqual([td.form.title]);
+    const out = await disputePage(f.dealId);
+    expect(h1s(out)).toEqual([td.resolved.title]);
+    expect(plain(out)).toContain(td.resolved.outcome.CONTINUE.body);
+    expect(plain(out)).toContain(`${td.resolved.rationale} Решение принято по материалам спора`);
+    expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${td.resolved.openAgain}<`));
+    expectNoBuyerAmounts(out);
+    expect(h1s(await disputePage(f.dealId, { new: "1" }))).toEqual([td.form.title]);
   });
 });
 
@@ -329,12 +347,18 @@ describe("история денег мастера: по записям журн
     expect(text).toContain(ru.app.masterDeal.card.money.completed.done);
   });
 
-  it("раздел по спору: «часть оплаты» с суммой мастера, возврат остатка покупателю — строка без суммы", async () => {
+  it("раздел по спору: часть мастера, возвращённое покупателю и гарантия — суммами журнала, вместе это цена; акт — «Не подписан»", async () => {
     const f = await resolvedDeal("PARTIAL_SPLIT", { masterShareTiyn: 60_000_00n });
     const journal = await journalOf(f.dealId);
     const refund = journal.find((e) => e.type === "REFUND");
     const master = journal.find((e) => e.type === "SPLIT_MASTER");
-    const { text } = await check(f.dealId, [refund?.amountTiyn ?? BUYER_TOTAL]);
+    const platform = journal.find((e) => e.type === "SPLIT_PLATFORM");
+    const { text } = await check(f.dealId);
+    const m = ru.app.masterDeal.card.money;
+    expect(text).toContain(`${m.refundedRow} ${money(refund?.amountTiyn ?? 0n)}`);
+    expect(text).toContain(`${m.guarantee} ${money(platform?.amountTiyn ?? 0n)}`);
+    expect((refund?.amountTiyn ?? 0n) + (platform?.amountTiyn ?? 0n) + (master?.amountTiyn ?? 0n)).toBe(PRICE);
+    expect(text).toContain("Не подписан: спор решён оператором");
     expect(text).toContain(tm.refund.DONE_REST);
     expect(text).toContain(tm.payout.DONE_PART);
     expect(amountsIn(text)).toContain(money(master?.amountTiyn ?? 0n));

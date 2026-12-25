@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { payForDeal } from "@/modules/deal-core";
+import { failBankOperation } from "@/modules/operator";
 import { db } from "@/platform/db";
 import { makeClient, makeOperator } from "../../../../test/factories";
-import { dealAt, dealOf, signAct } from "../../../../test/factories/deal";
+import { confirmPending, dealAt, dealOf, journalOf, signAct } from "../../../../test/factories/deal";
 import { freshBrowser } from "../../../../test/factories/identity";
 import { signInAs } from "../../../../test/factories/session";
 import { identityFake } from "../../../../test/stubs/identity";
@@ -14,6 +15,7 @@ import AuditPage from "./audit/page";
 import { actionLabel, auditHref, dealIdOf, describeJson, originLine } from "./audit/_parts/audit-view";
 import { createReleaseReceiptAction } from "./deals/[id]/actions";
 import OperatorDealPage from "./deals/[id]/page";
+import { searchDealsAction } from "./deals/actions";
 import OperatorDealsPage from "./deals/page";
 import { GET as incomeCsv } from "./income/csv/route";
 import IncomePage from "./income/page";
@@ -45,7 +47,7 @@ async function digestOf(p: Promise<unknown>): Promise<string | null> {
 const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
 const render = async (page: Promise<unknown>) => renderToStaticMarkup((await page) as ReactElement);
 const sp = (params: Record<string, string> = {}) => ({ searchParams: Promise.resolve(params) });
-const dealsPage = () => OperatorDealsPage();
+const dealsPage = (params: Record<string, string> = {}) => OperatorDealsPage({ searchParams: Promise.resolve(params) });
 const cardPage = (id: string) => OperatorDealPage({ params: Promise.resolve({ id }) });
 const get = (url: string) => new Request(`http://localhost${url}`);
 
@@ -135,6 +137,36 @@ describe("сделки /operator/deals", () => {
     expect(html).toContain(`aria-label="${ru.app.kit.table.region(t.list.title)}"`);
   });
 
+  it("номер и статус — в адресе; неверный номер — ошибка у поля, список прежний", async () => {
+    const a = await dealAt("SIGNED");
+    const b = await dealAt("PAID_HOLD");
+    const { number } = await dealOf(a.dealId);
+    await operatorSession();
+    const one = await render(dealsPage({ deal: String(number) }));
+    expect(one).toContain(`/operator/deals/${a.dealId}`);
+    expect(one).not.toContain(`/operator/deals/${b.dealId}`);
+    const paid = await render(dealsPage({ status: "PAID_HOLD" }));
+    expect(paid).toContain(`/operator/deals/${b.dealId}`);
+    expect(paid).not.toContain(`/operator/deals/${a.dealId}`);
+    const bad = await render(dealsPage({ deal: "abc" }));
+    expect(bad).toContain(ru.operator.validation.dealNumber);
+    expect(bad).toContain(`/operator/deals/${a.dealId}`);
+    expect(await render(dealsPage({ deal: "999999" }))).toContain(t.list.notFound.title);
+  });
+
+  it("поиск по имени и телефону — действие: только оператор; короткий запрос — ошибка у поля; в журнал запрос не попадает", async () => {
+    const f = await dealAt("SIGNED");
+    await db.user.update({ where: { id: f.client.id }, data: { fullName: "Асель Нурланова" } });
+    await signInAs(f.client);
+    expect(await searchDealsAction({ q: "Асель" })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    freshBrowser();
+    await operatorSession();
+    const audit = await db.auditEvent.count();
+    expect(await searchDealsAction({ q: "асель" })).toMatchObject({ ok: true, data: [{ id: f.dealId, clientName: "Асель Нурланова" }] });
+    expect(await searchDealsAction({ q: "а" })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { q: [ru.operator.validation.dealSearch] } });
+    expect(await db.auditEvent.count()).toBe(audit);
+  });
+
   it("пусто — понятный пустой экран", async () => {
     await operatorSession();
     expect(await render(dealsPage())).toContain(t.list.empty.title);
@@ -186,6 +218,17 @@ describe("карточка сделки /operator/deals/[id]", () => {
     expect(after).toContain("/pdf");
   });
 
+  it("банк отклонил выплату мастеру — в пакете раскрытия сумма остаётся с пометкой «Отклонено банком»", async () => {
+    const f = await dealAt("READY", { provider: "manual" });
+    await signAct(f.dealId);
+    await confirmPending(f.dealId, "RELEASE");
+    const operator = await operatorSession();
+    const part = (await journalOf(f.dealId)).find((m) => m.type === "SPLIT_MASTER")!;
+    expect(await render(cardPage(f.dealId))).not.toContain(t.release.rejected);
+    await failBankOperation(operator, { transactionId: part.id, reason: "Неверный номер счёта" });
+    expect(await render(cardPage(f.dealId))).toContain(t.release.rejected);
+  });
+
   it("несуществующая сделка — 404", async () => {
     await operatorSession();
     expect(await digestOf(cardPage("net-takoy"))).toBe(NOT_FOUND);
@@ -209,6 +252,15 @@ describe("доход и отчёт", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(await res.text()).toContain(ru.operator.csvHeaders.income[0]);
     expect((await incomeCsv(get("/operator/income/csv?from=x&to=y"))).status).toBe(400);
+  });
+
+  it("отчёт: у «Всего» операций только количество — сумма сложила бы поступления и выплаты; у сделок итог с суммой", async () => {
+    await dealAt("PAID_HOLD");
+    await operatorSession();
+    const html = await render(ReportPage(sp()));
+    const totals = [...html.matchAll(/<tfoot>.*?<\/tfoot>/gs)].map(([foot]) => foot);
+    expect(totals.map((foot) => foot.includes("₸"))).toEqual([true, false]);
+    for (const foot of totals) expect(foot).toContain(t.report.total);
   });
 
   it("отчёт: сводка, расхождения по числу дней, три выгрузки; CSV каждого вида и отказ на неверный вид", async () => {

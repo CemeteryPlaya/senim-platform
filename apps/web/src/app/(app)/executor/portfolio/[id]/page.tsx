@@ -10,7 +10,7 @@ import { to } from "../../../_shell/paths";
 import { REGISTER } from "../../_parts/approved";
 import { readForOwner } from "../_parts/read";
 import { PHOTOS_MAX } from "../_parts/work-schema";
-import { initialValues } from "../_parts/work-view";
+import { initialValues, photoHint } from "../_parts/work-view";
 import { WorkActions } from "../_parts/WorkActions";
 import { FromDealNote } from "../_parts/FromDealNote";
 import { WorkForm } from "../_parts/WorkForm";
@@ -62,7 +62,7 @@ export default async function EditWorkPage({ params }: Props) {
       <PageTitle
         title={t.editTitle}
         back={{ href: to("/executor/portfolio"), label: t.back }}
-        lead={<StatusChip tone="neutral">{item.published ? list.published : list.hidden}</StatusChip>}
+        lead={photoHint(item) ?? <StatusChip tone="neutral">{item.published ? list.published : list.hidden}</StatusChip>}
         trailing={<WorkActions device={device} id={item.id} published={item.published} />}
       />
       {device === "desktop" ? <Narrow>{content}</Narrow> : content}

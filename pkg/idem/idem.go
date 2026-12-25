@@ -6,8 +6,8 @@
 // другим запросом — ErrKeyReused. Если fn вернула ошибку, вызывающий откатывает
 // транзакцию, и запись ключа исчезает вместе с ней.
 //
-// Строки удаляются по сроку хранения (задача очистки): таблица помечена
-// senim:app-delete, и app-роль может делать DELETE.
+// Строки удаляются по сроку хранения (задача очистки) и раньше срока — Forget: таблица
+// помечена senim:app-delete, и app-роль может делать DELETE.
 package idem
 
 import (
@@ -98,6 +98,16 @@ func Do(ctx context.Context, tx pgx.Tx, method, key string, req, resp proto.Mess
 		return false, fmt.Errorf("idem: сохранение ответа: %w", err)
 	}
 	return false, nil
+}
+
+// Forget освобождает ключ, ответ которого уже закоммичен, а действие после коммита точно не состоялось (провайдер
+// отказал в отправке): повтор того же запроса выполнится заново, а не получит ответ о несостоявшемся успехе. Зовётся в
+// транзакции, которая возвращает и остальные изменения первого вызова. Ключа нет — не ошибка.
+func Forget(ctx context.Context, tx pgx.Tx, method, key string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM idempotency WHERE method = $1 AND key = $2`, method, key); err != nil {
+		return fmt.Errorf("idem: удаление ключа: %w", err)
+	}
+	return nil
 }
 
 // Lookup возвращает готовый ответ до проверки лимитов и счётчиков попыток, чтобы повтор

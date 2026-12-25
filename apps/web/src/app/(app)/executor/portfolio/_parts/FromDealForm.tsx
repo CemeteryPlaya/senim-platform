@@ -118,14 +118,15 @@ export function FromDealForm({ device, dealId, photos, types, initial }: Props) 
 
             <TextField label={t.place} name="place" value={place} onChange={(e) => setPlace(e.target.value)} maxLength={PLACE_MAX} autoComplete="off" error={err.place} />
 
-            <Select label={w.type} name="furnitureTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} {...(err.furnitureTypeId ? { error: err.furnitureTypeId } : {})}>
-              <option value="">{w.typePlaceholder}</option>
-              {types.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </Select>
+            <Select
+              label={w.type}
+              name="furnitureTypeId"
+              placeholder={w.typePlaceholder}
+              options={types.map((type) => ({ value: type.id, label: type.name }))}
+              value={typeId}
+              onChange={setTypeId}
+              error={err.furnitureTypeId}
+            />
 
             <RadioGroup legend={w.style} {...(err.style ? { error: err.style } : {})}>
               {STYLE_OPTIONS.map((option) => (

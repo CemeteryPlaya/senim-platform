@@ -60,7 +60,7 @@ describe("согласие на оферту после замера", () => {
     act(() => button(agree.submit).click());
     await flush();
     expect(document.body.textContent).toContain(buyer.lead);
-    expect(document.body.textContent).not.toMatch(/договор/i);
+    expect(document.body.textContent).not.toMatch(/договор(?!ит)/i);
     expect(document.activeElement).toBe(fullNameInput());
     expect(iinInput()).not.toBeNull();
     expect(button(agree.identity.submit)).toBeDefined();

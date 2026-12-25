@@ -1,7 +1,7 @@
 import "server-only";
 import { buyerGuides } from "@/i18n/ru/app/buyer-guides";
 import { masterGuides } from "@/i18n/ru/app/master-guides";
-import { acceptedDeals } from "@/modules/deal-core";
+import { acceptedDeals, dealsPastStart } from "@/modules/deal-core";
 import type { GuideState } from "@/modules/guides";
 import type { CurrentUser } from "@/modules/identity";
 import { settledMoneyEvents } from "@/modules/payments";
@@ -22,8 +22,9 @@ export type MilestoneOptions = {
  * - Нет ни одной отметки (`firstAt === null`) или «Не показывать подсказки» — `[]` без чтений.
  * - Только события строго после первой отметки человека. Время — из журнала денег (`settledAt` проведённой операции) и
  *   `Deal.acceptedAt`; статус сделки не читается.
- * - Покупатель: `paid:<сделка>` — HOLD без REFUND по этой сделке (возврат в любое время) и без приёмки (по принятой
- *   сделке — только `accepted`); `accepted:<сделка>`.
+ * - Покупатель: `paid:<сделка>` — HOLD без REFUND по этой сделке (возврат в любое время), пока мастер не начал и спора нет
+ *   (`dealsPastStart`: дальше «Мастер начнёт работу» — неправда), и без приёмки (по принятой сделке — только `accepted`);
+ *   `accepted:<сделка>`.
  * - Мастер: `first-payout:<сделка>` — самая первая за всё время SPLIT_MASTER мастера, если она позже первой отметки и
  *   ни одной отметки `milestone:first-payout:*` ещё нет. Первая оплата раньше первой отметки — «Первая оплата за работу»
  *   не показывается никогда. С `dealId` — только если первая оплата была по этой сделке.
@@ -47,13 +48,16 @@ async function buyerMilestones(user: CurrentUser, since: Date, dealId: string | 
     acceptedDeals(party, { since, ...scope }),
   ]);
   // Возврат — за всё время: деньги вернулись, «Деньги в банке под защитой» стало бы неправдой.
-  const refunded = holds.length === 0 ? new Set<string>() : new Set((await settledMoneyEvents(party, { since: null, types: ["REFUND"], ...scope })).map((e) => e.dealId));
+  const [refunds, past] =
+    holds.length === 0
+      ? [[], []]
+      : await Promise.all([settledMoneyEvents(party, { since: null, types: ["REFUND"], ...scope }), dealsPastStart(holds.map((e) => e.dealId))]);
   // Принятая сделка: работа сдана, оплата ушла мастеру — «Деньги в банке под защитой» по ней тоже неправда. Приёмка
   // всегда позже оплаты, а оплата здесь — позже `since`, поэтому список `accepted` полный, лишнего чтения не нужно.
-  const done = new Set(accepted.map((d) => d.id));
+  const done = new Set([...refunds.map((e) => e.dealId), ...past, ...accepted.map((d) => d.id)]);
   const t = buyerGuides.milestones;
   const timed: Timed[] = [
-    ...holds.filter((e) => !refunded.has(e.dealId) && !done.has(e.dealId)).map((e): Timed => ({ key: `milestone:paid:${e.dealId}`, ...t.paid, at: e.settledAt })),
+    ...holds.filter((e) => !done.has(e.dealId)).map((e): Timed => ({ key: `milestone:paid:${e.dealId}`, ...t.paid, at: e.settledAt })),
     ...accepted.map((d): Timed => ({ key: `milestone:accepted:${d.id}`, ...t.accepted, at: d.acceptedAt })),
   ];
   // Сортировка устойчивая: при равном времени оплата раньше приёмки.

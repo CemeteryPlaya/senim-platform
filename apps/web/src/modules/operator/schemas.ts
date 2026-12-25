@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
 import { MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/verticals/furniture";
-import type { DisputeOutcome } from "@/generated/prisma/enums";
+import { DealStatus, type DisputeOutcome } from "@/generated/prisma/enums";
 import { resolveDisputeSchema as dealResolveDisputeSchema } from "@/modules/deal-core";
 import { binIinKindFor, isValidBin, isValidIin, parsePhone, refineSigner, signerFields, signerOf, type RegistrationDecision } from "@/modules/identity";
 import { confirmManualSchema, failManualSchema, kztToTiyn, MAX_PRICE_TIYN } from "@/modules/payments";
@@ -15,10 +15,12 @@ import { confirmManualSchema, failManualSchema, kztToTiyn, MAX_PRICE_TIYN } from
 const t = ru.operator.validation;
 
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+/** Номер, набранный так, как он написан на экране: «№25», «№ 25». */
+const withoutNumberSign = (v: unknown) => emptyToUndefined(typeof v === "string" ? v.trim().replace(/^№\s*/, "") : v);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().max(200).optional());
 const id = z.string().trim().min(1).max(64);
 
-export const segmentSchema = z.enum(["ECONOMY", "COMFORT", "PREMIUM"]);
+export const segmentSchema = z.enum(["ECONOMY", "COMFORT", "PREMIUM"], { error: t.segment });
 export const legalFormSchema = z.enum(["SELF_EMPLOYED", "IP", "TOO"]);
 
 // ─── ИИН/БИН и телефон: правила identity (одно место для алгоритма) ─────────
@@ -85,6 +87,22 @@ export const addFurnitureTypeSchema = z.object({ name: typeName });
 export const renameFurnitureTypeSchema = z.object({ id, name: typeName });
 export const setFurnitureTypeActiveSchema = z.object({ id, active: z.boolean() });
 export const moveFurnitureTypeSchema = z.object({ id, direction: z.enum(["up", "down"]) });
+
+// ─── сделки ──────────────────────────────────────────────────────────────────
+
+/** Предел номера сделки (int в базе). Он же `max` поля: телефон, набранный вместо номера, длиннее и в адрес не уйдёт. */
+export const DEAL_NUMBER_MAX = 2_147_483_647;
+
+/** Отбор списка сделок из адреса страницы: точный номер и статус. Имён и телефонов в адресе нет. */
+export const dealFilterSchema = z.object({
+  deal: z.preprocess(withoutNumberSign, z.coerce.number({ error: t.dealNumber }).int(t.dealNumber).positive(t.dealNumber).max(DEAL_NUMBER_MAX, t.dealNumber).optional()),
+  status: z.preprocess(emptyToUndefined, z.enum(DealStatus).optional()),
+});
+export type DealFilterInput = z.output<typeof dealFilterSchema>;
+
+/** Поиск сделки по имени или телефону (POST). */
+export const dealSearchSchema = z.object({ q: z.string().transform((v) => v.trim().replace(/\s+/g, " ")).pipe(z.string().min(2, t.dealSearch).max(100, t.dealSearch)) });
+export type DealSearchInput = z.output<typeof dealSearchSchema>;
 
 // ─── заявки, отчёт ───────────────────────────────────────────────────────────
 
@@ -162,7 +180,7 @@ const astanaDay = (edge: "start" | "end") =>
 
 export const auditFilterSchema = z.object({
   /** Номер сделки: вся её история (scope deal:<id>). */
-  deal: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().optional()),
+  deal: z.preprocess(withoutNumberSign, z.coerce.number().int().positive().optional()),
   entityType: optionalText,
   entityId: optionalText,
   scope: optionalText,

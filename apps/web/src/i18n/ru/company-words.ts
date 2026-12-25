@@ -3,14 +3,15 @@
 // опускается целиком, без «—», «null» и «[…]».
 import { brand } from "@/config/brand";
 import type { Company } from "@/config/company";
+import { sentence } from "./phrase";
+
+export { sentence };
 
 export const filled = (value: string | null): value is string => Boolean(value?.trim());
 /** Части фразы через запятую; пустые опускаются. */
 export const list = (...parts: (string | null)[]) => parts.filter(filled).join(", ");
 /** « Наименование», если оно есть: «сервису отправки SMS» + « Наименование». */
 export const named = (name: string | null) => (filled(name) ? ` ${name}` : "");
-/** Конец предложения: точка, если значение в конце («г. Астана, ул. Абая, 1.», «Иванов И. И.») её ещё не поставило. */
-export const sentence = (text: string) => (text.endsWith(".") ? text : `${text}.`);
 
 /**
  * Реквизиты ТОО по строкам — одно место для раздела «Реквизиты» публичной оферты и подвала сайта. Только заполненные; почта

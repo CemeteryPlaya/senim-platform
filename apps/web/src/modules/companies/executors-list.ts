@@ -1,9 +1,10 @@
 import "server-only";
 import type { Segment } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
+import { otherCity } from "@/platform/city-key";
 import { db, type Prisma } from "@/platform/db";
 import { EXECUTOR_DISPLAY_SELECT } from "./anonymity";
-import { NAME_MASK_SELECT, VISIBLE_EXECUTOR, VISIBLE_ITEM } from "./catalog";
+import { VISIBLE_EXECUTOR, VISIBLE_ITEM } from "./catalog";
 import { executorStats, type ExecutorStats } from "./deal-stats";
 import { executorDisplay } from "./display";
 import { highlightCovers, type Mask } from "./highlights";
@@ -22,6 +23,7 @@ const PER_PAGE_MAX = 48;
 export type ExecutorListItem = {
   publicNumber: number;
   label: string;
+  city: string;
   segment: Segment | null;
   ratingAvg: number;
   reviewsCount: number;
@@ -33,7 +35,6 @@ export type ExecutorListItem = {
 const LIST_SELECT = {
   id: true,
   ...EXECUTOR_DISPLAY_SELECT,
-  ...NAME_MASK_SELECT,
   segment: true,
   ratingAvg: true,
   reviewsCount: true,
@@ -74,17 +75,18 @@ async function latestWorkCovers(executorIds: readonly string[], maskOf: (executo
 
 /**
  * Общий список мастеров (открыт гостю): только видимые мастера (`VISIBLE_EXECUTOR`), порядок — `byRank`, страница —
- * после сортировки, `total` — все видимые.
+ * после сортировки, `total` — все видимые. `segment` — только мастера этого уровня (список для заявки); `city` — город
+ * заявки: порядок не меняет, а `fromCity` отвечает, есть ли на всех страницах мастер из него.
  *
  * Сортировка в памяти по всем видимым мастерам: ключ «успешные сделки» считает `executorStats` (сделки с офертой) — то
  * же правило, что на странице мастера; повторять его в SQL значило бы держать два правила. На масштабе MVP (сотни
  * мастеров) это два лёгких запроса; при росте — перенести ранжирование в SQL (LEFT JOIN подсчёта успешных сделок).
  * Обложки — только для мастеров страницы, пакетно (без запроса на каждого).
  */
-export async function listExecutors(opts: { page: number; perPage?: number }): Promise<{ items: ExecutorListItem[]; total: number }> {
+export async function listExecutors(opts: { page: number; perPage?: number; segment?: Segment | null; city?: string }): Promise<{ items: ExecutorListItem[]; total: number; fromCity?: boolean }> {
   const page = Number.isInteger(opts.page) && opts.page >= 1 ? opts.page : 1;
   const perPage = Math.min(Math.max(Math.trunc(opts.perPage ?? EXECUTORS_PAGE_SIZE), 1), PER_PAGE_MAX);
-  const [rows, mode] = await Promise.all([db.executorProfile.findMany({ where: VISIBLE_EXECUTOR, select: LIST_SELECT }), getExecutorIdentityMode()]);
+  const [rows, mode] = await Promise.all([db.executorProfile.findMany({ where: { ...VISIBLE_EXECUTOR, ...(opts.segment ? { segment: opts.segment } : {}) }, select: LIST_SELECT }), getExecutorIdentityMode()]);
   const stats = await executorStats(rows.map((r) => r.id));
   const empty: ExecutorStats = { deals: 0, ended: 0, successful: 0, successRate: null };
   const ranked = rows.map((row) => ({ row, stats: stats.get(row.id) ?? empty })).sort(byRank);
@@ -103,14 +105,19 @@ export async function listExecutors(opts: { page: number; perPage?: number }): P
     maskOf,
   );
 
-  const items = slice.map(({ row, stats: s }): ExecutorListItem => ({
-    publicNumber: row.publicNumber,
-    label: executorDisplay(row, mode).label,
-    segment: row.segment,
-    ratingAvg: row.ratingAvg,
-    reviewsCount: row.reviewsCount,
-    stats: s,
-    cover: highlighted.get(row.id) ?? fallback.get(row.id) ?? null,
-  }));
-  return { items, total: rows.length };
+  const items = slice.map(({ row, stats: s }): ExecutorListItem => {
+    const shown = executorDisplay(row, mode);
+    return {
+      publicNumber: row.publicNumber,
+      label: shown.label,
+      city: shown.address,
+      segment: row.segment,
+      ratingAvg: row.ratingAvg,
+      reviewsCount: row.reviewsCount,
+      stats: s,
+      cover: highlighted.get(row.id) ?? fallback.get(row.id) ?? null,
+    };
+  });
+  const { city } = opts;
+  return { items, total: rows.length, ...(city ? { fromCity: rows.some((row) => !otherCity(city, executorDisplay(row, mode).address)) } : {}) };
 }
