@@ -960,12 +960,15 @@ export class FakeIdentity {
   }
 
   private sessionView(s: StoredSession): Session {
+    // Сроки — как sessionDeadlines в Go (ADR-022): у сотрудника 8 часов и 30 минут простоя, у остальных 400 дней.
     const now = Date.now();
+    const staff = [Role.OPERATOR, Role.MEASURER, Role.ADMIN].includes(s.activeRole);
+    const expires = now + (staff ? 8 * 3600_000 : 400 * 24 * 3600_000);
     return create(SessionSchema, {
       id: s.id,
       activeRole: s.activeRole,
-      expiresAt: timestampFromDate(new Date(now + 7 * 24 * 3600_000)),
-      idleExpiresAt: timestampFromDate(new Date(now + 30 * 60_000)),
+      expiresAt: timestampFromDate(new Date(expires)),
+      idleExpiresAt: timestampFromDate(new Date(staff ? now + 30 * 60_000 : expires)),
       // Как sessionProto в Go: второй фактор нужен сессии оператора и администратора (needsMfa); отметка — когда пройден.
       mfaRequired: needsMfa(s.activeRole),
       mfaVerifiedAt: s.mfaVerifiedAt ? timestampFromDate(s.mfaVerifiedAt) : undefined,

@@ -200,7 +200,7 @@ func TestAuthenticateReturnsUserAndSession(t *testing.T) {
 	if res.GetSession().GetActiveRole() != identityv1.Role_ROLE_CLIENT {
 		t.Fatalf("active_role = %v", res.GetSession().GetActiveRole())
 	}
-	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(h.clock.now().Add(idleTimeout)) {
+	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(h.clock.now().Add(userSessionTTL)) {
 		t.Fatalf("idle_expires_at = %v", res.GetSession().GetIdleExpiresAt().AsTime())
 	}
 	if res.GetAccessToken() == "" || res.GetAccessExpiresAt() == nil {
@@ -222,7 +222,7 @@ func TestAuthenticateBlockedUserLosesAccessAtOnce(t *testing.T) {
 // last_seen_at обновляется не чаще раза в минуту.
 func TestAuthenticateLastSeenThrottle(t *testing.T) {
 	h := newHarness(t, nil)
-	token := h.session(h.user([]string{"CLIENT"}, "CLIENT"))
+	token := h.session(h.user([]string{"OPERATOR"}, "OPERATOR"))
 
 	recent := h.clock.now().Add(-30 * time.Second)
 	h.setLastSeen(token, recent)
@@ -230,7 +230,7 @@ func TestAuthenticateLastSeenThrottle(t *testing.T) {
 	if got := h.sessionRow(token).LastSeenAt.Time; !got.Equal(recent) {
 		t.Fatalf("last_seen_at = %v, want прежний %v", got, recent)
 	}
-	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(recent.Add(idleTimeout)) {
+	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(recent.Add(staffIdleTimeout)) {
 		t.Fatalf("idle_expires_at = %v", res.GetSession().GetIdleExpiresAt().AsTime())
 	}
 
@@ -239,37 +239,87 @@ func TestAuthenticateLastSeenThrottle(t *testing.T) {
 	if got := h.sessionRow(token).LastSeenAt.Time; !got.Equal(h.clock.now()) {
 		t.Fatalf("last_seen_at = %v, want %v", got, h.clock.now())
 	}
-	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(h.clock.now().Add(idleTimeout)) {
+	if !res.GetSession().GetIdleExpiresAt().AsTime().Equal(h.clock.now().Add(staffIdleTimeout)) {
 		t.Fatalf("idle_expires_at = %v", res.GetSession().GetIdleExpiresAt().AsTime())
 	}
 }
 
-// Review Focus 2: граница простоя ровно 30 минут.
-func TestIdleBoundary(t *testing.T) {
-	h := newHarness(t, nil)
-	token := h.session(h.user([]string{"CLIENT"}, "CLIENT"))
-	h.setLastSeen(token, h.clock.now().Add(-29*time.Minute-59*time.Second))
-	h.mustAuth(token)
+// Простой у сотрудника: граница ровно 30 минут, для каждой служебной роли.
+func TestStaffIdleBoundary(t *testing.T) {
+	for _, role := range staffRoles {
+		t.Run(role, func(t *testing.T) {
+			h := newHarness(t, nil)
+			token := h.session(h.user([]string{role}, role))
+			h.setLastSeen(token, h.clock.now().Add(-29*time.Minute-59*time.Second))
+			h.mustAuth(token)
 
-	token2 := h.session(h.user([]string{"CLIENT"}, "CLIENT"))
-	h.setLastSeen(token2, h.clock.now().Add(-idleTimeout))
-	h.wantInvalid(token2)
-	// Просроченная по простою сессия не оживает от повтора.
-	h.wantInvalid(token2)
-	if got := h.sessionRow(token2).LastSeenAt.Time; !got.Equal(h.clock.now().Add(-idleTimeout)) {
-		t.Fatalf("last_seen_at просроченной сессии изменился: %v", got)
+			token2 := h.session(h.user([]string{role}, role))
+			h.setLastSeen(token2, h.clock.now().Add(-30*time.Minute))
+			h.wantInvalid(token2)
+			// Просроченная по простою сессия не оживает от повтора.
+			h.wantInvalid(token2)
+			if got := h.sessionRow(token2).LastSeenAt.Time; !got.Equal(h.clock.now().Add(-30 * time.Minute)) {
+				t.Fatalf("last_seen_at просроченной сессии изменился: %v", got)
+			}
+		})
 	}
 }
 
-// Абсолютный срок: 7 суток у пользователя, 8 часов у сотрудника (простоя нет: сессия активна).
-func TestAbsoluteExpiry7dAnd8h(t *testing.T) {
+// Покупатель и мастер не выходят из-за простоя: вернулись через год — вход прежний, новая
+// SMS не нужна (ADR-022).
+func TestUserSessionHasNoIdleLimit(t *testing.T) {
+	for _, roles := range [][]string{{"CLIENT"}, {"CLIENT", "EXECUTOR"}} {
+		t.Run(strings.Join(roles, "+"), func(t *testing.T) {
+			h := newHarness(t, nil)
+			opened := h.clock.now()
+			token := h.session(h.user(roles, roles[len(roles)-1]))
+			h.clock.advance(365 * day)
+			res := h.mustAuth(token)
+			want := opened.Add(400 * day)
+			if got := res.GetSession(); !got.GetExpiresAt().AsTime().Equal(want) || !got.GetIdleExpiresAt().AsTime().Equal(want) {
+				t.Fatalf("сроки сессии: %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// Покупателя сделали сотрудником: его прежняя длинная сессия живёт по правилам сотрудника —
+// 8 часов от входа и 30 минут простоя, хотя в строке записан срок 400 дней.
+func TestUserTurnedStaffLosesLongSession(t *testing.T) {
+	for _, role := range staffRoles {
+		t.Run(role, func(t *testing.T) {
+			h := newHarness(t, nil)
+			u := h.user([]string{"CLIENT"}, "CLIENT")
+			opened := h.clock.now()
+			token := h.session(u)
+			if _, err := h.pool.Exec(context.Background(), `UPDATE users SET roles = ARRAY[$2::text], default_role = $2 WHERE id = $1`, u.ID, role); err != nil {
+				t.Fatal(err)
+			}
+
+			h.clock.advance(8*time.Hour - time.Second)
+			h.wantInvalid(token) // простой почти 8 часов
+			h.setLastSeen(token, h.clock.now().Add(-time.Minute))
+			res := h.mustAuth(token)
+			if got := res.GetSession().GetExpiresAt().AsTime(); !got.Equal(opened.Add(8 * time.Hour)) {
+				t.Fatalf("expires_at = %v, want 8 часов от входа", got)
+			}
+			h.clock.advance(time.Second)
+			h.setLastSeen(token, h.clock.now().Add(-time.Minute))
+			h.wantInvalid(token)
+		})
+	}
+}
+
+// Абсолютный срок: 400 суток у пользователя, 8 часов у сотрудника (простоя нет: сессия активна).
+func TestAbsoluteExpiry400dAnd8h(t *testing.T) {
 	cases := []struct {
 		name  string
 		roles []string
 		def   string
 		ttl   time.Duration
 	}{
-		{"client 7d", []string{"CLIENT"}, "CLIENT", 7 * 24 * time.Hour},
+		{"client 400d", []string{"CLIENT"}, "CLIENT", 400 * 24 * time.Hour},
+		{"executor 400d", []string{"CLIENT", "EXECUTOR"}, "EXECUTOR", 400 * 24 * time.Hour},
 		{"operator 8h", []string{"OPERATOR"}, "OPERATOR", 8 * time.Hour},
 		{"measurer 8h", []string{"MEASURER"}, "MEASURER", 8 * time.Hour},
 		{"admin 8h", []string{"ADMIN"}, "ADMIN", 8 * time.Hour},

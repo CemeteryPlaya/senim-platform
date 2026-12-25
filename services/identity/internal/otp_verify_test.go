@@ -125,8 +125,8 @@ func TestVerifyNewPhoneBecomesClientWithSession(t *testing.T) {
 		t.Fatalf("active_role = %v", res.GetSession().GetActiveRole())
 	}
 	created := h.clock.now()
-	if !res.GetSession().GetExpiresAt().AsTime().Equal(created.Add(7*day)) ||
-		!res.GetSession().GetIdleExpiresAt().AsTime().Equal(created.Add(30*time.Minute)) {
+	if !res.GetSession().GetExpiresAt().AsTime().Equal(created.Add(400*day)) ||
+		!res.GetSession().GetIdleExpiresAt().AsTime().Equal(created.Add(400*day)) {
 		t.Fatalf("сроки сессии: %v", res.GetSession())
 	}
 
@@ -452,7 +452,7 @@ func TestStaffSessionLasts8h(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for phone, want := range map[string]time.Duration{staff.Phone: 8 * time.Hour, client.Phone: 7 * 24 * time.Hour} {
+	for phone, want := range map[string]time.Duration{staff.Phone: 8 * time.Hour, client.Phone: 400 * 24 * time.Hour} {
 		code := h.issued(phone)
 		res, err := h.verify(phone, code, verifyIP)
 		if err != nil {

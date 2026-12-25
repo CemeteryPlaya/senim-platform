@@ -99,6 +99,9 @@ export type Session = Message<"senim.identity.v1.Session"> & {
   expiresAt?: Timestamp | undefined;
 
   /**
+   * Когда сессия закончится без новых действий. Простой есть только у сотрудника; у покупателя
+   * и мастера совпадает с expires_at (ADR-022).
+   *
    * @generated from field: google.protobuf.Timestamp idle_expires_at = 4;
    */
   idleExpiresAt?: Timestamp | undefined;

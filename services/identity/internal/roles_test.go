@@ -158,7 +158,7 @@ func TestSwitchRoleWithoutSessionIsUnauthenticated(t *testing.T) {
 		_, err := h.switchRole(tok, roleClient, h.key())
 		h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
 	}
-	// Отозванная и просроченная по простою сессия тоже.
+	// Отозванная и просроченная сессия тоже.
 	u := h.dual()
 	revoked := h.session(u)
 	if _, err := h.signOut(revoked, h.key()); err != nil {
@@ -166,9 +166,9 @@ func TestSwitchRoleWithoutSessionIsUnauthenticated(t *testing.T) {
 	}
 	_, err := h.switchRole(revoked, roleClient, h.key())
 	h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
-	idle := h.session(u)
-	h.setLastSeen(idle, h.clock.now().Add(-idleTimeout))
-	_, err = h.switchRole(idle, roleClient, h.key())
+	expired := h.session(u)
+	h.clock.advance(userSessionTTL)
+	_, err = h.switchRole(expired, roleClient, h.key())
 	h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
 	if len(h.switches(u.ID.String())) != 0 {
 		t.Fatal("отказ оставил событие")
@@ -519,11 +519,11 @@ func TestGrantRoleRevokedSession(t *testing.T) {
 	}
 }
 
-func TestGrantRoleIdleSession(t *testing.T) {
+func TestGrantRoleExpiredSession(t *testing.T) {
 	h := newHarness(t, nil)
 	u := h.user([]string{"CLIENT"}, "CLIENT")
 	token := h.session(u)
-	h.setLastSeen(token, h.clock.now().Add(-idleTimeout))
+	h.clock.advance(userSessionTTL)
 	_, err := h.grantRole(token, roleExecutor, h.key())
 	h.wantRefusal(err, connect.CodeUnauthenticated, "session_invalid")
 	if len(h.grants(u.ID.String())) != 0 {

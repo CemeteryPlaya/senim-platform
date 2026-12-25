@@ -104,6 +104,8 @@ message Session {
   string id = 1;
   Role active_role = 2;
   google.protobuf.Timestamp expires_at = 3;
+  // Когда сессия закончится без новых действий. Простой есть только у сотрудника; у покупателя
+  // и мастера совпадает с expires_at (ADR-022).
   google.protobuf.Timestamp idle_expires_at = 4;
   // Для сессии оператора и администратора нужен второй фактор (TOTP).
   bool mfa_required = 5;

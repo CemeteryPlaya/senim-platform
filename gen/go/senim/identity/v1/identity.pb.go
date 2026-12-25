@@ -526,10 +526,12 @@ func (x *User) GetDisplayName() string {
 
 // Session — сессия входа. Сам токен сессии в сообщении не передаётся.
 type Session struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	ActiveRole    Role                   `protobuf:"varint,2,opt,name=active_role,json=activeRole,proto3,enum=senim.identity.v1.Role" json:"active_role,omitempty"`
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ActiveRole Role                   `protobuf:"varint,2,opt,name=active_role,json=activeRole,proto3,enum=senim.identity.v1.Role" json:"active_role,omitempty"`
+	ExpiresAt  *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// Когда сессия закончится без новых действий. Простой есть только у сотрудника; у покупателя
+	// и мастера совпадает с expires_at (ADR-022).
 	IdleExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=idle_expires_at,json=idleExpiresAt,proto3" json:"idle_expires_at,omitempty"`
 	// Для сессии оператора и администратора нужен второй фактор (TOTP).
 	MfaRequired bool `protobuf:"varint,5,opt,name=mfa_required,json=mfaRequired,proto3" json:"mfa_required,omitempty"`

@@ -5,7 +5,7 @@ import { consentHref, loginHref } from "./return-to";
 export type Here = Pick<Location, "pathname" | "search" | "assign">;
 
 /**
- * Сессия истекла посреди формы (30 мин простоя): Server Action вернул UNAUTHENTICATED — уводим на вход с возвратом на этот
+ * Сессия истекла посреди формы (у сотрудника — 30 мин простоя, ADR-022) или отозвана: Server Action вернул UNAUTHENTICATED — уводим на вход с возвратом на этот
  * же экран. CONSENT_REQUIRED (сменилась редакция согласия или отзыв исполнен) — на экран согласия с тем же возвратом.
  * true — ушли, форме дальше ничего делать не нужно.
  */

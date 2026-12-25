@@ -19,13 +19,13 @@ import (
 )
 
 const (
-	// idleTimeout — простой, после которого сессия истекает (спека §4.4); границу
-	// проверяет Authenticate (Task 6).
-	idleTimeout = 30 * time.Minute
-	// userSessionTTL и staffSessionTTL — абсолютный срок сессии. Сотрудник (оператор,
-	// замерщик, администратор) живёт 8 часов, остальные 7 дней.
-	userSessionTTL  = 7 * day
-	staffSessionTTL = 8 * hour
+	// userSessionTTL — срок сессии покупателя и мастера (ADR-022): 400 дней от входа, дольше
+	// браузеры cookie не хранят. Простоя у неё нет: каждый новый вход — платная SMS.
+	userSessionTTL = 400 * day
+	// staffSessionTTL и staffIdleTimeout — срок и простой сессии сотрудника (оператор,
+	// замерщик, администратор): он видит чужие данные и подтверждает деньги.
+	staffSessionTTL  = 8 * hour
+	staffIdleTimeout = 30 * time.Minute
 	// maxUserAgent — предел длины user_agent в рунах.
 	maxUserAgent = 300
 	// sessionTokenConstraint — уникальный индекс sessions.token_hash (имя по умолчанию).
@@ -43,6 +43,20 @@ var staffRoles = []string{"OPERATOR", "MEASURER", "ADMIN"}
 // isStaff — у пользователя роль сотрудника (оператор, замерщик, администратор).
 func isStaff(roles []string) bool {
 	return slices.ContainsFunc(roles, func(r string) bool { return slices.Contains(staffRoles, r) })
+}
+
+// sessionDeadlines — когда сессия закончится: в любом случае (expires) и если человек больше
+// не придёт (idle). Считается по нынешним ролям пользователя, а не по записанному при входе
+// сроку: покупатель, которого сделали сотрудником, не сохраняет длинную сессию.
+func sessionDeadlines(sess store.Session, roles []string) (expires, idle time.Time) {
+	expires = sess.ExpiresAt.Time
+	if !isStaff(roles) {
+		return expires, expires
+	}
+	if staff := sess.CreatedAt.Time.Add(staffSessionTTL); staff.Before(expires) {
+		expires = staff
+	}
+	return expires, sess.LastSeenAt.Time.Add(staffIdleTimeout)
 }
 
 // createSession вставляет сессию для токена, который сгенерировал web. В базе лежит только
@@ -108,13 +122,14 @@ func userProto(u store.User) *identityv1.User {
 
 // sessionProto — сессия в ответах сервиса; токена в ней нет. Второй фактор нужен сессии
 // оператора и администратора (needsMfa); mfa_verified_at — когда он пройден в этой сессии
-// (пусто — не пройден).
-func sessionProto(s store.Session, idle time.Duration) *identityv1.Session {
+// (пусто — не пройден). roles — выданные роли пользователя: от них зависят сроки.
+func sessionProto(s store.Session, roles []string) *identityv1.Session {
+	expires, idle := sessionDeadlines(s, roles)
 	out := &identityv1.Session{
 		Id:            s.ID.String(),
 		ActiveRole:    roleProto(s.ActiveRole),
-		ExpiresAt:     timestamppb.New(s.ExpiresAt.Time),
-		IdleExpiresAt: timestamppb.New(s.LastSeenAt.Time.Add(idle)),
+		ExpiresAt:     timestamppb.New(expires),
+		IdleExpiresAt: timestamppb.New(idle),
 		MfaRequired:   needsMfa(s.ActiveRole),
 	}
 	if s.MfaVerifiedAt.Valid {

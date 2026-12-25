@@ -12,7 +12,7 @@ export function sessionCookieName(): string {
   return env().APP_ENV === "dev" ? "senim_session" : "__Host-senim_session";
 }
 
-/** Параметры cookie сессии; срок жизни ведёт identity, cookie — сессионная. */
+/** Параметры cookie сессии; срок (`expires` — конец сессии identity) добавляет `beginSession`. */
 export function sessionCookieOptions() {
   return {
     httpOnly: true,
