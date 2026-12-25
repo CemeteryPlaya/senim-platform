@@ -50,7 +50,7 @@ export async function getExecutorCard(user: CurrentUser, profileId: string) {
   const profile = await db.executorProfile.findUnique({
     where: { id: profileId },
     // Реквизиты для сверки (решение владельца 22.11.2026): подписант и последние 4 символа счёта для оплаты — без шифртекстов.
-    select: { ...executorRow, signerFullName: true, payoutIbanLast4: true, user: { select: { phone: true } }, _count: { select: { portfolio: true, deals: true } } },
+    select: { ...executorRow, submittedAt: true, signerFullName: true, payoutIbanLast4: true, userId: true, user: { select: { phone: true } }, _count: { select: { portfolio: true, deals: true } } },
   });
   if (!profile) return fail.notFound();
   const { user: owner, ...rest } = profile;
@@ -61,7 +61,7 @@ export async function getExecutorCard(user: CurrentUser, profileId: string) {
 
 export async function reviewRegistration(user: CurrentUser, input: ReviewRegistrationInput): Promise<void> {
   assertOperator(user);
-  await reviewExecutorRegistration(user, input.profileId, input.decision);
+  await reviewExecutorRegistration(user, input.profileId, input.decision, input.submittedAt);
 }
 
 /**

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	eventsv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/events/v1"
 	identityv1 "github.com/CemeteryPlaya/senim-platform/gen/go/senim/identity/v1"
@@ -189,7 +190,9 @@ func (s *Service) ListKycQueue(ctx context.Context, req *identityv1.ListKycQueue
 // очереди, обязательно — иначе invalid_request): двойной клик и два оператора одновременно
 // дают одно решение, остальные — kyc_transition_forbidden; переподача между открытием
 // очереди и решением — тоже kyc_transition_forbidden, решение не ложится на новые файлы. Исполнитель без стороны —
-// party_missing; PENDING без файлов — kyc_documents_missing. Аудит executor.kyc_verified /
+// party_missing; PENDING без файлов — kyc_documents_missing. with_registration — отказ вместе с
+// анкетой (kycActionWithdraw, ADR-021): отклоняются и подтверждённые документы, время подачи не
+// сверяется. Аудит executor.kyc_verified /
 // executor.kyc_rejected и событие KycReviewed — в одной транзакции с изменением. Нужна
 // сессия оператора с пройденным вторым фактором (role_forbidden, mfa_required).
 func (s *Service) ReviewKyc(ctx context.Context, req *identityv1.ReviewKycRequest) (*identityv1.ReviewKycResponse, error) {
@@ -204,14 +207,24 @@ func (s *Service) ReviewKyc(ctx context.Context, req *identityv1.ReviewKycReques
 	if err != nil {
 		return nil, invalidRequest()
 	}
-	if req.GetExpectedSubmittedAt() == nil || req.GetExpectedSubmittedAt().CheckValid() != nil {
-		return nil, invalidRequest()
+	var expectedSubmitted pgtype.Timestamptz
+	if req.GetWithRegistration() {
+		if req.GetVerify() {
+			return nil, invalidRequest()
+		}
+	} else {
+		if req.GetExpectedSubmittedAt() == nil || req.GetExpectedSubmittedAt().CheckValid() != nil {
+			return nil, invalidRequest()
+		}
+		// База хранит микросекунды: точнее сравнивать не с чем (очередь отдаёт ровно их).
+		expectedSubmitted = ts(req.GetExpectedSubmittedAt().AsTime().Truncate(time.Microsecond))
 	}
-	// База хранит микросекунды: точнее сравнивать не с чем (очередь отдаёт ровно их).
-	expectedSubmitted := req.GetExpectedSubmittedAt().AsTime().Truncate(time.Microsecond)
 	action, reason := kycActionVerify, ""
 	if !req.GetVerify() {
 		action = kycActionReject
+		if req.GetWithRegistration() {
+			action = kycActionWithdraw
+		}
 		r, ok := kycReason(req.GetReason())
 		if !ok {
 			return nil, kycReasonInvalid()
@@ -252,7 +265,7 @@ func (s *Service) ReviewKyc(ctx context.Context, req *identityv1.ReviewKycReques
 		}
 		updated, err := q.ReviewPartyKyc(ctx, store.ReviewPartyKycParams{
 			ToStatus: to, RejectReason: text(reason), Now: ts(now),
-			UserID: target, AllowedFrom: kycRule(action).from, ExpectedSubmittedAt: ts(expectedSubmitted),
+			UserID: target, AllowedFrom: kycRule(action).from, ExpectedSubmittedAt: expectedSubmitted,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Решение уже принято (другим оператором или повтором) либо исполнитель подал

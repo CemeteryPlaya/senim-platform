@@ -56,6 +56,16 @@ func (h *harness) reviewKycAt(token, userID string, verify bool, reason, key str
 	})
 }
 
+// withdrawKyc — отказ вместе с анкетой исполнителя (with_registration): без времени подачи.
+func (h *harness) withdrawKyc(token, userID string, verify bool, reason, key string) (*identityv1.ReviewKycResponse, error) {
+	h.t.Helper()
+	return idc(h, "web", func(ctx context.Context, c identityv1connect.IdentityServiceClient) (*identityv1.ReviewKycResponse, error) {
+		return c.ReviewKyc(ctx, &identityv1.ReviewKycRequest{
+			SessionToken: token, UserId: userID, Verify: verify, Reason: reason, IdempotencyKey: key, WithRegistration: true,
+		})
+	})
+}
+
 func (h *harness) kycQueue(token string) (*identityv1.ListKycQueueResponse, error) {
 	h.t.Helper()
 	return idc(h, "web", func(ctx context.Context, c identityv1connect.IdentityServiceClient) (*identityv1.ListKycQueueResponse, error) {
@@ -108,6 +118,8 @@ var expectedKyc = map[[2]string]string{
 	{kycActionSubmit, kycRejected}:     kycPending,
 	{kycActionVerify, kycPending}:      kycVerified,
 	{kycActionReject, kycPending}:      kycRejected,
+	{kycActionWithdraw, kycPending}:    kycRejected,
+	{kycActionWithdraw, kycVerified}:   kycRejected,
 }
 
 // TestKycTransitionTable — таблица в коде совпадает с записанной руками: ни лишних, ни
@@ -127,7 +139,7 @@ func TestKycTransitionTable(t *testing.T) {
 			t.Fatalf("переход %v: %q, want %q", k, got[k], to)
 		}
 	}
-	if !kycRule(kycActionReject).needsReason || kycRule(kycActionVerify).needsReason || kycRule(kycActionSubmit).needsReason {
+	if !kycRule(kycActionReject).needsReason || !kycRule(kycActionWithdraw).needsReason || kycRule(kycActionVerify).needsReason || kycRule(kycActionSubmit).needsReason {
 		t.Fatal("причина нужна только при отказе")
 	}
 }
@@ -145,7 +157,7 @@ func TestKycTransitions(t *testing.T) {
 		token string
 	}{{executorRole, execToken}, {mfaRole, opToken}, {"CLIENT", clientToken}}
 
-	for _, action := range []string{kycActionSubmit, kycActionVerify, kycActionReject} {
+	for _, action := range []string{kycActionSubmit, kycActionVerify, kycActionReject, kycActionWithdraw} {
 		for _, status := range statuses {
 			for _, role := range roles {
 				name := action + "/" + status + "/" + role.name
@@ -160,6 +172,8 @@ func TestKycTransitions(t *testing.T) {
 					_, err = h.reviewKyc(role.token, exec.ID.String(), true, "", h.key())
 				case kycActionReject:
 					_, err = h.reviewKyc(role.token, exec.ID.String(), false, "Фото нечитаемо", h.key())
+				case kycActionWithdraw:
+					_, err = h.withdrawKyc(role.token, exec.ID.String(), false, "Фото нечитаемо", h.key())
 				}
 				after = h.kycStatus(exec.ID)
 				to, allowed := expectedKyc[[2]string{action, status}]
@@ -190,7 +204,7 @@ func TestKycTransitions(t *testing.T) {
 						if !after.KycReviewedAt.Valid || after.KycRejectReason.Valid {
 							t.Fatalf("%s: %+v", name, after)
 						}
-					case kycActionReject:
+					case kycActionReject, kycActionWithdraw:
 						if !after.KycReviewedAt.Valid || after.KycRejectReason.String != "Фото нечитаемо" {
 							t.Fatalf("%s: %+v", name, after)
 						}
@@ -440,6 +454,48 @@ func TestReviewKycAuditAndEvent(t *testing.T) {
 	}
 	ev = h.kycEvents(exec.ID.String())
 	if len(ev) != 2 || ev[1].GetStatus() != identityv1.KycStatus_KYC_STATUS_VERIFIED {
+		t.Fatalf("события: %v", ev)
+	}
+}
+
+// TestWithdrawVerifiedKyc — отказ вместе с анкетой (ADR-021): подтверждённые документы
+// отклоняются с аудитом и событием, после этого исполнитель может исправить ФИО и ИИН и
+// реквизиты. Подтвердить так нельзя; повтор с тем же ключом — тот же ответ без второго
+// события, с новым — отказ.
+func TestWithdrawVerifiedKyc(t *testing.T) {
+	h := newHarness(t, nil)
+	exec, _, _, _ := h.tooParty()
+	op, opToken := h.mfaOperator()
+	id := exec.ID.String()
+	h.setKyc(exec.ID, kycVerified, true, h.clock.now())
+
+	_, err := h.withdrawKyc(opToken, id, true, "", h.key())
+	h.wantRefusal(err, connect.CodeInvalidArgument, "invalid_request")
+	_, err = h.withdrawKyc(opToken, id, false, " ", h.key())
+	h.wantRefusal(err, connect.CodeInvalidArgument, "kyc_reason_invalid")
+
+	key := h.key()
+	for range 2 {
+		res, err := h.withdrawKyc(opToken, id, false, "ИИН не совпадает с удостоверением", key)
+		if err != nil || res.GetParty().GetKycStatus() != identityv1.KycStatus_KYC_STATUS_REJECTED {
+			t.Fatalf("ReviewKyc with_registration: %v, %v", res, err)
+		}
+	}
+	_, err = h.withdrawKyc(opToken, id, false, "ИИН не совпадает с удостоверением", h.key())
+	h.wantRefusal(err, connect.CodeFailedPrecondition, "kyc_transition_forbidden")
+
+	// Подтверждение без файлов тоже снимается: иначе после отказа анкете исправить данные нельзя.
+	bare, _, _, _ := h.tooParty()
+	h.setKyc(bare.ID, kycVerified, false, h.clock.now())
+	if _, err := h.withdrawKyc(opToken, bare.ID.String(), false, "ИИН не совпадает", h.key()); err != nil {
+		t.Fatalf("подтверждение без файлов: %v", err)
+	}
+
+	audit := h.auditOf(id, "executor.kyc_rejected")
+	if len(audit) != 1 || audit[0].GetActorId() != op.ID.String() || !strings.Contains(audit[0].GetBeforeJson(), kycVerified) {
+		t.Fatalf("аудит: %v", audit)
+	}
+	if ev := h.kycEvents(id); len(ev) != 1 || ev[0].GetStatus() != identityv1.KycStatus_KYC_STATUS_REJECTED {
 		t.Fatalf("события: %v", ev)
 	}
 }

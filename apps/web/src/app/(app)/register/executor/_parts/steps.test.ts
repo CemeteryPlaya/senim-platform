@@ -182,8 +182,9 @@ describe("сводка последнего шага", () => {
     const rows = summaryRows(a, null);
     expect(rows).toContainEqual({ label: t.check.ownIin, value: `•••• ${OWN_IIN.slice(-4)}`, step: "name" });
     expect(JSON.stringify(rows)).not.toContain(OWN_IIN.slice(0, 8));
-    // Записанный ИИН личности главнее введённого (поля в анкете тогда нет).
-    expect(summaryRows(a, "1234")).toContainEqual({ label: t.check.ownIin, value: "•••• 1234", step: "name" });
+    // Новый ИИН вместо записанного (ADR-021): в сводке — тот, что уйдёт.
+    expect(summaryRows(a, "1234")).toContainEqual({ label: t.check.ownIin, value: `•••• ${OWN_IIN.slice(-4)}`, step: "name" });
+    expect(summaryRows({ ...a, ownIin: "" }, "1234")).toContainEqual({ label: t.check.ownIin, value: "•••• 1234", step: "name" });
     expect(summaryRows({ ...a, ownIin: "" }, null).some((r) => r.label === t.check.ownIin)).toBe(false);
   });
 });

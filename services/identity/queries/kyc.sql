@@ -14,7 +14,8 @@ RETURNING *;
 
 -- Решение оператора (ReviewKyc): условный UPDATE по ожидаемому статусу и по времени подачи,
 -- которую видел оператор; две конкурентные команды дают одну строку, вторая — 0 строк;
--- переподача после открытия очереди (другое kyc_submitted_at) — тоже 0 строк.
+-- переподача после открытия очереди (другое kyc_submitted_at) — тоже 0 строк. Время подачи
+-- NULL — отказ вместе с анкетой (withdraw): решение не о конкретной подаче.
 -- name: ReviewPartyKyc :one
 UPDATE parties SET
     kyc_status        = @to_status,
@@ -22,7 +23,7 @@ UPDATE parties SET
     kyc_reviewed_at   = @now,
     updated_at        = @now
 WHERE user_id = @user_id AND kyc_status = ANY(@allowed_from::text[])
-  AND kyc_submitted_at = @expected_submitted_at
+  AND (sqlc.narg('expected_submitted_at')::timestamptz IS NULL OR kyc_submitted_at = sqlc.narg('expected_submitted_at'))
 RETURNING *;
 
 -- Очередь проверки: на проверке и с обоими видами файлов, давно ждущие первыми.

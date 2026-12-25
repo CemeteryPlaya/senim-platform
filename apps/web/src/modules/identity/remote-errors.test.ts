@@ -61,6 +61,7 @@ const table: Record<(typeof IDENTITY_ERROR_CODES)[number], { code: ErrorCode; me
   iin_invalid: { code: "VALIDATION", message: person.iinInvalid },
   iin_taken: { code: "CONFLICT", message: person.iinTaken },
   person_already_recorded: { code: "CONFLICT", message: person.alreadySet },
+  person_locked: { code: "CONFLICT", message: person.locked },
   person_too_many_attempts: { code: "RATE_LIMITED", message: person.tooMany },
   instagram_invalid: { code: "VALIDATION", message: contacts.instagramInvalid },
   email_invalid: { code: "VALIDATION", message: contacts.emailInvalid },
@@ -99,8 +100,8 @@ describe("identityFailure", () => {
     expect(err.message).toBe(want.message);
   });
 
-  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты, имени: 58 кодов", () => {
-    expect(IDENTITY_ERROR_CODES).toHaveLength(58);
+  it("таблица покрывает коды входа, ролей, второго фактора, личности, контактов и реквизитов, раскрытия, KYC, согласий, почты, имени: 59 кодов", () => {
+    expect(IDENTITY_ERROR_CODES).toHaveLength(59);
     expect(Object.keys(table).sort()).toEqual([...IDENTITY_ERROR_CODES].sort());
   });
 

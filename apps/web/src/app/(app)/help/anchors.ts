@@ -7,6 +7,7 @@ export const HELP_ANCHORS = {
   broken: "broken",
   cancel: "cancel",
   contacts: "contacts",
+  change: "change-data",
   /** Публичная оферта и политика конфиденциальности (у гостя они ещё и в подвале). */
   documents: "documents",
   support: "support",
@@ -21,6 +22,7 @@ export const MASTER_HELP_ANCHORS = {
   money: "money",
   dispute: "dispute",
   contacts: "contacts",
+  change: "change-data",
   documents: "documents",
   support: "support",
 } as const;

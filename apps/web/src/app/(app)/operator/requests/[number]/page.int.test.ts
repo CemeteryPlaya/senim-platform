@@ -132,7 +132,7 @@ describe("страница /operator/requests/[number]", () => {
     expect(html).toContain('href="/operator/requests"');
   });
 
-  it("сверху — карточка заявки: вид мебели, город, уровень, статус, покупатель; адреса и ИИН нет", async () => {
+  it("сверху — карточка заявки: вид мебели, город, уровень, статус, покупатель, от ИИН — 4 цифры; адреса и полного ИИН нет", async () => {
     const { client, requestId, number } = await openRequest();
     await db.user.update({ where: { id: client.id }, data: { fullName: "Асель Нурланова" } });
     await db.request.update({ where: { id: requestId }, data: { city: "Алматы", customType: "Кухня угловая", furnitureTypeId: null, address: "Абая 10, кв 5" } });
@@ -141,7 +141,9 @@ describe("страница /operator/requests/[number]", () => {
     const html = await render(filesPage(String(number)));
     for (const part of ["Кухня угловая", "Алматы", ru.app.operatorDisputes.requests.segments.COMFORT, ru.requests.status.OPEN, "Асель Нурланова", t.summary.published]) expect(html).toContain(part);
     expect(html).not.toContain("Абая");
-    if (iinLast4) expect(html).not.toContain(iinLast4);
+    // Полный номер — только по нажатию (ADR-021): в разметке страницы его нет.
+    expect(html).toContain(`•••• ${iinLast4}`);
+    expect(html).not.toMatch(/(?<!\d)\d{12}(?!\d)/);
   });
 
   it("что просит покупатель — теми же строками, что у мастера: описание, пожелания, размеры, фото помещения; телефон — ссылкой", async () => {

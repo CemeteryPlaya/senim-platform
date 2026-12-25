@@ -167,6 +167,20 @@ describe("registerMasterAction", () => {
     expect(again[0]).toMatchObject({ id: first.id, status: "PENDING", rejectReason: null, reviewedAt: null, city: "Алматы", yearsExperience: 12 });
   });
 
+  it("ошибся в ИИН: после отказа анкета с новым ИИН и ФИО меняет и личность, и реквизиты (ADR-021)", async () => {
+    const user = await buyer("+77000008619");
+    expect(await run(registerMasterAction(selfEmployed))).toEqual({ redirect: STATUS });
+    // Пока анкета на проверке, повтор с другим ИИН ничего не меняет.
+    expect(await run(registerMasterAction({ ...selfEmployed, ownIin: OTHER_IIN }))).toEqual({ redirect: STATUS });
+    expect((await getCurrentUser())!.iinLast4).toBe(IIN.slice(-4));
+    const [first] = await profiles(user.id);
+    await db.executorProfile.update({ where: { id: first.id }, data: { status: "REJECTED", rejectReason: "ИИН не совпал", reviewedAt: new Date() } });
+
+    expect(await run(registerMasterAction({ ...selfEmployed, legalName: "Жумабаев Ерлан Маратович", ownIin: OTHER_IIN }))).toEqual({ redirect: STATUS });
+    expect(await getCurrentUser()).toMatchObject({ fullName: "Жумабаев Ерлан Маратович", iinLast4: OTHER_IIN.slice(-4) });
+    expect((await profiles(user.id))[0]).toMatchObject({ id: first.id, status: "PENDING", binIinLast4: OTHER_IIN.slice(-4) });
+  });
+
   it("гость — UNAUTHENTICATED", async () => {
     expect(await run(registerMasterAction(selfEmployed))).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
   });

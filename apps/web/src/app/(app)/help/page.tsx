@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: t.metaTitle };
 /**
  * «Помощь»: вопросы и ответы покупателя простыми разделами с якорями (без раскрывающихся блоков): как это работает, сколько
  * стоит (одной фразой: покупатель платит цену мастера, пример «200 000 = 200 000» ничего не добавлял), где деньги, если
- * мебель не подошла или сломалась после приёмки, как отменить, контакты мастера, документы сервиса (оферта и политика), поддержка (заголовок-вопрос и ссылка). Открыта и гостю, и вошедшему
+ * мебель не подошла или сломалась после приёмки, как отменить, контакты мастера, как изменить свои данные, документы сервиса (оферта и политика), поддержка (заголовок-вопрос и ссылка). Открыта и гостю, и вошедшему
  * (вошедший с непройденными первыми шагами уходит на шаг с возвратом сюда). Главного действия на экране нет; на компьютере
  * справа оглавление, на телефоне оно сверху.
  */
@@ -34,6 +34,7 @@ export default async function HelpPage() {
     { id: HELP_ANCHORS.broken, label: t.broken.title },
     { id: HELP_ANCHORS.cancel, label: t.cancel.title },
     { id: HELP_ANCHORS.contacts, label: t.contacts.title },
+    { id: HELP_ANCHORS.change, label: t.change.title },
     { id: HELP_ANCHORS.documents, label: ru.app.profile.documents.title },
     { id: HELP_ANCHORS.support, label: t.support.tocLabel },
   ];
@@ -68,6 +69,9 @@ export default async function HelpPage() {
       </Section>
       <Section id={HELP_ANCHORS.contacts} title={t.contacts.title}>
         <Paragraphs items={t.contacts.paragraphs} />
+      </Section>
+      <Section id={HELP_ANCHORS.change} title={t.change.title}>
+        <Paragraphs items={t.change.paragraphs} />
       </Section>
       <DocumentsSection id={HELP_ANCHORS.documents} />
       <Section id={HELP_ANCHORS.support} title={t.support.title}>

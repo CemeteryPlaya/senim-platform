@@ -1,56 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { masterRegister } from "@/i18n/ru/app/master-register";
 import { ActionDock, Button, ButtonLink, Notice, Stack, toast, WizardHeader } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../_shell/FormError";
 import { useActionForm } from "../../_shell/form";
 import { forgetMasterChoiceAction, registerMasterAction } from "./actions";
+import { readSaved, writeSaved } from "./_parts/draft-storage";
 import { errorsOf, firstInvalidStep, stepIssues, stepOfField, STEP_FIELDS, STEPS, type AnswerField, type Answers, type RegisterStep } from "./_parts/schema";
-import { addEmailHref, afterStep, backOf, draftOf, prefillSigner, reachableStep, refreshAfterFailure, restoreAnswers, retypeNotice, stepHref, typedBefore, type Origin } from "./_parts/steps";
+import { addEmailHref, afterStep, backOf, prefillSigner, reachableStep, refreshAfterFailure, restoreAnswers, retypeNotice, stepHref, typedBefore, type Origin } from "./_parts/steps";
 import { CheckSummary, FormFields, NameFields, PlaceFields, StepExplain, type StepErrors } from "./RegisterSteps";
 
 const t = masterRegister;
 
 /** id формы шага: кнопка дока стоит вне формы и связана с ней атрибутом `form`. */
 const FORM = "master-register";
-
-// Хранилище вкладки (sessionStorage): анкета без номеров (свой ИИН, БИН, ИИН директора) переживает перезагрузку и уход на
-// экран почты; недоступно — работа без него.
-function storage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-function readSaved(key: string): unknown {
-  try {
-    const raw = storage()?.getItem(key);
-    return raw ? (JSON.parse(raw) as unknown) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSaved(key: string, answers: Answers, typed: readonly AnswerField[]): void {
-  try {
-    storage()?.setItem(key, JSON.stringify(draftOf(answers, typed)));
-  } catch {
-    // Нет места или хранилище запрещено: введённое просто не переживёт перезагрузку.
-  }
-}
-
-function forgetSaved(key: string): void {
-  try {
-    storage()?.removeItem(key);
-  } catch {
-    // Нечего забывать.
-  }
-}
 
 type Props = {
   /** Шаг из адреса (`?step=`); без шага — первый. */
@@ -64,6 +30,8 @@ type Props = {
   ownIinLast4: string | null;
   /** ИИН личности ещё нет: самозанятый и ИП вводят свой ИИН на шаге названия. */
   needsOwnIin: boolean;
+  /** Записанный ИИН ещё можно заменить (ADR-021): рядом с 4 цифрами — «Указать другой ИИН». */
+  canChangeIin: boolean;
   /** ФИО личности (если записано): подставляется в наименование самозанятого и владельца ИП. */
   fullName: string | null;
   /** Почта подтверждена: без неё «Дальше» с первого шага ведёт на экран почты, а дальше первого шага анкета не открывается. */
@@ -76,7 +44,7 @@ type Props = {
   isHome: boolean;
   /** Покупатель идёт к профилю мастера по выбору «Я мастер»: на первом шаге — выход «Я хочу заказать мебель». */
   becomingMaster: boolean;
-  /** Ключ хранилища вкладки (свой у каждого пользователя). */
+  /** Ключ черновика в хранилище вкладки (`draftKey`). */
   storageKey: string;
   device: Device;
 };
@@ -101,6 +69,7 @@ export function RegisterWizard({
   rejectReason = null,
   ownIinLast4,
   needsOwnIin,
+  canChangeIin,
   fullName,
   emailVerified,
   email,
@@ -111,10 +80,18 @@ export function RegisterWizard({
   device,
 }: Props) {
   const router = useRouter();
-  const [answers, setAnswers] = useState(initial);
+  const [typedAnswers, setAnswers] = useState(initial);
   const [restored, setRestored] = useState(false);
   /** Номера, введённые до перезагрузки: в хранилище только их имена, на шаге 2 — плашка «введите снова». */
   const [typed, setTyped] = useState<readonly AnswerField[]>([]);
+  /** Свой ИИН вводят взамен записанного: поле открыто кнопкой «Указать другой ИИН» или в нём уже набирали. */
+  const [replacing, setReplacing] = useState(false);
+  const replacingIin = canChangeIin && replacing;
+  // Поле своего ИИН на экране — пустым его не оставить: человек, открывший поле, ждёт, что номер сменится. Поля нет
+  // (записан, менять нельзя) — набранное раньше не отправляется: исправить его было бы негде.
+  const asksIin = needsOwnIin || replacingIin;
+  const ownIin = asksIin ? typedAnswers.ownIin : "";
+  const answers = useMemo(() => ({ ...typedAnswers, ownIin }), [typedAnswers, ownIin]);
   const formEl = useRef<HTMLFormElement>(null);
   // Ошибки проверки в браузере и ответа сервера — одни (`form.fieldErrors`): фокус на первое поле и снятие ошибки при
   // правке поля делает useActionForm.
@@ -127,7 +104,10 @@ export function RegisterWizard({
       const saved = readSaved(storageKey);
       if (saved !== null) {
         setAnswers((current) => restoreAnswers(current, saved));
-        setTyped(typedBefore(saved));
+        const before = typedBefore(saved);
+        setTyped(before);
+        // Меняли ИИН и перезагрузили: поле снова открыто с «введите снова» — иначе анкета молча ушла бы с прежним.
+        setReplacing(before.includes("ownIin"));
       }
       setRestored(true);
     });
@@ -140,15 +120,14 @@ export function RegisterWizard({
     if (!emailVerified && readSaved(storageKey) !== null) router.refresh();
   }, [emailVerified, storageKey, router]);
 
-  // Каждое изменение — в хранилище; во время отправки анкета забыта (успех уводит на статус, ошибка вернёт её на место).
+  // Каждое изменение — в хранилище. Отправка черновик не стирает: ответ может увести на вход или перезагрузить страницу.
+  // Забывает его экран статуса, когда анкета принята (ForgetDraft).
   useEffect(() => {
-    if (!restored) return;
-    if (form.pending) forgetSaved(storageKey);
-    else writeSaved(storageKey, answers, typed);
-  }, [answers, typed, restored, form.pending, storageKey]);
+    if (restored) writeSaved(storageKey, answers, typed);
+  }, [answers, typed, restored, storageKey]);
 
   const wanted = STEPS.indexOf(requested ?? "form");
-  const index = restored ? reachableStep(wanted, answers, needsOwnIin, emailVerified) : wanted;
+  const index = restored ? reachableStep(wanted, answers, asksIin, emailVerified) : wanted;
   const step = STEPS[index];
 
   // Шаг дальше незаполненного (перезагрузка без БИН, чужая ссылка, «Назад» с экрана почты) — адрес приводится к открытому шагу.
@@ -188,11 +167,21 @@ export function RegisterWizard({
 
   function change(field: AnswerField, value: string) {
     setAnswers((current) => ({ ...current, [field]: value }));
+    // Первый ИИН уже мог записаться, а отказал следующий шаг: поле с набранным остаётся, а не сменяется 4 цифрами.
+    if (field === "ownIin") setReplacing(true);
+  }
+
+  /** «Оставить прежний»: набранного как не было. */
+  function keepIin() {
+    setReplacing(false);
+    setAnswers((current) => ({ ...current, ownIin: "" }));
+    setTyped((current) => current.filter((field) => field !== "ownIin"));
+    form.clearField("ownIin");
   }
 
   /** Проверка шага; ошибки — у полей и фокус на первое. */
   function check(at: RegisterStep): boolean {
-    const issues = stepIssues(at, answers, needsOwnIin);
+    const issues = stepIssues(at, answers, asksIin);
     if (issues.length === 0) return true;
     form.reject(errorsOf(issues));
     return false;
@@ -209,16 +198,16 @@ export function RegisterWizard({
     // Последний шаг: без почты не отправляется (главное действие тогда — ссылка «Добавить почту»); сначала вся анкета,
     // ошибка — на шаг с ней.
     if (!emailVerified) return;
-    const firstBad = firstInvalidStep(answers, needsOwnIin);
+    const firstBad = firstInvalidStep(answers, asksIin);
     if (firstBad < STEPS.length - 1) {
-      form.reject(errorsOf(stepIssues(STEPS[firstBad], answers, needsOwnIin)));
+      form.reject(errorsOf(stepIssues(STEPS[firstBad], answers, asksIin)));
       return;
     }
     void form.submit(new FormData());
   }
 
   const fields = { answers, errors, onChange: change };
-  const retype = step === "name" ? retypeNotice(answers, typed, needsOwnIin) : null;
+  const retype = step === "name" ? retypeNotice(answers, typed, asksIin) : null;
   return (
     // Компьютер — одна колонка формы не шире 560 px по центру; телефон — кнопка в доке над панелью вкладок.
     <div ref={root} className="desktop:mx-auto desktop:max-w-narrow">
@@ -240,7 +229,7 @@ export function RegisterWizard({
         <form id={FORM} ref={formEl} method="post" onSubmit={onSubmit} noValidate>
           <Stack gap="section">
             {step === "form" && <FormFields {...fields} />}
-            {step === "name" && <NameFields {...fields} ownIinLast4={ownIinLast4} />}
+            {step === "name" && <NameFields {...fields} ownIinLast4={ownIinLast4} replace={canChangeIin ? { open: replacingIin, onOpen: () => setReplacing(true), onKeep: keepIin } : undefined} />}
             {step === "place" && <PlaceFields {...fields} />}
             {step === "check" && <CheckSummary answers={answers} ownIinLast4={ownIinLast4} email={emailVerified ? (email ?? undefined) : null} />}
             <FormError error={form.error} atField={hasFieldError(serverErrors)} />

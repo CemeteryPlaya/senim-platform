@@ -238,7 +238,7 @@ func (s *Service) signIn(ctx context.Context, tx pgx.Tx, req *identityv1.VerifyO
 		return err
 	}
 	resp.User = userProto(user)
-	resp.Session = sessionProto(sess, idleTimeout)
+	resp.Session = sessionProto(sess, user.Roles)
 	resp.IsNew = isNew
 	return nil
 }

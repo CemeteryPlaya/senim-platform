@@ -24,7 +24,7 @@ const ACCESS_MAP: Readonly<Record<string, Groups>> = {
   },
   ExecutorProfile: {
     hidden: ["binIinEnc", "binIinHash", "binIinLast4", "signerIinEnc", "signerIinHash", "payoutIbanEnc", "payoutIbanLast4"],
-    readonly: ["id", "userId", "user", "publicNumber", "legalForm", "legalName", "signerFullName", "segment", "status", "rejectReason", "measurementTerms", "measurementFee", "ratingAvg", "reviewsCount", "completedDeals", "addedByOperator", "kycStatus", "kycRejectReason", "kycReviewedAt", "createdAt", "updatedAt", "reviewedAt", "specializations", "portfolio", "offers", "invitations", "directRequests", "deals", "reviews", "grade", "kycDocuments", "highlights"],
+    readonly: ["id", "userId", "user", "publicNumber", "legalForm", "legalName", "signerFullName", "segment", "status", "rejectReason", "measurementTerms", "measurementFee", "ratingAvg", "reviewsCount", "completedDeals", "addedByOperator", "kycStatus", "kycRejectReason", "kycReviewedAt", "createdAt", "updatedAt", "submittedAt", "reviewedAt", "specializations", "portfolio", "offers", "invitations", "directRequests", "deals", "reviews", "grade", "kycDocuments", "highlights"],
     editable: ["about", "yearsExperience", "city", "district", "streetAddress"],
   },
   ExecutorHighlight: {

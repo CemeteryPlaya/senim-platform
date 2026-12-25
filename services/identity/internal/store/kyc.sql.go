@@ -103,7 +103,7 @@ UPDATE parties SET
     kyc_reviewed_at   = $3,
     updated_at        = $3
 WHERE user_id = $4 AND kyc_status = ANY($5::text[])
-  AND kyc_submitted_at = $6
+  AND ($6::timestamptz IS NULL OR kyc_submitted_at = $6)
 RETURNING user_id, legal_form, legal_name, bin_iin_enc, bin_iin_hash, bin_iin_last4, signer_full_name, signer_iin_enc, signer_iin_hash, signer_iin_last4, payout_iban_enc, payout_iban_last4, kyc_status, kyc_reject_reason, kyc_submitted_at, kyc_reviewed_at, kyc_id_file_ids, kyc_registration_file_ids, created_at, updated_at
 `
 
@@ -118,7 +118,8 @@ type ReviewPartyKycParams struct {
 
 // Решение оператора (ReviewKyc): условный UPDATE по ожидаемому статусу и по времени подачи,
 // которую видел оператор; две конкурентные команды дают одну строку, вторая — 0 строк;
-// переподача после открытия очереди (другое kyc_submitted_at) — тоже 0 строк.
+// переподача после открытия очереди (другое kyc_submitted_at) — тоже 0 строк. Время подачи
+// NULL — отказ вместе с анкетой (withdraw): решение не о конкретной подаче.
 func (q *Queries) ReviewPartyKyc(ctx context.Context, arg ReviewPartyKycParams) (Party, error) {
 	row := q.db.QueryRow(ctx, reviewPartyKyc,
 		arg.ToStatus,

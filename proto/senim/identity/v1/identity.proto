@@ -57,6 +57,9 @@ enum RevealPurpose {
   // Реестр субмерчантов для платёжного партнёра (ADR-017): только сессия оператора или
   // администратора с пройденным вторым фактором; в ответе также телефон и подтверждённый e-mail.
   REVEAL_PURPOSE_SUBMERCHANT_REGISTRY = 4;
+  // Сверка данных пользователя оператором (ADR-021): только сессия оператора с пройденным вторым
+  // фактором, один пользователь за вызов; счёт для выплаты (payout_iban) не раскрывается.
+  REVEAL_PURPOSE_OPERATOR_CHECK = 5;
 }
 
 // SigningSide — сторона сделки, за которую подписывают документ ЭЦП.
@@ -101,6 +104,8 @@ message Session {
   string id = 1;
   Role active_role = 2;
   google.protobuf.Timestamp expires_at = 3;
+  // Когда сессия закончится без новых действий. Простой есть только у сотрудника; у покупателя
+  // и мастера совпадает с expires_at (ADR-022).
   google.protobuf.Timestamp idle_expires_at = 4;
   // Для сессии оператора и администратора нужен второй фактор (TOTP).
   bool mfa_required = 5;
@@ -406,6 +411,25 @@ message RecordPersonResponse {
   Person person = 1;
 }
 
+// CorrectPersonRequest — исправить уже записанные ФИО и ИИН своего аккаунта (ADR-021): ошибка при
+// вводе не должна оставаться навсегда. Можно, пока документы стороны не на проверке и не
+// подтверждены (иначе person_locked); есть ли у человека сделки с прежним ИИН, проверяет web до
+// вызова — identity о сделках не знает. ИИН ещё не записан — person_missing (тогда RecordPerson).
+// Те же данные ещё раз — тот же ответ без записи и аудита. Смена ИИН тратит ту же попытку, что
+// RecordPerson (5 в час, person_too_many_attempts); занятый ИИН — iin_taken. Аудит —
+// user.identity.corrected: только «что изменилось», без значений.
+message CorrectPersonRequest {
+  string session_token = 1;
+  string full_name = 2;
+  // Новый ИИН; пусто — ИИН остаётся прежним, меняется только ФИО.
+  string iin = 3;
+  string idempotency_key = 4;
+}
+
+message CorrectPersonResponse {
+  Person person = 1;
+}
+
 // SetDisplayNameRequest — имя для обращения своего аккаунта (шаг входа «Как к вам
 // обращаться?» и смена из профиля). Только у ролей CLIENT и EXECUTOR (иначе role_forbidden).
 // Пробелы по краям убираются, внутри схлопываются; затем 1–60 кодовых единиц UTF-16, хотя бы
@@ -537,8 +561,10 @@ message VerifySignerIinResponse {
 
 message RevealPartyDetailsRequest {
   // Сессия действующего лица; пусто — действует вызывающий сервис (фоновая оплата и выплата).
-  // Для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY обязательна (иначе reveal_actor_required).
+  // Для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY и REVEAL_PURPOSE_OPERATOR_CHECK обязательна (иначе
+  // reveal_actor_required).
   string actor_session_token = 1;
+  // Для REVEAL_PURPOSE_OPERATOR_CHECK — ровно один (иначе invalid_request).
   repeated string user_ids = 2;
   RevealPurpose purpose = 3;
   string reference_id = 4;
@@ -579,6 +605,11 @@ message ReviewKycRequest {
   // Исполнитель подал документы заново после открытия очереди — время не совпадает,
   // kyc_transition_forbidden: решение не ложится на документы, которых оператор не видел.
   google.protobuf.Timestamp expected_submitted_at = 6;
+  // Отказ вместе с анкетой исполнителя (ADR-021): отклоняются и подтверждённые документы — они
+  // подтверждали данные, которые оператор не принял. Только с verify = false; решение не о
+  // конкретной подаче, поэтому expected_submitted_at не нужен. Нечего отклонять (не поданы,
+  // уже отклонены) — kyc_transition_forbidden.
+  bool with_registration = 7;
 }
 
 message ReviewKycResponse {
@@ -675,13 +706,15 @@ message GetSigningKeysResponse {
 //   invalid_request (idempotency_key пуст или длиннее 128 символов; client_ip не IP-адрес),
 //   mfa_required, mfa_not_required, mfa_not_enrolled, mfa_already_enrolled, mfa_wrong_code,
 //   mfa_code_reused, mfa_too_many_attempts, iin_invalid, iin_taken, person_missing,
-//   person_already_recorded, person_too_many_attempts, full_name_invalid, display_name_invalid,
+//   person_already_recorded, person_locked (CorrectPerson: документы стороны на проверке или
+//   подтверждены), person_too_many_attempts, full_name_invalid, display_name_invalid,
 //   instagram_invalid,
 //   email_invalid, bin_iin_invalid, signer_required, iban_invalid, party_missing, party_exists,
 //   kyc_documents_missing, kyc_transition_forbidden, kyc_reason_invalid, consent_version_invalid,
 //   consent_not_revocable, consent_missing, revocation_closed, reveal_purpose_invalid,
-//   reveal_actor_required (RevealPartyDetails для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY без
-//   actor_session_token; там же role_forbidden — активная роль не OPERATOR и не ADMIN),
+//   reveal_actor_required (RevealPartyDetails для REVEAL_PURPOSE_SUBMERCHANT_REGISTRY и
+//   REVEAL_PURPOSE_OPERATOR_CHECK без actor_session_token; там же role_forbidden — активная роль
+//   не OPERATOR; реестр доступен и ADMIN),
 //   pii_key_unknown, email_code_too_often, email_code_too_many, email_code_expired,
 //   email_code_wrong (params.left — осталось попыток), email_code_attempts_exhausted,
 //   email_already_verified (RequestEmailCode: этот адрес уже подтверждён, код не выдаётся),
@@ -717,6 +750,8 @@ service IdentityService {
 
   // Персональные данные и стороны.
   rpc RecordPerson(RecordPersonRequest) returns (RecordPersonResponse);
+  // Исправление записанных ФИО и ИИН (ADR-021).
+  rpc CorrectPerson(CorrectPersonRequest) returns (CorrectPersonResponse);
   rpc UpdateContacts(UpdateContactsRequest) returns (UpdateContactsResponse);
   rpc SetDisplayName(SetDisplayNameRequest) returns (SetDisplayNameResponse);
   // Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.

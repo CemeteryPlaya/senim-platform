@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { errors } from "@/i18n/ru/errors";
 import { handleActionError, type StaleDeps } from "@/kit";
 import type { ActionResult } from "@/platform/action";
@@ -164,6 +164,8 @@ export type ActionForm = {
   submit: (data: FormData) => Promise<void>;
   /** Отказ проверки в браузере: ошибки у полей (как с сервера) — фокус на первое, правка поля снимает его ошибку. */
   reject: (fieldErrors: Record<string, string>) => void;
+  /** Поле исправлено не вводом, а кнопкой («Оставить прежний»): снять его ошибку, как после правки. */
+  clearField: (name: string) => void;
   /** Действие просит код из приложения (MFA_REQUIRED, есть `verifyCode`): показать поле кода (`SecondFactorField`). */
   needsCode: boolean;
   /** Почему просят код — текст ответа сервера; `null`, пока код не нужен. */
@@ -360,6 +362,14 @@ export function useActionForm<I, T>(
     clears.current = options.clears;
   }, [error, fieldErrors, options.clears]);
 
+  const clearField = useCallback((name: string) => {
+    const next = clearedByEdit(shown.current.error, shown.current.fieldErrors, [name, ...(clears.current?.(name) ?? [])]);
+    if (next === null) return;
+    shown.current = next;
+    setError(next.error);
+    setFieldErrors(next.fieldErrors);
+  }, []);
+
   // Правка поля снимает его ошибку сразу, не дожидаясь следующей отправки. Слушаем `input` на window, а не на форме:
   // обработчик на форме срабатывает раньше обработчика React у корня, и перерисовка между ними вернула бы управляемому
   // полю прежнее значение (набранное терялось бы). `change` не слушаем: он приходит и при уходе с поля без правки после
@@ -369,15 +379,11 @@ export function useActionForm<I, T>(
     const onEdit = (event: Event) => {
       if (!(event.target instanceof Node) || !formNode.contains(event.target)) return;
       const name = fieldNameOf(event.target);
-      const next = name === null ? null : clearedByEdit(shown.current.error, shown.current.fieldErrors, [name, ...(clears.current?.(name) ?? [])]);
-      if (next === null) return;
-      shown.current = next;
-      setError(next.error);
-      setFieldErrors(next.fieldErrors);
+      if (name !== null) clearField(name);
     };
     window.addEventListener("input", onEdit);
     return () => window.removeEventListener("input", onEdit);
-  }, [formNode]);
+  }, [formNode, clearField]);
 
   // Отказ с ошибками у полей: фокус и прокрутка к первому такому полю — один раз на отправку.
   useEffect(() => {
@@ -446,5 +452,5 @@ export function useActionForm<I, T>(
     void submit(submitter ? new FormData(event.currentTarget, submitter) : new FormData(event.currentTarget));
   }
 
-  return { pending, error, fieldErrors, onSubmit, submit, reject, needsCode: codeReason !== null, codeReason };
+  return { pending, error, fieldErrors, onSubmit, submit, reject, clearField, needsCode: codeReason !== null, codeReason };
 }

@@ -10,6 +10,7 @@ import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { detailRows, photoView } from "../../../executor/requests/[id]/_parts/request-view";
+import { IdentityReveal } from "../../_parts/IdentityReveal";
 import { Party } from "../../_parts/Party";
 import { PhotoRow } from "../../_parts/PhotoRow";
 import { requestNumberOf } from "../request-number";
@@ -33,7 +34,7 @@ async function load(user: CurrentUser, number: number) {
 
 const label = (f: DesignFileView) => (f.kind === "pdf" ? t.pdf(f.n) : t.photo(f.n));
 
-/** О чём заявка и чья она. Адреса и ИИН нет: до оферты они не нужны и оператору. */
+/** О чём заявка и чья она. Адреса нет: до оферты он не нужен и оператору. ИИН — если уже указан, полностью — по нажатию. */
 function Summary({ request }: { request: Awaited<ReturnType<typeof getOperatorRequest>> }) {
   const s = t.summary;
   return (
@@ -46,6 +47,7 @@ function Summary({ request }: { request: Awaited<ReturnType<typeof getOperatorRe
             ...(request.segment ? [{ label: s.segment, value: ru.app.operatorDisputes.requests.segments[request.segment] }] : []),
             { label: s.status, value: ru.requests.status[request.status] },
             { label: s.client, value: <Party name={request.clientName ?? ru.operator.nameNotSet} phone={request.clientPhone} /> },
+            ...(request.clientIinLast4 ? [{ label: s.clientIin, value: <IdentityReveal userId={request.clientId} last4={request.clientIinLast4} /> }] : []),
             { label: request.published ? s.published : s.created, value: formatDate(request.at) },
           ]}
         />

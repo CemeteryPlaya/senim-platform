@@ -113,12 +113,12 @@ export function typedBefore(saved: unknown): AnswerField[] {
 
 /**
  * «Введите номер снова» на шаге 2: только про номер, который человек вводил в этой форме работы, а после перезагрузки поле
- * пустое. Сменил ТОО на «Самозанятый» — про ИИН, которого он не вводил, не говорим.
+ * пустое (`asksIin` — поле своего ИИН на экране). Сменил ТОО на «Самозанятый» — про ИИН, которого он не вводил, не говорим.
  */
-export function retypeNotice(a: Answers, before: readonly AnswerField[], needsOwnIin: boolean): string | null {
+export function retypeNotice(a: Answers, before: readonly AnswerField[], asksIin: boolean): string | null {
   const lost = (field: AnswerField) => before.includes(field) && a[field] === "";
   if (a.legalForm === "TOO") return lost("binIin") || lost("directorIin") ? t.name.numbersNotSaved : null;
-  return needsOwnIin && lost("ownIin") ? t.name.ownIinNotSaved : null;
+  return asksIin && lost("ownIin") ? t.name.ownIinNotSaved : null;
 }
 
 /** Сохранённое поверх начального: только известные поля-строки, кроме номеров; форма работы — только допустимая. */
@@ -140,12 +140,12 @@ export type SummaryRow = { label: string; value: string; step: RegisterStep };
 
 /**
  * Сводка последнего шага: каждая строка ведёт на шаг, где её поменять. Номера — только последние 4 цифры: свой ИИН у
- * самозанятого и ИП (записанный в личности, а если его нет — введённый в анкете), БИН и ИИН директора у ТОО.
+ * самозанятого и ИП (введённый в анкете, а если не вводили — записанный в личности), БИН и ИИН директора у ТОО.
  */
 export function summaryRows(a: Answers, ownIinLast4: string | null): SummaryRow[] {
   const c = t.check;
   if (a.legalForm === "") return [];
-  const ownLast4 = ownIinLast4 ?? (digitsOf(a.ownIin) ? last4(a.ownIin) : null);
+  const ownLast4 = digitsOf(a.ownIin) ? last4(a.ownIin) : ownIinLast4;
   const rows: (SummaryRow | null)[] = [
     { label: c.form, value: t.form.legalForms[a.legalForm], step: "form" },
     { label: a.legalForm === "SELF_EMPLOYED" ? c.fullName : c.legalName, value: a.legalName.trim(), step: "name" },
@@ -165,8 +165,7 @@ export function summaryRows(a: Answers, ownIinLast4: string | null): SummaryRow[
 
 /**
  * Отправка анкеты, после отказа обновляющая страницу (`router.refresh`): identity мог записать ИИН личности, а дальше шаг
- * отказал — серверные данные страницы (`needsOwnIin`, 4 цифры ИИН) устарели, и без обновления человек правил бы поле,
- * которое сервер уже игнорирует. Уход (сессия истекла, нужно согласие) страницу не обновляет — он и так уводит.
+ * отказал — серверные данные страницы (`needsOwnIin`, `canChangeIin`, 4 цифры ИИН) устарели. Уход (сессия истекла, нужно согласие) страницу не обновляет — он и так уводит.
  */
 export function refreshAfterFailure<I, T>(submit: (input: I) => Promise<ActionResult<T>>, refresh: () => void): (input: I) => Promise<ActionResult<T>> {
   return async (input) => {

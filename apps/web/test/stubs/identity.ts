@@ -10,6 +10,8 @@ import {
   ConsentKind,
   ConsentRevocationSchema,
   ConsentSchema,
+  CorrectPersonRequestSchema,
+  CorrectPersonResponseSchema,
   GetProfileRequestSchema,
   GetProfileResponseSchema,
   GrantConsentRequestSchema,
@@ -136,6 +138,9 @@ import { consentDocument, consentTextSha256 } from "@/modules/identity/consent-t
  * указать ИИН в час фиксированным окном, тот же ИИН ещё раз — тот же ответ без попытки, другой поверх записанного —
  * person_already_recorded, чужой — iin_taken; UpdateContacts — полное новое состояние, только активной роли CLIENT или
  * EXECUTOR). ИИН хранится открыто (в Go — шифртекст и HMAC); события аудита — в `auditEvents`, без значений.
+ * CorrectPerson (ADR-021): формат, сессия; ИИН не записан — person_missing; те же данные — тот же ответ без попытки и
+ * аудита; документы стороны на проверке или подтверждены — person_locked; новый ИИН — та же попытка, что RecordPerson;
+ * чужой — iin_taken; прежний освобождается; аудит user.identity.corrected — что изменилось, без значений.
  *
  * Имя для обращения (display_name.go) повторено по Go: SetDisplayName — порядок проверок (ключ, имя по правилу displayName
  * — display_name_invalid, сессия и активная роль CLIENT или EXECUTOR — role_forbidden; дальше повтор по ключу), то же имя —
@@ -153,13 +158,16 @@ import { consentDocument, consentTextSha256 } from "@/modules/identity/consent-t
  * администратор без второй ступени — mfa_required), повторы убираются, неизвестный пропускается, аудит pii.revealed на каждого субъекта — без значений
  * (действующее лицо без сессии — сервис, `actorRole` UNSPECIFIED). Реестр субмерчантов (SUBMERCHANT_REGISTRY, ADR-017):
  * без сессии — reveal_actor_required, активная роль не OPERATOR и не ADMIN — role_forbidden, затем mfa_required; только
- * для этой цели в ответе телефон и подтверждённый e-mail (в аудите — поля phone и email). VerifySignerIin — сторона
+ * для этой цели в ответе телефон и подтверждённый e-mail (в аудите — поля phone и email). Сверка данных оператором
+ * (OPERATOR_CHECK, ADR-021): сессия обязательна, роль только OPERATOR, один пользователь (больше — invalid_request), без
+ * счёта для выплаты. VerifySignerIin — сторона
  * обязательна (invalid_request), не ИИН — не совпало, заказчик — ИИН личности, исполнитель — директор ТОО или ИИН стороны ИП и самозанятого, без стороны —
  * не совпало. Расхождение с Go: id пользователей не проверяются как UUID (id подделки — `u-<цифры>` и cuid фабрик).
  * SeedUsers пишет личность (заданные поля) и сторону целиком (seedPerson и seedPartyRow) с теми же проверками.
  *
  * KYC исполнителя (kyc.go, kyc_policy.go) повторён по Go: порядок проверок и коды, таблица переходов (подача из NOT_SUBMITTED,
- * PENDING — файлы заменяются — и REJECTED; решение — только из PENDING), условный переход (второе решение и решение по
+ * PENDING — файлы заменяются — и REJECTED; решение — только из PENDING, отказ вместе с анкетой with_registration — и из
+ * VERIFIED, без времени подачи), условный переход (второе решение и решение по
  * подаче, заменённой после открытия очереди, — kyc_transition_forbidden), очередь — PENDING с обоими видами файлов, давно ждущие первыми. Аудит executor.kyc_* — в
  * `auditEvents`, без значений. Расхождение с Go: ReviewKyc не проверяет user_id как UUID (как и прочие методы подделки);
  * идентификаторы файлов — проверяет (их задаёт web).
@@ -280,6 +288,7 @@ const KYC_TRANSITIONS = {
   submit: { from: [KycStatus.NOT_SUBMITTED, KycStatus.PENDING, KycStatus.REJECTED], to: KycStatus.PENDING },
   verify: { from: [KycStatus.PENDING], to: KycStatus.VERIFIED },
   reject: { from: [KycStatus.PENDING], to: KycStatus.REJECTED },
+  withdraw: { from: [KycStatus.PENDING, KycStatus.VERIFIED], to: KycStatus.REJECTED },
 } as const satisfies Record<string, { from: readonly KycStatus[]; to: KycStatus }>;
 
 /** kycFileIDs в Go: не больше 4, каждый — UUID в каноническом виде; повторы убираются (нижний регистр, порядок первого). */
@@ -292,7 +301,7 @@ function kycFileIds(raw: readonly string[]): string[] {
 function kycTarget(action: keyof typeof KYC_TRANSITIONS, p: StoredParty): KycStatus {
   const rule = KYC_TRANSITIONS[action];
   if (!(rule.from as readonly KycStatus[]).includes(p.kycStatus)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
-  if (action !== "submit" && (p.kycIdFileIds.length === 0 || p.kycRegistrationFileIds.length === 0)) {
+  if ((action === "verify" || action === "reject") && (p.kycIdFileIds.length === 0 || p.kycRegistrationFileIds.length === 0)) {
     throw codedError("kyc_documents_missing", Code.FailedPrecondition);
   }
   return rule.to;
@@ -442,7 +451,16 @@ const REVEAL_PURPOSES: Partial<Record<RevealPurpose, string>> = {
   [RevealPurpose.RELEASE_RECEIPT]: "RELEASE_RECEIPT",
   [RevealPurpose.PAYOUT]: "PAYOUT",
   [RevealPurpose.SUBMERCHANT_REGISTRY]: "SUBMERCHANT_REGISTRY",
+  [RevealPurpose.OPERATOR_CHECK]: "OPERATOR_CHECK",
 };
+
+/** revealRuleOf в Go: роли, которым открыта цель (пусто — сессия не обязательна), предел субъектов, что в ответе. */
+type RevealRule = { roles: readonly Role[]; maxUsers: number; contacts: boolean; noIban: boolean };
+function revealRuleOf(purpose: RevealPurpose | undefined): RevealRule {
+  if (purpose === RevealPurpose.SUBMERCHANT_REGISTRY) return { roles: [Role.OPERATOR, Role.ADMIN], maxUsers: MAX_REVEAL_USERS, contacts: true, noIban: false };
+  if (purpose === RevealPurpose.OPERATOR_CHECK) return { roles: [Role.OPERATOR], maxUsers: 1, contacts: false, noIban: true };
+  return { roles: [], maxUsers: MAX_REVEAL_USERS, contacts: false, noIban: false };
+}
 
 /** revealedFields в Go: имена непустых раскрытых полей (как в PartyDetails), без значений. */
 function revealedFields(d: PartyDetails): string[] {
@@ -554,6 +572,7 @@ const STATUS_BY_CODE: Record<string, Code> = {
   iin_invalid: Code.InvalidArgument,
   iin_taken: Code.AlreadyExists,
   person_already_recorded: Code.FailedPrecondition,
+  person_locked: Code.FailedPrecondition,
   person_too_many_attempts: Code.ResourceExhausted,
   instagram_invalid: Code.InvalidArgument,
   email_invalid: Code.InvalidArgument,
@@ -836,18 +855,18 @@ export class FakeIdentity {
   }
 
   /**
-   * partyDetails в Go: открытые данные пользователя — личность и сторона, если есть; с `contacts` (только реестр
-   * субмерчантов) — ещё телефон и подтверждённый e-mail. undefined — пользователя нет.
+   * partyDetails в Go: открытые данные пользователя — личность и сторона, если есть; по правилу цели — ещё телефон и
+   * подтверждённый e-mail (`contacts`), без счёта для выплаты (`noIban`). undefined — пользователя нет.
    */
-  private partyDetails(userId: string, contacts: boolean): PartyDetails | undefined {
+  private partyDetails(userId: string, rule: RevealRule): PartyDetails | undefined {
     const user = this.users.get(userId);
     if (!user) return undefined;
     const person = this.persons.get(userId);
     const party = this.parties.get(userId);
     return create(PartyDetailsSchema, {
       userId,
-      phone: contacts ? user.phone : "",
-      email: contacts && this.emailVerified.has(userId) ? (person?.email ?? "") : "",
+      phone: rule.contacts ? user.phone : "",
+      email: rule.contacts && this.emailVerified.has(userId) ? (person?.email ?? "") : "",
       fullName: person?.fullName ?? "",
       iin: person?.iin ?? "",
       legalForm: party?.legalForm ?? LegalForm.UNSPECIFIED,
@@ -855,7 +874,7 @@ export class FakeIdentity {
       binIin: party?.binIin ?? "",
       signerFullName: party?.signerFullName ?? "",
       signerIin: party?.signerIin ?? "",
-      payoutIban: party?.payoutIban ?? "",
+      payoutIban: rule.noIban ? "" : (party?.payoutIban ?? ""),
     });
   }
 
@@ -941,12 +960,15 @@ export class FakeIdentity {
   }
 
   private sessionView(s: StoredSession): Session {
+    // Сроки — как sessionDeadlines в Go (ADR-022): у сотрудника 8 часов и 30 минут простоя, у остальных 400 дней.
     const now = Date.now();
+    const staff = [Role.OPERATOR, Role.MEASURER, Role.ADMIN].includes(s.activeRole);
+    const expires = now + (staff ? 8 * 3600_000 : 400 * 24 * 3600_000);
     return create(SessionSchema, {
       id: s.id,
       activeRole: s.activeRole,
-      expiresAt: timestampFromDate(new Date(now + 7 * 24 * 3600_000)),
-      idleExpiresAt: timestampFromDate(new Date(now + 30 * 60_000)),
+      expiresAt: timestampFromDate(new Date(expires)),
+      idleExpiresAt: timestampFromDate(new Date(staff ? now + 30 * 60_000 : expires)),
       // Как sessionProto в Go: второй фактор нужен сессии оператора и администратора (needsMfa); отметка — когда пройден.
       mfaRequired: needsMfa(s.activeRole),
       mfaVerifiedAt: s.mfaVerifiedAt ? timestampFromDate(s.mfaVerifiedAt) : undefined,
@@ -1221,6 +1243,21 @@ export class FakeIdentity {
     this.persons.set(user.id, { fullName: current?.fullName || fullName, iin, instagram: current?.instagram ?? "", email: current?.email ?? "" });
     this.auditEvents.push({ userId: user.id, actorRole: session.activeRole, action: "user.identity.recorded" });
     return this.personOf(user.id);
+  }
+
+  /**
+   * correctPerson в Go: что изменится в личности (`null` — ничего) после проверок «ИИН записан» и «сторона позволяет»
+   * (документы не поданы или отклонены). `iin` пуст — ИИН прежний.
+   */
+  private correctionOf(userId: string, fullName: string, iin: string): { current: StoredPerson; nameChanged: boolean; iinChanged: boolean } | null {
+    const current = this.persons.get(userId);
+    if (!current?.iin) throw codedError("person_missing", Code.FailedPrecondition);
+    const nameChanged = current.fullName !== fullName;
+    const iinChanged = iin !== "" && current.iin !== iin;
+    if (!nameChanged && !iinChanged) return null;
+    const party = this.parties.get(userId);
+    if (party && !REPLACEABLE_KYC.includes(party.kycStatus)) throw codedError("person_locked", Code.FailedPrecondition);
+    return { current, nameChanged, iinChanged };
   }
 
   /**
@@ -1641,6 +1678,32 @@ export class FakeIdentity {
           await this.lookup(req.sessionToken ?? "");
         },
       ),
+      correctPerson: mutating(
+        "correctPerson",
+        CorrectPersonRequestSchema,
+        async (req) => {
+          const { user, session } = await this.sessionOf(req.sessionToken ?? "");
+          const fullName = normalizeFullName(req.fullName ?? "");
+          const iin = req.iin ?? "";
+          const change = this.correctionOf(user.id, fullName, iin);
+          if (!change) return create(CorrectPersonResponseSchema, { person: this.personOf(user.id) });
+          if (change.iinChanged) {
+            if (!this.hitPersonLimit(user.id)) throw codedError("person_too_many_attempts", Code.ResourceExhausted);
+            for (const [id, p] of this.persons) if (id !== user.id && p.iin === iin) throw codedError("iin_taken", Code.AlreadyExists);
+          }
+          this.persons.set(user.id, { ...change.current, fullName, ...(change.iinChanged && { iin }) });
+          const after = { full_name_changed: change.nameChanged, iin_changed: change.iinChanged };
+          this.auditEvents.push({ userId: user.id, actorRole: session.activeRole, action: "user.identity.corrected", after });
+          return create(CorrectPersonResponseSchema, { person: this.personOf(user.id) });
+        },
+        async (req) => {
+          // Порядок Go (person.go): ключ, ФИО, ИИН (пустой — прежний), сессия; дальше повтор по ключу.
+          this.checkKey(req.idempotencyKey);
+          if (!isValidFullName(req.fullName ?? "")) throw codedError("full_name_invalid", Code.InvalidArgument);
+          if (req.iin && !isValidIin(req.iin)) throw codedError("iin_invalid", Code.InvalidArgument);
+          await this.lookup(req.sessionToken ?? "");
+        },
+      ),
       updateContacts: mutating(
         "updateContacts",
         UpdateContactsRequestSchema,
@@ -1844,18 +1907,19 @@ export class FakeIdentity {
         if (ref === "" || ref.length > MAX_REFERENCE_ID) throw codedError("invalid_request", Code.InvalidArgument);
         const raw = req.userIds ?? [];
         if (raw.length === 0 || raw.length > MAX_REVEAL_USERS || raw.some((id) => id === "")) throw codedError("invalid_request", Code.InvalidArgument);
-        const registry = req.purpose === RevealPurpose.SUBMERCHANT_REGISTRY;
-        if (registry && !req.actorSessionToken) throw codedError("reveal_actor_required", Code.PermissionDenied);
+        const rule = revealRuleOf(req.purpose);
+        if (new Set(raw).size > rule.maxUsers) throw codedError("invalid_request", Code.InvalidArgument);
+        if (rule.roles.length > 0 && !req.actorSessionToken) throw codedError("reveal_actor_required", Code.PermissionDenied);
         let actorRole = Role.UNSPECIFIED;
         if (req.actorSessionToken) {
           const { session } = await this.sessionOf(req.actorSessionToken);
-          if (registry && session.activeRole !== Role.OPERATOR && session.activeRole !== Role.ADMIN) throw codedError("role_forbidden", Code.PermissionDenied);
+          if (rule.roles.length > 0 && !rule.roles.includes(session.activeRole)) throw codedError("role_forbidden", Code.PermissionDenied);
           if (needsMfa(session.activeRole) && !session.mfaVerifiedAt) throw codedError("mfa_required", Code.PermissionDenied);
           actorRole = session.activeRole;
         }
         const parties: PartyDetails[] = [];
         for (const id of new Set(raw)) {
-          const details = this.partyDetails(id, registry);
+          const details = this.partyDetails(id, rule);
           if (details) parties.push(details);
           const after = { purpose, reference_id: ref, fields: details ? revealedFields(details) : [], found: details !== undefined };
           this.auditEvents.push({ userId: id, actorRole, action: "pii.revealed", after });
@@ -1926,10 +1990,10 @@ export class FakeIdentity {
             const p = this.parties.get(userId);
             if (!p) throw codedError("party_missing", Code.FailedPrecondition);
             const before = p.kycStatus;
-            const to = kycTarget(req.verify ? "verify" : "reject", p);
+            const to = kycTarget(req.verify ? "verify" : req.withRegistration ? "withdraw" : "reject", p);
             // Условный UPDATE Go: kyc_submitted_at = expected_submitted_at (с точностью до микросекунд базы); подача
             // заменена после открытия очереди — kyc_transition_forbidden, без изменений.
-            if (!sameSubmission(p.kycSubmittedAt, expected)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
+            if (!req.withRegistration && !sameSubmission(p.kycSubmittedAt, expected)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
             p.kycStatus = to;
             p.kycRejectReason = reason;
             p.kycReviewedAt = this.now();
@@ -1947,7 +2011,8 @@ export class FakeIdentity {
           async () => {
             this.checkKey(req.idempotencyKey);
             if (!req.userId) throw codedError("invalid_request", Code.InvalidArgument);
-            expected = timestampMicros(req.expectedSubmittedAt);
+            if (!req.withRegistration) expected = timestampMicros(req.expectedSubmittedAt);
+            else if (req.verify) throw codedError("invalid_request", Code.InvalidArgument);
             if (!req.verify) {
               reason = (req.reason ?? "").trim();
               if (reason.length < KYC_REASON_MIN || reason.length > KYC_REASON_MAX) throw codedError("kyc_reason_invalid", Code.InvalidArgument);

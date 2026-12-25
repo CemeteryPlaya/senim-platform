@@ -7,6 +7,7 @@ import { getOperatorDeal, listOperatorDeals, searchOperatorDeals } from "./deals
 import { getDisputeCard, listDisputes, previewDisputeSplit, resolveDispute } from "./disputes";
 import { addExecutor, changeSegment, getExecutorCard, listExecutors, listRegistrationQueue, reviewRegistration } from "./executors";
 import { addFurnitureType, listFurnitureTypes, moveFurnitureType, renameFurnitureType, setFurnitureTypeActive } from "./furniture-types";
+import { checkIdentity } from "./identity-check";
 import { kycQueue, kycQueueCount, reviewKyc } from "./kyc";
 import { confirmBankOperation, failBankOperation, listMoneyQueue, saveBankDocument } from "./money";
 import { buildCsv, buildIncomeCsv, buildReport, incomeReport } from "./report";
@@ -22,7 +23,7 @@ const ACTIONS: Record<string, (u: CurrentUser) => Promise<unknown>> = {
   listRegistrationQueue: (u) => listRegistrationQueue(u),
   listExecutors: (u) => listExecutors(u),
   getExecutorCard: (u) => getExecutorCard(u, "x"),
-  reviewRegistration: (u) => reviewRegistration(u, { profileId: "x", decision: { approve: true, segment: "ECONOMY" } }),
+  reviewRegistration: (u) => reviewRegistration(u, { profileId: "x", submittedAt: new Date(0), decision: { approve: true, segment: "ECONOMY" } }),
   addExecutor: (u) => addExecutor(u, addExecutorSchema.parse({ phone: "+77009998877", legalForm: "IP", legalName: "ИП Тест", ownerName: "Тестов Тест", binIin: "900101300017", segment: "ECONOMY" })),
   changeSegment: (u) => changeSegment(u, { profileId: "x", from: "ECONOMY", to: "COMFORT", reason: "причина" }),
   listFurnitureTypes: (u) => listFurnitureTypes(u),
@@ -48,6 +49,7 @@ const ACTIONS: Record<string, (u: CurrentUser) => Promise<unknown>> = {
   searchOperatorDeals: (u) => searchOperatorDeals(u, { q: "Тест" }),
   getOperatorDeal: (u) => getOperatorDeal(u, "x"),
   getOperatorRequest: (u) => getOperatorRequest(u, 1),
+  checkIdentity: (u) => checkIdentity(u, { userId: "x" }),
   kycQueue: (u) => kycQueue(u),
   kycQueueCount: (u) => kycQueueCount(u),
   reviewKyc: (u) => reviewKyc(u, "x", { decision: "VERIFIED", submittedAt: "2026-11-11T10:00:00Z" }),

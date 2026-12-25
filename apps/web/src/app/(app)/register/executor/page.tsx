@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
 import { listDeals } from "@/modules/deal-core";
-import { getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, type CurrentUser } from "@/modules/identity";
+import { canCorrectIdentity, getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { logger } from "@/platform/logger";
 import { masterStatusOf, requireV2User } from "../../_shell/auth";
 import { becomingMaster } from "../../_shell/role-choice";
 import { recallRole } from "../../_shell/role-cookie";
+import { draftKey } from "./_parts/draft-storage";
 import { initialAnswers, parseStep, REGISTER_PATH } from "./_parts/steps";
+import { ForgetDraft } from "./ForgetDraft";
 import { RegisterGuest, RegisterStatus, type KycState } from "./RegisterStatus";
 import { RegisterWizard } from "./RegisterWizard";
 
@@ -27,7 +29,8 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
  * Ворота — `requireV2User` с обеими ролями (правило 2 у requireV2User), а не `requireMaster`: заказчик без профиля тоже
  * попадает сюда. Оператор и замерщик уходят в свой дом, непройденные первые шаги (согласие, имя) — на них. ИИН (у
  * самозанятого и ИП, если ИИН личности ещё нет) и подтверждённая почта — условия отправки анкеты: поле на шаге названия
- * и экран почты сразу после первого шага. В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
+ * и экран почты сразу после первого шага. Записанный ИИН можно заменить, пока его нет в сделке (`canCorrectIdentity`,
+ * ADR-021). В разметку и RSC попадают только последние 4 цифры ИИН/БИН.
  */
 export default async function RegisterExecutorPage({ searchParams }: Props) {
   const step = parseStep(one((await searchParams).step));
@@ -40,12 +43,18 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
   if (registration && (registration.status !== "REJECTED" || step === null)) {
     const kyc = registration.status === "PENDING" ? await kycStateOf(user) : null;
     const hasDeals = registration.status !== "APPROVED" && (await hasMasterDeals(user));
-    return <RegisterStatus registration={registration} kyc={kyc} hasDeals={hasDeals} />;
+    const canFixIdentity = registration.status === "REJECTED" && (await canCorrectIdentity(user.id));
+    return (
+      <>
+        {registration.status !== "REJECTED" && <ForgetDraft storageKey={draftKey(user.id)} />}
+        <RegisterStatus registration={registration} kyc={kyc} hasDeals={hasDeals} canFixIdentity={canFixIdentity} />
+      </>
+    );
   }
 
   const rejected = registration !== null;
   // Анкета — дом (homeFor): у мастера без профиля и у идущего к профилю мастера; «Назад» на главную вело бы сюда же.
-  const [chosen, email] = await Promise.all([recallRole(), user.emailVerified ? emailOf(user) : null]);
+  const [chosen, email, canChangeIin] = await Promise.all([recallRole(), user.emailVerified ? emailOf(user) : null, user.iinLast4 !== null && canCorrectIdentity(user.id)]);
   const toMaster = becomingMaster(user, chosen);
   const isHome = toMaster || (user.role === "EXECUTOR" && masterStatusOf(user) === "none");
   return (
@@ -65,6 +74,7 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       rejectReason={registration?.rejectReason ?? null}
       ownIinLast4={user.iinLast4}
       needsOwnIin={user.iinLast4 === null}
+      canChangeIin={canChangeIin}
       fullName={user.fullName}
       emailVerified={user.emailVerified}
       email={email}
@@ -72,7 +82,7 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       keepsBuyer={!toMaster && user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
       isHome={isHome}
       becomingMaster={toMaster}
-      storageKey={`senim.master-register:${user.id}`}
+      storageKey={draftKey(user.id)}
       device={device}
     />
   );

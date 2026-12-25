@@ -205,6 +205,7 @@ export const operatorDisputes = {
       segment: "Уровень",
       status: "Статус",
       client: "Покупатель",
+      clientIin: "ИИН покупателя",
       published: "Опубликована",
       created: "Создана",
     },

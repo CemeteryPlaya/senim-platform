@@ -75,7 +75,7 @@ export async function currentSessionToken(): Promise<string> {
 /**
  * Отзывает прежнюю сессию браузера после успешного нового входа (неудачный вход старую сессию не трогает).
  * Токен читается ДО входа (`currentToken()`): после `beginSession` cookie уже новая. Ошибки игнорируются: вход важнее,
- * а сессия в любом случае кончится по простою; токен не того вида identity не принял бы, его не отправляем.
+ * а токена прежней сессии у браузера уже нет — cookie заменена (ADR-022); токен не того вида identity не принял бы, его не отправляем.
  */
 export async function signOutPrevious(previous: string | undefined): Promise<void> {
   await signOutQuietly(previous, "identity.sign_out_previous_failed");

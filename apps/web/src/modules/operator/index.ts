@@ -9,6 +9,7 @@ export { getOperatorDeal, listOperatorDeals, searchOperatorDeals, type DealDocum
 export { awaitsBankAfterDispute } from "./settlement";
 export { getDisputeCard, listDisputes, previewDisputeSplit, resolveDispute } from "./disputes";
 export { addExecutor, changeSegment, getExecutorCard, listExecutors, listRegistrationQueue, reviewRegistration } from "./executors";
+export { checkIdentity, type IdentityCheck } from "./identity-check";
 export {
   addFurnitureType,
   furnitureTypeNameTaken,

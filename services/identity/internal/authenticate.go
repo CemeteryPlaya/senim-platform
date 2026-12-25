@@ -27,17 +27,16 @@ func sessionInvalid() error { return rpcError(connect.CodeUnauthenticated, "sess
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
-// sessionLive — сессия действует: не отозвана, не вышел абсолютный срок, нет простоя
-// дольше idleTimeout. Границы строгие: ровно в срок сессия уже недействительна.
-func sessionLive(sess store.Session, now time.Time) bool {
-	return !sess.RevokedAt.Valid &&
-		now.Before(sess.ExpiresAt.Time) &&
-		now.Before(sess.LastSeenAt.Time.Add(idleTimeout))
+// sessionLive — сессия действует: не отозвана и не вышли её сроки (sessionDeadlines; roles —
+// выданные роли пользователя). Границы строгие: ровно в срок сессия уже недействительна.
+func sessionLive(sess store.Session, roles []string, now time.Time) bool {
+	expires, idle := sessionDeadlines(sess, roles)
+	return !sess.RevokedAt.Valid && now.Before(expires) && now.Before(idle)
 }
 
 // sessionUsable — сессия действует и её пользователь не заблокирован.
 func sessionUsable(sess store.Session, user store.User, now time.Time) bool {
-	return sessionLive(sess, now) && !user.BlockedAt.Valid
+	return sessionLive(sess, user.Roles, now) && !user.BlockedAt.Valid
 }
 
 // sessionByToken находит сессию по токену из запроса. Токен неверного формата и
@@ -62,7 +61,7 @@ func sessionByToken(ctx context.Context, q *store.Queries, token string, lock bo
 // берётся из строки как есть (выданные роли могли измениться).
 func sessionView(sess store.Session, user store.User) *identityv1.Session {
 	sess.ActiveRole = activeRole(user.Roles, user.DefaultRole, &sess.ActiveRole)
-	return sessionProto(sess, idleTimeout)
+	return sessionProto(sess, user.Roles)
 }
 
 // Authenticate — чтение: по токену сессии возвращает пользователя, сессию, внутренний
@@ -192,7 +191,11 @@ func (s *Service) SignOutEverywhere(ctx context.Context, req *identityv1.SignOut
 		q := store.New(tx)
 		now := s.now()
 		sess, ok, err := sessionByToken(ctx, q, req.GetSessionToken(), false)
-		if err != nil || !ok || !sessionLive(sess, now) {
+		if err != nil || !ok {
+			return err
+		}
+		user, err := q.GetUserByID(ctx, sess.UserID)
+		if err != nil || !sessionLive(sess, user.Roles, now) {
 			return err
 		}
 		_, err = q.RevokeUserSessions(ctx, store.RevokeUserSessionsParams{UserID: sess.UserID, RevokedAt: ts(now)})

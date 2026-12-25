@@ -26,8 +26,10 @@ describe("форма ручного добавления", () => {
 
   it("уровень не выбран — «Выберите уровень мастера», а не список кодов", () => {
     const text = ru.operator.validation.segment;
-    const review = reviewRegistrationSchema.safeParse({ profileId: "p1", decision: "approve" });
+    const review = reviewRegistrationSchema.safeParse({ profileId: "p1", submittedAt: "2026-12-25T06:00:00.000Z", decision: "approve" });
     expect(review.error?.issues).toMatchObject([{ path: ["segment"], message: text }]);
+    // Без времени подачи решения нет: непонятно, какую анкету видел оператор.
+    expect(reviewRegistrationSchema.safeParse({ profileId: "p1", decision: "approve", segment: "COMFORT" }).error?.issues).toMatchObject([{ path: ["submittedAt"] }]);
     const added = addExecutorSchema.safeParse({ phone: "+77001112233", legalForm: "SELF_EMPLOYED", legalName: "Тестов Тест", binIin: "900101300017", segment: "" });
     expect(added.error?.issues.find((i) => i.path[0] === "segment")?.message).toBe(text);
   });

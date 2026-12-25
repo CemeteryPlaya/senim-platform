@@ -12,7 +12,7 @@ const t = ru.app.masterProfile.help;
 const EXAMPLE_PRICE_TIYN = 200_000n * 100n;
 
 /**
- * «Помощь» мастера: как получать заявки, сколько стоит, когда придут деньги, спор, почему скрыты контакты, документы сервиса, поддержка.
+ * «Помощь» мастера: как получать заявки, сколько стоит, когда придут деньги, спор, почему скрыты контакты, как изменить свои данные, документы сервиса, поддержка.
  * Только факты продукта. Главного действия на экране нет.
  */
 export function MasterHelp({ device }: { device: Device }) {
@@ -23,6 +23,7 @@ export function MasterHelp({ device }: { device: Device }) {
     { id: A.money, label: t.money.title },
     { id: A.dispute, label: t.dispute.title },
     { id: A.contacts, label: t.contacts.title },
+    { id: A.change, label: t.change.title },
     { id: A.documents, label: ru.app.profile.documents.title },
     { id: A.support, label: t.support.tocLabel },
   ];
@@ -50,6 +51,9 @@ export function MasterHelp({ device }: { device: Device }) {
       </Section>
       <Section id={A.contacts} title={t.contacts.title}>
         <Paragraphs items={t.contacts.paragraphs} />
+      </Section>
+      <Section id={A.change} title={t.change.title}>
+        <Paragraphs items={t.change.paragraphs} />
       </Section>
       <DocumentsSection id={A.documents} />
       <Section id={A.support} title={t.support.title}>

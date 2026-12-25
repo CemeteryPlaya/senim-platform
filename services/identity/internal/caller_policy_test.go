@@ -87,6 +87,10 @@ var callWithEmptyRequest = map[string]func(context.Context, identityv1connect.Id
 		_, err := c.RecordPerson(ctx, &identityv1.RecordPersonRequest{})
 		return err
 	},
+	"CorrectPerson": func(ctx context.Context, c identityv1connect.IdentityServiceClient) error {
+		_, err := c.CorrectPerson(ctx, &identityv1.CorrectPersonRequest{})
+		return err
+	},
 	"UpdateContacts": func(ctx context.Context, c identityv1connect.IdentityServiceClient) error {
 		_, err := c.UpdateContacts(ctx, &identityv1.UpdateContactsRequest{})
 		return err

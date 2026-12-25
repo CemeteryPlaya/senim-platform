@@ -90,21 +90,22 @@ describe("очередь документов мастеров в браузер
 });
 
 describe("решение по регистрации мастера", () => {
+  const SUBMITTED = "2026-12-25T06:00:00.000Z";
   it("уровень заранее не выбран: без выбора форма уходит без уровня, с выбором — с ним", async () => {
     mounted = mount(
-      <ReviewProvider profileId="p1">
+      <ReviewProvider profileId="p1" submittedAt={SUBMITTED}>
         <ReviewForms device="desktop" />
       </ReviewProvider>,
     );
     const { container } = mounted;
     submit(container.querySelector("form") as HTMLFormElement);
     await settle();
-    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", decision: "approve" });
+    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", submittedAt: SUBMITTED, decision: "approve" });
 
     act(() => container.querySelector<HTMLInputElement>('input[value="PREMIUM"]')?.click());
     submit(container.querySelector("form") as HTMLFormElement);
     await settle();
-    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", decision: "approve", segment: "PREMIUM" });
+    expect(h.register).toHaveBeenLastCalledWith({ profileId: "p1", submittedAt: SUBMITTED, decision: "approve", segment: "PREMIUM" });
   });
 });
 

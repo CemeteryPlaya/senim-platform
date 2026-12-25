@@ -13,7 +13,7 @@ describe("реквизиты исполнителя для сверки опер
     expect(card()).toEqual([
       { label: r.legalName, value: "ТОО «Ағаш Шебер»" },
       { label: r.legalForm, value: q.legalForms.TOO },
-      { label: r.binIin, value: "•••• 2345", numeric: true },
+      { label: r.binIin, value: "•••• 2345", numeric: true, last4: "2345" },
       { label: r.signer, value: "Тулегенов Бауыржан" },
       { label: r.iban, value: "•••• 0100", numeric: true },
     ]);

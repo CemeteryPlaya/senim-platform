@@ -73,6 +73,7 @@ export { firstName, givenNameOf, isValidFullName, normalizeFullName, operatorNam
 export {
   CLIENT_IDENTITY_MISSING,
   IDENTITY_REQUIRED,
+  canCorrectIdentity,
   hasClientIdentity,
   identityRequired,
   isPersonError,
@@ -89,11 +90,12 @@ export { ibanField, normalizeIban, parseKzIban, type IbanCheck } from "./iban";
 export { getOwnPayout, payoutInputSchema, setPayoutIban, type OwnPayout, type PayoutInput } from "./payout";
 /**
  * Открытые ИИН/БИН и IBAN — только сервер (договор, расписка, подпись, выплата, файл реестра субмерчантов): не логировать
- * и не показывать. Действующее лицо revealParties обязательно: на пути пользователя — сам пользователь (его сессия, у
+ * и не показывать. Исключение — revealForOperator: ИИН на экране оператора по его нажатию (ADR-021). Действующее лицо revealParties обязательно: на пути пользователя — сам пользователь (его сессия, у
  * оператора — второй фактор в identity); "system" — только системные пути без пользователя (выпуск оферты, mock-подпись,
  * фоновая выплата). revealForRegistry — только оператор (ADR-017).
  */
 export {
+  revealForOperator,
   revealForRegistry,
   revealParties,
   verifySignerIin,
@@ -142,6 +144,8 @@ export type ReviewExecutorRegistration = (
   operator: CurrentUser,
   profileId: string,
   decision: RegistrationDecision,
+  /** Время подачи анкеты, по которой принято решение (`ExecutorProfile.submittedAt`). */
+  submittedAt?: Date,
 ) => Promise<void>;
 
 export const jobHandlers = {} as const;

@@ -16,7 +16,8 @@ import { currentSessionToken, type CurrentUser } from "./session";
 
 /**
  * Открытые ПДн сторон сделки из identity (RevealPartyDetails) — единственный путь к полным ИИН, БИН и IBAN в web: договор,
- * расписка на раскрытие, выплата мастеру и «сертификат» mock-ЭЦП. Значения не логировать и не показывать в интерфейсе.
+ * расписка на раскрытие, выплата мастеру и «сертификат» mock-ЭЦП. Значения не логировать и не показывать в интерфейсе;
+ * исключение — сверка данных оператором по нажатию (revealForOperator, ADR-021).
  *
  * identity раскрывает любого пользователя любому вызову web, поэтому права проверяет web до вызова: раскрываются только
  * стороны сделки `referenceId` (заказчик и исполнитель), действующее лицо — её сторона или оператор. Действующее лицо
@@ -139,6 +140,22 @@ export async function revealForRegistry(actor: CurrentUser, userIds: string[], e
     out.push(...res.parties.map(detailsOf));
   }
   return out;
+}
+
+/**
+ * Сверка данных оператором (ADR-021): ФИО, ИИН и реквизиты одного пользователя — по нажатию оператора, а не вместе со
+ * страницей. Только оператор (FORBIDDEN без вызова identity); его сессия уходит в identity, а тот сам проверяет роль и
+ * второй фактор и пишет pii.revealed со ссылкой `check:<checkId>`. Счёта, телефона и e-mail в ответе нет. Пользователя
+ * identity не знает — null. Значения не логировать; показывать только этому оператору.
+ */
+export async function revealForOperator(actor: CurrentUser, userId: string, checkId: string): Promise<PartyDetails | null> {
+  if (actor.role !== "OPERATOR") return fail.forbidden();
+  const actorSessionToken = await currentSessionToken();
+  const request = { actorSessionToken, userIds: [userId], purpose: RevealPurpose.OPERATOR_CHECK, referenceId: `check:${checkId}` };
+  const res = await retriedOnce(() => identity().revealPartyDetails(request));
+  onlyAsked(res.parties, [userId]);
+  const party = res.parties[0];
+  return party ? { ...detailsOf(party), payoutIban: null, phone: null, email: null } : null;
 }
 
 /** За какую сторону сделки подписывают документ ЭЦП. */
