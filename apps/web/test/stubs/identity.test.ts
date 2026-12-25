@@ -45,6 +45,7 @@ describe("подделка identity: ключ идемпотентности", (
     ["seedUsers", () => fake.client.seedUsers({ users: [] })],
     ["resetStand", () => fake.client.resetStand({})],
     ["recordPerson", () => fake.client.recordPerson({ sessionToken: token(1), fullName: "Сапаров Ерлан", iin: "870304300614" })],
+    ["correctPerson", () => fake.client.correctPerson({ sessionToken: token(1), fullName: "Сапаров Ерлан", iin: "870304300614" })],
     ["updateContacts", () => fake.client.updateContacts({ sessionToken: token(1) })],
     ["setDisplayName", () => fake.client.setDisplayName({ sessionToken: token(1), displayName: "Ерлан" })],
   ];
@@ -505,6 +506,55 @@ describe("подделка identity: личность и контакты (ка�
     expect(await rejection(record(1))).toEqual({ code: Code.AlreadyExists, detail: "iin_taken" });
   });
 
+  describe("исправление ФИО и ИИН (CorrectPerson)", () => {
+    const correct = (t: number, iin = OTHER_IIN, fullName = "Сапаров Ерлан", idempotencyKey = key()) => fake.client.correctPerson({ sessionToken: token(t), fullName, iin, idempotencyKey });
+    const corrected = () => fake.auditEvents.filter((e) => e.action === "user.identity.corrected").map((e) => e.after);
+
+    it("порядок проверок: ФИО, ИИН (пустой — прежний), сессия, затем person_missing", async () => {
+      expect(await rejection(correct(9, "1", "x"))).toEqual({ code: Code.InvalidArgument, detail: "full_name_invalid" });
+      expect(await rejection(correct(9, "1"))).toEqual({ code: Code.InvalidArgument, detail: "iin_invalid" });
+      expect(await rejection(correct(9, ""))).toEqual({ code: Code.Unauthenticated, detail: "session_invalid" });
+      await signedIn();
+      expect(await rejection(correct(1))).toEqual({ code: Code.FailedPrecondition, detail: "person_missing" });
+    });
+
+    it("новый ИИН и новое ФИО; пустой ИИН — прежний; те же данные — без аудита; прежний ИИН свободен", async () => {
+      await signedIn();
+      await record(1);
+      expect((await correct(1)).person).toMatchObject({ fullName: "Сапаров Ерлан", iinLast4: OTHER_IIN.slice(-4) });
+      expect((await correct(1, "", "Сапаров Ерлан Маратович")).person).toMatchObject({ fullName: "Сапаров Ерлан Маратович", iinLast4: OTHER_IIN.slice(-4) });
+      await correct(1, OTHER_IIN, "Сапаров Ерлан Маратович");
+      expect(corrected()).toEqual([
+        { full_name_changed: false, iin_changed: true },
+        { full_name_changed: true, iin_changed: false },
+      ]);
+      const other = fake.addUser({ phone: "+77001110000" });
+      fake.signIn(other.id, token(2));
+      expect((await record(2)).person).toMatchObject({ iinLast4: IIN.slice(-4) });
+    });
+
+    it("документы на проверке или подтверждены — person_locked; не поданы или отклонены — можно", async () => {
+      const user = fake.addUser({ phone: PHONE, roles: [Role.EXECUTOR], person: { fullName: "Сапаров Ерлан", iin: IIN }, party: { legalForm: LegalForm.IP, legalName: "ИП «Дала»", binIin: IIN, signerFullName: "Сапаров Ерлан" } });
+      fake.signIn(user.id, token(1));
+      for (const status of [KycStatus.PENDING, KycStatus.VERIFIED]) {
+        fake.setKycStatus(user.id, status);
+        expect(await rejection(correct(1))).toEqual({ code: Code.FailedPrecondition, detail: "person_locked" });
+      }
+      fake.setKycStatus(user.id, KycStatus.REJECTED);
+      await expect(correct(1)).resolves.toBeDefined();
+    });
+
+    it("чужой ИИН — iin_taken и та же попытка, что у RecordPerson: шестая — person_too_many_attempts", async () => {
+      fake.addUser({ phone: "+77001110000", person: { iin: OTHER_IIN } });
+      await signedIn();
+      await record(1); // первая попытка часа
+      for (let i = 0; i < 4; i++) expect(await rejection(correct(1))).toEqual({ code: Code.AlreadyExists, detail: "iin_taken" });
+      expect(await rejection(correct(1))).toEqual({ code: Code.ResourceExhausted, detail: "person_too_many_attempts" });
+      // Одно ФИО попытку не тратит.
+      await expect(correct(1, "", "Сапаров Ерлан Маратович")).resolves.toBeDefined();
+    });
+  });
+
   it("UpdateContacts: формат до сессии, длинный Instagram — max; поля — полное состояние, журнал — без значений", async () => {
     expect(await rejection(contacts(9, "a".repeat(31)))).toEqual({ code: Code.InvalidArgument, detail: "instagram_invalid" });
     expect(await rejection(contacts(9, "дала"))).toEqual({ code: Code.InvalidArgument, detail: "instagram_invalid" });
@@ -840,6 +890,42 @@ describe("подделка identity: раскрытие и сверка ИИН (
       const res = await reveal({ userIds: [verified.id], purpose: RevealPurpose.CONTRACT, referenceId: "deal-1" });
       expect(res.parties[0]).toMatchObject({ phone: "", email: "" });
       expect((fake.auditEvents.at(-1)?.after as { fields: string[] }).fields).toEqual(["full_name"]);
+    });
+  });
+
+  describe("сверка данных оператором (OPERATOR_CHECK)", () => {
+    const check = (userIds: string[], actorSessionToken = "") => reveal({ userIds, purpose: RevealPurpose.OPERATOR_CHECK, referenceId: "check:1", actorSessionToken });
+    const denied = (detail: string) => ({ code: Code.PermissionDenied, detail });
+
+    it("только оператор со второй ступенью и только один пользователь", async () => {
+      const { client, ip } = people();
+      expect(await rejection(check([client.id, ip.id]))).toEqual(invalid);
+      expect(await rejection(check([ip.id]))).toEqual(denied("reveal_actor_required"));
+      fake.signIn(ip.id, token(1));
+      expect(await rejection(check([ip.id], token(1)))).toEqual(denied("role_forbidden"));
+      const admin = fake.addUser({ phone: "+77000000094", defaultRole: Role.ADMIN, roles: [Role.ADMIN] });
+      fake.signIn(admin.id, token(2), Role.ADMIN);
+      expect(await rejection(check([ip.id], token(2)))).toEqual(denied("role_forbidden"));
+      const op = fake.addUser({ phone: "+77000000095", defaultRole: Role.OPERATOR, roles: [Role.OPERATOR] });
+      fake.signIn(op.id, token(3), Role.OPERATOR, { mfaVerifiedAt: null });
+      expect(await rejection(check([ip.id], token(3)))).toEqual(denied("mfa_required"));
+      expect(fake.auditEvents.filter((e) => e.action === "pii.revealed")).toEqual([]);
+    });
+
+    it("ФИО, ИИН и реквизиты — без счёта, телефона и почты; аудит — без значений", async () => {
+      const { ip } = people();
+      const op = fake.addUser({ phone: "+77000000095", defaultRole: Role.OPERATOR, roles: [Role.OPERATOR] });
+      fake.signIn(op.id, token(3), Role.OPERATOR);
+      const res = await check([ip.id], token(3));
+      expect(res.parties).toHaveLength(1);
+      expect(res.parties[0]).toMatchObject({ fullName: "Сапаров Ерлан", iin: IP_IIN, binIin: IP_IIN, payoutIban: "", phone: "", email: "" });
+      expect(fake.auditEvents.at(-1)).toMatchObject({
+        userId: ip.id,
+        actorRole: Role.OPERATOR,
+        action: "pii.revealed",
+        after: { purpose: "OPERATOR_CHECK", reference_id: "check:1", fields: ["full_name", "iin", "legal_name", "bin_iin", "signer_full_name"], found: true },
+      });
+      expect(JSON.stringify(fake.auditEvents)).not.toContain(IP_IIN);
     });
   });
 

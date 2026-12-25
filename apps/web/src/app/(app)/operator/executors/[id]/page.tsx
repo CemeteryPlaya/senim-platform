@@ -9,6 +9,7 @@ import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
+import { IdentityReveal } from "../../_parts/IdentityReveal";
 import { historyItems, registrationSteps, STATUS_TONE } from "../_parts/view";
 import { requisitesOf } from "./_parts/requisites";
 import { ReviewForms, ReviewProvider, ReviewSubmit } from "./_parts/ReviewForms";
@@ -54,9 +55,12 @@ function detailsOf(x: ExecutorCard): KeyValueItem[] {
   return items;
 }
 
-/** Реквизиты для сверки ввода: номера — последние 4 символа (`requisitesOf`). */
+/** Реквизиты для сверки ввода: номера — последние 4 символа (`requisitesOf`), ИИН/БИН полностью — по нажатию. */
 function requisiteItems(x: ExecutorCard): KeyValueItem[] {
-  return requisitesOf(x).map((row) => ({ label: row.label, value: row.numeric ? <span className="tabular-nums">{row.value}</span> : row.value }));
+  return requisitesOf(x).map(({ label, value, numeric, last4 }) => ({
+    label,
+    value: last4 ? <IdentityReveal userId={x.userId} last4={last4} /> : numeric ? <span className="tabular-nums">{value}</span> : value,
+  }));
 }
 
 /**

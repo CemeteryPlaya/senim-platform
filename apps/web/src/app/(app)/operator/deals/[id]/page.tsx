@@ -9,6 +9,7 @@ import { requireOperator } from "../../../_shell/auth";
 import { to } from "../../../_shell/paths";
 import { documentPdfHref } from "../../../deals/[id]/money/money-view";
 import { ChatSection, loadChat } from "../../_parts/ChatSection";
+import { IdentityReveal } from "../../_parts/IdentityReveal";
 import { Party } from "../../_parts/Party";
 import { DealDocuments } from "../_parts/DealDocuments";
 import { dealMoney, journalTimeline } from "../_parts/deal-view";
@@ -91,6 +92,7 @@ function Summary({ deal, settlement }: Pick<OperatorDeal, "deal" | "settlement">
         <KeyValueList
           items={[
             { label: c.client, value: <Party name={deal.clientName ?? ru.operator.nameNotSet} phone={deal.clientPhone} /> },
+            ...(deal.clientIinLast4 ? [{ label: c.clientIin, value: <IdentityReveal userId={deal.clientId} last4={deal.clientIinLast4} /> }] : []),
             { label: c.executor, value: <Party name={c.executorValue(deal.executorNumber, deal.executorName)} phone={deal.executorPhone} /> },
             { label: c.offer, value: deal.signedAt ? c.offerSigned : c.offerNotSigned },
             { label: c.price, value: <Money tiyn={deal.priceTiyn} /> },

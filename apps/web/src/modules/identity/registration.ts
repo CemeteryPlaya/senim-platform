@@ -9,7 +9,7 @@ import { AppError, expectOneUpdated, fail } from "@/platform/errors";
 import { enforceRateLimit } from "@/platform/rate-limit";
 import type { ReviewExecutorRegistration } from "./index";
 import { rejectKycWithRegistration } from "./kyc";
-import { identityRequired, isPersonError, recordPersonIdentity } from "./person-identity";
+import { canCorrectIdentity, correctPersonIdentity, identityLocked, identityRequired, isPersonError, recordPersonIdentity } from "./person-identity";
 import { legalFormToProto, ownParty, partyColumns, projectParty, projectUser, type PartyColumns } from "./projection";
 import { identity } from "./remote";
 import { retriedOnce } from "./remote-errors";
@@ -54,11 +54,11 @@ async function upsertPendingProfile(tx: Tx, userId: string, input: ExecutorRegis
 /**
  * Регистрация исполнителя (как «роль, потом профиль» плана 2), по шагам:
  *  1. анкета ещё не подана (assertCanSubmit);
- *  2. проверки без вызовов и без траты попытки лимита: подтверждённая почта (EMAIL_REQUIRED) и, у самозанятого и ИП без
- *     ИИН личности, свой ИИН из анкеты (`ownIin`);
+ *  2. проверки без вызовов и без траты попытки лимита: подтверждённая почта (EMAIL_REQUIRED) и, у самозанятого и ИП, что
+ *     делать с ФИО и ИИН личности (`personStep`);
  *  3. лимит попыток;
- *  4. свой ИИН — в личность (recordPersonIdentity; ФИО — подписант: у самозанятого наименование, у ИП владелец), если ИИН
- *     личности ещё нет; ошибки — у полей анкеты;
+ *  4. ФИО (подписант: у самозанятого наименование, у ИП владелец) и свой ИИН — в личность: первый раз (recordPersonIdentity)
+ *     или исправление уже записанных (correctPersonIdentity, ADR-021); ошибки — у полей анкеты;
  *  5. роль EXECUTOR добавляется к выданным в identity (заказчик остаётся заказчиком, ADR-004), затем реквизиты —
  *     RegisterParty (ИИН/БИН и ИИН подписанта шифрует и проверяет на занятость identity; ИИН ИП и самозанятого — из
  *     личности), затем транзакция web: профиль PENDING с городом, опытом и проекцией стороны, аудит и уведомление каждому
@@ -70,9 +70,9 @@ export async function registerExecutor(user: CurrentUser, input: ExecutorRegistr
   if (isStaffRole(user.role)) return fail.forbidden(t.errors.operator);
   await assertCanSubmit(user.id);
   if (!user.emailVerified) throw new AppError("VALIDATION", t.errors.emailRequired, { reason: "EMAIL_REQUIRED" });
-  const ownIin = ownIinToRecord(user, input);
+  const writePerson = await personStep(user, input);
   await enforceRateLimit(`registration:user:${user.id}`, REGISTRATION_LIMIT, t.errors.tooMany);
-  if (ownIin !== null) await recordOwnIin(user, input, ownIin);
+  await writePerson?.();
   // Роль выдаётся в identity до реквизитов и транзакции старой базы: GrantRole идемпотентен по существу (роль уже есть —
   // granted=false), повтор безопасен; RegisterParty без роли identity отклонит. Роль уже есть в проекции (прежняя
   // попытка, подача после отказа) — вызов не нужен.
@@ -82,14 +82,24 @@ export async function registerExecutor(user: CurrentUser, input: ExecutorRegistr
 }
 
 /**
- * Свой ИИН, который нужно записать в личность, или `null`: только у самозанятого и ИП и только если ИИН личности ещё нет
- * (записанный не меняется — присланный тогда не читается). Нет ни того, ни другого — отказ у поля `ownIin` до лимита.
+ * Что записать в личность до реквизитов или `null` — ничего. Только у самозанятого и ИП: они работают по своему ИИН, у ТОО
+ * подписант — директор. ИИН личности ещё нет — записать ФИО и `ownIin` (без него — отказ у поля). Уже есть — исправить, если
+ * в анкете новый ИИН или другое ФИО: иначе опечатка первой анкеты осталась бы навсегда (ADR-021). Исправить нельзя (сделка,
+ * документы на проверке) — новый ИИН отклоняется, а другое ФИО идёт только в подписанта, как раньше.
  */
-function ownIinToRecord(user: CurrentUser, input: ExecutorRegistrationInput): string | null {
-  if (input.legalForm === "TOO" || user.iinLast4) return null;
-  if (input.ownIin) return input.ownIin;
-  // Отказ личности (метка «person»): v2Failure пропускает его к полю как есть.
-  throw atAnketaFields(identityRequired({ fullName: false, iin: true }), input.legalForm, person.iinRequired);
+async function personStep(user: CurrentUser, input: ExecutorRegistrationInput): Promise<(() => Promise<void>) | null> {
+  if (input.legalForm === "TOO") return null;
+  const { legalForm, ownIin = null } = input;
+  const { fullName } = input.signer;
+  if (!user.iinLast4) {
+    // Отказ личности (метка «person»): v2Failure пропускает его к полю как есть.
+    if (ownIin === null) throw atAnketaFields(identityRequired({ fullName: false, iin: true }), legalForm, person.iinRequired);
+    return () => withAnketaFields(legalForm, recordPersonIdentity(user, { fullName, iin: ownIin }));
+  }
+  if (ownIin === null && fullName === user.fullName) return null;
+  if (await canCorrectIdentity(user.id)) return () => withAnketaFields(legalForm, correctPersonIdentity(user, { fullName, iin: ownIin }));
+  if (ownIin !== null) throw atAnketaFields(identityLocked("iin"), legalForm);
+  return null;
 }
 
 /**
@@ -103,12 +113,10 @@ function atAnketaFields(e: AppError, legalForm: "SELF_EMPLOYED" | "IP", message 
   return new AppError(e.code, message, { ...e.details, fieldErrors });
 }
 
-/** Свой ИИН — в личность (ФИО — подписант из анкеты). Отказы RecordPerson — у полей анкеты. */
-async function recordOwnIin(user: CurrentUser, input: ExecutorRegistrationInput, iin: string): Promise<void> {
-  if (input.legalForm === "TOO") return;
-  const legalForm = input.legalForm;
+/** Запись личности из анкеты: отказы identity — у полей анкеты. */
+async function withAnketaFields(legalForm: "SELF_EMPLOYED" | "IP", write: Promise<void>): Promise<void> {
   try {
-    await recordPersonIdentity(user, { fullName: input.signer.fullName, iin });
+    await write;
   } catch (e) {
     throw isPersonError(e) ? atAnketaFields(e, legalForm) : e;
   }

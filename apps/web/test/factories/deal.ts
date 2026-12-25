@@ -48,6 +48,8 @@ export async function makeDeal(
     address?: { lat: number; lng: number } | null;
     /** Чьи согласия на передачу данных банку-партнёру к сделке уже даны (по умолчанию — обеих сторон: оплата открыта). */
     bankConsents?: readonly ("CLIENT" | "EXECUTOR")[];
+    /** Сделка создана, транзакция ещё не закончена — для тестов гонок. */
+    beforeCommit?: () => Promise<void>;
   } = {},
 ): Promise<DealFixture> {
   const client = opts.client ?? (await makeClient());
@@ -64,7 +66,11 @@ export async function makeDeal(
   await mirrorUser(client.id);
   await mirrorUser(executor.id);
   const { dealId } = await withProvider(opts.provider ?? "mock", () =>
-    transaction((tx) => createDeal(tx, { requestId: request.id, offerId: offer.id, priceTiyn, title: "Тестовый заказ" })),
+    transaction(async (tx) => {
+      const created = await createDeal(tx, { requestId: request.id, offerId: offer.id, priceTiyn, title: "Тестовый заказ" });
+      await opts.beforeCommit?.();
+      return created;
+    }),
   );
   // Отметки «Передача данных банку-партнёру» (мастер — до подписи оферты, покупатель — перед оплатой): без них payForDeal
   // отказывает BANK_CONSENT_MISSING.

@@ -5,7 +5,7 @@ import { makeDeal } from "../../../test/factories/deal";
 import { freshBrowser } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
-import { revealParties, verifySignerIin } from "./reveal";
+import { revealForOperator, revealParties, verifySignerIin } from "./reveal";
 
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
 
@@ -72,6 +72,34 @@ describe("revealParties", () => {
     const f = await makeDeal();
     identityFake.reset();
     expect((await revealParties([f.client.id, f.executor.id], "PAYOUT", f.dealId, "system")).size).toBe(0);
+  });
+});
+
+describe("revealForOperator: сверка данных (ADR-021)", () => {
+  it("оператор — ФИО, ИИН и реквизиты одного человека, без счёта, телефона и почты; цель и ссылка — в identity", async () => {
+    const f = await makeDeal();
+    const operator = await makeOperator();
+    const token = await signInAs(operator);
+    const details = await revealForOperator(operator, f.client.id, "c-1");
+    expect(details).toMatchObject({ userId: f.client.id, fullName: f.client.fullName, iin: identityFake.personIinOf(f.client.id), payoutIban: null, phone: null, email: null });
+    expect(reveals()[0].request).toMatchObject({ actorSessionToken: token, userIds: [f.client.id], purpose: RevealPurpose.OPERATOR_CHECK, referenceId: "check:c-1" });
+  });
+
+  it("не оператор — FORBIDDEN без вызова identity (администратор и сам человек тоже); без второго фактора — MFA_REQUIRED", async () => {
+    const client = await makeClient();
+    await signInAs(client);
+    expect(await code(revealForOperator(client, client.id, "c-1"))).toBe("FORBIDDEN");
+    expect(await code(revealForOperator({ ...client, role: "ADMIN" }, client.id, "c-1"))).toBe("FORBIDDEN");
+    expect(reveals()).toHaveLength(0);
+    const operator = await makeOperator();
+    await signInAs(operator, "OPERATOR", { mfaVerifiedAt: null });
+    expect(await code(revealForOperator(operator, client.id, "c-1"))).toBe("MFA_REQUIRED");
+  });
+
+  it("identity человека не знает — null", async () => {
+    const operator = await makeOperator();
+    await signInAs(operator);
+    expect(await revealForOperator(operator, "00000000-0000-4000-8000-000000000000", "c-1")).toBeNull();
   });
 });
 

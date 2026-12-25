@@ -6,6 +6,7 @@ import { kycQueue, type KycQueueItem } from "@/modules/operator";
 import { getDevice } from "@/platform/device";
 import { requireOperator } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
+import { IdentityReveal } from "../_parts/IdentityReveal";
 import { queueOrNull } from "../_parts/queue-or-null";
 import { KycDecision } from "./_parts/KycDecision";
 
@@ -28,7 +29,7 @@ function metaOf(item: KycQueueItem): string {
 /**
  * Документы мастеров (KYC): очередь — identity, давно ждущие первыми. Документы — по подписанной ссылке на 15 минут
  * (выдача пишется в журнал; ссылки выдаёт модуль после проверки роли), открываются в новой вкладке. ИИН/БИН — последние
- * 4 цифры. Решение — «Документы в порядке» или отказ с причиной; время подачи защищает от решения по старым документам.
+ * 4 цифры, полностью — по нажатию «Показать ИИН полностью» (ADR-021): сверить с удостоверением. Решение — «Документы в порядке» или отказ с причиной; время подачи защищает от решения по старым документам.
  * Не все документы сошлись — пометка вместо решения.
  */
 export default async function KycQueuePage() {
@@ -58,6 +59,7 @@ export default async function KycQueuePage() {
                   <TextLink href={to(`/operator/executors/${encodeURIComponent(item.executorId)}`)}>{t.openCard}</TextLink>
                 </li>
               </ul>
+              <IdentityReveal userId={item.userId} />
               {item.complete && item.submittedAtExact ? (
                 <KycDecision device={device} userId={item.userId} submittedAt={item.submittedAtExact} />
               ) : (

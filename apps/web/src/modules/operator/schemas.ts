@@ -51,6 +51,10 @@ export const reviewRegistrationSchema = z
   }));
 export type ReviewRegistrationInput = z.output<typeof reviewRegistrationSchema>;
 
+/** «Показать ИИН полностью»: чьи данные смотрит оператор (ADR-021). */
+export const identityCheckSchema = z.strictObject({ userId: id });
+export type IdentityCheckInput = z.output<typeof identityCheckSchema>;
+
 /**
  * Самозанятый и ИП — ИИН, ТОО — БИН (identity.binIinKindFor). Подписант договора — по тем же правилам,
  * что в анкете исполнителя (identity.refineSigner): ТОО — ФИО и ИИН директора, ИП — ФИО владельца,

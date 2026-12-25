@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { ru } from "@/i18n/ru";
-import { db, type Tx } from "@/platform/db";
+import { db, transaction, type Db, type Tx } from "@/platform/db";
 import { AppError, type ErrorCode } from "@/platform/errors";
 import { ownPerson, projectPerson } from "./projection";
 import { identity } from "./remote";
@@ -16,7 +16,8 @@ export type PersonIdentity = { fullName: string; iin: string };
 type PersonField = keyof PersonIdentity;
 
 /**
- * Метка ошибок личности (`details.source`): их ставят только `recordPersonIdentity` и `requirePersonIdentity`. Обёртки
+ * Метка ошибок личности (`details.source`): их ставят только `recordPersonIdentity`, `correctPersonIdentity`,
+ * `identityLocked` и `requirePersonIdentity`. Обёртки
  * действий первой строкой пропускают такие ошибки как есть (`isPersonError`) — к полям ФИО и ИИН формы, а не в «экран
  * устарел» или ошибку суммы. Ошибки RegisterParty (у них тоже поля fullName/iin) не помечены и идут своим путём.
  */
@@ -104,4 +105,56 @@ export async function recordPersonIdentity(user: Pick<CurrentUser, "id">, input:
   const request = { sessionToken, fullName: input.fullName, iin: input.iin, idempotencyKey: randomUUID() };
   const res = await retriedOnce(() => identity().recordPerson(request), RECORD_PERSON_REFUSALS);
   await projectPerson(ownPerson(user.id, res.person));
+}
+
+/**
+ * Можно ли человеку самому исправить записанные ФИО и ИИН (ADR-021): анкеты мастера нет или её отклонили, документы не
+ * подтверждены, и ни в одной его сделке этих данных нет — ни как у покупателя, ни как у мастера. Отменённая до оферты
+ * сделка не мешает: её документ никто не подписал. Про сделки знает только web. «Документы на проверке» в проекции не
+ * отличить от «не поданы» (оба PENDING) — их различает identity (person_locked).
+ */
+export async function canCorrectIdentity(userId: string, client: Db = db): Promise<boolean> {
+  const deal = await client.deal.findFirst({
+    where: { OR: [{ clientId: userId }, { executor: { userId } }], NOT: { status: "CANCELLED", signedAt: null } },
+    select: { id: true },
+  });
+  if (deal) return false;
+  const profile = await client.executorProfile.findUnique({ where: { userId }, select: { status: true, kycStatus: true } });
+  return !profile || (profile.status === "REJECTED" && profile.kycStatus !== "VERIFIED");
+}
+
+/** Отказ «сейчас не изменить» — у поля, которое меняли: новый ИИН или только ФИО. */
+export function identityLocked(field: PersonField): AppError {
+  return new AppError("CONFLICT", t.locked, { fieldErrors: { [field]: [t.locked] }, source: PERSON_SOURCE });
+}
+
+/** Новые ФИО и ИИН; `iin: null` — ИИН прежний. */
+export type IdentityCorrection = { fullName: string; iin: string | null };
+
+/**
+ * Исправить записанные ФИО и ИИН (CorrectPerson в сессии этого браузера, ADR-021), ответ — в проекцию; ДО транзакции
+ * вызывающего, как `recordPersonIdentity`. Нельзя (`canCorrectIdentity`) — отказ `identityLocked` без вызова identity. Те же
+ * данные identity принимает без записи и без попытки; новый ИИН — та же попытка из пяти в час, что и первая запись.
+ *
+ * Проверка и вызов identity — под блокировкой строк человека и его профиля: вставка сделки ссылается на них и ждёт, пока
+ * исправление не закончится (оферта выйдет уже с новым ИИН), а исправление ждёт начатую сделку и получает отказ. Иначе в
+ * оферте остался бы прежний ИИН, а подпись сверялась бы с новым.
+ */
+export async function correctPersonIdentity(user: Pick<CurrentUser, "id">, input: IdentityCorrection): Promise<void> {
+  const field: PersonField = input.iin === null ? "fullName" : "iin";
+  const sessionToken = await currentSessionToken();
+  const request = { sessionToken, fullName: input.fullName, iin: input.iin ?? "", idempotencyKey: randomUUID() };
+  const refusals: IdentityErrorOverrides = {
+    ...RECORD_PERSON_REFUSALS,
+    person_locked: () => {
+      throw identityLocked(field);
+    },
+  };
+  await transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "ExecutorProfile" WHERE "userId" = ${user.id} FOR UPDATE`;
+    if (!(await canCorrectIdentity(user.id, tx))) throw identityLocked(field);
+    const res = await retriedOnce(() => identity().correctPerson(request), refusals);
+    await projectPerson(ownPerson(user.id, res.person), tx);
+  });
 }

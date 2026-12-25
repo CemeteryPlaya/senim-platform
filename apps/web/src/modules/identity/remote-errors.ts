@@ -86,6 +86,8 @@ export const IDENTITY_ERROR_CODES = [
   "iin_invalid",
   "iin_taken",
   "person_already_recorded",
+  // Исправление ФИО и ИИН (CorrectPerson, ADR-021): документы стороны на проверке или подтверждены.
+  "person_locked",
   "person_too_many_attempts",
   "instagram_invalid",
   "email_invalid",
@@ -97,7 +99,7 @@ export const IDENTITY_ERROR_CODES = [
   "party_exists",
   "pii_key_unknown",
   "reveal_purpose_invalid",
-  // Реестр субмерчантов (ADR-017): раскрытие без сессии действующего лица.
+  // Реестр субмерчантов (ADR-017) и сверка данных оператором (ADR-021): раскрытие без сессии действующего лица.
   "reveal_actor_required",
   "kyc_transition_forbidden",
   "kyc_documents_missing",
@@ -223,6 +225,8 @@ function byCode(code: IdentityErrorCode, params: Record<string, string>): never 
       return fail.conflict(person.iinTaken);
     case "person_already_recorded":
       return fail.conflict(person.alreadySet);
+    case "person_locked":
+      return fail.conflict(person.locked);
     case "person_too_many_attempts":
       return fail.rateLimited(person.tooMany);
     case "instagram_invalid": {

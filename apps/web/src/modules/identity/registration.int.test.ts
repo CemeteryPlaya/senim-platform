@@ -7,13 +7,14 @@ import { encryptPii, hashPii, last4 } from "@/platform/crypto";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
+import { makeDeal } from "../../../test/factories/deal";
 import { makeMeasured, withPreContractFlows } from "../../../test/factories/requests";
 import { asBrowser, freshBrowser } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
 import { registerExecutor as register, reviewExecutorRegistration, type ExecutorRegistrationInput } from "./registration";
 import { getOwnKyc, submitKycDocuments } from "./kyc";
-import { isPersonError } from "./person-identity";
+import { canCorrectIdentity, correctPersonIdentity, isPersonError } from "./person-identity";
 import { getCurrentUser } from "./session";
 import { sessionCookieName } from "./session-cookie";
 
@@ -381,6 +382,146 @@ describe("повторная подача после отказа (Ruling T)", (
   });
 });
 
+describe("ФИО и ИИН с ошибкой: исправление в анкете (ADR-021)", () => {
+  const NEW_IIN = testIin("870304", 3, 61);
+  const accountOf = (userId: string) => db.user.findUniqueOrThrow({ where: { id: userId } });
+
+  /** Мастер подал анкету с ошибочным ИИН, оператор отклонил. Пользователь — как его прочтёт следующий запрос. */
+  async function rejectedMaster(reason = "ИИН не совпадает с удостоверением") {
+    const user = await smsUser();
+    const { profileId } = await registerExecutor(user, { ...selfEmployed, ownIin: IIN });
+    const operator = await makeOperator();
+    await inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason }));
+    const { fullName, iinLast4 } = await accountOf(user.id);
+    return { user: { ...user, role: "EXECUTOR" as const, roles: ["CLIENT" as const, "EXECUTOR" as const], fullName, iinLast4 }, profileId };
+  }
+
+  it("отклонили из-за ИИН — в новой анкете другой ИИН: он в личности, реквизитах и профиле, прежний свободен", async () => {
+    const { user, profileId } = await rejectedMaster();
+
+    const again = await registerExecutor(user, { ...selfEmployed, ownIin: NEW_IIN });
+
+    expect(again.profileId).toBe(profileId);
+    expect(identityFake.personIinOf(user.id)).toBe(NEW_IIN);
+    expect(identityFake.partyNumbersOf(user.id)?.binIin).toBe(NEW_IIN);
+    expect(await accountOf(user.id)).toMatchObject({ iinLast4: last4(NEW_IIN) });
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", binIinLast4: last4(NEW_IIN) });
+    // Прежним ИИН может воспользоваться его владелец.
+    const owner = await smsUser();
+    await registerExecutor(owner, { ...ip, ownIin: IIN });
+    expect(identityFake.personIinOf(owner.id)).toBe(IIN);
+    const audit = await db.auditEvent.findMany();
+    expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toMatch(/\d{12}/);
+  });
+
+  it("исправлено только ФИО: ИИН прежний, оператор сверяет документы с новым ФИО", async () => {
+    const { user } = await rejectedMaster();
+    await registerExecutor(user, { ...selfEmployed, legalName: "Жумабаев Ерлан Маратович", signer: { fullName: "Жумабаев Ерлан Маратович", iin: null } });
+    expect(callsOf("correctPerson")[0].request).toMatchObject({ fullName: "Жумабаев Ерлан Маратович", iin: "" });
+    expect(await accountOf(user.id)).toMatchObject({ fullName: "Жумабаев Ерлан Маратович", iinLast4: last4(IIN) });
+  });
+
+  it("ФИО и ИИН те же — личность не трогаем", async () => {
+    const { user } = await rejectedMaster();
+    await registerExecutor(user, selfEmployed);
+    expect(callsOf("correctPerson")).toHaveLength(0);
+  });
+
+  it("новый ИИН занят — отказ у поля ownIin, анкета остаётся отклонённой, ИИН прежний", async () => {
+    const other = await smsUser();
+    await registerExecutor(other, { ...ip, ownIin: NEW_IIN });
+    const { user, profileId } = await rejectedMaster();
+
+    const e = await failure(registerExecutor(user, { ...selfEmployed, ownIin: NEW_IIN }));
+
+    expect(e).toMatchObject({ code: "CONFLICT", details: { fieldErrors: { ownIin: [person.iinTaken] }, source: "person" } });
+    expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED" });
+    expect(identityFake.personIinOf(user.id)).toBe(IIN);
+  });
+
+  it("у человека есть сделка — новый ИИН отклоняется до identity и лимита; другое ФИО идёт только в подписанта", async () => {
+    const user = await clientWithIin();
+    await makeDeal({ client: user });
+    identityFake.calls.length = 0;
+
+    const e = await failure(registerExecutor(user, { ...ip, ownIin: NEW_IIN }));
+
+    expect(e).toMatchObject({ code: "CONFLICT", message: person.locked, details: { fieldErrors: { ownIin: [person.locked] }, source: "person" } });
+    expect(callsOf("correctPerson")).toHaveLength(0);
+    expect(await db.rateLimitBucket.findUnique({ where: { key: `registration:user:${user.id}` } })).toBeNull();
+
+    const { profileId } = await registerExecutor(user, ip);
+    expect(callsOf("correctPerson")).toHaveLength(0);
+    expect(await profileOf(profileId)).toMatchObject({ signerFullName: ip.signer.fullName, binIinLast4: last4(IIN) });
+  });
+});
+
+describe("canCorrectIdentity: когда ФИО и ИИН ещё можно исправить самому", () => {
+  it("нет анкеты и сделок — да; сделка с человеком (покупатель или мастер) — нет, отменённая до оферты — да", async () => {
+    const f = await makeDeal();
+    expect(await canCorrectIdentity((await makeClient()).id)).toBe(true);
+    expect(await canCorrectIdentity(f.client.id)).toBe(false);
+    await db.executorProfile.update({ where: { userId: f.executor.id }, data: { status: "REJECTED" } });
+    expect(await canCorrectIdentity(f.executor.id)).toBe(false);
+
+    await db.deal.update({ where: { id: f.dealId }, data: { status: "CANCELLED", signedAt: null } });
+    expect(await canCorrectIdentity(f.client.id)).toBe(true);
+    expect(await canCorrectIdentity(f.executor.id)).toBe(true);
+    // Оферту подписали, потом сделку отменили: документ с этим ИИН остаётся.
+    await db.deal.update({ where: { id: f.dealId }, data: { signedAt: new Date() } });
+    expect(await canCorrectIdentity(f.client.id)).toBe(false);
+  });
+
+  it.each([
+    ["PENDING", "PENDING", false],
+    ["APPROVED", "PENDING", false],
+    ["REJECTED", "PENDING", true],
+    ["REJECTED", "REJECTED", true],
+    ["REJECTED", "VERIFIED", false],
+  ] as const)("анкета %s, документы %s — %s", async (status, kycStatus, want) => {
+    const executor = await makeExecutor();
+    await db.executorProfile.update({ where: { userId: executor.id }, data: { status, kycStatus } });
+    expect(await canCorrectIdentity(executor.id)).toBe(want);
+  });
+
+  it("сделка создаётся одновременно с исправлением: исправление ждёт её и получает отказ — в оферте и в личности один ИИН", async () => {
+    const user = await clientWithIin();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let started = () => {};
+    const created = new Promise<void>((resolve) => (started = resolve));
+    const deal = makeDeal({
+      client: user,
+      beforeCommit: async () => {
+        started();
+        await held;
+      },
+    });
+    await created;
+    // Сделки ещё не видно другим транзакциям: без блокировки проверка прошла бы.
+    expect(await canCorrectIdentity(user.id)).toBe(true);
+    let settled = false;
+    const correcting = failure(inSession(user, () => correctPersonIdentity(user, { fullName: "Жумабаев Ерлан", iin: testIin("870304", 3, 61) }))).finally(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+    release();
+    await deal;
+    expect(await correcting).toMatchObject({ code: "CONFLICT", message: person.locked });
+    expect(callsOf("correctPerson")).toHaveLength(0);
+    expect(identityFake.personIinOf(user.id)).toBe(IIN);
+  });
+
+  it("документы на проверке в identity — person_locked у поля, которое меняли", async () => {
+    const u = await clientWithIin();
+    const { profileId } = await registerExecutor(u, selfEmployed);
+    await db.executorProfile.update({ where: { id: profileId }, data: { status: "REJECTED" } });
+    identityFake.setKycStatus(u.id, KycStatus.PENDING);
+    const refused = (iin: string | null) => failure(inSession(u, () => correctPersonIdentity(u, { fullName: "Жумабаев Ерлан Маратович", iin })));
+    expect((await refused(testIin("870304", 3, 61))).details?.["fieldErrors"]).toEqual({ iin: [person.locked] });
+    expect((await refused(null)).details?.["fieldErrors"]).toEqual({ fullName: [person.locked] });
+  });
+});
+
 describe("подписант договора — свойство профиля, а не аккаунта", () => {
   // Замер и согласие на договор — шаги сценариев до договора (флаг preContractFlows).
   withPreContractFlows();
@@ -516,11 +657,14 @@ describe("почта и свой ИИН мастера — до лимита п�
     expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toContain(OWN_IIN);
   });
 
-  it("ИИН личности уже есть — присланный ИИН не пишется, RecordPerson не вызывается", async () => {
+  it("ИИН личности уже есть, в анкете другой — личность исправлена (CorrectPerson), реквизиты — по новому ИИН", async () => {
     const user = await clientWithIin();
-    await registerExecutor(user, { ...ip, ownIin: OWN_IIN });
+    const { profileId } = await registerExecutor(user, { ...ip, ownIin: OWN_IIN });
     expect(callsOf("recordPerson")).toHaveLength(0);
-    expect(identityFake.partyNumbersOf(user.id)?.binIin).toBe(IIN);
+    expect(callsOf("correctPerson")[0].request).toMatchObject({ fullName: ip.signer.fullName, iin: OWN_IIN });
+    expect(identityFake.partyNumbersOf(user.id)?.binIin).toBe(OWN_IIN);
+    expect(await accountOf(user.id)).toMatchObject({ fullName: ip.signer.fullName, iinLast4: last4(OWN_IIN) });
+    expect(await profileOf(profileId)).toMatchObject({ binIinLast4: last4(OWN_IIN) });
   });
 
   it("свой ИИН уже у другого человека (iin_taken) — у поля ownIin, не у ИИН директора; роль и реквизиты не тронуты", async () => {

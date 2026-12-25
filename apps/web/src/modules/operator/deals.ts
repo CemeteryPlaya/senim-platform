@@ -182,7 +182,11 @@ export type OperatorDeal = {
     payoutTiyn: bigint;
     platformIncomeTiyn: bigint;
     signedAt: Date | null;
+    /** id покупателя — для «Показать ИИН полностью» (checkIdentity). */
+    clientId: string;
     clientName: string | null;
+    /** Последние 4 цифры ИИН покупателя; `null` — ещё не указан. */
+    clientIinLast4: string | null;
     /** Телефон покупателя полностью: оператор сверяет данные и звонит сторонам. */
     clientPhone: string;
     /** Телефон владельца аккаунта мастера полностью. */
@@ -244,7 +248,7 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
       platformIncomeTiyn: true,
       signedAt: true,
       offerId: true,
-      client: { select: { fullName: true, displayName: true, phone: true } },
+      client: { select: { id: true, fullName: true, displayName: true, phone: true, iinLast4: true } },
       executor: { select: { publicNumber: true, legalName: true, user: { select: { phone: true } } } },
       request: { select: { number: true } },
       documents: { orderBy: [{ createdAt: "asc" }, { version: "asc" }], select: documentSelect },
@@ -286,7 +290,9 @@ export async function getOperatorDeal(operator: CurrentUser, dealId: string): Pr
       payoutTiyn: deal.payoutTiyn,
       platformIncomeTiyn: deal.platformIncomeTiyn,
       signedAt: deal.signedAt,
+      clientId: deal.client.id,
       clientName: operatorNameOf(deal.client),
+      clientIinLast4: deal.client.iinLast4,
       clientPhone: deal.client.phone,
       executorPhone: deal.executor.user.phone,
       executorNumber: deal.executor.publicNumber,
