@@ -51,6 +51,21 @@ describe("«Показать ИИН полностью»", () => {
     expect(h.check).toHaveBeenCalledTimes(2);
   });
 
+  it("мастер отправил анкету заново, страница обновилась — прежний номер исчез; та же подача его не закрывает", async () => {
+    h.check.mockResolvedValue({ ok: true, data: { fullName: "Сапаров Ерлан", iin: IIN, party: null } });
+    mounted = mount(<IdentityReveal submission="1" userId="u1" last4="0217" />);
+    const { container: c, root } = mounted;
+    await press(c);
+    act(() => root.render(<IdentityReveal submission="1" userId="u1" last4="0217" />));
+    expect(c.textContent).toContain(IIN);
+
+    act(() => root.render(<IdentityReveal submission="2" userId="u1" last4="5531" />));
+
+    expect(c.innerHTML).not.toContain(IIN);
+    expect(c.textContent).toContain(t.masked("5531"));
+    expect(button(c).textContent).toBe(t.show);
+  });
+
   it("отказ — текст ошибки, номера нет", async () => {
     h.check.mockResolvedValue({ ok: false, code: "FORBIDDEN", error: "Нет доступа" });
     mounted = mount(<IdentityReveal userId="u1" last4="0217" />);

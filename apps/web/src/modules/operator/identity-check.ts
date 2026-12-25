@@ -18,7 +18,7 @@ export type IdentityCheck = {
 /**
  * Оператор смотрит полный ИИН человека (ADR-021, решение владельца 25.12.2026): сверить с удостоверением, пока мастер не
  * допущен, и разобрать обращение. Роль и второй фактор проверяет ещё и identity; каждый просмотр — в журнале web
- * (`pii.identity_viewed`, у мастера — в истории его карточки) и в журнале identity (`pii.revealed`), без самих данных.
+ * (`pii.identity_viewed`) и в журнале identity (`pii.revealed`), без самих данных.
  * Запись в журнал — до ответа: не записалось — данных нет.
  */
 export async function checkIdentity(operator: CurrentUser, { userId }: IdentityCheckInput): Promise<IdentityCheck> {

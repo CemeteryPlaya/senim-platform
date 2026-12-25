@@ -312,8 +312,10 @@ const nothingToReject = (): never => {
  * Анкету отклоняют — с ней и документы мастера, на проверке они или уже подтверждены (ADR-021): иначе исправленную анкету
  * не принять. identity не меняет ФИО, ИИН и реквизиты под такими документами (person_locked, party_exists), и мастер
  * остался бы без выхода. Вызывается в транзакции решения, пока строка анкеты под ней заблокирована: сбой identity отменяет
- * и отказ анкете — оператор нажмёт ещё раз. Повтор безопасен: отклонять уже нечего. Отдельного уведомления нет: мастер
- * узнаёт об отказе из уведомления об анкете.
+ * и отказ анкете — оператор нажмёт ещё раз. Повтор безопасен: отклонять уже нечего. Если при этом проекция говорит
+ * «подтверждены», прошлый отказ записался в identity, а ответ потерялся: из «подтверждены» документы уходят только в
+ * «отклонены», это и пишем — иначе `canCorrectIdentity` не даст исправить ИИН. Отдельного уведомления нет: мастер узнаёт об
+ * отказе из уведомления об анкете.
  */
 export async function rejectKycWithRegistration(tx: Tx, userId: string, reason: string): Promise<void> {
   const sessionToken = await currentSessionToken();
@@ -324,6 +326,10 @@ export async function rejectKycWithRegistration(tx: Tx, userId: string, reason: 
     await projectParty(ownParty(userId, res.party), tx);
   } catch (e) {
     if (!(e instanceof NothingToReject)) throw e;
+    await tx.executorProfile.updateMany({
+      where: { userId, kycStatus: "VERIFIED" },
+      data: { kycStatus: "REJECTED", kycRejectReason: text, kycReviewedAt: new Date() },
+    });
   }
 }
 

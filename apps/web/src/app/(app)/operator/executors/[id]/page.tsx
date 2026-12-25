@@ -59,7 +59,7 @@ function detailsOf(x: ExecutorCard): KeyValueItem[] {
 function requisiteItems(x: ExecutorCard): KeyValueItem[] {
   return requisitesOf(x).map(({ label, value, numeric, last4 }) => ({
     label,
-    value: last4 ? <IdentityReveal userId={x.userId} last4={last4} /> : numeric ? <span className="tabular-nums">{value}</span> : value,
+    value: last4 ? <IdentityReveal submission={x.submittedAt.toISOString()} userId={x.userId} last4={last4} /> : numeric ? <span className="tabular-nums">{value}</span> : value,
   }));
 }
 

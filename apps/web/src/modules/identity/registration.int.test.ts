@@ -447,6 +447,29 @@ describe("ФИО и ИИН с ошибкой: исправление в анке
     expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED" });
   });
 
+  it("identity отклонил подтверждённые документы, а ответ потерялся: повтор отказа доводит дело до конца, ИИН можно исправить", async () => {
+    const user = await smsUser();
+    const { profileId } = await registerExecutor(user, { ...selfEmployed, ownIin: IIN });
+    identityFake.setKycStatus(user.id, KycStatus.VERIFIED);
+    await db.executorProfile.update({ where: { id: profileId }, data: { kycStatus: "VERIFIED" } });
+    const operator = await makeOperator();
+    const reject = () => inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason: "Проверьте ИИН" }));
+    // Транзакция web откатилась уже после записи в identity.
+    const real = identityFake.client.reviewKyc.bind(identityFake.client);
+    const lost = vi.spyOn(identityFake.client, "reviewKyc").mockImplementation(async (...args) => {
+      await real(...args);
+      throw new AppError("UNAVAILABLE", "сбой");
+    });
+    await failure(reject());
+    lost.mockRestore();
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", kycStatus: "VERIFIED" });
+
+    await reject();
+
+    expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED", kycStatus: "REJECTED", kycRejectReason: "Анкета не прошла проверку: Проверьте ИИН" });
+    expect(await canCorrectIdentity(user.id)).toBe(true);
+  });
+
   it("в истории карточки оператор видит, что исправлено, — без значений", async () => {
     const { user, profileId } = await rejectedMaster();
     await registerExecutor(user, { ...selfEmployed, ownIin: NEW_IIN });

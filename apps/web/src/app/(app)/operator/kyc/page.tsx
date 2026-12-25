@@ -59,7 +59,7 @@ export default async function KycQueuePage() {
                   <TextLink href={to(`/operator/executors/${encodeURIComponent(item.executorId)}`)}>{t.openCard}</TextLink>
                 </li>
               </ul>
-              <IdentityReveal userId={item.userId} />
+              <IdentityReveal submission={item.submittedAtExact} userId={item.userId} />
               {item.complete && item.submittedAtExact ? (
                 <KycDecision device={device} userId={item.userId} submittedAt={item.submittedAtExact} />
               ) : (

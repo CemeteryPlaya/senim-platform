@@ -14,8 +14,17 @@ const t = operator.identityCheck;
  * Полный ИИН человека для сверки с удостоверением (ADR-021): последние 4 цифры и тихая кнопка «Показать ИИН полностью».
  * Номер приходит ответом на нажатие и живёт только в памяти этой карточки: ни в разметке страницы, ни в адресе его нет;
  * «Скрыть ИИН» его забывает. Кнопка одна и та же — фокус при показе не теряется.
+ *
+ * `submission` — подача, которую решает оператор: мастер отправил данные заново и страница обновилась сама — открытый
+ * номер исчезает, иначе новую подачу сверили бы со старым ИИН.
  */
-export function IdentityReveal({ userId, last4 }: { userId: string; last4?: string }) {
+export function IdentityReveal({ submission, ...props }: Props & { submission?: string | null }) {
+  return <Reveal key={submission} {...props} />;
+}
+
+type Props = { userId: string; last4?: string };
+
+function Reveal({ userId, last4 }: Props) {
   const [rows, setRows] = useState<IdentityRow[] | null>(null);
   const form = useActionForm(checkIdentityAction, { toInput: () => ({ userId }), onSuccess: (identity) => setRows(identityRows(identity)) });
   return (
