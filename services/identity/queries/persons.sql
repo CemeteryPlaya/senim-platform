@@ -16,6 +16,19 @@ ON CONFLICT (user_id) DO UPDATE SET
 WHERE persons.iin_hash IS NULL
 RETURNING *;
 
+-- Исправление личности (CorrectPerson): ФИО и — если задан — ИИН тремя столбцами вместе; NULL —
+-- ИИН прежний. Только записанный ИИН: его нет — 0 строк (pgx.ErrNoRows). Тот же ИИН у другого
+-- человека — 23505 на persons_iin_hash_key.
+-- name: CorrectPersonIdentity :one
+UPDATE persons SET
+    full_name  = @full_name,
+    iin_enc    = COALESCE(sqlc.narg('iin_enc'), iin_enc),
+    iin_hash   = COALESCE(sqlc.narg('iin_hash'), iin_hash),
+    iin_last4  = COALESCE(sqlc.narg('iin_last4'), iin_last4),
+    updated_at = @now
+WHERE user_id = @user_id AND iin_hash IS NOT NULL
+RETURNING *;
+
 -- Контакты (UpdateContacts): Instagram и e-mail целиком, пусто — NULL. Другой адрес (и
 -- пустой) сбрасывает подтверждение, тот же — оставляет.
 -- name: UpsertContacts :one

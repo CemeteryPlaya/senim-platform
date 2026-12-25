@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -62,6 +63,14 @@ func instagramInvalid(tooLong bool) error {
 
 func personAlreadyRecorded() error {
 	return rpcError(connect.CodeFailedPrecondition, "person_already_recorded", nil)
+}
+
+// personLocked — личность сейчас не исправить: документы стороны на проверке или подтверждены
+// (CorrectPerson).
+func personLocked() error { return rpcError(connect.CodeFailedPrecondition, "person_locked", nil) }
+
+func personTooManyAttempts() error {
+	return rpcError(connect.CodeResourceExhausted, "person_too_many_attempts", nil)
 }
 
 // isUniqueViolation — ошибка Postgres 23505 на ограничении constraint.
@@ -179,8 +188,8 @@ func (s *Service) lookup(ctx context.Context, op, method, key string, req, resp 
 
 // RecordPerson записывает ФИО и ИИН своего аккаунта (знакомство, сторона договора;
 // recordOwnIdentity в apps/web). ИИН — только шифртекстом, со слепым индексом и
-// последними 4 цифрами. Уже записанный ИИН не меняется: тот же ИИН ещё раз — тот же
-// ответ, другой — person_already_recorded. Уже указанное ФИО не меняется — только
+// последними 4 цифрами. Уже записанный ИИН здесь не меняется (исправление — CorrectPerson):
+// тот же ИИН ещё раз — тот же ответ, другой — person_already_recorded. Уже указанное ФИО не меняется — только
 // дополняется ИИН. Один ИИН — один аккаунт: занятый — iin_taken (и при гонке: уникальный
 // iin_hash, 23505). Перебор «ИИН занят» ограничен: 5 попыток в час —
 // person_too_many_attempts.
@@ -236,7 +245,7 @@ func (s *Service) RecordPerson(ctx context.Context, req *identityv1.RecordPerson
 		return nil, internalError()
 	}
 	if !allowed {
-		return nil, rpcError(connect.CodeResourceExhausted, "person_too_many_attempts", nil)
+		return nil, personTooManyAttempts()
 	}
 
 	err = s.idempotent(ctx, op, method, req.GetIdempotencyKey(), req, resp, func(tx pgx.Tx) error {
@@ -287,6 +296,187 @@ func (s *Service) RecordPerson(ctx context.Context, req *identityv1.RecordPerson
 		return nil, err
 	}
 	return resp, nil
+}
+
+// correction — новые ФИО и ИИН личности (CorrectPerson). iin пуст — ИИН прежний, hash — nil.
+type correction struct {
+	fullName, iin string
+	hash          []byte
+}
+
+// changes — что изменится в личности p: ФИО, ИИН.
+func (c correction) changes(p store.Person) (name, iin bool) {
+	return p.FullName.String != c.fullName, c.hash != nil && !bytes.Equal(p.IinHash, c.hash)
+}
+
+// correctedAudit — after_json события user.identity.corrected: что изменилось, без значений.
+type correctedAudit struct {
+	FullNameChanged bool `json:"full_name_changed"`
+	IINChanged      bool `json:"iin_changed"`
+}
+
+// personCorrectable — можно ли исправить личность: стороны нет или её документы не поданы либо
+// отклонены (те же статусы, при которых RegisterParty перезаписывает реквизиты). Документы на
+// проверке или подтверждены — person_locked: оператор сверяет их с этими данными.
+func personCorrectable(party store.Party, err error) error {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	case !slices.Contains(replaceableKyc, party.KycStatus):
+		return personLocked()
+	}
+	return nil
+}
+
+// CorrectPerson исправляет записанные ФИО и ИИН своего аккаунта (ADR-021): ошибка при вводе не
+// остаётся навсегда. iin пуст — ИИН прежний. ИИН ещё не записан — person_missing. Документы
+// стороны на проверке или подтверждены — person_locked; сделки с прежним ИИН проверяет web до
+// вызова (identity о них не знает). Те же данные — тот же ответ без записи, аудита и попытки.
+// Смена ИИН считается той же попыткой, что RecordPerson: «ИИН занят» нельзя перебирать и здесь.
+// Прежний ИИН освобождается. Реквизиты стороны не меняются: их перезапишет повторная анкета
+// (RegisterParty берёт ИИН личности).
+//
+// Порядок: формат запроса, сессия (чтение), повтор по ключу, личность и сторона (чтение), лимит
+// попыток (вне транзакции), затем транзакция: пользователь и сессия под блокировкой, личность и
+// сторона заново, запись, аудит user.identity.corrected без значений.
+func (s *Service) CorrectPerson(ctx context.Context, req *identityv1.CorrectPersonRequest) (*identityv1.CorrectPersonResponse, error) {
+	if err := requireCaller(ctx, webCaller); err != nil {
+		return nil, err
+	}
+	const op, method = "correct_person", identityv1connect.IdentityServiceCorrectPersonProcedure
+	if !validIdempotencyKey(req.GetIdempotencyKey()) {
+		return nil, invalidRequest()
+	}
+	want := correction{fullName: normalizeFullName(req.GetFullName()), iin: req.GetIin()}
+	if !validFullName(want.fullName) {
+		return nil, fullNameInvalid()
+	}
+	if want.iin != "" {
+		if !validIIN(want.iin) {
+			return nil, iinInvalid()
+		}
+		want.hash = s.cfg.PIIIndex.Of(pii.DomainIIN, want.iin)
+	}
+	_, user, err := s.liveSession(ctx, op, req.GetSessionToken())
+	if err != nil {
+		return nil, err
+	}
+	resp := &identityv1.CorrectPersonResponse{}
+	found, err := s.lookup(ctx, op, method, req.GetIdempotencyKey(), req, resp)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return resp, nil
+	}
+	done, err := s.beforeCorrection(ctx, op, user.ID, want, resp)
+	if err != nil {
+		return nil, err
+	}
+	if done {
+		return resp, nil
+	}
+	err = s.idempotent(ctx, op, method, req.GetIdempotencyKey(), req, resp, func(tx pgx.Tx) error {
+		now := s.now()
+		sess, locked, err := lockedSession(ctx, tx, req.GetSessionToken(), now)
+		if err != nil {
+			return err
+		}
+		if locked.ID != user.ID {
+			return sessionInvalid()
+		}
+		p, changed, err := s.correctPerson(ctx, tx, user.ID, want, now)
+		if err != nil {
+			return err
+		}
+		resp.Person = personProto(p)
+		if changed == (correctedAudit{}) {
+			return nil
+		}
+		role := activeRole(locked.Roles, locked.DefaultRole, &sess.ActiveRole)
+		return recordAudit(ctx, tx, locked, role, "user.identity.corrected", nil, changed, now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// beforeCorrection — проверки CorrectPerson чтением, до лимита и транзакции: ИИН записан, данные
+// другие (те же — done, ответ готов), сторона позволяет. Новый ИИН тратит попытку.
+func (s *Service) beforeCorrection(ctx context.Context, op string, userID uuid.UUID, want correction, resp *identityv1.CorrectPersonResponse) (done bool, err error) {
+	q := store.New(s.pool)
+	current, err := personOf(ctx, q, userID)
+	if err != nil {
+		s.log.ErrorContext(ctx, op+": поиск личности", "err", err)
+		return false, internalError()
+	}
+	if current.IinHash == nil {
+		return false, personMissing()
+	}
+	nameChanged, iinChanged := want.changes(current)
+	if !nameChanged && !iinChanged {
+		resp.Person = personProto(current)
+		return true, nil
+	}
+	if err := personCorrectable(q.GetParty(ctx, userID)); err != nil {
+		var ce *connect.Error
+		if errors.As(err, &ce) {
+			return false, err
+		}
+		s.log.ErrorContext(ctx, op+": поиск стороны", "err", err)
+		return false, internalError()
+	}
+	if !iinChanged {
+		return false, nil
+	}
+	allowed, err := limiter{now: s.now}.hit(ctx, s.pool, personLimitKey(userID), personMaxAttempts, personAttemptWindow)
+	if err != nil {
+		s.log.ErrorContext(ctx, op+": счётчик попыток", "err", err)
+		return false, internalError()
+	}
+	if !allowed {
+		return false, personTooManyAttempts()
+	}
+	return false, nil
+}
+
+// correctPerson — запись исправления в транзакции (строка пользователя уже заблокирована).
+// Нулевой correctedAudit — данные уже такие, записи нет.
+func (s *Service) correctPerson(ctx context.Context, tx pgx.Tx, userID uuid.UUID, want correction, now time.Time) (store.Person, correctedAudit, error) {
+	q := store.New(tx)
+	p, err := personOf(ctx, q, userID)
+	if err != nil {
+		return p, correctedAudit{}, err
+	}
+	if p.IinHash == nil {
+		return p, correctedAudit{}, personMissing()
+	}
+	nameChanged, iinChanged := want.changes(p)
+	if !nameChanged && !iinChanged {
+		return p, correctedAudit{}, nil
+	}
+	if err := personCorrectable(q.LockParty(ctx, userID)); err != nil {
+		return p, correctedAudit{}, err
+	}
+	params := store.CorrectPersonIdentityParams{UserID: userID, FullName: text(want.fullName), Now: ts(now)}
+	if iinChanged {
+		enc, err := s.cfg.PII.Seal([]byte(want.iin), personIINAAD(userID))
+		if err != nil {
+			return p, correctedAudit{}, fmt.Errorf("шифрование ИИН: %w", err)
+		}
+		params.IinEnc, params.IinHash, params.IinLast4 = text(enc), want.hash, text(pii.Last4(want.iin))
+	}
+	p, err = q.CorrectPersonIdentity(ctx, params)
+	if isUniqueViolation(err, personIINConstraint) {
+		return p, correctedAudit{}, iinTaken()
+	}
+	if err != nil {
+		return p, correctedAudit{}, fmt.Errorf("исправление личности: %w", err)
+	}
+	return p, correctedAudit{FullNameChanged: nameChanged, IINChanged: iinChanged}, nil
 }
 
 // contactSet — значение аудита контактов: только «указан / не указан».

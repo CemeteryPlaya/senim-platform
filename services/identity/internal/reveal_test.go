@@ -326,6 +326,81 @@ func TestRevealRegistryAdmin(t *testing.T) {
 	}
 }
 
+const operatorCheck = identityv1.RevealPurpose_REVEAL_PURPOSE_OPERATOR_CHECK
+
+// Сверка данных оператором (ADR-021): открытые номера одного пользователя, без счёта, телефона и
+// e-mail; в аудите — кто смотрел и какие поля, без значений.
+func TestRevealOperatorCheck(t *testing.T) {
+	h := newHarness(t, nil)
+	master, bin, director, iban, email := h.registryMaster(true)
+	client, clientToken := h.client()
+	iin := freshIIN(t)
+	h.mustRecordPerson(clientToken, testFullName, iin)
+	op, opToken := h.mfaOperator()
+	ref := "check:" + uuid.NewString()
+
+	res, err := h.reveal(opToken, []string{master.ID.String()}, operatorCheck, ref)
+	if err != nil || len(res.GetParties()) != 1 {
+		t.Fatalf("RevealPartyDetails: %v, %v", res, err)
+	}
+	if d := res.GetParties()[0]; d.GetBinIin() != bin || d.GetSignerIin() != director || d.GetPayoutIban() != "" || d.GetPhone() != "" || d.GetEmail() != "" {
+		t.Fatalf("мастер: %v", d)
+	}
+	if got := revealedOf(t, h, master.ID.String(), ref); len(got) != 1 || got[0].Purpose != "OPERATOR_CHECK" ||
+		!slices.Equal(got[0].Fields, []string{"legal_name", "bin_iin", "signer_full_name", "signer_iin"}) {
+		t.Fatalf("аудит: %+v", got)
+	}
+	for _, e := range h.auditOf(master.ID.String(), "pii.revealed") {
+		if e.GetActorId() != op.ID.String() || e.GetActorRole() != "OPERATOR" {
+			t.Fatalf("действующее лицо: %v", e)
+		}
+		noValues(t, e, bin, director, iban, email)
+	}
+	res, err = h.reveal(opToken, []string{client.ID.String()}, operatorCheck, ref)
+	if err != nil || len(res.GetParties()) != 1 || res.GetParties()[0].GetIin() != iin || res.GetParties()[0].GetFullName() != testFullName {
+		t.Fatalf("покупатель: %v, %v", res, err)
+	}
+	if logs := h.logs.String(); strings.Contains(logs, iin) || strings.Contains(logs, bin) || strings.Contains(logs, director) {
+		t.Fatal("открытые значения в логе")
+	}
+}
+
+// Сверка — только оператору со вторым фактором и по одному пользователю: сервис без сессии,
+// оператор без второго фактора, администратор, покупатель и сам мастер — отказ без раскрытия.
+func TestRevealOperatorCheckRefusals(t *testing.T) {
+	h := newHarness(t, nil)
+	master, masterToken, _, _ := h.tooParty()
+	other, clientToken := h.client()
+	_, noMfa := h.operator()
+	_, adminToken := h.admin()
+	h.markMfa(adminToken)
+	_, opToken := h.mfaOperator()
+	one, two := []string{master.ID.String()}, []string{master.ID.String(), other.ID.String()}
+	for _, c := range []struct {
+		name, token string
+		ids         []string
+		code        connect.Code
+		reason      string
+	}{
+		{"сервис", "", one, connect.CodePermissionDenied, "reveal_actor_required"},
+		{"без второго фактора", noMfa, one, connect.CodePermissionDenied, "mfa_required"},
+		{"администратор", adminToken, one, connect.CodePermissionDenied, "role_forbidden"},
+		{"покупатель", clientToken, one, connect.CodePermissionDenied, "role_forbidden"},
+		{"сам мастер", masterToken, one, connect.CodePermissionDenied, "role_forbidden"},
+		{"двое сразу", opToken, two, connect.CodeInvalidArgument, "invalid_request"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := h.reveal(c.token, c.ids, operatorCheck, "check:"+uuid.NewString())
+			if code, reason := refusal(t, err); code != c.code || reason != c.reason {
+				t.Fatalf("%v/%q, want %v/%q", code, reason, c.code, c.reason)
+			}
+		})
+	}
+	if n := len(h.auditOf(master.ID.String(), "pii.revealed")); n != 0 {
+		t.Fatalf("аудит при отказе: %d", n)
+	}
+}
+
 // Для договора телефон и e-mail не раскрываются, даже при подтверждённом адресе.
 func TestRevealContractHasNoContacts(t *testing.T) {
 	h := newHarness(t, nil)

@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
@@ -32,8 +33,34 @@ func revealPurposeName(p identityv1.RevealPurpose) (string, bool) {
 		return "PAYOUT", true
 	case identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY:
 		return "SUBMERCHANT_REGISTRY", true
+	case identityv1.RevealPurpose_REVEAL_PURPOSE_OPERATOR_CHECK:
+		return "OPERATOR_CHECK", true
 	}
 	return "", false
+}
+
+// revealRule — что особенного у цели раскрытия. Нулевое значение — договор, расписка и выплата:
+// сессия действующего лица не обязательна, телефона и e-mail в ответе нет.
+type revealRule struct {
+	// roles — активные роли, которым открыта цель; пусто — сессия и роль не требуются.
+	roles []string
+	// maxUsers — предел субъектов за вызов, если он меньше общего (maxRevealUsers).
+	maxUsers int
+	// contacts — в ответе ещё телефон и подтверждённый e-mail.
+	contacts bool
+	// noIBAN — счёт для выплаты не раскрывается (и не расшифровывается).
+	noIBAN bool
+}
+
+// revealRuleOf — правило цели: реестр субмерчантов (ADR-017) и сверка данных оператором (ADR-021).
+func revealRuleOf(p identityv1.RevealPurpose) revealRule {
+	switch p {
+	case identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY:
+		return revealRule{roles: []string{mfaRole, adminRole}, maxUsers: maxRevealUsers, contacts: true}
+	case identityv1.RevealPurpose_REVEAL_PURPOSE_OPERATOR_CHECK:
+		return revealRule{roles: []string{mfaRole}, maxUsers: 1, noIBAN: true}
+	}
+	return revealRule{maxUsers: maxRevealUsers}
 }
 
 // revealIDs разбирает список субъектов: 1–50 UUID, повторы убираются (порядок первого
@@ -98,6 +125,9 @@ func revealedFields(d *identityv1.PartyDetails) []string {
 // активная роль — OPERATOR или ADMIN (role_forbidden), второй фактор пройден в сессии
 // (mfa_required); только для этой цели в ответе ещё телефон и подтверждённый e-mail.
 //
+// Сверка данных оператором (ADR-021): сессия обязательна, активная роль — только OPERATOR, второй
+// фактор пройден, один пользователь за вызов (больше — invalid_request), без счёта для выплаты.
+//
 // Чтение и аудит — в одной транзакции: на каждого субъекта событие pii.revealed (цель,
 // ссылка, имена полей, без значений). Неизвестный пользователь пропускается без ошибки
 // (сделка могла пережить пользователя), но попадает в аудит с found=false.
@@ -118,9 +148,12 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 	if !ok {
 		return nil, invalidRequest()
 	}
-	registry := req.GetPurpose() == identityv1.RevealPurpose_REVEAL_PURPOSE_SUBMERCHANT_REGISTRY
+	rule := revealRuleOf(req.GetPurpose())
+	if len(ids) > rule.maxUsers {
+		return nil, invalidRequest()
+	}
 	token := req.GetActorSessionToken()
-	if registry && token == "" {
+	if len(rule.roles) > 0 && token == "" {
 		return nil, rpcError(connect.CodePermissionDenied, "reveal_actor_required", nil)
 	}
 	actor := auditActor{kind: "service", id: callerOf(ctx)}
@@ -130,7 +163,7 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 			return nil, err
 		}
 		role := activeRole(user.Roles, user.DefaultRole, &sess.ActiveRole)
-		if registry && role != mfaRole && role != adminRole {
+		if len(rule.roles) > 0 && !slices.Contains(rule.roles, role) {
 			return nil, roleForbidden()
 		}
 		if needsMfa(role) && !sess.MfaVerifiedAt.Valid {
@@ -144,7 +177,7 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 		q := store.New(tx)
 		now := s.now()
 		for _, id := range ids {
-			d, found, err := s.partyDetails(ctx, q, id, registry)
+			d, found, err := s.partyDetails(ctx, q, id, rule)
 			if err != nil {
 				return err
 			}
@@ -170,10 +203,10 @@ func (s *Service) RevealPartyDetails(ctx context.Context, req *identityv1.Reveal
 	return resp, nil
 }
 
-// partyDetails — открытые данные пользователя id: личность и сторона, если есть; с
-// contacts — ещё телефон и подтверждённый e-mail (только реестр субмерчантов).
+// partyDetails — открытые данные пользователя id: личность и сторона, если есть; по правилу цели
+// — ещё телефон и подтверждённый e-mail (contacts), без счёта для выплаты (noIBAN).
 // found=false — пользователя нет.
-func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UUID, contacts bool) (*identityv1.PartyDetails, bool, error) {
+func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UUID, rule revealRule) (*identityv1.PartyDetails, bool, error) {
 	user, err := q.GetUserByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -186,7 +219,7 @@ func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UU
 		return nil, false, err
 	}
 	d := &identityv1.PartyDetails{UserId: id.String(), FullName: person.FullName.String}
-	if contacts {
+	if rule.contacts {
 		d.Phone = user.Phone
 		if person.EmailVerifiedAt.Valid {
 			d.Email = person.Email.String
@@ -213,7 +246,7 @@ func (s *Service) partyDetails(ctx context.Context, q *store.Queries, id uuid.UU
 			return nil, false, err
 		}
 	}
-	if p.PayoutIbanEnc.Valid {
+	if p.PayoutIbanEnc.Valid && !rule.noIBAN {
 		if d.PayoutIban, err = s.openPII(ctx, p.PayoutIbanEnc.String, partyPayoutIBANAAD(id)); err != nil {
 			return nil, false, err
 		}

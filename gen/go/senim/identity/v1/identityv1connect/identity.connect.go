@@ -62,6 +62,9 @@ const (
 	// IdentityServiceRecordPersonProcedure is the procedure name of the IdentityService's RecordPerson
 	// RPC.
 	IdentityServiceRecordPersonProcedure = "/senim.identity.v1.IdentityService/RecordPerson"
+	// IdentityServiceCorrectPersonProcedure is the procedure name of the IdentityService's
+	// CorrectPerson RPC.
+	IdentityServiceCorrectPersonProcedure = "/senim.identity.v1.IdentityService/CorrectPerson"
 	// IdentityServiceUpdateContactsProcedure is the procedure name of the IdentityService's
 	// UpdateContacts RPC.
 	IdentityServiceUpdateContactsProcedure = "/senim.identity.v1.IdentityService/UpdateContacts"
@@ -222,6 +225,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_senim_identity_v1_identity_proto.Services().ByName("IdentityService").Methods().ByName("RecordPerson"),
 			Procedure:  IdentityServiceRecordPersonProcedure,
+		}
+	})
+	identityServiceCorrectPersonSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_senim_identity_v1_identity_proto.Services().ByName("IdentityService").Methods().ByName("CorrectPerson"),
+			Procedure:  IdentityServiceCorrectPersonProcedure,
 		}
 	})
 	identityServiceUpdateContactsSpec = sync.OnceValue(func() connect.Spec {
@@ -386,6 +396,8 @@ type IdentityServiceClient interface {
 	VerifySecondFactor(context.Context, *v1.VerifySecondFactorRequest) (*v1.VerifySecondFactorResponse, error)
 	// Персональные данные и стороны.
 	RecordPerson(context.Context, *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error)
+	// Исправление записанных ФИО и ИИН (ADR-021).
+	CorrectPerson(context.Context, *v1.CorrectPersonRequest) (*v1.CorrectPersonResponse, error)
 	UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error)
 	SetDisplayName(context.Context, *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error)
 	// Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.
@@ -450,6 +462,8 @@ type IdentityServiceHandler interface {
 	VerifySecondFactor(context.Context, *v1.VerifySecondFactorRequest) (*v1.VerifySecondFactorResponse, error)
 	// Персональные данные и стороны.
 	RecordPerson(context.Context, *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error)
+	// Исправление записанных ФИО и ИИН (ADR-021).
+	CorrectPerson(context.Context, *v1.CorrectPersonRequest) (*v1.CorrectPersonResponse, error)
 	UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error)
 	SetDisplayName(context.Context, *v1.SetDisplayNameRequest) (*v1.SetDisplayNameResponse, error)
 	// Подтверждение e-mail кодом: код на адрес-кандидат, затем проверка.
@@ -501,6 +515,7 @@ func RegisterIdentityServiceHandler(server *connect.Server, svc IdentityServiceH
 		connect.Method{Spec: identityServiceConfirmTotpEnrollmentSpec(), Handler: adapter.confirmTotpEnrollment},
 		connect.Method{Spec: identityServiceVerifySecondFactorSpec(), Handler: adapter.verifySecondFactor},
 		connect.Method{Spec: identityServiceRecordPersonSpec(), Handler: adapter.recordPerson},
+		connect.Method{Spec: identityServiceCorrectPersonSpec(), Handler: adapter.correctPerson},
 		connect.Method{Spec: identityServiceUpdateContactsSpec(), Handler: adapter.updateContacts},
 		connect.Method{Spec: identityServiceSetDisplayNameSpec(), Handler: adapter.setDisplayName},
 		connect.Method{Spec: identityServiceRequestEmailCodeSpec(), Handler: adapter.requestEmailCode},
@@ -584,6 +599,10 @@ func (UnimplementedIdentityServiceHandler) VerifySecondFactor(context.Context, *
 
 func (UnimplementedIdentityServiceHandler) RecordPerson(context.Context, *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "senim.identity.v1.IdentityService.RecordPerson is not implemented")
+}
+
+func (UnimplementedIdentityServiceHandler) CorrectPerson(context.Context, *v1.CorrectPersonRequest) (*v1.CorrectPersonResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "senim.identity.v1.IdentityService.CorrectPerson is not implemented")
 }
 
 func (UnimplementedIdentityServiceHandler) UpdateContacts(context.Context, *v1.UpdateContactsRequest) (*v1.UpdateContactsResponse, error) {
@@ -781,6 +800,14 @@ func (c *identityServiceClient) VerifySecondFactor(ctx context.Context, req *v1.
 func (c *identityServiceClient) RecordPerson(ctx context.Context, req *v1.RecordPersonRequest) (*v1.RecordPersonResponse, error) {
 	var res v1.RecordPersonResponse
 	if err := c.client.CallUnary(ctx, identityServiceRecordPersonSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *identityServiceClient) CorrectPerson(ctx context.Context, req *v1.CorrectPersonRequest) (*v1.CorrectPersonResponse, error) {
+	var res v1.CorrectPersonResponse
+	if err := c.client.CallUnary(ctx, identityServiceCorrectPersonSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1114,6 +1141,18 @@ func (h identityServiceHandler) recordPerson(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.RecordPerson(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h identityServiceHandler) correctPerson(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CorrectPersonRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CorrectPerson(ctx, &req)
 	if err != nil {
 		return err
 	}

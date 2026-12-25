@@ -12,6 +12,53 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const correctPersonIdentity = `-- name: CorrectPersonIdentity :one
+UPDATE persons SET
+    full_name  = $1,
+    iin_enc    = COALESCE($2, iin_enc),
+    iin_hash   = COALESCE($3, iin_hash),
+    iin_last4  = COALESCE($4, iin_last4),
+    updated_at = $5
+WHERE user_id = $6 AND iin_hash IS NOT NULL
+RETURNING user_id, full_name, iin_enc, iin_hash, iin_last4, instagram, email, updated_at, email_verified_at
+`
+
+type CorrectPersonIdentityParams struct {
+	FullName pgtype.Text
+	IinEnc   pgtype.Text
+	IinHash  []byte
+	IinLast4 pgtype.Text
+	Now      pgtype.Timestamptz
+	UserID   uuid.UUID
+}
+
+// Исправление личности (CorrectPerson): ФИО и — если задан — ИИН тремя столбцами вместе; NULL —
+// ИИН прежний. Только записанный ИИН: его нет — 0 строк (pgx.ErrNoRows). Тот же ИИН у другого
+// человека — 23505 на persons_iin_hash_key.
+func (q *Queries) CorrectPersonIdentity(ctx context.Context, arg CorrectPersonIdentityParams) (Person, error) {
+	row := q.db.QueryRow(ctx, correctPersonIdentity,
+		arg.FullName,
+		arg.IinEnc,
+		arg.IinHash,
+		arg.IinLast4,
+		arg.Now,
+		arg.UserID,
+	)
+	var i Person
+	err := row.Scan(
+		&i.UserID,
+		&i.FullName,
+		&i.IinEnc,
+		&i.IinHash,
+		&i.IinLast4,
+		&i.Instagram,
+		&i.Email,
+		&i.UpdatedAt,
+		&i.EmailVerifiedAt,
+	)
+	return i, err
+}
+
 const getPerson = `-- name: GetPerson :one
 SELECT user_id, full_name, iin_enc, iin_hash, iin_last4, instagram, email, updated_at, email_verified_at FROM persons WHERE user_id = $1
 `
