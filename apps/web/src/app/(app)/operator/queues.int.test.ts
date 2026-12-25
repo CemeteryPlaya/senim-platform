@@ -374,10 +374,13 @@ describe("исполнители /operator/executors", () => {
     const lists = ofType<{ items: { label: string }[] }>(before, KeyValueList).map((l) => l.items.map((i) => i.label));
     expect(lists).toContainEqual([r.legalName, r.legalForm, r.binIin, r.signer, r.iban]);
 
+    const { submittedAt } = await db.executorProfile.findUniqueOrThrow({ where: { id: pending.executor.id } });
+    const shown = { profileId: pending.executor.id, submittedAt: submittedAt.toISOString() };
+    expect(ofType<{ submittedAt: string }>(before, ReviewProvider)).toMatchObject([{ submittedAt: shown.submittedAt }]);
     const client = await makeClient();
-    expect(await as(client, () => reviewRegistrationAction({ profileId: pending.executor.id, decision: "approve", segment: "PREMIUM" }))).toMatchObject({ ok: false, code: "FORBIDDEN" });
-    expect(await as(operator, () => reviewRegistrationAction({ profileId: pending.executor.id, decision: "approve", segment: "PREMIUM" }))).toEqual({ ok: true, data: undefined });
-    expect(await as(operator, () => reviewRegistrationAction({ profileId: pending.executor.id, decision: "reject", reason: "Нет фото работ" }))).toMatchObject({ ok: false, code: "CONFLICT" });
+    expect(await as(client, () => reviewRegistrationAction({ ...shown, decision: "approve", segment: "PREMIUM" }))).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(await as(operator, () => reviewRegistrationAction({ ...shown, decision: "approve", segment: "PREMIUM" }))).toEqual({ ok: true, data: undefined });
+    expect(await as(operator, () => reviewRegistrationAction({ ...shown, decision: "reject", reason: "Нет фото работ" }))).toMatchObject({ ok: false, code: "CONFLICT" });
 
     const after = await card();
     expect(ofType(after, ReviewForms)).toHaveLength(0);

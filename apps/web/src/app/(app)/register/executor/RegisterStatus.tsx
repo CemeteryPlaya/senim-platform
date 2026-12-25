@@ -2,6 +2,7 @@ import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Card, List, ListRow, Money, NowNext, PageTitle, Section, Split, Stack, TextLink } from "@/kit";
 import { computeDealMoney } from "@/modules/payments";
 import { to } from "../../_shell/paths";
+import { SUPPORT_HREF } from "../../_shell/support";
 import { HowToTakeOrder } from "../../executor/_parts/HowToTakeOrder";
 import type { LegalForm } from "./_parts/schema";
 import { guestLoginHref, stepHref } from "./_parts/steps";
@@ -87,7 +88,13 @@ function Pending({ registration, kyc }: { registration: RegistrationView; kyc: K
               </ul>
             </Card>
           </Section>
-          <Summary registration={registration} />
+          <Stack>
+            <Summary registration={registration} />
+            <div>
+              <p className="text-body text-muted">{p.mistake}</p>
+              <TextLink href={SUPPORT_HREF}>{p.support}</TextLink>
+            </div>
+          </Stack>
         </Stack>
       }
     />
@@ -97,9 +104,20 @@ function Pending({ registration, kyc }: { registration: RegistrationView; kyc: K
 /**
  * Статус регистрации мастера — дом мастера до одобрения: на проверке, одобрено (к заявкам; оба — с «Как взять заказ»), отказ (причина и «Исправить и
  * отправить заново» — та же анкета с первого шага). Вложенным экраном не является: «Назад» нет. Номер — только 4 цифры. `hasDeals` — у мастера есть сделки: под
- * «Сейчас» ссылка «Ваши сделки» (до одобрения вкладки «Сделки» нет).
+ * «Сейчас» ссылка «Ваши сделки» (до одобрения вкладки «Сделки» нет). `canFixIdentity` — после отказа ФИО и ИИН ещё можно
+ * исправить (ADR-021).
  */
-export function RegisterStatus({ registration, kyc = null, hasDeals = false }: { registration: RegistrationView; kyc?: KycState | null; hasDeals?: boolean }) {
+export function RegisterStatus({
+  registration,
+  kyc = null,
+  hasDeals = false,
+  canFixIdentity = false,
+}: {
+  registration: RegistrationView;
+  kyc?: KycState | null;
+  hasDeals?: boolean;
+  canFixIdentity?: boolean;
+}) {
   if (registration.status === "PENDING") {
     return (
       <Stack gap="section">
@@ -126,6 +144,7 @@ export function RegisterStatus({ registration, kyc = null, hasDeals = false }: {
           <Stack gap="section">
             <NowNext now={now} next={approved ? s.approved.next : s.rejected.next} />
             {approved && <HowToTakeOrder beforeApproval={false} />}
+            {!approved && canFixIdentity && <p className="text-body text-ink">{s.rejected.canFixIdentity}</p>}
           </Stack>
         }
         aside={<Summary registration={registration} />}

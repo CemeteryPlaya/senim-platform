@@ -1,17 +1,15 @@
 import { masterRegister } from "@/i18n/ru/app/master-register";
-import { identity } from "@/i18n/ru/identity";
-import { Card, CityField, Explain, IinField, List, ListRow, Notice, RadioCard, RadioGroup, Section, Stack, TextField, TextLink } from "@/kit";
+import { Card, CityField, Explain, IinField, List, ListRow, RadioCard, RadioGroup, Section, Stack, TextField } from "@/kit";
 import { SUGGESTED_CITIES } from "@/modules/requests/client";
 import type { Device } from "@/platform/device";
-import { SUPPORT_HREF } from "../../_shell/support";
 import { LEGAL_FORMS, type AnswerField, type Answers } from "./_parts/schema";
 import { stepHref, summaryRows } from "./_parts/steps";
+import { OwnIinField, type ReplaceIin } from "./OwnIinField";
 
 // Поля шагов анкеты мастера — только вид: значения, ошибки и изменения приходят пропсами от RegisterWizard. Постоянных
 // подсказок под полями нет; ошибка — сразу у поля.
 
 const t = masterRegister;
-const person = identity.clientIdentity;
 
 export type StepErrors = Partial<Record<AnswerField, string>>;
 
@@ -63,11 +61,9 @@ export function FormFields({ answers, errors, onChange }: FieldsProps) {
 
 /**
  * Шаг 2: наименование и подписант по форме работы. Самозанятый — ФИО; ИП — наименование и владелец; ТОО — наименование,
- * БИН, директор и его ИИН. У самозанятого и ИП номер — свой ИИН: уже записан в личности — только последние 4 цифры (отказ
- * сервиса по нему — плашкой под ними); нет — поле «Ваш ИИН (12 цифр)», под ним при «ИИН уже в другом профиле» — ссылка
- * «Написать в поддержку».
+ * БИН, директор и его ИИН. У самозанятого и ИП номер — свой ИИН (`OwnIinField`).
  */
-export function NameFields({ answers, errors, onChange, ownIinLast4 }: FieldsProps & { ownIinLast4: string | null }) {
+export function NameFields({ answers, errors, onChange, ownIinLast4, replace }: FieldsProps & { ownIinLast4: string | null; replace?: ReplaceIin }) {
   const form = answers.legalForm === "" ? "SELF_EMPLOYED" : answers.legalForm;
   const props = { answers, errors, onChange };
   return (
@@ -75,24 +71,8 @@ export function NameFields({ answers, errors, onChange, ownIinLast4 }: FieldsPro
       <Field {...props} name="legalName" label={t.name.legalName[form]} autoComplete={form === "SELF_EMPLOYED" ? "name" : "organization"} maxLength={200} />
       {form === "TOO" ? (
         <IinField label={t.name.bin} name="binIin" kind="bin" defaultValue={answers.binIin} error={errors.binIin} onValueChange={(digits) => onChange("binIin", digits)} />
-      ) : ownIinLast4 !== null ? (
-        <Stack gap="tight">
-          <Card padded={false}>
-            <List>
-              <ListRow label={t.name.ownIin} value={t.check.masked(ownIinLast4)} />
-            </List>
-          </Card>
-          {errors.ownIin && (
-            <Notice tone="danger" live>
-              {errors.ownIin}
-            </Notice>
-          )}
-        </Stack>
       ) : (
-        <div className="flex flex-col">
-          <IinField label={identity.registration.ownIinLabel} name="ownIin" kind="iin" defaultValue={answers.ownIin} error={errors.ownIin} onValueChange={(digits) => onChange("ownIin", digits)} />
-          {errors.ownIin === person.iinTaken && <TextLink href={SUPPORT_HREF}>{person.supportLink}</TextLink>}
-        </div>
+        <OwnIinField value={answers.ownIin} error={errors.ownIin} onChange={(digits) => onChange("ownIin", digits)} last4={ownIinLast4} replace={replace} />
       )}
       {form === "IP" && (
         <Section title={t.name.owner.title}>
@@ -142,14 +122,16 @@ export function CheckSummary({ answers, ownIinLast4, email }: { answers: Answers
   );
 }
 
-/** Пояснение шага: на первом — как проходит проверка, на втором — кто увидит данные. */
+/** Пояснение шага: на первом — как проходит проверка, на втором — кто увидит данные и как их исправить. */
 export function StepExplain({ kind, device }: { kind: "form" | "name"; device: Device }) {
   const e = t[kind].explain;
   return (
     // Кнопка пояснения встаёт по левой линии текста, а не по центру растянутой колонки.
     <div>
       <Explain label={e.label} title={e.title} device={device}>
-        <p>{e.body}</p>
+        {e.body.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
       </Explain>
     </div>
   );

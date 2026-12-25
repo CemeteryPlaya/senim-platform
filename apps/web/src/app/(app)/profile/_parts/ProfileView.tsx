@@ -111,7 +111,7 @@ export function ProfileView({
       <Card padded={false}>
         <List>
           {rows.map((row) => (
-            <ListRow key={row.href} label={row.label} href={row.href} />
+            <ListRow key={row.href} label={row.label} href={row.href} {...(row.guide ? { guide: row.guide } : {})} />
           ))}
         </List>
       </Card>

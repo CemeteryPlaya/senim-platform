@@ -55,7 +55,7 @@ describe("profileModel", () => {
     const more = [{ href: "/inspiration", label: "Вдохновение", icon: "inspiration" }];
     expect(profileModel(client, undefined, more).sections).toEqual([
       { label: t.rows.contacts, href: "/profile/contacts" },
-      { label: t.rows.data, href: "/profile/data" },
+      { label: t.rows.data, href: "/profile/data", guide: "my-data" },
       { label: "Вдохновение", href: "/inspiration" },
       { label: t.rows.notifications, href: "/notifications" },
       { label: t.rows.help, href: "/help" },

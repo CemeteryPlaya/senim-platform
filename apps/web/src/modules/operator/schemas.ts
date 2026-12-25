@@ -40,13 +40,17 @@ const digitsOnly = z
 
 // ─── исполнители ─────────────────────────────────────────────────────────────
 
+/** Подача анкеты, которую видел оператор: ISO-время из скрытого поля карточки. */
+const submittedAt = z.iso.datetime().transform((iso) => new Date(iso));
+
 export const reviewRegistrationSchema = z
   .discriminatedUnion("decision", [
-    z.object({ profileId: id, decision: z.literal("approve"), segment: segmentSchema }),
-    z.object({ profileId: id, decision: z.literal("reject"), reason: z.string().trim().min(5, t.reason).max(500) }),
+    z.object({ profileId: id, submittedAt, decision: z.literal("approve"), segment: segmentSchema }),
+    z.object({ profileId: id, submittedAt, decision: z.literal("reject"), reason: z.string().trim().min(5, t.reason).max(500) }),
   ])
-  .transform(({ profileId, ...d }) => ({
+  .transform(({ profileId, submittedAt, ...d }) => ({
     profileId,
+    submittedAt,
     decision: (d.decision === "approve" ? { approve: true, segment: d.segment } : { approve: false, reason: d.reason }) as RegistrationDecision,
   }));
 export type ReviewRegistrationInput = z.output<typeof reviewRegistrationSchema>;

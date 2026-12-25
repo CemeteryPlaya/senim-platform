@@ -144,6 +144,8 @@ export type ReviewExecutorRegistration = (
   operator: CurrentUser,
   profileId: string,
   decision: RegistrationDecision,
+  /** Время подачи анкеты, по которой принято решение (`ExecutorProfile.submittedAt`). */
+  submittedAt?: Date,
 ) => Promise<void>;
 
 export const jobHandlers = {} as const;

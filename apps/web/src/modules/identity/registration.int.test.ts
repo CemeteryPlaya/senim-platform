@@ -414,6 +414,65 @@ describe("ФИО и ИИН с ошибкой: исправление в анке
     expect(JSON.stringify(audit.map((a) => [a.before, a.after, a.meta]))).not.toMatch(/\d{12}/);
   });
 
+  it("документы уже подтвердили, а анкету отклонили из-за ИИН: документы сняты с ней, новый ИИН принимается", async () => {
+    const user = await smsUser();
+    const { profileId } = await registerExecutor(user, { ...selfEmployed, ownIin: IIN });
+    identityFake.setKycStatus(user.id, KycStatus.VERIFIED);
+    await db.executorProfile.update({ where: { id: profileId }, data: { kycStatus: "VERIFIED" } });
+    const operator = await makeOperator();
+
+    await inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason: "ИИН не совпадает с удостоверением" }));
+
+    expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED", kycStatus: "REJECTED", kycRejectReason: "Анкета не прошла проверку: ИИН не совпадает с удостоверением" });
+    expect(await db.notification.count({ where: { userId: user.id, kind: "kyc.rejected" } })).toBe(0);
+    expect(await canCorrectIdentity(user.id)).toBe(true);
+    const { fullName, iinLast4 } = await accountOf(user.id);
+    await registerExecutor({ ...user, role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"], fullName, iinLast4 }, { ...selfEmployed, ownIin: NEW_IIN });
+    expect(identityFake.personIinOf(user.id)).toBe(NEW_IIN);
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", binIinLast4: last4(NEW_IIN) });
+  });
+
+  it("identity не ответил при отказе — анкета остаётся на проверке, мастеру ничего не пришло; оператор повторяет", async () => {
+    const user = await smsUser();
+    const { profileId } = await registerExecutor(user, { ...selfEmployed, ownIin: IIN });
+    const operator = await makeOperator();
+    const reject = () => inSession(operator, () => reviewExecutorRegistration(operator, profileId, { approve: false, reason: "Проверьте ИИН" }));
+    identityFake.failNextWithCode("mfa_required");
+
+    await failure(reject());
+
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", rejectReason: null });
+    expect(await db.notification.count({ where: { userId: user.id, kind: "registration.rejected" } })).toBe(0);
+    await reject();
+    expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED" });
+  });
+
+  it("в истории карточки оператор видит, что исправлено, — без значений", async () => {
+    const { user, profileId } = await rejectedMaster();
+    await registerExecutor(user, { ...selfEmployed, ownIin: NEW_IIN });
+    const event = await db.auditEvent.findFirstOrThrow({ where: { action: "executor.identity_corrected" } });
+    expect(event).toMatchObject({ actorId: user.id, scope: `executor:${profileId}`, meta: { fields: ["iin"] } });
+    expect(JSON.stringify([event.before, event.after, event.meta])).not.toMatch(/\d{4}/);
+  });
+
+  it("ИИН исправился, а реквизиты не записались: повтор той же анкеты доводит дело до конца, в identity исправление одно", async () => {
+    const { user, profileId } = await rejectedMaster();
+    // Первый вызов identity — исправление, второй — реквизиты: отказывает второй.
+    const real = identityFake.client.registerParty;
+    const broken = vi.spyOn(identityFake.client, "registerParty").mockRejectedValue(new AppError("UNAVAILABLE", "сбой"));
+    expect(await failure(registerExecutor(user, { ...selfEmployed, ownIin: NEW_IIN }))).toMatchObject({ code: "UNAVAILABLE" });
+    expect(await profileOf(profileId)).toMatchObject({ status: "REJECTED" });
+    expect(await accountOf(user.id)).toMatchObject({ iinLast4: last4(NEW_IIN) });
+    broken.mockRestore();
+    expect(identityFake.client.registerParty).toBe(real);
+
+    const { fullName, iinLast4 } = await accountOf(user.id);
+    await registerExecutor({ ...user, fullName, iinLast4 }, { ...selfEmployed, ownIin: NEW_IIN });
+
+    expect(await profileOf(profileId)).toMatchObject({ status: "PENDING", binIinLast4: last4(NEW_IIN) });
+    expect(identityFake.auditEvents.filter((e) => e.userId === user.id && e.action === "user.identity.corrected")).toHaveLength(1);
+  });
+
   it("исправлено только ФИО: ИИН прежний, оператор сверяет документы с новым ФИО", async () => {
     const { user } = await rejectedMaster();
     await registerExecutor(user, { ...selfEmployed, legalName: "Жумабаев Ерлан Маратович", signer: { fullName: "Жумабаев Ерлан Маратович", iin: null } });
@@ -753,10 +812,12 @@ describe("reviewExecutorRegistration", () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
 
-    const results = await Promise.allSettled([
-      reviewExecutorRegistration(operator, ex.executor.id, { approve: true, segment: "ECONOMY" }),
-      reviewExecutorRegistration(operator, ex.executor.id, { approve: false, reason: "дубль" }),
-    ]);
+    const results = await inSession(operator, () =>
+      Promise.allSettled([
+        reviewExecutorRegistration(operator, ex.executor.id, { approve: true, segment: "ECONOMY" }),
+        reviewExecutorRegistration(operator, ex.executor.id, { approve: false, reason: "дубль" }),
+      ]),
+    );
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await db.auditEvent.count({ where: { action: { in: ["executor.approved", "executor.rejected"] } } })).toBe(1);

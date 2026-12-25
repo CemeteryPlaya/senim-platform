@@ -9,7 +9,7 @@ import { ru } from "@/i18n/ru";
 import { recordAudit } from "@/modules/audit";
 import { attachFiles, fileUrl } from "@/modules/files";
 import { notify, notifyOperators } from "@/modules/notifications";
-import { db, transaction, type Db } from "@/platform/db";
+import { db, transaction, type Db, type Tx } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { parseInput } from "@/platform/validation";
@@ -301,20 +301,29 @@ async function recordLinksIssued(operator: CurrentUser, items: KycQueueItem[]): 
   });
 }
 
+/** Документов, которые можно отклонить, у мастера нет: не поданы или уже отклонены. */
+class NothingToReject extends Error {}
+
+const nothingToReject = (): never => {
+  throw new NothingToReject();
+};
+
 /**
- * Анкета отклонена, а документы мастера ждут проверки: они отклоняются с ней. Иначе исправленную анкету не принять —
- * identity не меняет реквизиты, пока документы на проверке (party_exists), и мастер остался бы без выхода. Решение по
- * анкете уже записано, поэтому сбой здесь его не отменяет: документы остаются в очереди, оператор отклонит их там.
+ * Анкету отклоняют — с ней и документы мастера, на проверке они или уже подтверждены (ADR-021): иначе исправленную анкету
+ * не принять. identity не меняет ФИО, ИИН и реквизиты под такими документами (person_locked, party_exists), и мастер
+ * остался бы без выхода. Вызывается в транзакции решения, пока строка анкеты под ней заблокирована: сбой identity отменяет
+ * и отказ анкете — оператор нажмёт ещё раз. Повтор безопасен: отклонять уже нечего. Отдельного уведомления нет: мастер
+ * узнаёт об отказе из уведомления об анкете.
  */
-export async function rejectKycWithRegistration(operator: CurrentUser, userId: string, reason: string): Promise<void> {
+export async function rejectKycWithRegistration(tx: Tx, userId: string, reason: string): Promise<void> {
+  const sessionToken = await currentSessionToken();
+  const text = t.rejectedWithRegistration(reason).slice(0, KYC_REASON_MAX);
+  const request = { sessionToken, userId, verify: false, reason: text, idempotencyKey: randomUUID(), withRegistration: true };
   try {
-    const { parties } = await listKycQueue();
-    const at = parties.find((p) => p.userId === userId)?.kycSubmittedAt;
-    if (!at) return;
-    const text = t.rejectedWithRegistration(reason).slice(0, KYC_REASON_MAX);
-    await reviewKyc(operator, userId, { decision: "REJECTED", reason: text, submittedAt: exactTime(at) }, { silent: true });
-  } catch (error) {
-    logger.error("identity.kyc.reject_with_registration_failed", { userId, error });
+    const res = await retriedOnce(() => identity().reviewKyc(request), { kyc_transition_forbidden: nothingToReject, party_missing: nothingToReject });
+    await projectParty(ownParty(userId, res.party), tx);
+  } catch (e) {
+    if (!(e instanceof NothingToReject)) throw e;
   }
 }
 
@@ -322,10 +331,9 @@ export async function rejectKycWithRegistration(operator: CurrentUser, userId: s
  * Решение оператора (ReviewKyc → проекция → уведомление мастеру): VERIFIED или REJECTED с причиной (3–500 символов).
  * Переход и журнал — в identity (условный переход: двойной клик и два оператора дают одно решение, второму — CONFLICT
  * «уже рассмотрены»; мастер подал документы заново после открытия очереди — тот же CONFLICT, решение не ложится на
- * документы, которых оператор не видел); уведомление — только после принятого решения (`silent` — без него: мастер
- * узнаёт об отказе из уведомления об анкете).
+ * документы, которых оператор не видел); уведомление — только после принятого решения.
  */
-export async function reviewKyc(operator: CurrentUser, userId: string, decision: KycDecision, options: { silent?: boolean } = {}): Promise<void> {
+export async function reviewKyc(operator: CurrentUser, userId: string, decision: KycDecision): Promise<void> {
   requireOperator(operator);
   const target = parseInput(userIdField, userId);
   const input = parseInput(kycDecisionSchema, decision);
@@ -343,7 +351,6 @@ export async function reviewKyc(operator: CurrentUser, userId: string, decision:
   const party = ownParty(target, res.party);
   await transaction(async (tx) => {
     await projectParty(party, tx);
-    if (options.silent) return;
     const n = t.notifyExecutor;
     await notify(
       tx,

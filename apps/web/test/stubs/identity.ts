@@ -166,7 +166,8 @@ import { consentDocument, consentTextSha256 } from "@/modules/identity/consent-t
  * SeedUsers пишет личность (заданные поля) и сторону целиком (seedPerson и seedPartyRow) с теми же проверками.
  *
  * KYC исполнителя (kyc.go, kyc_policy.go) повторён по Go: порядок проверок и коды, таблица переходов (подача из NOT_SUBMITTED,
- * PENDING — файлы заменяются — и REJECTED; решение — только из PENDING), условный переход (второе решение и решение по
+ * PENDING — файлы заменяются — и REJECTED; решение — только из PENDING, отказ вместе с анкетой with_registration — и из
+ * VERIFIED, без времени подачи), условный переход (второе решение и решение по
  * подаче, заменённой после открытия очереди, — kyc_transition_forbidden), очередь — PENDING с обоими видами файлов, давно ждущие первыми. Аудит executor.kyc_* — в
  * `auditEvents`, без значений. Расхождение с Go: ReviewKyc не проверяет user_id как UUID (как и прочие методы подделки);
  * идентификаторы файлов — проверяет (их задаёт web).
@@ -287,6 +288,7 @@ const KYC_TRANSITIONS = {
   submit: { from: [KycStatus.NOT_SUBMITTED, KycStatus.PENDING, KycStatus.REJECTED], to: KycStatus.PENDING },
   verify: { from: [KycStatus.PENDING], to: KycStatus.VERIFIED },
   reject: { from: [KycStatus.PENDING], to: KycStatus.REJECTED },
+  withdraw: { from: [KycStatus.PENDING, KycStatus.VERIFIED], to: KycStatus.REJECTED },
 } as const satisfies Record<string, { from: readonly KycStatus[]; to: KycStatus }>;
 
 /** kycFileIDs в Go: не больше 4, каждый — UUID в каноническом виде; повторы убираются (нижний регистр, порядок первого). */
@@ -299,7 +301,7 @@ function kycFileIds(raw: readonly string[]): string[] {
 function kycTarget(action: keyof typeof KYC_TRANSITIONS, p: StoredParty): KycStatus {
   const rule = KYC_TRANSITIONS[action];
   if (!(rule.from as readonly KycStatus[]).includes(p.kycStatus)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
-  if (action !== "submit" && (p.kycIdFileIds.length === 0 || p.kycRegistrationFileIds.length === 0)) {
+  if ((action === "verify" || action === "reject") && (p.kycIdFileIds.length === 0 || p.kycRegistrationFileIds.length === 0)) {
     throw codedError("kyc_documents_missing", Code.FailedPrecondition);
   }
   return rule.to;
@@ -1985,10 +1987,10 @@ export class FakeIdentity {
             const p = this.parties.get(userId);
             if (!p) throw codedError("party_missing", Code.FailedPrecondition);
             const before = p.kycStatus;
-            const to = kycTarget(req.verify ? "verify" : "reject", p);
+            const to = kycTarget(req.verify ? "verify" : req.withRegistration ? "withdraw" : "reject", p);
             // Условный UPDATE Go: kyc_submitted_at = expected_submitted_at (с точностью до микросекунд базы); подача
             // заменена после открытия очереди — kyc_transition_forbidden, без изменений.
-            if (!sameSubmission(p.kycSubmittedAt, expected)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
+            if (!req.withRegistration && !sameSubmission(p.kycSubmittedAt, expected)) throw codedError("kyc_transition_forbidden", Code.FailedPrecondition);
             p.kycStatus = to;
             p.kycRejectReason = reason;
             p.kycReviewedAt = this.now();
@@ -2006,7 +2008,8 @@ export class FakeIdentity {
           async () => {
             this.checkKey(req.idempotencyKey);
             if (!req.userId) throw codedError("invalid_request", Code.InvalidArgument);
-            expected = timestampMicros(req.expectedSubmittedAt);
+            if (!req.withRegistration) expected = timestampMicros(req.expectedSubmittedAt);
+            else if (req.verify) throw codedError("invalid_request", Code.InvalidArgument);
             if (!req.verify) {
               reason = (req.reason ?? "").trim();
               if (reason.length < KYC_REASON_MIN || reason.length > KYC_REASON_MAX) throw codedError("kyc_reason_invalid", Code.InvalidArgument);

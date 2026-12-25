@@ -1,12 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { ru } from "@/i18n/ru";
+import { recordAudit } from "@/modules/audit";
 import { db, transaction, type Db, type Tx } from "@/platform/db";
 import { AppError, type ErrorCode } from "@/platform/errors";
 import { ownPerson, projectPerson } from "./projection";
 import { identity } from "./remote";
 import { retriedOnce, type IdentityErrorOverrides } from "./remote-errors";
-import { currentSessionToken, type CurrentUser } from "./session";
+import { actorOf, currentSessionToken, type CurrentUser } from "./session";
 
 const t = ru.identity.clientIdentity;
 
@@ -110,7 +111,7 @@ export async function recordPersonIdentity(user: Pick<CurrentUser, "id">, input:
 /**
  * Можно ли человеку самому исправить записанные ФИО и ИИН (ADR-021): анкеты мастера нет или её отклонили, документы не
  * подтверждены, и ни в одной его сделке этих данных нет — ни как у покупателя, ни как у мастера. Отменённая до оферты
- * сделка не мешает: её документ никто не подписал. Про сделки знает только web. «Документы на проверке» в проекции не
+ * сделка не мешает: оферта не заключена, её документ силы не получил. Про сделки знает только web. «Документы на проверке» в проекции не
  * отличить от «не поданы» (оба PENDING) — их различает identity (person_locked).
  */
 export async function canCorrectIdentity(userId: string, client: Db = db): Promise<boolean> {
@@ -139,6 +140,9 @@ export type IdentityCorrection = { fullName: string; iin: string | null };
  * Проверка и вызов identity — под блокировкой строк человека и его профиля: вставка сделки ссылается на них и ждёт, пока
  * исправление не закончится (оферта выйдет уже с новым ИИН), а исправление ждёт начатую сделку и получает отказ. Иначе в
  * оферте остался бы прежний ИИН, а подпись сверялась бы с новым.
+ *
+ * Журнал web (`executor.identity_corrected`) — какие поля исправлены, без значений: оператор видит в истории карточки, что
+ * сверить заново.
  */
 export async function correctPersonIdentity(user: Pick<CurrentUser, "id">, input: IdentityCorrection): Promise<void> {
   const field: PersonField = input.iin === null ? "fullName" : "iin";
@@ -154,7 +158,18 @@ export async function correctPersonIdentity(user: Pick<CurrentUser, "id">, input
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "ExecutorProfile" WHERE "userId" = ${user.id} FOR UPDATE`;
     if (!(await canCorrectIdentity(user.id, tx))) throw identityLocked(field);
+    const { fullName: before } = await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: { fullName: true } });
     const res = await retriedOnce(() => identity().correctPerson(request), refusals);
-    await projectPerson(ownPerson(user.id, res.person), tx);
+    const corrected = ownPerson(user.id, res.person);
+    await projectPerson(corrected, tx);
+    const fields = [...(corrected.fullName !== before ? ["fullName"] : []), ...(input.iin !== null ? ["iin"] : [])];
+    const profile = await tx.executorProfile.findUnique({ where: { userId: user.id }, select: { id: true } });
+    await recordAudit(tx, {
+      actor: actorOf({ id: user.id, role: "EXECUTOR" }),
+      action: "executor.identity_corrected",
+      entity: { type: "user", id: user.id },
+      scope: profile ? `executor:${profile.id}` : `user:${user.id}`,
+      meta: { fields },
+    });
   });
 }

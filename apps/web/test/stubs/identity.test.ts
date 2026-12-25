@@ -1118,6 +1118,20 @@ describe("подделка identity: KYC исполнителя (как kyc.go �
       { userId: user.id, actorRole: Role.OPERATOR, action: "executor.kyc_rejected", before: { status: "PENDING" }, after: { status: "REJECTED", reason: "Фото нечитаемое" } },
     ]);
   });
+
+  it("ReviewKyc with_registration (отказ вместе с анкетой, ADR-021): отклоняет и VERIFIED без времени подачи; подтвердить так нельзя; нечего отклонять — kyc_transition_forbidden", async () => {
+    const user = executor("+77001110090", 1);
+    operator(6);
+    const withdraw = (verify = false) =>
+      fake.client.reviewKyc({ sessionToken: token(6), userId: user.id, verify, reason: "ИИН не совпадает", idempotencyKey: key(), withRegistration: true });
+    expect(await rejection(withdraw(true))).toEqual({ code: Code.InvalidArgument, detail: "invalid_request" });
+    expect(await rejection(withdraw())).toEqual({ code: Code.FailedPrecondition, detail: "kyc_transition_forbidden" });
+    await submit(1, one(1), one(2));
+    fake.setKycStatus(user.id, KycStatus.VERIFIED);
+    expect((await withdraw()).party).toMatchObject({ kycStatus: KycStatus.REJECTED, kycRejectReason: "ИИН не совпадает" });
+    expect(await rejection(withdraw())).toEqual({ code: Code.FailedPrecondition, detail: "kyc_transition_forbidden" });
+    expect(fake.auditEvents.filter((e) => e.action === "executor.kyc_rejected").map((e) => e.before)).toEqual([{ status: "VERIFIED" }]);
+  });
 });
 
 describe("подделка identity: согласия (как consent.go)", () => {

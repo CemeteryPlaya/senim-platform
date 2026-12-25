@@ -54,6 +54,12 @@ describe("карточка исполнителя: чистые помощник
     expect(unknown).not.toHaveProperty("text");
   });
 
+  it("исправление ФИО и ИИН в анкете: строкой — что именно изменено, без значений", () => {
+    const texts = [["fullName"], ["iin"], ["fullName", "iin"], []].map((fields) => historyItems([event({ action: "executor.identity_corrected", meta: { fields } })])[0]);
+    expect(texts.map((item) => item.title)).toEqual(Array(4).fill("Мастер исправил ФИО или ИИН"));
+    expect(texts.map((item) => item.text)).toEqual([c.corrected.fullName, c.corrected.iin, c.corrected.both, undefined]);
+  });
+
   it("события проверки документов — словами, как их пишет identity (executor.kyc_*, через «_»), а не кодом", () => {
     const codes = ["executor.kyc_submitted", "executor.kyc_verified", "executor.kyc_rejected", "executor.payout_iban_changed"];
     const titles = historyItems(codes.map((action) => event({ action }))).map((item) => item.title);

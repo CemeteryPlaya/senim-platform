@@ -25,6 +25,12 @@ beforeEach(() => freshBrowser());
 const VALID_BIN = "210140000016";
 const DIRECTOR_IIN = testIin("800215", 3, 61);
 
+/** Анкета, которую видит оператор: профиль и время подачи — как их отдаёт карточка. */
+async function seen(ex: { executor: { id: string } }) {
+  const { id: profileId, submittedAt } = await db.executorProfile.findUniqueOrThrow({ where: { id: ex.executor.id }, select: { id: true, submittedAt: true } });
+  return { profileId, submittedAt };
+}
+
 describe("очередь регистраций", () => {
   it("показывает только PENDING и раскрывает лишь последние 4 цифры ИИН/БИН", async () => {
     const operator = await makeOperator();
@@ -42,7 +48,7 @@ describe("очередь регистраций", () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
 
-    await reviewRegistration(operator, { profileId: ex.executor.id, decision: { approve: true, segment: "PREMIUM" } });
+    await reviewRegistration(operator, { ...(await seen(ex)), decision: { approve: true, segment: "PREMIUM" } });
 
     const profile = await db.executorProfile.findUniqueOrThrow({ where: { id: ex.executor.id } });
     expect(profile).toMatchObject({ status: "APPROVED", segment: "PREMIUM", reviewedAt: expect.any(Date) });
@@ -54,8 +60,9 @@ describe("очередь регистраций", () => {
   it("отклонение сохраняет причину", async () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
+    await signInAs(operator);
 
-    await reviewRegistration(operator, { profileId: ex.executor.id, decision: { approve: false, reason: "Нет фото работ" } });
+    await reviewRegistration(operator, { ...(await seen(ex)), decision: { approve: false, reason: "Нет фото работ" } });
 
     expect(await db.executorProfile.findUniqueOrThrow({ where: { id: ex.executor.id } })).toMatchObject({
       status: "REJECTED",
@@ -67,7 +74,8 @@ describe("очередь регистраций", () => {
   it("двойное подтверждение даёт ровно один успех", async () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
-    const decide = () => reviewRegistration(operator, { profileId: ex.executor.id, decision: { approve: true, segment: "ECONOMY" } });
+    const shown = await seen(ex);
+    const decide = () => reviewRegistration(operator, { ...shown, decision: { approve: true, segment: "ECONOMY" } });
 
     const results = await Promise.allSettled([decide(), decide()]);
 
@@ -75,12 +83,26 @@ describe("очередь регистраций", () => {
     expect(await db.auditEvent.count({ where: { action: "executor.approved" } })).toBe(1);
   });
 
+  it("мастер отправил анкету заново после открытия карточки — CONFLICT, решение не ложится на новые данные", async () => {
+    const operator = await makeOperator();
+    const ex = await makeExecutor({ status: "PENDING", segment: "COMFORT" });
+    const shown = await seen(ex);
+    await db.executorProfile.update({ where: { id: ex.executor.id }, data: { submittedAt: new Date(shown.submittedAt.getTime() + 1000) } });
+
+    for (const decision of [{ approve: true, segment: "ECONOMY" }, { approve: false, reason: "Нет фото работ" }] as const) {
+      await expect(reviewRegistration(operator, { ...shown, decision })).rejects.toMatchObject({ code: "CONFLICT", message: ru.identity.registration.errors.alreadyReviewed });
+    }
+    expect(await db.executorProfile.findUniqueOrThrow({ where: { id: ex.executor.id } })).toMatchObject({ status: "PENDING", segment: "COMFORT" });
+
+    await reviewRegistration(operator, { ...(await seen(ex)), decision: { approve: true, segment: "ECONOMY" } });
+  });
+
   it("уже рассмотренную регистрацию повторно не меняет", async () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "REJECTED" });
 
     await expect(
-      reviewRegistration(operator, { profileId: ex.executor.id, decision: { approve: true, segment: "ECONOMY" } }),
+      reviewRegistration(operator, { ...(await seen(ex)), decision: { approve: true, segment: "ECONOMY" } }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
   });
 });
@@ -262,7 +284,7 @@ describe("карточка исполнителя", () => {
   it("содержит историю из журнала и телефон мастера целиком (решение владельца 22.11.2026: оператор звонит для уточнения)", async () => {
     const operator = await makeOperator();
     const ex = await makeExecutor({ status: "PENDING" });
-    await reviewRegistration(operator, { profileId: ex.executor.id, decision: { approve: true, segment: "COMFORT" } });
+    await reviewRegistration(operator, { ...(await seen(ex)), decision: { approve: true, segment: "COMFORT" } });
 
     const card = await getExecutorCard(operator, ex.executor.id);
 

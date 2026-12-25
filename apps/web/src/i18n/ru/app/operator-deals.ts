@@ -249,6 +249,7 @@ export const operatorDeals = {
       "user.display_name_changed": "Пользователь изменил имя для обращения",
       "operator.submerchants.exported": "Оператор выгрузил реестр субмерчантов",
       "executor.registered": "Исполнитель подал заявку на регистрацию",
+      "executor.identity_corrected": "Мастер исправил ФИО или ИИН",
       "executor.approved": "Регистрация исполнителя подтверждена",
       "executor.rejected": "Регистрация исполнителя отклонена",
       "executor.added_by_operator": "Оператор добавил исполнителя",

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   registration: null as unknown,
   unavailable: false,
   kyc: "NOT_SUBMITTED" as string | Error,
+  canCorrect: true,
   deals: [] as { myRole: string }[],
   chosen: null as "CLIENT" | "EXECUTOR" | null,
   email: "erlan@mail.kz" as string | null | Error,
@@ -28,6 +29,7 @@ vi.mock("@/modules/identity", async (original) => ({
   },
   getShellUser: async () => ({ user: h.unavailable ? null : h.user, unavailable: h.unavailable }),
   getMyRegistration: async () => h.registration,
+  canCorrectIdentity: async () => h.canCorrect,
   getOwnContacts: async () => {
     if (h.email instanceof Error) throw h.email;
     return { phone: "+77000000000", instagram: null, email: h.email };
@@ -52,6 +54,7 @@ vi.mock("./actions", () => ({ registerMasterAction: vi.fn(), forgetMasterChoiceA
 
 const { default: RegisterPage } = await import("./page");
 const { CheckSummary, NameFields } = await import("./RegisterSteps");
+const { draftKey } = await import("./_parts/draft-storage");
 const { initialAnswers } = await import("./_parts/steps");
 
 const t = ru.app.masterRegister;
@@ -124,6 +127,7 @@ beforeEach(() => {
   h.registration = null;
   h.unavailable = false;
   h.kyc = "NOT_SUBMITTED";
+  h.canCorrect = true;
   h.deals = [];
   h.chosen = null;
   h.email = "erlan@mail.kz";
@@ -235,6 +239,7 @@ describe("регистрация мастера: кто что видит", () =
     expect(out).toContain(t.status.pending.now);
     // Зачем документы — сказано, пока их нет; кому они нужны для допуска, экран не обещает.
     expect(out).toContain(t.status.pending.documentsWhy);
+    expect(out).toContain(t.status.pending.mistake);
     for (const item of t.status.pending.checks) expect(out).toContain(item);
     expect(count(out, "data-primary-action")).toBe(1);
     expect(out.slice(out.indexOf("data-action-dock"))).toContain('href="/executor/profile/kyc"');
@@ -335,6 +340,10 @@ describe("регистрация мастера: кто что видит", () =
     // «Дальше» — чего ждать, а не повтор кнопки.
     expect(out).toContain(t.status.rejected.next);
     expect(out).not.toContain("Исправьте данные и отправьте анкету заново");
+    expect(out).toContain(t.status.rejected.canFixIdentity);
+    // Данные стоят в сделке — исправить их нельзя, и обещать это нельзя.
+    h.canCorrect = false;
+    expect(await page()).not.toContain(t.status.rejected.canFixIdentity);
 
     const again = await page("form");
     expect(h1(again)).toBe(t.steps.form);
@@ -344,6 +353,27 @@ describe("регистрация мастера: кто что видит", () =
     expect(again).toContain(t.status.rejected.reason("Наименование не совпадает с документами"));
     // Прежняя форма работы выбрана.
     expect(again).toMatch(/value="TOO"[^>]*checked|checked[^>]*value="TOO"/);
+  });
+
+  it("«Указать другой ИИН» — у самозанятого и ИП, пока ИИН можно исправить; полного номера на странице нет", async () => {
+    h.registration = registration("REJECTED", { legalForm: "SELF_EMPLOYED", legalName: "Сапаров Ерлан" });
+    const out = await page("name");
+    expect(out).toContain("•••• 1234");
+    expect(out).toContain(t.name.ownIinReplace);
+    h.canCorrect = false;
+    const locked = await page("name");
+    expect(locked).toContain("•••• 1234");
+    expect(locked).not.toContain(t.name.ownIinReplace);
+  });
+
+  it("черновик вкладки забывают, когда анкету приняли; после отказа — нет: в нём правки повторной анкеты", async () => {
+    const forgets = async () => JSON.stringify(((await RegisterPage({ searchParams: Promise.resolve({}) })) as ReactElement<{ children: unknown }>).props.children).includes(draftKey("u1"));
+    const base = { legalForm: "IP", legalName: "ИП Сапаров", binIinLast4: "1234", rejectReason: null, city: "Астана", yearsExperience: 5 };
+    h.user = person({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"] });
+    for (const [status, forgotten] of [["PENDING", true], ["APPROVED", true], ["REJECTED", false]] as const) {
+      h.registration = { ...base, status };
+      expect(await forgets()).toBe(forgotten);
+    }
   });
 
   it("отказ без причины — пояснение, что делать", async () => {

@@ -70,7 +70,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     id: "master-profile",
     role: "EXECUTOR",
-    steps: [step("readiness", master["master-profile"][0]), step("portfolio", master["master-profile"][1])],
+    steps: [step("readiness", master["master-profile"][0]), step("portfolio", master["master-profile"][1]), step("my-data", master["master-profile"][2])],
   },
 ];
 

@@ -117,7 +117,12 @@ export function masterLinks(executor: CurrentUser["executor"] | undefined): Prof
 export function profileModel(user: ProfileUser, history?: BuyerHistory, more: readonly ProfileLink[] = []): ProfileModel {
   const sections: ProfileLink[] = [];
   if (isParty(user.role)) {
-    sections.push({ label: t.rows.contacts, href: to("/profile/contacts") }, { label: t.rows.data, href: to("/profile/data") });
+    sections.push({ label: t.rows.contacts, href: to("/profile/contacts") }, {
+      label: t.rows.data,
+      href: to("/profile/data"),
+      // Цель подсказки «Как изменить данные» сценария `master-profile`.
+      guide: "my-data",
+    });
   }
   sections.push(...more.map(({ label, href }) => ({ label, href })));
   sections.push({ label: t.rows.notifications, href: to("/notifications") });

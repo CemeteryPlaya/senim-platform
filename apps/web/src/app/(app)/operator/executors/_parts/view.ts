@@ -36,17 +36,26 @@ function reasonOf(meta: unknown): string | undefined {
   return typeof reason === "string" && reason !== "" ? reason : undefined;
 }
 
+/** Что мастер исправил в анкете (`meta.fields` события `executor.identity_corrected`, ADR-021) — строкой под событием. */
+function correctedOf(meta: unknown): string | undefined {
+  const fields = typeof meta === "object" && meta !== null && "fields" in meta ? meta.fields : null;
+  if (!Array.isArray(fields)) return undefined;
+  const [name, iin] = [fields.includes("fullName"), fields.includes("iin")];
+  if (name && iin) return c.corrected.both;
+  return name ? c.corrected.fullName : iin ? c.corrected.iin : undefined;
+}
+
 /**
  * Журнал исполнителя → лента: только события регистрации и профиля (`executor.*`) — в ту же область журнала пишутся и
  * выдачи ссылок на документы (`pii.*`), и работы портфолио (`portfolio.*`), им место в журнале аудита, а не в истории
  * регистрации. Действие словами из общего словаря журнала (`actionLabel`, незнакомое — кодом), время и кто, причина смены
- * сегмента.
+ * сегмента и что исправлено в ФИО и ИИН.
  */
 export function historyItems(events: readonly AuditView[]): TimelineItem[] {
   return events
     .filter((event) => event.action.startsWith("executor."))
     .map((event) => {
-      const text = reasonOf(event.meta);
+      const text = reasonOf(event.meta) ?? correctedOf(event.meta);
       return {
         title: actionLabel(event.action),
         time: c.historyTime(formatDateTime(event.createdAt), c.byRole[event.actorRole] ?? event.actorRole),

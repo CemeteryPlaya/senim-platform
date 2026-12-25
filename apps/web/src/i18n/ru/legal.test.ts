@@ -14,7 +14,7 @@ import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
 const textsOf = (d: LegalDocument): string[] => [d.title, ...(d.edition ? [d.edition] : []), ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
 const joined = (d: LegalDocument) => textsOf(d).join("\n");
 const BUILDERS = { offer: publicOffer, privacy: privacyPolicy } as const;
-const VERSIONS = { offer: "2026-12-24-r1", privacy: "2026-12-01-r1" } as const;
+const VERSIONS = { offer: "2026-12-25-r1", privacy: "2026-12-25-r1" } as const;
 
 describe("оферта и политика: форма документа", () => {
   it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (name, build) => {

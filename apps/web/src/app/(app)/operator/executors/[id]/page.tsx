@@ -129,5 +129,5 @@ export default async function ExecutorCardPage({ params }: { params: Promise<{ i
       )}
     </Stack>
   );
-  return x.status === "PENDING" ? <ReviewProvider profileId={x.id}>{page}</ReviewProvider> : page;
+  return x.status === "PENDING" ? <ReviewProvider profileId={x.id} submittedAt={x.submittedAt.toISOString()}>{page}</ReviewProvider> : page;
 }

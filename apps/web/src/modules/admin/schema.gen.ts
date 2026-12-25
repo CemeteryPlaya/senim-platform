@@ -107,6 +107,7 @@ export const ADMIN_MODELS: readonly AdminModel[] = [
       {"name":"payoutIbanLast4","kind":"scalar","type":"String","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"createdAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":true,"relationFields":[]},
       {"name":"updatedAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":true,"hasDefault":false,"relationFields":[]},
+      {"name":"submittedAt","kind":"scalar","type":"DateTime","required":true,"list":false,"id":false,"updatedAt":false,"hasDefault":true,"relationFields":[]},
       {"name":"reviewedAt","kind":"scalar","type":"DateTime","required":false,"list":false,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"specializations","kind":"object","type":"FurnitureType","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},
       {"name":"portfolio","kind":"object","type":"PortfolioItem","required":true,"list":true,"id":false,"updatedAt":false,"hasDefault":false,"relationFields":[]},

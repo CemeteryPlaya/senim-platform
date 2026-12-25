@@ -44,7 +44,7 @@ async function upsertPendingProfile(tx: Tx, userId: string, input: ExecutorRegis
   // Подать снова можно только после отказа: PENDING и APPROVED не обновятся — конфликт.
   const resubmitted = await tx.executorProfile.updateMany({
     where: { id: existing.id, status: "REJECTED" },
-    data: { ...localColumns(input), status: "PENDING", rejectReason: null, reviewedAt: null },
+    data: { ...localColumns(input), status: "PENDING", submittedAt: new Date(), rejectReason: null, reviewedAt: null },
   });
   expectOneUpdated(resubmitted, t.errors.alreadyRegistered);
   await projectParty(party, tx);
@@ -234,15 +234,17 @@ export async function getMyRegistration(user: CurrentUser): Promise<MyRegistrati
 }
 
 /**
- * operator → identity: подтверждение (с сегментом) или отказ (с причиной) регистрации в статусе PENDING. С отказом
- * отклоняются и документы, которые ждут проверки (`rejectKycWithRegistration`): иначе исправить анкету нельзя.
+ * operator → identity: подтверждение (с сегментом) или отказ (с причиной) регистрации в статусе PENDING. `submittedAt` —
+ * подача, которую видел оператор: мастер отправил анкету заново с другими данными — CONFLICT, решение не ложится на то, чего
+ * оператор не видел (ADR-021). С отказом отклоняются и документы мастера (`rejectKycWithRegistration`): иначе исправить
+ * анкету нельзя.
  */
-export const reviewExecutorRegistration: ReviewExecutorRegistration = async (operator, profileId, decision) => {
+export const reviewExecutorRegistration: ReviewExecutorRegistration = async (operator, profileId, decision, submittedAt) => {
   if (operator.role !== "OPERATOR") fail.forbidden();
   const reason = decision.approve ? null : decision.reason.trim();
   if (reason === "") fail.validation(t.errors.rejectReason);
 
-  const owner = await transaction(async (tx) => {
+  await transaction(async (tx) => {
     const profile = await tx.executorProfile.findUnique({ where: { id: profileId }, select: { userId: true, segment: true } });
     if (!profile) return fail.notFound();
 
@@ -250,7 +252,7 @@ export const reviewExecutorRegistration: ReviewExecutorRegistration = async (ope
     const data = decision.approve
       ? { status: "APPROVED" as const, segment: decision.segment, reviewedAt: now }
       : { status: "REJECTED" as const, rejectReason: reason, reviewedAt: now };
-    expectOneUpdated(await tx.executorProfile.updateMany({ where: { id: profileId, status: "PENDING" }, data }), t.errors.alreadyReviewed);
+    expectOneUpdated(await tx.executorProfile.updateMany({ where: { id: profileId, status: "PENDING", submittedAt }, data }), t.errors.alreadyReviewed);
 
     await recordAudit(tx, {
       actor: actorOf(operator),
@@ -266,7 +268,6 @@ export const reviewExecutorRegistration: ReviewExecutorRegistration = async (ope
         ? { userId: profile.userId, kind: "registration.approved", title: t.notifyExecutor.approvedTitle, body: t.notifyExecutor.approvedBody, link: "/executor/requests" }
         : { userId: profile.userId, kind: "registration.rejected", title: t.notifyExecutor.rejectedTitle, body: t.notifyExecutor.rejectedBody(reason ?? ""), link: EXECUTOR_REGISTRATION_PATH },
     );
-    return profile.userId;
+    if (reason !== null) await rejectKycWithRegistration(tx, profile.userId, reason);
   });
-  if (reason !== null) await rejectKycWithRegistration(operator, owner, reason);
 };
