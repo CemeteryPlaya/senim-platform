@@ -603,6 +603,11 @@ message ReviewKycRequest {
   // Исполнитель подал документы заново после открытия очереди — время не совпадает,
   // kyc_transition_forbidden: решение не ложится на документы, которых оператор не видел.
   google.protobuf.Timestamp expected_submitted_at = 6;
+  // Отказ вместе с анкетой исполнителя (ADR-021): отклоняются и подтверждённые документы — они
+  // подтверждали данные, которые оператор не принял. Только с verify = false; решение не о
+  // конкретной подаче, поэтому expected_submitted_at не нужен. Нечего отклонять (не поданы,
+  // уже отклонены) — kyc_transition_forbidden.
+  bool with_registration = 7;
 }
 
 message ReviewKycResponse {

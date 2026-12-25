@@ -4601,8 +4601,13 @@ type ReviewKycRequest struct {
 	// Исполнитель подал документы заново после открытия очереди — время не совпадает,
 	// kyc_transition_forbidden: решение не ложится на документы, которых оператор не видел.
 	ExpectedSubmittedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expected_submitted_at,json=expectedSubmittedAt,proto3" json:"expected_submitted_at,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Отказ вместе с анкетой исполнителя (ADR-021): отклоняются и подтверждённые документы — они
+	// подтверждали данные, которые оператор не принял. Только с verify = false; решение не о
+	// конкретной подаче, поэтому expected_submitted_at не нужен. Нечего отклонять (не поданы,
+	// уже отклонены) — kyc_transition_forbidden.
+	WithRegistration bool `protobuf:"varint,7,opt,name=with_registration,json=withRegistration,proto3" json:"with_registration,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ReviewKycRequest) Reset() {
@@ -4675,6 +4680,13 @@ func (x *ReviewKycRequest) GetExpectedSubmittedAt() *timestamppb.Timestamp {
 		return x.ExpectedSubmittedAt
 	}
 	return nil
+}
+
+func (x *ReviewKycRequest) GetWithRegistration() bool {
+	if x != nil {
+		return x.WithRegistration
+	}
+	return false
 }
 
 type ReviewKycResponse struct {
@@ -5785,14 +5797,15 @@ const file_senim_identity_v1_identity_proto_rawDesc = "" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\"}\n" +
 	"\x14ListKycQueueResponse\x122\n" +
 	"\aparties\x18\x01 \x03(\v2\x18.senim.identity.v1.PartyR\aparties\x121\n" +
-	"\x06people\x18\x02 \x03(\v2\x19.senim.identity.v1.PersonR\x06people\"\xf9\x01\n" +
+	"\x06people\x18\x02 \x03(\v2\x19.senim.identity.v1.PersonR\x06people\"\xa6\x02\n" +
 	"\x10ReviewKycRequest\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x16\n" +
 	"\x06verify\x18\x03 \x01(\bR\x06verify\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12'\n" +
 	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKey\x12N\n" +
-	"\x15expected_submitted_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x13expectedSubmittedAt\"C\n" +
+	"\x15expected_submitted_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x13expectedSubmittedAt\x12+\n" +
+	"\x11with_registration\x18\a \x01(\bR\x10withRegistration\"C\n" +
 	"\x11ReviewKycResponse\x12.\n" +
 	"\x05party\x18\x01 \x01(\v2\x18.senim.identity.v1.PartyR\x05party\"\x91\x02\n" +
 	"\x13GrantConsentRequest\x12#\n" +

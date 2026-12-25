@@ -31,7 +31,7 @@ const (
 	// Попыток указать ИИН (ответ «ИИН занят» говорит, что у человека с этим ИИН есть
 	// аккаунт): не больше 5 в час на пользователя (limitIdentityAttempts в
 	// apps/web/src/modules/identity/person-identity.ts). Считается, только если ИИН в
-	// аккаунте ещё нет.
+	// аккаунте ещё нет, и для нового ИИН в CorrectPerson (ADR-021).
 	personMaxAttempts   = 5
 	personAttemptWindow = time.Hour
 	// personIINConstraint — уникальный индекс persons.iin_hash (имя по умолчанию).

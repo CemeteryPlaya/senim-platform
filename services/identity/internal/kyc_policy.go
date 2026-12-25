@@ -31,6 +31,8 @@ const (
 	kycActionSubmit = "submit"
 	kycActionVerify = "verify"
 	kycActionReject = "reject"
+	// Отказ вместе с анкетой исполнителя (ADR-021).
+	kycActionWithdraw = "withdraw"
 )
 
 // kycTransition — одна строка таблицы переходов: из каких статусов, в какой, кто (активная
@@ -45,11 +47,13 @@ type kycTransition struct {
 
 // kycTransitions — единственное место, где определено, что можно делать с проверкой
 // документов. Проверенные документы исполнитель не заменяет: новая проверка — через
-// оператора. Всё, чего нет в таблице, запрещено.
+// оператора, который отклоняет их только вместе с анкетой (withdraw): иначе ФИО и ИИН после
+// отказа не исправить (person_locked, party_exists). Всё, чего нет в таблице, запрещено.
 var kycTransitions = []kycTransition{
 	{action: kycActionSubmit, from: []string{kycNotSubmitted, kycPending, kycRejected}, to: kycPending, by: executorRole},
 	{action: kycActionVerify, from: []string{kycPending}, to: kycVerified, by: mfaRole},
 	{action: kycActionReject, from: []string{kycPending}, to: kycRejected, by: mfaRole, needsReason: true},
+	{action: kycActionWithdraw, from: []string{kycPending, kycVerified}, to: kycRejected, by: mfaRole, needsReason: true},
 }
 
 func kycRule(action string) kycTransition {
@@ -75,7 +79,8 @@ func kycReasonInvalid() error {
 
 // kycTarget — куда ведёт действие (kycTarget в kyc-policy.ts): не та роль — role_forbidden;
 // не то состояние (повтор, двойной клик, проверенные документы) — kyc_transition_forbidden;
-// решение без документов — kyc_documents_missing.
+// решение о документах, которых нет, — kyc_documents_missing (отказ вместе с анкетой — не о них:
+// он снимает и подтверждение без файлов).
 func kycTarget(action, status string, hasDocuments bool, who string) (string, error) {
 	rule := kycRule(action)
 	if rule.action == "" || who != rule.by {
@@ -84,7 +89,7 @@ func kycTarget(action, status string, hasDocuments bool, who string) (string, er
 	if !slices.Contains(rule.from, status) {
 		return "", kycTransitionForbidden()
 	}
-	if action != kycActionSubmit && !hasDocuments {
+	if (action == kycActionVerify || action == kycActionReject) && !hasDocuments {
 		return "", kycDocumentsMissing()
 	}
 	return rule.to, nil
