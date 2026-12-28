@@ -49,6 +49,8 @@ export type NowInput = {
   chosenOfferId: string | null;
   publishedAt: Date | null;
   now: Date;
+  /** Мастер в деле смотрит прежнюю заявку (ADR-023, `cannotOrder`): позвать мастеров и отправить заново он не может. */
+  noRepeat?: boolean;
 };
 
 export type NowView = {
@@ -85,11 +87,11 @@ function isLate(i: NowInput): boolean {
 
 /**
  * «Посмотреть мастеров» — у открытой заявки (ждёт предложений или они пришли) на всех мастеров, идущей путём ТЗ: общий
- * список мастеров с заявкой в адресе. Главное действие экрана не меняет.
+ * список мастеров с заявкой в адресе. Мастеру в деле её нет: позвать он никого не может. Главное действие экрана не меняет.
  */
 function executorsLink(i: NowInput): NowView["secondary"] {
   const open = i.state.kind === "waiting" || i.state.kind === "choose";
-  if (!open || i.mode !== "TENDER" || i.path !== TZ_PATH) return null;
+  if (!open || i.noRepeat || i.mode !== "TENDER" || i.path !== TZ_PATH) return null;
   return { label: t.now.executors, href: `${to("/executors")}?${new URLSearchParams({ request: i.id })}` };
 }
 
@@ -97,7 +99,9 @@ function executorsLink(i: NowInput): NowView["secondary"] {
 function waitingState(i: NowInput): Omit<NowView, "secondary" | "support"> {
   const direct = i.mode === "DIRECT";
   const texts = direct ? t.now.waitingDirect : t.now.waiting;
-  const { title, body, next } = isLate(i) ? texts.late : texts;
+  const late = isLate(i);
+  const { title, body } = late ? texts.late : texts;
+  const next = late && i.noRepeat ? ru.oneRole.oldRequest.late : late ? texts.late.next : texts.next;
   return { kind: direct ? "waiting-direct" : "waiting", title, body, next, primary: null };
 }
 
@@ -127,19 +131,21 @@ function nowState(i: NowInput): Omit<NowView, "secondary" | "support"> {
       return { kind: "done", title: t.now.done.title, body: t.now.done.body, primary: dealAction(t.now.deal.action) };
     case "cancelled":
       // Главное действие — «Отправить заново»: оно не ссылка, его рисует `RepeatRequest`.
-      return { kind: "cancelled", title: t.now.cancelled.title, body: t.now.cancelled.body, next: t.now.cancelled.next, primary: null };
+      return { kind: "cancelled", title: t.now.cancelled.title, body: t.now.cancelled.body, ...(i.noRepeat ? {} : { next: t.now.cancelled.next }), primary: null };
   }
 }
 
 /**
  * Дата, к которой нужна мебель, прошла, а заявка ещё ждёт мастера (по дате Астаны; сегодня — ещё не прошла). Предложений
- * нет — сменить дату можно отменой и повторной отправкой; есть — отмена их отклонила бы, поэтому срок обсуждают в чате.
+ * нет — сменить дату можно отменой и повторной отправкой (мастеру в деле, `noRepeat`, — нельзя); есть — отмена их
+ * отклонила бы, поэтому срок обсуждают в чате.
  */
-export function datePassedNotice(kind: RequestState["kind"], desiredDate: Date | null, today: string = todayAstana()): { title: string; text: string } | null {
+export function datePassedNotice(kind: RequestState["kind"], desiredDate: Date | null, { today = todayAstana(), noRepeat = false }: { today?: string; noRepeat?: boolean } = {}): { title: string; text: string } | null {
   if ((kind !== "waiting" && kind !== "choose") || desiredDate === null || !isPastDay(desiredDate, today)) return null;
   const p = t.datePassed;
   const date = formatDate(desiredDate);
-  return { title: p.title, text: kind === "choose" ? p.withOffers(date) : p.noOffers(date) };
+  const noOffers = noRepeat ? ru.oneRole.oldRequest.datePassed : p.noOffers;
+  return { title: p.title, text: kind === "choose" ? p.withOffers(date) : noOffers(date) };
 }
 
 /** Плашка «Заявка опубликована» — разово, после отправки из мастера, пока предложений нет. */

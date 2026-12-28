@@ -40,8 +40,8 @@ export type CardView = {
   photos: { id: string; src: string; alt: string }[];
   /** Свой дизайн-проект покупателя (скрытые оператором — с пометкой); `null` — файлов нет, раздела нет. */
   design: DesignView | null;
-  /** Отмена разрешена: показываем «Действия»; число предложений — для текста последствий. */
-  cancel: { offersCount: number; direct: boolean } | null;
+  /** Отмена разрешена: показываем «Действия»; число предложений и `noRepeat` (заново не отправить) — для текста последствий. */
+  cancel: { offersCount: number; direct: boolean; noRepeat: boolean } | null;
   /** Шаг сценария до оферты (флаг preContractFlows); `null` — путь ТЗ или флаг выключен: блоков нет. */
   pre: BuyerPreView | null;
 };
@@ -221,7 +221,7 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
             }
           />
         </div>
-        {view.cancel && <RequestActions requestId={view.id} offersCount={view.cancel.offersCount} direct={view.cancel.direct} device={device} />}
+        {view.cancel && <RequestActions requestId={view.id} {...view.cancel} device={device} />}
       </div>
       {view.sent && (
         <SentNotice requestId={view.id} title={view.sent.title} text={view.sent.text} href={view.sent.href} />

@@ -91,6 +91,15 @@ describe("nowView: таблица состояний заявки (по обще
     expect(view.support?.label).toBe("Написать в поддержку");
   });
 
+  it.each(["TENDER", "DIRECT"] as const)("мастер в деле (ADR-023), %s: ни «позовите мастеров», ни «отправьте заново», ссылки на мастеров нет", (mode) => {
+    const view = nowView({ ...base, mode, noRepeat: true, publishedAt: hoursAgo(25) });
+    expect(view.next).toBe(ru.oneRole.oldRequest.late);
+    expect(view.next).toMatch(/не получится/);
+    expect(view.secondary).toBeNull();
+    expect(nowView({ ...base, mode, noRepeat: true, ...st("choose", 2) }).secondary).toBeNull();
+    expect(nowView({ ...base, mode, noRepeat: true, ...st("cancelled") }).next).toBeUndefined();
+  });
+
   it("сценарий до оферты: звать мастеров там нельзя — совета позвать их нет", () => {
     const view = nowView({ ...base, path: "EXECUTOR_MEASURE", publishedAt: hoursAgo(25) });
     expect(view.title).toBe(t.now.waiting.title);
@@ -126,6 +135,13 @@ describe("текст подтверждения отмены", () => {
     expect(t.actions.cancelBody(2, false)).toContain("присланные предложения будут отклонены, а мастера получат уведомление");
     expect(t.actions.cancelBody(0, true)).toBe("Мастер больше не увидит заявку. Вернуть её нельзя, но можно отправить заново с изменениями: ответы и фото сохранятся.");
     expect(t.actions.cancelBody(1, true)).toContain("Мастер больше не увидит заявку, присланное предложение будет отклонено, а мастер получит уведомление");
+    // Мастеру в деле (ADR-023) отправить заново нельзя: окно говорит это до отмены.
+    const old = ru.oneRole.oldRequest;
+    for (const [n, direct] of [[0, false], [2, false], [0, true], [1, true]] as const) {
+      expect(old.cancelBody(n, direct).split(". ")[0]).toBe(t.actions.cancelBody(n, direct).split(". ")[0]);
+      expect(old.cancelBody(n, direct)).toMatch(/отправить её заново с этого номера не получится/);
+    }
+    expect(old.cancelHint).toMatch(/не получится/);
   });
 });
 
@@ -348,7 +364,7 @@ describe("missingRow: чего нет в заявке", () => {
 
 describe("datePassedNotice: дата, к которой нужна мебель, прошла", () => {
   const day = (s: string) => new Date(`${s}T00:00:00Z`);
-  const at = (kind: RequestStateKind, desiredDate: Date | null) => datePassedNotice(kind, desiredDate, "2026-12-28");
+  const at = (kind: RequestStateKind, desiredDate: Date | null) => datePassedNotice(kind, desiredDate, { today: "2026-12-28" });
 
   it("вчера — плашка, сегодня и завтра — нет; даты нет — нет", () => {
     expect(at("waiting", day("2026-12-27"))?.title).toBe("Дата, к которой нужна мебель, прошла");
@@ -362,6 +378,12 @@ describe("datePassedNotice: дата, к которой нужна мебель,
       "В заявке стоит 13 декабря 2026. Чтобы сменить дату, отмените заявку и отправьте заново: ответы и фото помещения сохранятся. Мебель больше не нужна — просто отмените заявку.",
     );
     expect(at("choose", day("2026-12-13"))?.text).toBe("В заявке стоит 13 декабря 2026. Обсудите новый срок с мастером в чате до того, как примете цену.");
+  });
+
+  it("мастер в деле (ADR-023): отменить и отправить заново не советуем, говорим, что это не получится", () => {
+    const text = datePassedNotice("waiting", day("2026-12-13"), { today: "2026-12-28", noRepeat: true })?.text;
+    expect(text).toBe(ru.oneRole.oldRequest.datePassed("13 декабря 2026"));
+    expect(text).not.toMatch(/отправьте заново|сохранятся/);
   });
 
   it.each(["chosen", "deal", "done", "cancelled", "site-measuring"] as const)("%s — плашки нет", (kind) => {

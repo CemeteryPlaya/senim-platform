@@ -84,6 +84,8 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   const state = requestState({ status: request.status, offers: live });
   const notice = sentNotice(one(sp.sent) === "1", request.status, request.mode, state.liveOffers);
   const withoutSent = Object.fromEntries(Object.entries(sp).filter(([key]) => key !== "sent"));
+  // Мастер в деле прежнюю заявку заново не отправит и мастеров к ней не позовёт (ADR-023): ни кнопок, ни советов.
+  const noRepeat = cannotOrder(user.executor);
   const base = nowView({
     id,
     mode: request.mode,
@@ -93,6 +95,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     chosenOfferId: request.chosen?.id ?? null,
     publishedAt: request.publishedAt,
     now: new Date(),
+    noRepeat,
   });
   const missing = missingRow({
     title: request.title,
@@ -100,19 +103,15 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     photos: own.photos.length,
     sizesInFiles: request.design.length > 0 || (pre?.siteRows ?? []).length > 0,
   });
-  // Мастер в деле прежнюю заявку заново не отправит (ADR-023): ни кнопки, ни совета.
-  const repeat = state.kind === "cancelled" && !cannotOrder(user.executor);
-  const card = withPre(base, pre);
-  const now = state.kind === "cancelled" && !repeat ? { ...card, next: undefined } : card;
   const view: CardView = {
     id,
     title: request.title,
     number: request.number,
     sentOn: request.publishedAt && formatDayMonth(request.publishedAt),
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
-    now,
-    datePassed: datePassedNotice(state.kind, request.desiredDate),
-    repeat,
+    now: withPre(base, pre),
+    datePassed: datePassedNotice(state.kind, request.desiredDate, { noRepeat }),
+    repeat: state.kind === "cancelled" && !noRepeat,
     push: state.kind === "waiting" && pushPublicKey() !== null,
     invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
@@ -132,7 +131,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     photos: photoView(own.photos),
     // Свой дизайн-проект: покупатель-загрузчик видит и скрытые оператором файлы — с пометкой.
     design: designView(request.design, ru.app.requests.wizard.room.design),
-    cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT" } : null,
+    cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT", noRepeat } : null,
     pre,
   };
   // ФИО и ИИН покупателя (спека 2026-12-13, п. 7.3): без них согласие на оферту спрашивает их в окне.

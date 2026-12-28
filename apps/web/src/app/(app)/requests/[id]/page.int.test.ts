@@ -277,6 +277,29 @@ describe("/requests/[id]: сделка и отмена", () => {
   });
 });
 
+describe("/requests/[id]: прежняя открытая заявка у мастера (ADR-023)", () => {
+  it.each(["TENDER", "DIRECT"] as const)("%s, старше суток, дата прошла: ни совета отменить и отправить заново, ни приглашения мастеров", async (mode) => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await db.request.update({
+      where: { id: requestId },
+      data: { mode, publishedAt: new Date(Date.now() - 25 * 3_600_000), desiredDate: new Date(`${addDays(todayAstana(), -1)}T00:00:00Z`) },
+    });
+    await signInAs(client);
+    expect(await render(requestId)).toContain("отправьте заново");
+
+    setEnv({ FEATURE_ONE_ROLE: "true" });
+    await db.executorProfile.update({ where: { userId: (await makeExecutor()).id }, data: { userId: client.id } });
+    const out = await render(requestId);
+    expect(out).toContain(ru.oneRole.oldRequest.late);
+    expect(out).toContain(t.datePassed.title);
+    expect(out).not.toMatch(/отправьте заново|Позовите|ответы (и фото помещения )?сохранятся/);
+    expect(out).not.toContain(t.now.executors);
+    // Отменить можно по-прежнему.
+    expect(out).toContain(`aria-label="${t.actions.menu}"`);
+  });
+});
+
 describe("/requests/[id]: доступ", () => {
   it("чужая и несуществующая заявка — 404", async () => {
     const owner = await buyer();

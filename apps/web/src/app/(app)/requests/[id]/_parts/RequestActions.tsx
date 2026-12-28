@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { oneRole } from "@/i18n/ru/one-role";
 import { requestCard } from "@/i18n/ru/app/request-card";
 import { ConfirmDialog, Menu, toast } from "@/kit";
 import type { Device } from "@/platform/device";
@@ -13,9 +14,11 @@ const t = requestCard.actions;
 /**
  * «Действия с заявкой» за кнопкой «три точки»: отмена с подтверждением, где названы последствия. Двойное нажатие даёт один
  * эффект: окно подтверждения не принимает второй клик, пока действие идёт, а модуль на повтор отвечает CONFLICT. После
- * отмены экран перерисовывается в состоянии «отменена» и показывает тост; сессия истекла — на вход с возвратом.
+ * отмены экран перерисовывается в состоянии «отменена» и показывает тост; сессия истекла — на вход с возвратом. `noRepeat` —
+ * мастер в деле (ADR-023): отправить заявку заново он не сможет, и окно говорит это до отмены.
  */
-export function RequestActions({ requestId, offersCount, direct, device }: { requestId: string; offersCount: number; direct: boolean; device: Device }) {
+export function RequestActions({ requestId, offersCount, direct, noRepeat, device }: { requestId: string; offersCount: number; direct: boolean; noRepeat: boolean; device: Device }) {
+  const { cancelHint, cancelBody } = noRepeat ? oneRole.oldRequest : t;
   const [open, setOpen] = useState(false);
   // Подтверждение открывает пункт меню, а меню к этому моменту закрыто: фокус после окна возвращаем на кнопку «Действия».
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -40,7 +43,7 @@ export function RequestActions({ requestId, offersCount, direct, device }: { req
 
   return (
     <>
-      <Menu label={t.menu} device={device} triggerRef={menuButton} items={[{ label: t.cancel, hint: t.cancelHint, tone: "danger", onSelect: () => setOpen(true) }]} />
+      <Menu label={t.menu} device={device} triggerRef={menuButton} items={[{ label: t.cancel, hint: cancelHint, tone: "danger", onSelect: () => setOpen(true) }]} />
       <ConfirmDialog
         device={device}
         tone="danger"
@@ -48,7 +51,7 @@ export function RequestActions({ requestId, offersCount, direct, device }: { req
         returnFocusTo={menuButton}
         onOpenChange={setOpen}
         title={t.cancelTitle}
-        description={t.cancelBody(offersCount, direct)}
+        description={cancelBody(offersCount, direct)}
         confirmLabel={t.cancel}
         cancelLabel={t.cancelKeep}
         onConfirm={cancel}

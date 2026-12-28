@@ -65,7 +65,7 @@ function view(over: Partial<CardView> = {}, offers: OfferInput[] = [offer("3", 1
     details: [{ label: "Город", value: "Астана", stacked: false }],
     photos: [{ id: "p1", src: "/f/p1", alt: "Фото помещения 1 из 1" }],
     design: null,
-    cancel: { offersCount: offers.length, direct: false },
+    cancel: { offersCount: offers.length, direct: false, noRepeat: false },
     pre: null,
     ...over,
   };
