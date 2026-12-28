@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { RequestStateKind } from "../../../_parts/request-state";
-import { detailRows, invitationRows, nowView, offerRow, offersGuide, offersView, parseSort, photoView, sentNotice, sortHref, sortOptions, type NowInput, type OfferInput } from "./card-view";
+import { datePassedNotice, detailRows, invitationRows, missingRow, nowView, offerRow, offersGuide, offersView, parseSort, photoView, sentNotice, sortHref, sortOptions, type MissingInput, type NowInput, type OfferInput } from "./card-view";
 
 const t = ru.app.requestCard;
 const buyer = ru.app.buyer.home.now;
 
-const base: NowInput = { id: "r1", mode: "TENDER", path: "TZ", state: { kind: "waiting", liveOffers: 0 }, dealId: null, chosenOfferId: null };
+const NOW = new Date("2026-12-28T10:00:00Z");
+const hoursAgo = (n: number) => new Date(NOW.getTime() - n * 3_600_000);
+const base: NowInput = { id: "r1", mode: "TENDER", path: "TZ", state: { kind: "waiting", liveOffers: 0 }, dealId: null, chosenOfferId: null, publishedAt: hoursAgo(1), now: NOW };
 const st = (kind: RequestStateKind, liveOffers = 0) => ({ state: { kind, liveOffers } });
 
 describe("nowView: «Посмотреть мастеров» — только у открытой заявки на всех мастеров путём ТЗ", () => {
@@ -66,6 +68,37 @@ describe("nowView: таблица состояний заявки (по обще
     expect(view.next).toBe("Предложения появятся здесь, во вкладке «Заявки»");
     expect(JSON.stringify(t)).not.toMatch(/пришлём уведомление/i);
     expect(view.primary).toBeNull();
+  });
+
+  it("меньше суток без предложений — обычное ожидание, поддержку не предлагаем", () => {
+    const view = nowView({ ...base, publishedAt: hoursAgo(23) });
+    expect(view.title).toBe(t.now.waiting.title);
+    expect(view.support).toBeNull();
+  });
+
+  it("больше суток без предложений: что произошло, что сделать, ссылка на поддержку; «Посмотреть мастеров» остаётся", () => {
+    const view = nowView({ ...base, publishedAt: hoursAgo(25) });
+    expect(view).toMatchObject({ kind: "waiting", title: "Предложений пока нет", body: "Заявка опубликована больше суток назад.", primary: null });
+    expect(view.next).toBe("Позовите мастеров сами. Или отмените заявку и отправьте заново с размерами и фото: ответы сохранятся");
+    expect(view.secondary?.label).toBe(t.now.executors);
+    expect(view.support?.href).toMatch(/^mailto:/);
+  });
+
+  it("одному мастеру, больше суток: «Мастер пока не ответил» — звать других в эту заявку нельзя", () => {
+    const view = nowView({ ...base, mode: "DIRECT", publishedAt: hoursAgo(25) });
+    expect(view).toMatchObject({ kind: "waiting-direct", title: "Мастер пока не ответил", body: "Заявка ушла ему больше суток назад.", secondary: null });
+    expect(view.next).toBe("Отмените заявку и отправьте заново — её можно показать всем мастерам");
+    expect(view.support?.label).toBe("Написать в поддержку");
+  });
+
+  it("сценарий до оферты: звать мастеров там нельзя — совета позвать их нет", () => {
+    const view = nowView({ ...base, path: "EXECUTOR_MEASURE", publishedAt: hoursAgo(25) });
+    expect(view.title).toBe(t.now.waiting.title);
+    expect(view.secondary).toBeNull();
+  });
+
+  it("предложения пришли — давность публикации не важна", () => {
+    expect(nowView({ ...base, ...st("choose", 1), publishedAt: hoursAgo(100) })).toMatchObject({ title: "Пришло 1 предложение", support: null });
   });
 
   it("«Пришло N предложений»: без пояснения (список прямо ниже), «Дальше» — оферта и оплата; главного действия нет (оно в списке)", () => {
@@ -272,13 +305,67 @@ describe("detailRows", () => {
   it("дата — строкой после города; не указана — строки нет", () => {
     const rows = detailRows({ ...input, desiredDate: new Date("2027-01-15T00:00:00Z") });
     const at = rows.findIndex((r) => r.label === "Город");
-    expect(rows[at + 1]).toMatchObject({ label: "К какой дате", value: "15 января 2027" });
-    expect(detailRows(input).some((r) => r.label === "К какой дате")).toBe(false);
+    expect(rows[at + 1]).toMatchObject({ label: "Мебель нужна к", value: "15 января 2027" });
+    expect(detailRows(input).some((r) => r.label === "Мебель нужна к")).toBe(false);
   });
 
   it("прямая заявка: «Заявка для: Исполнитель №N»", () => {
     const rows = detailRows({ ...input, directLabel: "Исполнитель №7" });
     expect(rows[0]).toEqual({ label: "Заявка для", value: "Исполнитель №7", stacked: false });
+  });
+});
+
+describe("missingRow: чего нет в заявке", () => {
+  const kitchen: MissingInput = { title: "Кухня", details: {}, photos: 0, sizesInFiles: false };
+  const value = (over: Partial<MissingInput>) => missingRow({ ...kitchen, ...over })?.value ?? null;
+
+  it("кухня без подробностей: названо всё", () => {
+    expect(missingRow(kitchen)).toEqual({ label: "Не указано", value: "Размеры, фасады, столешница, фурнитура, фото помещения", stacked: true });
+  });
+
+  it("«не знаю» — ответ, а не пробел", () => {
+    expect(value({ details: { unknown: ["size", "facade", "countertop", "hardware"] } })).toBe("Фото помещения");
+  });
+
+  it("приложен дизайн-проект — размеры могут быть в нём, в списке их нет", () => {
+    expect(value({ sizesInFiles: true })).toBe("Фасады, столешница, фурнитура, фото помещения");
+  });
+
+  it("не кухня: материалов в списке нет — у стола их может не быть", () => {
+    expect(value({ title: "Стол" })).toBe("Размеры, фото помещения");
+    expect(value({ title: "кухня-студия", photos: 1 })).toBe("Размеры, фасады, столешница, фурнитура");
+  });
+
+  it("«Столешница не нужна» хранится отсутствием значения — это ответ, а не пробел", () => {
+    expect(value({ details: { widthCm: 240, facade: "ldsp", hardware: "soft_close" }, photos: 1 })).toBeNull();
+    expect(value({ details: { widthCm: 240, unknown: ["facade", "hardware"] }, photos: 1 })).toBeNull();
+  });
+
+  it("всё указано — строки нет", () => {
+    expect(value({ details: { widthCm: 240, facade: "ldsp", countertop: "quartz", hardware: "soft_close" }, photos: 2 })).toBeNull();
+  });
+});
+
+describe("datePassedNotice: дата, к которой нужна мебель, прошла", () => {
+  const day = (s: string) => new Date(`${s}T00:00:00Z`);
+  const at = (kind: RequestStateKind, desiredDate: Date | null) => datePassedNotice(kind, desiredDate, "2026-12-28");
+
+  it("вчера — плашка, сегодня и завтра — нет; даты нет — нет", () => {
+    expect(at("waiting", day("2026-12-27"))?.title).toBe("Дата, к которой нужна мебель, прошла");
+    expect(at("waiting", day("2026-12-28"))).toBeNull();
+    expect(at("waiting", day("2026-12-29"))).toBeNull();
+    expect(at("waiting", null)).toBeNull();
+  });
+
+  it("предложений нет — отменить и отправить заново; есть — договориться о сроке: отмена отклонила бы их", () => {
+    expect(at("waiting", day("2026-12-13"))?.text).toBe(
+      "В заявке стоит 13 декабря 2026. Чтобы сменить дату, отмените заявку и отправьте заново: ответы и фото помещения сохранятся. Мебель больше не нужна — просто отмените заявку.",
+    );
+    expect(at("choose", day("2026-12-13"))?.text).toBe("В заявке стоит 13 декабря 2026. Обсудите новый срок с мастером в чате до того, как примете цену.");
+  });
+
+  it.each(["chosen", "deal", "done", "cancelled", "site-measuring"] as const)("%s — плашки нет", (kind) => {
+    expect(at(kind, day("2026-12-13"))).toBeNull();
   });
 });
 

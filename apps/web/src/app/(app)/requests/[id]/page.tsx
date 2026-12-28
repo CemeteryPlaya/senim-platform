@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import type { RequestStatus } from "@/generated/prisma/enums";
+import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
+import { isWorkingMaster } from "@/modules/identity";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { pushPublicKey } from "@/modules/notifications";
 import { getDevice } from "@/platform/device";
@@ -14,7 +16,7 @@ import { to } from "../../_shell/paths";
 import { seenNotices } from "../../_shell/seen-notices";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
-import { detailRows, draftHref, invitationRows, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
+import { datePassedNotice, detailRows, draftHref, invitationRows, missingRow, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
 import { buyerPreView, withPre } from "./_parts/pre-view";
 import { RequestCardView, type CardView } from "./_parts/RequestCardView";
 
@@ -89,15 +91,25 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     state,
     dealId: request.deal?.id ?? null,
     chosenOfferId: request.chosen?.id ?? null,
+    publishedAt: request.publishedAt,
+    now: new Date(),
+  });
+  const missing = missingRow({
+    title: request.title,
+    details: request.details,
+    photos: own.photos.length,
+    sizesInFiles: request.design.length > 0 || (pre?.siteRows ?? []).length > 0,
   });
   const now = withPre(base, pre);
   const view: CardView = {
     id,
     title: request.title,
     number: request.number,
+    sentOn: request.publishedAt && formatDayMonth(request.publishedAt),
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
     now,
-    repeat: state.kind === "cancelled",
+    datePassed: datePassedNotice(state.kind, request.desiredDate),
+    repeat: state.kind === "cancelled" && !isWorkingMaster(user.executor),
     push: state.kind === "waiting" && pushPublicKey() !== null,
     invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
@@ -112,6 +124,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
         directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
       }),
       ...(pre?.siteRows ?? []),
+      ...(missing ? [missing] : []),
     ],
     photos: photoView(own.photos),
     // Свой дизайн-проект: покупатель-загрузчик видит и скрытые оператором файлы — с пометкой.

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { count, html } from "@/kit/test-utils";
 import { designView } from "../../../_parts/design-files";
-import { nowView, offersView, type OfferInput } from "./card-view";
+import { nowView as cardNow, offersView, type NowInput, type OfferInput } from "./card-view";
 import { RequestCardView, type CardView } from "./RequestCardView";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }), redirect: () => undefined }));
@@ -28,6 +28,9 @@ vi.mock("@/modules/requests", () => ({
 vi.mock("@/platform/action", () => ({ action: () => async () => ({ ok: true }) }));
 
 const t = ru.app.requestCard;
+const NOW = new Date("2026-12-28T10:00:00Z");
+/** Заявка опубликована только что, если тест не говорит иного. */
+const nowView = (i: Omit<NowInput, "publishedAt" | "now">, publishedAt: Date = NOW) => cardNow({ ...i, publishedAt, now: NOW });
 /** ФИО и ИИН покупателя записаны: согласие на оферту — кнопкой, без окна с полями. */
 const IDENTITY = { fullName: "Сапаров Ерлан", hasIin: true };
 
@@ -51,6 +54,8 @@ function view(over: Partial<CardView> = {}, offers: OfferInput[] = [offer("3", 1
     id: "r1",
     title: "Кухня",
     number: 18,
+    sentOn: null,
+    datePassed: null,
     sent: null,
     now: nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: offers.length > 0 ? "choose" : "waiting", liveOffers: offers.length }, dealId: null, chosenOfferId: null }),
     repeat: false,
@@ -73,7 +78,8 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
     const out = html(<RequestCardView view={view()} device={device} identity={IDENTITY} />);
     expect(count(out, "<h1")).toBe(1);
     expect(h1(out)).toBe("Кухня");
-    expect(out).toContain(t.numberLine(18));
+    expect(out).toContain(t.numberLine(18, null));
+    expect(html(<RequestCardView view={view({ sentOn: "12 ноября" })} device={device} identity={IDENTITY} />)).toContain("Заявка №18 · отправлена 12 ноября");
     expect(out).toContain('href="/requests"');
   });
 
@@ -145,6 +151,25 @@ describe.each(["mobile", "desktop"] as const)("карточка заявки, %s
     expect(out).not.toContain(t.offers.section(0));
     expect(count(out, "data-primary-action")).toBe(0);
     expect(out).not.toContain("aria-pressed");
+    expect(out).not.toContain("mailto:");
+  });
+
+  it("предложений нет больше суток: под «Сейчас» — «Посмотреть мастеров» и «Написать в поддержку», обе тихие", () => {
+    const now = nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: "waiting", liveOffers: 0 }, dealId: null, chosenOfferId: null }, new Date(NOW.getTime() - 25 * 3_600_000));
+    const out = html(<RequestCardView view={view({ now }, [])} device={device} identity={IDENTITY} />);
+    expect(out).toContain(t.now.waiting.late.title);
+    expect(out).toMatch(new RegExp(`href="mailto:[^"]*"[^>]*>${t.now.support}</a>`));
+    expect(out.indexOf(t.now.support)).toBeGreaterThan(out.indexOf(t.now.executors));
+    expect(count(out, "data-primary-action")).toBe(0);
+  });
+
+  it("дата мебели прошла — плашка сразу под «Сейчас»; не прошла — плашки нет", () => {
+    const passed = { title: "Дата прошла", text: "Смените дату" };
+    const out = html(<RequestCardView view={view({ datePassed: passed })} device={device} identity={IDENTITY} />);
+    expect(out.indexOf(passed.title)).toBeGreaterThan(out.indexOf(ru.app.buyer.home.now.offers.title(2)));
+    expect(out.indexOf(passed.title)).toBeLessThan(out.indexOf(t.offers.section(2)));
+    expect(out).toContain(passed.text);
+    expect(html(<RequestCardView view={view()} device={device} identity={IDENTITY} />)).not.toContain("bg-warn-soft");
   });
 
   it("сделка: одно главное действие «Открыть сделку» на сделку", () => {

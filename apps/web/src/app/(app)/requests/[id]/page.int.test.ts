@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { cancelRequest, declineInvitation, deleteDraft, inviteExecutor, proposePrice, sendOffer, withdrawPrice } from "@/modules/requests";
+import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
 import { makeClient } from "../../../../../test/factories";
 import { freshBrowser } from "../../../../../test/factories/identity";
@@ -182,6 +184,42 @@ describe("/requests/[id]: без предложений", () => {
     expect(out).not.toContain(t.offers.section(0));
     expect(primaries(out)).toEqual([]);
     expect(out).not.toContain("aria-pressed");
+  });
+});
+
+describe("/requests/[id]: дата отправки, ожидание, прошедший срок и пробелы", () => {
+  it("свежая заявка: «отправлена <день>», ссылки на поддержку нет; чего нет в заявке — последней строкой", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await signInAs(client);
+    const out = await render(requestId);
+    expect(out).toContain(` · отправлена ${formatDayMonth(new Date())}`);
+    expect(out).not.toContain(t.now.support);
+    expect(out).toContain(t.details.missing);
+    expect(out).toContain("Фото помещения");
+    expect(out).not.toContain(t.datePassed.title);
+  });
+
+  it("больше суток без предложений — что сделать самому и «Написать в поддержку»", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await db.request.update({ where: { id: requestId }, data: { publishedAt: new Date(Date.now() - 25 * 3_600_000) } });
+    await signInAs(client);
+    const out = await render(requestId);
+    expect(out).toContain(t.now.waiting.late.title);
+    expect(out).toContain(t.now.executors);
+    expect(out).toContain(t.now.support);
+    expect(primaries(out)).toEqual([]);
+  });
+
+  it("дата мебели прошла — плашка; после отмены заявки её нет", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await db.request.update({ where: { id: requestId }, data: { desiredDate: new Date(`${addDays(todayAstana(), -1)}T00:00:00Z`) } });
+    await signInAs(client);
+    expect(await render(requestId)).toContain(t.datePassed.title);
+    await cancelRequest(client, { requestId });
+    expect(await render(requestId)).not.toContain(t.datePassed.title);
   });
 });
 

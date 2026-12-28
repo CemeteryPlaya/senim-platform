@@ -19,6 +19,9 @@ export const DEFAULT_FURNITURE_TYPES = [
   { slug: "dresser", name: "Комод и тумбы" },
 ] as const;
 
+/** Кухня ли это — по названию заявки: тип из справочника или свой вариант («Кухня-студия»). */
+export const isKitchen = (title: string): boolean => /^кухн/i.test(title.trim());
+
 /** Плитки первого экрана мастера заявки (встреча 31.10, п. 1): частые заказы; остальные типы — под «Другое». */
 export const POPULAR_FURNITURE_TYPES = ["kitchen", "wardrobe", "walk-in-closet", "hallway", "bathroom"] as const;
 

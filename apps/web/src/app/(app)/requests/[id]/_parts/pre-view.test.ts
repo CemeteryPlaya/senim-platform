@@ -9,6 +9,8 @@ import { nowView, offersView } from "./card-view";
 import { buyerPreView, offersNext, siteRows, sizesBadge, withPre, type BuyerPreInput } from "./pre-view";
 
 const t = ru.app.buyerPreContract;
+/** Заявка опубликована только что: ожидание больше суток — в card-view.test.ts. */
+const SENT = { publishedAt: new Date("2026-12-28T10:00:00Z"), now: new Date("2026-12-28T10:00:00Z") };
 type Project = PreContractView["projects"][number];
 
 const pre = (flow: PreContractFlow = "EXECUTOR_MEASURE", over: Partial<PreContractView> = {}): PreContractView => ({
@@ -135,7 +137,7 @@ describe("доофертные шаги покупателя: шаг заявк�
     expect(v?.now).toBeNull();
     expect(v?.project?.notes).toEqual([t.project.leadAfterOffer, t.project.tolerance(money(range.min), money(range.max))]);
     expect(v?.block).toEqual({ kind: "decide", projectId: "p1", afterOffer: true });
-    const base = nowView({ id: "r1", mode: "TENDER", path: "CONTRACT_FIRST", state: { kind: "deal", liveOffers: 0 }, dealId: "d1", chosenOfferId: "o1" });
+    const base = nowView({ ...SENT, id: "r1", mode: "TENDER", path: "CONTRACT_FIRST", state: { kind: "deal", liveOffers: 0 }, dealId: "d1", chosenOfferId: "o1" });
     const merged = withPre(base, v);
     expect(merged.title).toBe(base.title);
     expect(merged.primary).toBeNull();
@@ -144,13 +146,13 @@ describe("доофертные шаги покупателя: шаг заявк�
 
   it("сделка по сценарию с проектом до оферты — блоков шага нет, «Открыть сделку» остаётся главным", () => {
     const v = buyerPreView(input({ status: "CLOSED", deal: { id: "d1", number: 3 }, pre: pre("EXECUTOR_MEASURE", { current: "work" }) }));
-    const base = nowView({ id: "r1", mode: "TENDER", path: "EXECUTOR_MEASURE", state: { kind: "deal", liveOffers: 0 }, dealId: "d1", chosenOfferId: "o1" });
+    const base = nowView({ ...SENT, id: "r1", mode: "TENDER", path: "EXECUTOR_MEASURE", state: { kind: "deal", liveOffers: 0 }, dealId: "d1", chosenOfferId: "o1" });
     expect(withPre(base, v)).toEqual(base);
   });
 
   it("шаг с действием забирает главное у карточки: текст шага, главной ссылки нет", () => {
     const v = buyerPreView(input({ pre: pre("MEASURE_DEPOSIT", { current: "deposit" }) }));
-    const base = nowView({ id: "r1", mode: "TENDER", path: "MEASURE_DEPOSIT", state: { kind: "chosen", liveOffers: 0 }, dealId: null, chosenOfferId: "o1" });
+    const base = nowView({ ...SENT, id: "r1", mode: "TENDER", path: "MEASURE_DEPOSIT", state: { kind: "chosen", liveOffers: 0 }, dealId: null, chosenOfferId: "o1" });
     const merged = withPre(base, v);
     expect(merged.title).toBe(t.now.deposit.title);
     expect(merged.primary).toBeNull();
@@ -158,7 +160,7 @@ describe("доофертные шаги покупателя: шаг заявк�
 
   it("без действия шага — ссылка шага главная («Открыть предложение»)", () => {
     const v = buyerPreView(input());
-    const base = nowView({ id: "r1", mode: "TENDER", path: "EXECUTOR_MEASURE", state: { kind: "chosen", liveOffers: 0 }, dealId: null, chosenOfferId: "o1" });
+    const base = nowView({ ...SENT, id: "r1", mode: "TENDER", path: "EXECUTOR_MEASURE", state: { kind: "chosen", liveOffers: 0 }, dealId: null, chosenOfferId: "o1" });
     expect(withPre(base, v).primary).toEqual({ label: ru.app.requestCard.now.chosen.action, href: "/requests/r1/offers/o1" });
   });
 });
@@ -179,10 +181,10 @@ describe("доофертные шаги покупателя: размеры и 
     expect(offersNext("MEASURE_DEPOSIT")).toBe(t.offersNext(t.nextStep.deposit));
     expect(offersNext("CONTRACT_FIRST")).toBe(t.offersNext(t.nextStep.contract));
     expect(offersNext("SELF_MEASURE")).toBe(t.offersNext(t.nextStep.project));
-    const now = nowView({ id: "r1", mode: "TENDER", path: "SELF_MEASURE", state: { kind: "choose", liveOffers: 2 }, dealId: null, chosenOfferId: null });
+    const now = nowView({ ...SENT, id: "r1", mode: "TENDER", path: "SELF_MEASURE", state: { kind: "choose", liveOffers: 2 }, dealId: null, chosenOfferId: null });
     expect(now.next).toBe(t.offersNext(t.nextStep.project));
     // Путь ТЗ — как было.
-    expect(nowView({ id: "r1", mode: "TENDER", path: "TZ", state: { kind: "choose", liveOffers: 2 }, dealId: null, chosenOfferId: null }).next).toBe(ru.app.requestCard.now.offers.next);
+    expect(nowView({ ...SENT, id: "r1", mode: "TENDER", path: "TZ", state: { kind: "choose", liveOffers: 2 }, dealId: null, chosenOfferId: null }).next).toBe(ru.app.requestCard.now.offers.next);
   });
 });
 

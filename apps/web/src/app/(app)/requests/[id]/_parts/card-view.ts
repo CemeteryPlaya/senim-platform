@@ -4,8 +4,10 @@ import { ru } from "@/i18n/ru";
 import { formatMoney, type StatusTone } from "@/kit";
 import { kztToTiyn } from "@/modules/payments/client";
 import { TZ_PATH, type OfferSort, type RequestDetails, type RequestPath } from "@/modules/requests/client";
-import { COUNTERTOPS, FACADES, HARDWARE, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
+import { isPastDay, todayAstana } from "@/platform/astana";
+import { COUNTERTOPS, FACADES, HARDWARE, isKitchen, SEGMENT_NAMES, STYLES, type StyleKey } from "@/verticals/furniture";
 import { to } from "../../../_shell/paths";
+import { SUPPORT_HREF } from "../../../_shell/support";
 import type { RequestState } from "../../../_parts/request-state";
 import { offersNext } from "./pre-view";
 
@@ -45,6 +47,8 @@ export type NowInput = {
   state: Pick<RequestState, "kind" | "liveOffers">;
   dealId: string | null;
   chosenOfferId: string | null;
+  publishedAt: Date | null;
+  now: Date;
 };
 
 export type NowView = {
@@ -56,6 +60,8 @@ export type NowView = {
   primary: { label: string; href: string } | null;
   /** Второстепенное действие («Посмотреть мастеров»): ссылка рядом с «Сейчас», не главная кнопка. */
   secondary: { label: string; href: string } | null;
+  /** Ответа нет больше суток: тихая ссылка «Написать в поддержку». */
+  support: { label: string; href: string } | null;
 };
 
 /**
@@ -64,7 +70,17 @@ export type NowView = {
  * сами карточки предложений ниже.
  */
 export function nowView(i: NowInput): NowView {
-  return { ...nowState(i), secondary: executorsLink(i) };
+  return { ...nowState(i), secondary: executorsLink(i), support: isLate(i) ? { label: t.now.support, href: SUPPORT_HREF } : null };
+}
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * Заявка опубликована сутки назад или раньше, а предложений нет: говорим, что можно сделать самому. Советы — для пути ТЗ
+ * (позвать мастеров, отправить заново всем); сценарий до оферты (флаг preContractFlows) ждёт как обычно.
+ */
+function isLate(i: NowInput): boolean {
+  return i.state.kind === "waiting" && i.path === TZ_PATH && i.publishedAt !== null && i.now.getTime() - i.publishedAt.getTime() >= DAY_MS;
 }
 
 /**
@@ -77,7 +93,15 @@ function executorsLink(i: NowInput): NowView["secondary"] {
   return { label: t.now.executors, href: `${to("/executors")}?${new URLSearchParams({ request: i.id })}` };
 }
 
-function nowState(i: NowInput): Omit<NowView, "secondary"> {
+/** «Сейчас» без предложений: заявка всем мастерам или одному, обычное ожидание или больше суток. */
+function waitingState(i: NowInput): Omit<NowView, "secondary" | "support"> {
+  const direct = i.mode === "DIRECT";
+  const texts = direct ? t.now.waitingDirect : t.now.waiting;
+  const { title, body, next } = isLate(i) ? texts.late : texts;
+  return { kind: direct ? "waiting-direct" : "waiting", title, body, next, primary: null };
+}
+
+function nowState(i: NowInput): Omit<NowView, "secondary" | "support"> {
   const dealAction = (label: string) => (i.dealId ? { label, href: to(`/deals/${encodeURIComponent(i.dealId)}`) } : null);
   switch (i.state.kind) {
     case "draft":
@@ -86,9 +110,7 @@ function nowState(i: NowInput): Omit<NowView, "secondary"> {
       // Сценарий до оферты (флаг preContractFlows): после выбора — его шаг (замер, проект…), а не сразу оферта.
       return { kind: "offers", title: buyer.offers.title(i.state.liveOffers), next: i.path === TZ_PATH ? t.now.offers.next : offersNext(i.path), primary: null };
     case "waiting":
-      return i.mode === "DIRECT"
-        ? { kind: "waiting-direct", ...t.now.waitingDirect, primary: null }
-        : { kind: "waiting", ...t.now.waiting, primary: null };
+      return waitingState(i);
     case "site-measuring":
       return { kind: "site-measuring", ...t.now.siteMeasuring, primary: null };
     case "chosen":
@@ -107,6 +129,17 @@ function nowState(i: NowInput): Omit<NowView, "secondary"> {
       // Главное действие — «Отправить заново»: оно не ссылка, его рисует `RepeatRequest`.
       return { kind: "cancelled", title: t.now.cancelled.title, body: t.now.cancelled.body, next: t.now.cancelled.next, primary: null };
   }
+}
+
+/**
+ * Дата, к которой нужна мебель, прошла, а заявка ещё ждёт мастера (по дате Астаны; сегодня — ещё не прошла). Предложений
+ * нет — сменить дату можно отменой и повторной отправкой; есть — отмена их отклонила бы, поэтому срок обсуждают в чате.
+ */
+export function datePassedNotice(kind: RequestState["kind"], desiredDate: Date | null, today: string = todayAstana()): { title: string; text: string } | null {
+  if ((kind !== "waiting" && kind !== "choose") || desiredDate === null || !isPastDay(desiredDate, today)) return null;
+  const p = t.datePassed;
+  const date = formatDate(desiredDate);
+  return { title: p.title, text: kind === "choose" ? p.withOffers(date) : p.noOffers(date) };
 }
 
 /** Плашка «Заявка опубликована» — разово, после отправки из мастера, пока предложений нет. */
@@ -285,6 +318,36 @@ export function detailRows(i: DetailsInput): DetailRow[] {
     [t.details.wishes, i.wishes, true],
   ];
   return rows.flatMap(([label, value, stacked]) => (value ? [{ label, value, stacked: stacked === true }] : []));
+}
+
+export type MissingInput = {
+  /** Название заявки: что за мебель. */
+  title: string;
+  details: RequestDetails;
+  /** Сколько фото помещения приложено. */
+  photos: number;
+  /** Размеры могут быть в файлах дизайн-проекта или в замере помещения: «не указаны» было бы неправдой. */
+  sizesInFiles: boolean;
+};
+
+const MATERIALS = ["facade", "countertop", "hardware"] as const;
+
+/**
+ * Последняя строка «Что в заявке»: чего в ней нет — без этого у неподробной заявки пробел не виден, а мастер называет
+ * только примерную цену. «Не знаю» — ответ, не пробел. Материалы — только у кухни: у стола фасадов может не быть. Форма
+ * сохраняет ответы на все три материала вместе, а «Столешница не нужна» — отсутствием значения, поэтому при любом ответе
+ * о материалах пробелов среди них нет. Всё указано — `null`.
+ */
+export function missingRow(i: MissingInput): DetailRow | null {
+  const d = i.details;
+  const unknown = new Set<string>(d.unknown ?? []);
+  const names = t.details.missingNames;
+  const noSize = !d.widthCm && !d.heightCm && !d.depthCm && !unknown.has("size") && !i.sizesInFiles;
+  const answered = MATERIALS.some((key) => d[key] || unknown.has(key));
+  const materials = isKitchen(i.title) && !answered ? MATERIALS : [];
+  const missing = [...(noSize ? [names.size] : []), ...materials.map((key) => names[key]), ...(i.photos === 0 ? [names.photos] : [])];
+  if (missing.length === 0) return null;
+  return { label: t.details.missing, value: ru.app.requests.wizard.send.missing.list(missing), stacked: true };
 }
 
 export type Photo = { id: string; src: string | null };

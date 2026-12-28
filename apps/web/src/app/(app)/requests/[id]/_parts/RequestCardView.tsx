@@ -1,6 +1,6 @@
 import { ru } from "@/i18n/ru";
 import { ChevronRight } from "lucide-react";
-import { ActionDock, ButtonLink, Card, IntentLink, List, ListItem, ListRow, Money, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
+import { ActionDock, ButtonLink, Card, IntentLink, List, ListItem, ListRow, Money, Notice, NowNext, PageTitle, PhotoSlot, Rating, Section, Segmented, Split, Stack, StatusChip } from "@/kit";
 import type { Device } from "@/platform/device";
 import { HowItWorksButton } from "../../../_guides/HowItWorksButton";
 import type { BuyerIdentity } from "../../../_parts/buyer-identity";
@@ -22,9 +22,13 @@ export type CardView = {
   id: string;
   title: string;
   number: number;
+  /** Когда отправлена («12 ноября») — рядом с номером. */
+  sentOn: string | null;
   sent: { title: string; text: string; href: string } | null;
   /** «Сейчас / Дальше»: состояние заявки говорит она — плашки в шапке нет (повторяла бы её). */
   now: NowView;
+  /** Дата, к которой нужна мебель, прошла, а заявка открыта: плашка под «Сейчас». */
+  datePassed: { title: string; text: string } | null;
   /** Заявка отменена: главное действие — «Отправить заново с изменениями». */
   repeat: boolean;
   /** Ждём предложений, и уведомления в браузере можно включить: ссылка туда, где они включаются. */
@@ -42,7 +46,7 @@ export type CardView = {
   pre: BuyerPreView | null;
 };
 
-/** Второстепенное действие открытой заявки («Посмотреть мастеров», «Включить уведомления»): тихая ссылка по левой линии. */
+/** Второстепенное действие открытой заявки («Посмотреть мастеров», «Написать в поддержку», «Включить уведомления»): тихая ссылка по левой линии. */
 function Secondary({ link }: { link: NowView["secondary"] }) {
   if (!link) return null;
   return (
@@ -207,12 +211,12 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
             lead={
               view.pre?.sizes ? (
                 <span className="flex flex-col items-start gap-2">
-                  <span>{t.numberLine(view.number)}</span>
+                  <span>{t.numberLine(view.number, view.sentOn)}</span>
                   {/* По чьим размерам мастера считают цену (сценарий до оферты, как `SizesBasis` v1). */}
                   <StatusChip tone="neutral">{view.pre.sizes}</StatusChip>
                 </span>
               ) : (
-                t.numberLine(view.number)
+                t.numberLine(view.number, view.sentOn)
               )
             }
           />
@@ -227,7 +231,13 @@ export function RequestCardView({ view, device, identity }: { view: CardView; de
           <Stack gap="section">
             <Stack>
               <NowNext now={{ title: now.title, ...(now.body ? { body: now.body } : {}) }} {...(now.next ? { next: now.next } : {})} />
+              {view.datePassed && (
+                <Notice tone="warn" title={view.datePassed.title}>
+                  <p>{view.datePassed.text}</p>
+                </Notice>
+              )}
               {!view.offers.shown && <Secondary link={now.secondary} />}
+              <Secondary link={now.support} />
               {view.push && <Secondary link={{ label: t.now.push, href: to("/notifications") }} />}
               {/* Сначала главное действие (компьютер — под «Сейчас»), затем второстепенное «Сделка не состоится». */}
               {device === "desktop" && action}
