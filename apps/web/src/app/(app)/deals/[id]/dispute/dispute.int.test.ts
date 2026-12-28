@@ -302,7 +302,12 @@ describe("спор решён", () => {
     const f = await resolved("CONTINUE");
     const out = await page(f.dealId);
     expect(h1s(out)).toEqual([t.resolved.title]);
-    expect(plain(out)).toContain(t.resolved.outcome.CONTINUE.body);
+    // Мебель сдана, акт не подписан — просим проверить ещё раз; до сдачи проверять нечего.
+    expect(plain(out)).toContain(t.resolved.continueInspect);
+    const early = plain(await page((await resolved("CONTINUE", { at: "PAID_HOLD" })).dealId));
+    expect(early).toContain(t.resolved.outcome.CONTINUE.body);
+    expect(early).not.toContain("Проверьте мебель");
+    await signInAs(f.client);
     expect(plain(out)).toContain(`${t.resolved.rationale} Решение принято по материалам спора`);
     expect(plain(out)).not.toContain(t.resolved.moneySection);
     expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${t.resolved.openAgain}<`));

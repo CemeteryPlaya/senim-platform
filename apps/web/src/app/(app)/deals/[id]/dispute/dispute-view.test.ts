@@ -3,7 +3,7 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { afterDispute, canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
@@ -25,17 +25,28 @@ describe("disputeScreen: какой экран по состоянию спор�
 describe("resolvedText: решение словами стороны", () => {
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: «продолжить» обещает оплату после приёмки, только пока сделка идёт", (side) => {
     const r = disputeTexts(side).resolved;
-    expect(resolvedText(side, "CONTINUE", true)).toEqual(r.outcome.CONTINUE);
-    expect(resolvedText(side, "CONTINUE", false)).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
+    expect(resolvedText(side, "CONTINUE", "going")).toEqual(r.outcome.CONTINUE);
+    expect(r.outcome.CONTINUE.body).toContain("новый спор");
+    expect(resolvedText(side, "CONTINUE", "over")).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
     expect(r.continueOver).not.toMatch(/получит/);
   });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
     for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT", "FULL_PAYOUT"] as const) {
-      for (const going of [true, false]) expect(resolvedText(side, outcome, going)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
+      for (const after of ["inspect", "going", "over"] as const) expect(resolvedText(side, outcome, after)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
     }
   });
+  it("«проверьте мебель ещё раз» — только покупателю и только когда мебель сдана и он не подписал акт", () => {
+    expect(resolvedText("CLIENT", "CONTINUE", "inspect").body).toMatch(/Проверьте мебель ещё раз.*не подписывайте акт/);
+    expect(resolvedText("CLIENT", "CONTINUE", "going").body).not.toMatch(/Проверьте|акт/);
+    expect(resolvedText("EXECUTOR", "CONTINUE", "inspect")).toEqual(disputeTexts("EXECUTOR").resolved.outcome.CONTINUE);
+    const deal = (action: "signAct" | "waitReady" | "waitMasterActSignature" | "cancelled", openDispute: boolean) => ({ next: { action }, can: { openDispute } });
+    expect(afterDispute(deal("signAct", true))).toBe("inspect");
+    expect(afterDispute(deal("waitReady", true))).toBe("going");
+    expect(afterDispute(deal("waitMasterActSignature", true))).toBe("going");
+    expect(afterDispute(deal("cancelled", false))).toBe("over");
+  });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: вся цена мастеру — ни «части», ни «остатка»", (side) => {
-    const { title, body } = resolvedText(side, "FULL_PAYOUT", false);
+    const { title, body } = resolvedText(side, "FULL_PAYOUT", "over");
     expect(`${title} ${body}`).not.toMatch(/част|остат|делят/);
     expect(`${title} ${body}`).toMatch(side === "CLIENT" ? /мастеру.*возврата вам нет/ : /вам.*за вычетом/);
   });

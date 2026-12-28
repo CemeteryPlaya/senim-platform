@@ -1,6 +1,7 @@
 import { DisputeReason } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
+import type { NextAction } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import type { DisputeOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
@@ -55,13 +56,26 @@ export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, c
 }
 
 /**
- * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт (`going`);
- * позже (мебель принята, сделка отменена) — только что приостановка снята.
+ * Где сделка после решения «продолжить»: мебель сдана и ждёт подписи смотрящего покупателя (`inspect`), сделка идёт, и
+ * новый спор открыть можно (`going`), или она уже ушла дальше — мебель принята, сделка отменена (`over`).
  */
-export function resolvedText(side: DealSide, outcome: DisputeOutcome, going: boolean): { title: string; body: string } {
+export type AfterDispute = "inspect" | "going" | "over";
+
+export function afterDispute(deal: { next: { action: NextAction }; can: { openDispute: boolean } }): AfterDispute {
+  if (!deal.can.openDispute) return "over";
+  return deal.next.action === "signAct" ? "inspect" : "going";
+}
+
+/**
+ * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт; позже —
+ * только что приостановка снята. «Проверьте мебель ещё раз» — покупателю и только когда мебель сдана: раньше проверять нечего.
+ */
+export function resolvedText(side: DealSide, outcome: DisputeOutcome, after: AfterDispute): { title: string; body: string } {
   const r = disputeTexts(side).resolved;
   const text = r.outcome[outcome];
-  return outcome === "CONTINUE" && !going ? { title: text.title, body: r.continueOver } : text;
+  if (outcome !== "CONTINUE" || after === "going") return text;
+  if (after === "over") return { title: text.title, body: r.continueOver };
+  return side === "CLIENT" ? { title: text.title, body: dealApp.dispute.resolved.continueInspect } : text;
 }
 
 /** Текст достаточной длины для отправки (короче границы модуля — до отправки покажем подсказку). */

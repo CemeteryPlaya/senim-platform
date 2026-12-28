@@ -6,7 +6,7 @@ import { needsPosition } from "@/modules/deal-core/client";
 import { resolvedOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
 import { dealHrefs } from "../_parts/deal-card";
-import { canSupplement, disputeTexts, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
+import { afterDispute, canSupplement, disputeTexts, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
 import { PositionForm, SupplementPosition } from "./PositionForm";
 
 export type Dispute = NonNullable<DealView["dispute"]>;
@@ -98,7 +98,7 @@ export function ResolvedState({ deal, side, dispute }: { deal: DealView; side: D
     <Narrow>
       <Stack gap="section">
         <PageTitle title={r.title} back={{ href: hrefs.card, label: deal.title }} lead={r.lead(deal.number, formatDateTime(dispute.resolvedAt ?? dispute.createdAt))} />
-        <NowNext now={resolvedText(side, outcome, deal.can.openDispute)} />
+        <NowNext now={resolvedText(side, outcome, afterDispute(deal))} />
         {/* «Продолжить» денег не двигает: вернулись они потом (отмена) — это не «по решению». */}
         {outcome !== "CONTINUE" && moneyRow.tiyn !== null && (
           <Section title={r.moneySection}>
