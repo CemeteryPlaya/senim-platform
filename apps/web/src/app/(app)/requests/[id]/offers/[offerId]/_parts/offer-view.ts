@@ -107,6 +107,8 @@ export type OfferViewModel = {
   chatHref: string;
   /** `text` — пометка исхода цены («Отозвана», «Принята», «Не принята»); у ждущей и заменённой — нет. */
   history: { title: string; time: string; text?: string; amountTiyn: bigint }[];
+  /** Торг идёт, а размеров в заявке нет: совет уточнить их до принятия цены; иначе — `null`. */
+  sizesHint: string | null;
 };
 
 function nowOf(state: OfferState, n: NegotiationView): Pick<OfferViewModel, "now" | "next"> {
@@ -133,7 +135,7 @@ function nowOf(state: OfferState, n: NegotiationView): Pick<OfferViewModel, "now
   }
 }
 
-function actionsOf(state: OfferState, n: NegotiationView, requestHref: string): Pick<OfferViewModel, "primary" | "secondary"> {
+function actionsOf(state: OfferState, n: NegotiationView, requestHref: string, sizesHint: string | null): Pick<OfferViewModel, "primary" | "secondary"> {
   switch (state.kind) {
     case "masterPrice":
     case "masterCounter": {
@@ -144,7 +146,7 @@ function actionsOf(state: OfferState, n: NegotiationView, requestHref: string): 
           proposalId: state.proposalId,
           label: t.actions.accept(price),
           confirmTitle: t.acceptConfirm.title(price),
-          confirmDescription: t.acceptConfirm.description({ price: formatMoney(n.estimate.totalTiyn) }),
+          confirmDescription: [t.acceptConfirm.description({ price: formatMoney(n.estimate.totalTiyn) }), sizesHint].filter(Boolean).join(" "),
         },
         secondary: n.can.propose ? { kind: "propose" } : null,
       };
@@ -227,13 +229,14 @@ export function offerView(offer: OfferDetail, n: NegotiationView): OfferViewMode
   const ex = offer.executor;
   const masterOpen = n.open && !n.open.mine ? n.open.amountTiyn : null;
   const requestHref = to(`/requests/${encodeURIComponent(offer.request.id)}`);
+  const sizesHint = n.live && !offer.request.sizesKnown ? t.noSizes : null;
   return {
     state,
     title: t.title,
     executorLabel: ex.label,
     back: { href: requestHref, label: offer.request.title },
     ...nowOf(state, n),
-    ...actionsOf(state, n, requestHref),
+    ...actionsOf(state, n, requestHref, sizesHint),
     proposeDescription: masterOpen === null ? t.propose.description : t.propose.masterPrice(formatMoney(masterOpen)),
     // Раунды идут старыми вперёд, правилу цены мастера нужны новые первыми.
     masterPrice: { tiyn: currentMasterPrice({ priceTiyn: offer.priceTiyn, deal: null, proposals: [...n.rounds].reverse() }), open: masterOpen !== null },
@@ -246,6 +249,7 @@ export function offerView(offer: OfferDetail, n: NegotiationView): OfferViewMode
     },
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: historyOf(n),
+    sizesHint,
   };
 }
 
@@ -327,6 +331,7 @@ export function preOfferView(offer: OfferDetail, r: PreOfferRequest): OfferViewM
     },
     chatHref: to(`/chats/${encodeURIComponent(offer.id)}`),
     history: [],
+    sizesHint: null,
   };
 }
 
