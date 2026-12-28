@@ -121,7 +121,7 @@ export const masterOffer = {
     /** Окно подтверждения показывает описание одним абзацем: «Вы получите» и гарантия — отдельными предложениями. */
     description: (p: { price: string; guarantee: string; youGet: string }) =>
       `Будет создана сделка на ${p.price}. Вы получите ${p.youGet} после приёмки работы покупателем. ` +
-      `${GUARANTEE} — ${p.guarantee}.`,
+      `${GUARANTEE} — ${p.guarantee}. Дальше вы и покупатель подпишете оферту.`,
     confirm: "Принять цену",
   },
 

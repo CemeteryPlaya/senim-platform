@@ -193,7 +193,7 @@ describe("offerView: действия, смета и тексты по сост�
       confirmDescription: t.acceptConfirm.description({ price }),
     });
     if (view.primary?.kind !== "accept") throw new Error("нет принятия");
-    expect(view.primary.confirmDescription).toContain(`Будет создана сделка на ${price}. К оплате — ${price}, без доплат.`);
+    expect(view.primary.confirmDescription).toContain(`Будет создана сделка на ${price}. К оплате — ${price}, без доплат. Дальше вы и мастер подпишете оферту.`);
     expect(view.secondary).toEqual({ kind: "propose" });
     // Сумма к оплате — в блоке денег сразу ниже, в «Сейчас» не повторяется.
     expect(view.now).toEqual({ title: t.now.masterPrice.title(price) });

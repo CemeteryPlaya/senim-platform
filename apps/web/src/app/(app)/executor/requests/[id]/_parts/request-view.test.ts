@@ -172,6 +172,7 @@ describe("requestView: экран заявки мастера", () => {
       confirmDescription: t.acceptConfirm.description({ price, guarantee: formatMoney(e.extraTiyn), youGet: formatMoney(e.totalTiyn) }),
     });
     expect(v.primary?.kind === "accept" && v.primary.confirmDescription).toContain(formatMoney(921_200_00n));
+    expect(v.primary?.kind === "accept" && v.primary.confirmDescription).toContain("Дальше вы и покупатель подпишете оферту.");
     expect(v.secondary).toEqual({ kind: "propose" });
     expect(v.proposeDescription).toBe(t.propose.buyerPrice(price));
     // «Вы получите» — заголовок над крупной суммой; строкой итога она не повторяется.
