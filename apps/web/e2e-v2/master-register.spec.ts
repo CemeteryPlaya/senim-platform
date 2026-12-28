@@ -11,9 +11,9 @@ import { confirmEmail, freshIin, freshPhone, loginV2, open, passOnboarding } fro
  * показаны последними 4 цифрами; перезагрузка не теряет остальное. Почту просят сразу после первого шага: экран почты →
  * снова анкета на шаге 2, ИИН вводится один раз. Отправка ведёт на экран «на проверке». Номера, ИИН и адреса
  * каждый раз новые (identity стенда помнит их между прогонами).
- * Путь «Я мастер» не показывает главную покупателя: до отправки анкеты `/` ведёт на анкету — и у нового номера, и у
- * засеянного покупателя без профиля мастера (Айгерим, +7 700 000 01 01: её данные сценарий не меняет — выходит из анкеты
- * кнопкой «Я хочу заказать мебель»). Подписи — только из ru.
+ * Путь «Я мастер» не показывает главную покупателя: до отправки анкеты `/` ведёт на анкету. У засеянного покупателя с
+ * незаконченными заказами (Айгерим, +7 700 000 01 01: её данные сценарий не меняет) вместо анкеты — «Сначала завершите свои
+ * заказы» и выход к ним (ADR-023). Подписи — только из ru.
  */
 
 const t = ru.app.masterRegister;
@@ -260,17 +260,24 @@ test("новый номер, «Я мастер», самозанятый: поч
   expect(await page.content()).not.toContain(iin);
 });
 
-test("засеянный покупатель без профиля мастера, «Я мастер»: сразу анкета; «Я хочу заказать мебель» — на главную покупателя", async ({
+test("засеянный покупатель с заказами, «Я мастер»: анкеты нет, пока заказы не закончены; «К моим заказам» — на главную покупателя", async ({
   page,
 }) => {
+  const first = ru.oneRole.ordersFirst;
+  const expectOrdersFirst = async () => {
+    await expect(page).toHaveURL(PATH);
+    await expect(page.getByRole("heading", { name: first.now, exact: true })).toBeVisible();
+    await expectScreenRules(page);
+    await expect(heading(page, t.steps.form)).toHaveCount(0);
+  };
   await loginV2(page, SEED_BUYER, { role: "executor" });
-  await expectMasterFirstStep(page);
+  await expectOrdersFirst();
   await open(page, "/");
-  await expectMasterFirstStep(page);
+  await expectOrdersFirst();
 
-  // Передумал: выбор забыт — главная покупателя с его разделами («Заявки» в меню), и она остаётся после перезагрузки.
+  // Выбор «Я мастер» забыт — главная покупателя с его разделами («Заявки» в меню), и она остаётся после перезагрузки.
   // «Заказать мебель» здесь не проверяем: на телефоне у Айгерим главное действие — подписать оферту.
-  await page.getByRole("button", { name: t.orderFirst, exact: true }).click();
+  await page.getByRole("button", { name: first.action, exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   const requestsTab = page.getByRole("navigation", { name: shell.navLabel }).locator('a[href="/requests"]');
   await expect(requestsTab).toBeVisible();
