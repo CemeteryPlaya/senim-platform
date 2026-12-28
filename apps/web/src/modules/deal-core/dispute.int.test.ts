@@ -71,6 +71,69 @@ describe("открытие спора", () => {
   });
 });
 
+describe("фото к позиции и дополнению", () => {
+  const POSITION = "Фасады соответствуют оферте, смотрите фото";
+  const photosOf = (disputeId: string) => db.storedFile.findMany({ where: { disputeId }, orderBy: { sortOrder: "asc" }, select: { id: true, sortOrder: true } });
+  const positionOf = async (disputeId: string) => (await db.dispute.findUniqueOrThrow({ where: { id: disputeId } })).executorPosition;
+
+  it("вторая сторона прикладывает фото к позиции, открывшая — к дополнению: после уже приложенных, по порядку", async () => {
+    const f = await dealAt("READY");
+    const first = await makePhoto(f.client, "DISPUTE");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады не совпадают с офертой", photoIds: [first] });
+    const [second, third, fourth] = [await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.client, "DISPUTE")];
+    await submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [second, third] });
+    await submitDisputePosition(f.client, { disputeId, position: "Добавляю фото при дневном свете", photoIds: [fourth] });
+    expect(await photosOf(disputeId)).toEqual([first, second, third, fourth].map((id, sortOrder) => ({ id, sortOrder })));
+  });
+
+  it("чужое фото, фото не для спора и уже приложенное к другому спору — отказ целиком: ни фото, ни позиции", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const other = await dealAt("READY", { executor: f.executor });
+    const taken = await makePhoto(f.executor, "DISPUTE");
+    await openDispute(f.executor, { dealId: other.dealId, reason: "OTHER", description: "Покупатель не пускает на объект", photoIds: [taken] });
+    const own = await makePhoto(f.executor, "DISPUTE");
+    for (const bad of [await makePhoto(f.client, "DISPUTE"), await makePhoto(f.executor, "DELIVERY"), taken, "net-takogo"]) {
+      await expect(submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [own, bad] })).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(await photosOf(disputeId)).toEqual([]);
+    expect(await positionOf(disputeId)).toBeNull();
+  });
+
+  it("фото, которое другая сторона уже приложила к этому спору, своим не станет — отказ", async () => {
+    const f = await dealAt("READY");
+    const theirs = await makePhoto(f.client, "DISPUTE");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады не совпадают с офертой", photoIds: [theirs] });
+    await expect(submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [theirs] })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await db.storedFile.findUniqueOrThrow({ where: { id: theirs } })).uploadedById).toBe(f.client.id);
+  });
+
+  it("повтор и двойное нажатие: фото и запись в журнале — по одному, ошибки нет", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const photoIds = [await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.executor, "DISPUTE")];
+    const send = () => submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds });
+    await Promise.all([send(), send()]);
+    await send();
+    expect((await photosOf(disputeId)).map((p) => p.id)).toEqual(photoIds);
+    expect(await positionOf(disputeId)).toBe(POSITION);
+    expect(await db.auditEvent.count({ where: { action: "dispute.position.submitted", scope: `deal:${f.dealId}` } })).toBe(1);
+  });
+
+  it("спор решён — фото не добавить; чужой человек и оператор — тоже", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const operator = await makeOperator();
+    const stranger = await dealAt("PAID_HOLD");
+    const send = async (user: typeof f.client) => submitDisputePosition(user, { disputeId, position: POSITION, photoIds: [await makePhoto(user, "DISPUTE")] });
+    await expect(send(stranger.executor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(send(operator)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await resolveDispute(operator, { disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
+    await expect(send(f.executor)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await photosOf(disputeId)).toEqual([]);
+  });
+});
+
 describe("список сделок: открытый спор (hasOpenDispute)", () => {
   it("то же правило, что на экране сделки: спор OPEN — true; до спора и после решения — false; у обеих сторон", async () => {
     const f = await dealAt("IN_PROGRESS");

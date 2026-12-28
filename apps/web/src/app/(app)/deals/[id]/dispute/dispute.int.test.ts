@@ -215,6 +215,22 @@ describe("спор открыт", () => {
     expect(late.ok ? null : late.code).toBe("CONFLICT");
   });
 
+  it("вторая сторона приложила фото к позиции: у покупателя — «Ваши фото» и «Фото мастера»; чужое фото действие не принимает", async () => {
+    const client = await buyer();
+    const f = await dealAt("PAID_HOLD", { client });
+    await signInAs(client);
+    await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [await makePhoto(client, "DISPUTE")] });
+    const { id: disputeId } = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
+    await signInAs(f.executor);
+    const position = "Дверцы отрегулированы, это видно на фото";
+    const foreign = await submitPositionAction({ disputeId, position, photoIds: [await makePhoto(client, "DISPUTE")] });
+    expect(foreign.ok ? null : foreign.code).toBe("CONFLICT");
+    expect((await submitPositionAction({ disputeId, position, photoIds: [await makePhoto(f.executor, "DISPUTE")] })).ok).toBe(true);
+    await signInAs(client);
+    const out = await page(f.dealId);
+    expect(out).toMatch(/Ваши фото<\/h2>[\s\S]*Фото к спору 1 из 2[\s\S]*Фото мастера<\/h2>[\s\S]*Фото к спору 2 из 2/);
+  });
+
   it("позиция: короткая — ошибка схемы; чужой спор — «не найдено»", async () => {
     const client = await buyer();
     const f = await dealAt("PAID_HOLD", { client });

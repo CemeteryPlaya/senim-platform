@@ -57,6 +57,8 @@ export const operatorDisputes = {
     positions: "Позиции сторон",
     attachments: "Фото к спору",
     noAttachments: "Фото не приложены",
+    /** Чьи фото — подпись над миниатюрами стороны. */
+    attachmentsBy: { CLIENT: "Фото покупателя", EXECUTOR: "Фото мастера" },
     attachmentAlt: (n: number) => `Фото ${n} к спору`,
     /** Контрольные суммы файлов — под раскрытием: нужны только для сверки оригинала. */
     attachmentHashes: "Контрольные суммы (SHA-256)",

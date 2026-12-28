@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeClient, makeOperator } from "../../../test/factories";
 import { dealAt, makePhoto } from "../../../test/factories/deal";
-import { disputePhotos, openDispute } from "./index";
+import { disputePhotos, openDispute, submitDisputePosition } from "./index";
 
 const open = async (f: Awaited<ReturnType<typeof dealAt>>, photos: number) =>
   openDispute(f.client, {
@@ -28,6 +28,13 @@ describe("disputePhotos: фото последнего спора", () => {
     expect(await disputePhotos(await makeOperator(), f.dealId)).toHaveLength(1);
     const other = await dealAt("PAID_HOLD");
     await expect(disputePhotos(other.executor, f.dealId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("чьё фото — по стороне сделки: обе стороны и оператор видят одно и то же", async () => {
+    const f = await dealAt("PAID_HOLD");
+    const { disputeId } = await open(f, 1);
+    await submitDisputePosition(f.executor, { disputeId, position: "Фасады те, что в оферте", photoIds: [await makePhoto(f.executor, "DISPUTE")] });
+    for (const user of [f.client, f.executor, await makeOperator()]) expect((await disputePhotos(user, f.dealId)).map((p) => p.by)).toEqual(["CLIENT", "EXECUTOR"]);
   });
 
   it("чужой — «не найдено», несуществующая сделка — тоже", async () => {

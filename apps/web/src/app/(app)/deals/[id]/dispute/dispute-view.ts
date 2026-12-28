@@ -1,7 +1,7 @@
 import { DisputeReason } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
-import type { NextAction } from "@/modules/deal-core";
+import type { DisputePhoto, NextAction } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import type { DisputeOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
@@ -17,6 +17,21 @@ export function reasonText(reason: DisputeReason, openedBy: DealSide): string {
 /** Позиции спора: своя и другой стороны — по стороне смотрящего. */
 export function positionsOf(side: DealSide, dispute: { clientPosition: string | null; executorPosition: string | null }): { mine: string | null; other: string | null } {
   return side === "CLIENT" ? { mine: dispute.clientPosition, other: dispute.executorPosition } : { mine: dispute.executorPosition, other: dispute.clientPosition };
+}
+
+type Photo = Pick<DisputePhoto, "id" | "src" | "by">;
+export type PhotoGroup = { title: string; photos: { id: string; src: string; alt: string }[] };
+
+/** Фото спора группами «Ваши фото» и «Фото другой стороны»; пустой группы нет. Номера в подписях — сквозные. */
+export function photoGroups(side: DealSide, photos: readonly Photo[]): PhotoGroup[] {
+  const o = disputeTexts(side).open;
+  const mine = photos.filter((photo) => photo.by === side);
+  const other = photos.filter((photo) => photo.by !== side);
+  const group = (title: string, items: readonly Photo[], before: number): PhotoGroup => ({
+    title,
+    photos: items.map(({ id, src }, index) => ({ id, src, alt: o.photoAlt(before + index + 1, photos.length) })),
+  });
+  return [group(o.yourPhotos, mine, 0), group(o.otherPhotos, other, mine.length)].filter((g) => g.photos.length > 0);
 }
 
 type Positions = { status: "OPEN" | "RESOLVED"; openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };

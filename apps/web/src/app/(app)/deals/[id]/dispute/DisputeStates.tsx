@@ -2,18 +2,18 @@ import type { ReactNode } from "react";
 import { formatDateTime } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, Money, Narrow, NowNext, PageTitle, PhotoSlot, Section, Stack, TextLink } from "@/kit";
-import type { DealView } from "@/modules/deal-core";
+import type { DealView, DisputePhoto } from "@/modules/deal-core";
 import { needsPosition } from "@/modules/deal-core/client";
 import { resolvedOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
 import { dealHrefs } from "../_parts/deal-card";
-import { afterDispute, canSupplement, disputeTexts, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
+import { afterDispute, canSupplement, disputeTexts, photoGroups, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
 import { PositionForm, SupplementPosition } from "./PositionForm";
 
 export type Dispute = NonNullable<DealView["dispute"]>;
-type Photos = { id: string; src: string }[];
+type Photos = DisputePhoto[];
 
-/** Причина и описание, фото, позиции сторон — одинаково в открытом и решённом споре; `children` — под позициями. */
+/** Причина и описание, фото (чьё — в заголовке раздела), позиции сторон — одинаково в открытом и решённом споре; `children` — под позициями. */
 function DisputeFacts({ side, dispute, photos, children }: { side: DealSide; dispute: Dispute; photos: Photos; children?: ReactNode }) {
   const o = disputeTexts(side).open;
   const positions = positionRows(side, dispute);
@@ -27,21 +27,21 @@ function DisputeFacts({ side, dispute, photos, children }: { side: DealSide; dis
           </List>
         </Card>
       </Section>
-      {photos.length > 0 && (
-        <Section title={o.photosSection}>
+      {photoGroups(side, photos).map((group) => (
+        <Section key={group.title} title={group.title}>
           <Card>
             <ul className="grid grid-cols-3 gap-2">
-              {photos.map((photo, index) => (
+              {group.photos.map((photo) => (
                 <li key={photo.id}>
                   <a href={photo.src} target="_blank" rel="noopener">
-                    <PhotoSlot ratio="1/1" src={photo.src} alt={o.photoAlt(index + 1, photos.length)} />
+                    <PhotoSlot ratio="1/1" src={photo.src} alt={photo.alt} />
                   </a>
                 </li>
               ))}
             </ul>
           </Card>
         </Section>
-      )}
+      ))}
       <Section title={o.positionsSection}>
         <Card padded={false}>
           <List>

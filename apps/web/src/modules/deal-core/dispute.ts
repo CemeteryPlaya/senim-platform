@@ -76,8 +76,23 @@ async function lockDispute(tx: Tx, disputeId: string) {
   return { deal, dispute };
 }
 
-/** Позиция стороны по открытому спору (текст без контактов и имени мастера). */
-export async function submitDisputePosition(user: CurrentUser, raw: { disputeId: string; position: string }): Promise<void> {
+/**
+ * Фото запроса, которые ещё не приложены к этому спору. Свои уже приложенные пропускаем: повтор запроса (двойное нажатие,
+ * потерянный ответ) не ошибка и не даёт дублей. Чужие и занятые другим файлы остаются в списке — на них откажет files.
+ */
+async function newPhotos(tx: Tx, disputeId: string, userId: string, photoIds: readonly string[]): Promise<string[]> {
+  const ids = [...new Set(photoIds)];
+  if (ids.length === 0) return [];
+  const attached = await tx.storedFile.findMany({ where: { id: { in: ids }, disputeId, uploadedById: userId }, select: { id: true } });
+  const known = new Set(attached.map((file) => file.id));
+  return ids.filter((id) => !known.has(id));
+}
+
+/**
+ * Позиция стороны по открытому спору: текст (без контактов и имени мастера) и фото — в одной транзакции. Повтор того же
+ * запроса ничего не меняет; в решённый спор не добавить ни текст, ни фото.
+ */
+export async function submitDisputePosition(user: CurrentUser, raw: { disputeId: string; position: string; photoIds?: string[] }): Promise<void> {
   const input = parseInput(disputePositionSchema, raw);
   await transaction(async (tx) => {
     const { deal, dispute } = await lockDispute(tx, input.disputeId);
@@ -85,9 +100,12 @@ export async function submitDisputePosition(user: CurrentUser, raw: { disputeId:
     if (who === "OPERATOR") return fail.forbidden(e.positionNotParty);
     if (dispute.status !== "OPEN") return fail.conflict(e.disputeResolved);
     const text = await partyText(tx, deal, who, input.position);
+    const photoIds = await newPhotos(tx, dispute.id, user.id, input.photoIds);
+    if (photoIds.length === 0 && text === (who === "CLIENT" ? dispute.clientPosition : dispute.executorPosition)) return;
     const result = await tx.dispute.updateMany({ where: { id: dispute.id, status: "OPEN" }, data: who === "CLIENT" ? { clientPosition: text } : { executorPosition: text } });
     expectOneUpdated(result, e.disputeResolved);
-    await recordAudit(tx, { actor: actorOf(user), action: "dispute.position.submitted", entity: { type: "dispute", id: dispute.id }, scope: scopeOf(deal.id) });
+    await attachOwnFiles(tx, { fileIds: photoIds, uploadedById: user.id, owner: { disputeId: dispute.id } });
+    await recordAudit(tx, { actor: actorOf(user), action: "dispute.position.submitted", entity: { type: "dispute", id: dispute.id }, scope: scopeOf(deal.id), after: { photos: photoIds.length } });
   });
 }
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { openDispute } from "@/modules/deal-core";
+import { openDispute, submitDisputePosition } from "@/modules/deal-core";
 import { computeSplit } from "@/modules/payments";
 import { db } from "@/platform/db";
 import { makeOperator } from "../../../test/factories";
-import { dealAt, dealOf, journalOf, PRICE } from "../../../test/factories/deal";
+import { dealAt, dealOf, journalOf, makePhoto, PRICE } from "../../../test/factories/deal";
 import { makeDispute } from "../../../test/factories/operator";
 import { getDisputeCard, listDisputes, previewDisputeSplit, resolveDispute } from "./disputes";
 
@@ -51,6 +51,19 @@ describe("споры", () => {
     });
     expect(card.moneyHistory.map((h) => h.type)).toEqual(expect.arrayContaining(["HOLD", "FREEZE"]));
     expect(card.history.map((e) => e.action)).toEqual(expect.arrayContaining(["dispute.opened"]));
+  });
+
+  it("чьё фото — по стороне сделки, а не по активной роли; ключ хранилища и id загрузившего наружу не уходят", async () => {
+    const operator = await makeOperator();
+    const f = await makeDispute();
+    const [theirs, masters] = [await makePhoto(f.client, "DISPUTE"), await makePhoto(f.executor, "DISPUTE")];
+    await submitDisputePosition(f.client, { disputeId: f.disputeId, position: "Царапины видны на фото", photoIds: [theirs] });
+    await submitDisputePosition(f.executor, { disputeId: f.disputeId, position: "На фото фасады до монтажа", photoIds: [masters] });
+    await db.user.update({ where: { id: f.client.id }, data: { role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"] } });
+    const { attachments } = await getDisputeCard(operator, f.disputeId);
+    expect(attachments.map((a) => [a.id, a.by])).toEqual([[theirs, "CLIENT"], [masters, "EXECUTOR"]]);
+    expect(attachments[0]).not.toHaveProperty("storageKey");
+    expect(attachments[0]).not.toHaveProperty("uploadedById");
   });
 
   it("кто открыл спор — сторона этой сделки, а не активная роль человека (покупатель, который и сам мастер)", async () => {

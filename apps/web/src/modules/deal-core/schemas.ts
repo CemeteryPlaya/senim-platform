@@ -63,7 +63,11 @@ export const openDisputeSchema = z.object({
   clientKey: z.uuid().optional(),
 });
 
-export const disputePositionSchema = z.object({ disputeId: id, position: text(10, 2000, v.disputePosition) });
+export const disputePositionSchema = z.object({
+  disputeId: id,
+  position: text(10, 2000, v.disputePosition),
+  photoIds: photos(0, v.deliveryPhotos).default([]),
+});
 
 /** Решение спора (ADR-009 раздел 3): доля мастера Y — только при частичном разделе, 0 < Y ≤ X. */
 export const resolveDisputeSchema = z

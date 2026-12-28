@@ -3,7 +3,7 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { afterDispute, canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { afterDispute, canSupplement, disputeScreen, disputeTexts, photoGroups, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
@@ -49,6 +49,21 @@ describe("resolvedText: решение словами стороны", () => {
     const { title, body } = resolvedText(side, "FULL_PAYOUT", "over");
     expect(`${title} ${body}`).not.toMatch(/част|остат|делят/);
     expect(`${title} ${body}`).toMatch(side === "CLIENT" ? /мастеру.*возврата вам нет/ : /вам.*за вычетом/);
+  });
+});
+
+describe("photoGroups: чьё фото", () => {
+  const photo = (id: string, by: "CLIENT" | "EXECUTOR") => ({ id, src: `/f/${id}`, by });
+  it("свои — первыми, у каждой стороны свои слова; номера сквозные; пустой группы нет", () => {
+    const photos = [photo("a", "CLIENT"), photo("b", "EXECUTOR"), photo("c", "CLIENT")];
+    const shape = (side: "CLIENT" | "EXECUTOR", list = photos) => photoGroups(side, list).map((g) => [g.title, g.photos.map((p) => p.id), g.photos.map((p) => p.alt)]);
+    expect(shape("CLIENT")).toEqual([
+      ["Ваши фото", ["a", "c"], ["Фото к спору 1 из 3", "Фото к спору 2 из 3"]],
+      ["Фото мастера", ["b"], ["Фото к спору 3 из 3"]],
+    ]);
+    expect(shape("EXECUTOR").map(([title, ids]) => [title, ids])).toEqual([["Ваши фото", ["b"]], ["Фото покупателя", ["a", "c"]]]);
+    expect(shape("CLIENT", [photo("b", "EXECUTOR")]).map(([title]) => title)).toEqual(["Фото мастера"]);
+    expect(shape("CLIENT", [])).toEqual([]);
   });
 });
 

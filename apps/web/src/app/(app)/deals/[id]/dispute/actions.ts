@@ -22,7 +22,7 @@ export const openDisputeAction = action("app.deal.openDispute", openSchema, asyn
   return openDispute(user, input);
 });
 
-/** «Отправить позицию» по открытому спору (своя сторона). */
+/** «Отправить позицию» и «Отправить дополнение» по открытому спору (своя сторона): текст и фото. */
 export const submitPositionAction = action("app.deal.disputePosition", disputePositionSchema, async (input) => {
   const user = await requireUser("CLIENT", "EXECUTOR");
   await submitDisputePosition(user, input);
