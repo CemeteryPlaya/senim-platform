@@ -3,7 +3,6 @@ import { notFound, redirect } from "next/navigation";
 import type { RequestStatus } from "@/generated/prisma/enums";
 import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
-import { isWorkingMaster } from "@/modules/identity";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { pushPublicKey } from "@/modules/notifications";
 import { getDevice } from "@/platform/device";
@@ -109,7 +108,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
     now,
     datePassed: datePassedNotice(state.kind, request.desiredDate),
-    repeat: state.kind === "cancelled" && !isWorkingMaster(user.executor),
+    repeat: state.kind === "cancelled",
     push: state.kind === "waiting" && pushPublicKey() !== null,
     invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
