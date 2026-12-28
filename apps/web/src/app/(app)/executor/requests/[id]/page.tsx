@@ -24,6 +24,7 @@ import {
 import type { CurrentUser } from "@/modules/identity";
 import { wasNotifiedAbout } from "@/modules/notifications";
 import { getIncomingRequest, getNegotiation, TZ_PATH, type IncomingRequest, type NegotiationView } from "@/modules/requests";
+import { isPastDay } from "@/platform/astana";
 import { getDevice, type Device } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { GuideMount } from "../../../_guides/GuideMount";
@@ -45,6 +46,9 @@ const t = ru.app.masterOffer;
 
 // В заголовке вкладки — только «Заявка»: название и номер заявки туда не идут.
 export const metadata: Metadata = { title: t.metaTitle };
+
+/** Строка под сроком: к какой дате нужно покупателю; дата прошла — так и говорим, чтобы мастер назвал свой срок. */
+const wantedLine = (date: Date | null): string | null => date && (isPastDay(date) ? t.form.wantedPassed : t.form.wanted)(formatDate(date));
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -299,7 +303,7 @@ export default async function MasterRequestPage({ params }: Props) {
   const secondary = <Secondary view={view} device={device} />;
   const money = view.money && <MasterMoney money={view.money} device={device} />;
   const terms = request.path !== TZ_PATH && request.pre ? { terms: request.defaults.measurementTerms, fee: request.defaults.measurementFee } : undefined;
-  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} wantedBy={request.desiredDate ? formatDate(request.desiredDate) : null} {...(terms ? { terms } : {})} />;
+  const form = view.primary?.kind === "send" && <OfferForm requestId={request.id} device={device} wanted={wantedLine(request.desiredDate)} {...(terms ? { terms } : {})} />;
   const extras = view.pre && <PreExtras pre={view.pre} device={device} />;
   const step = view.pre && <PreStep block={view.pre.block} device={device} />;
   const flow = <PreFlow flow={view.flow} />;

@@ -4,6 +4,7 @@ import type { OfferStatus } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
 import type { ChipItem, StatusTone } from "@/kit";
 import type { IncomingListItem } from "@/modules/requests";
+import { isPastDay, todayAstana } from "@/platform/astana";
 import { cityId } from "@/platform/city-key";
 import { SEGMENT_NAMES } from "@/verticals/furniture";
 import { to } from "../../_shell/paths";
@@ -85,7 +86,8 @@ export function incomingCard(r: IncomingRow, now: Date = new Date(), { markFresh
   const mine = myOfferBadge(r);
   if (mine) badges.push(mine);
   const place = r.segment ? `${r.city} · ${SEGMENT_NAMES[r.segment]}` : r.city;
-  const where = [place, ...(r.desiredDate ? [t.card.wanted(formatShortDate(r.desiredDate, now))] : [])];
+  const wanted = r.desiredDate && (isPastDay(r.desiredDate, todayAstana(now.getTime())) ? t.card.wantedPassed : t.card.wanted)(formatShortDate(r.desiredDate, now));
+  const where = [place, ...(wanted ? [wanted] : [])];
   const when = [...(r.publishedAt ? [formatRelative(r.publishedAt, now)] : []), ...(r.offersCount > 0 ? [t.card.offers(r.offersCount)] : [])];
   const meta = [...where, ...when];
   const lines: [string[], string[]] = [where, when];

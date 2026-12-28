@@ -186,6 +186,7 @@ export const masterRequests = {
         WITHDRAWN: "Отозвано",
       },
       wanted: (date: string) => `Нужно к ${date}`,
+      wantedPassed: (date: string) => `Срок прошёл: ${date}`,
       offers: (n: number) => `Предложений: ${n}`,
     },
     empty: {

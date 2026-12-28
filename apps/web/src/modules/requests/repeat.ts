@@ -3,7 +3,7 @@ import { findAddressableExecutor } from "@/modules/companies";
 import { attachFiles, saveFile, storageByName } from "@/modules/files";
 import type { CurrentUser } from "@/modules/identity";
 import { ru } from "@/i18n/ru";
-import { todayAstana } from "@/platform/astana";
+import { isPastDay } from "@/platform/astana";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
@@ -81,7 +81,7 @@ async function createCopy(tx: Tx, user: CurrentUser, source: RequestWithType, cl
   await requireOrderer(tx, user);
   const target = await availableTarget(tx, user, source);
   const type = source.furnitureTypeId ? await tx.furnitureType.findFirst({ where: { id: source.furnitureTypeId, active: true }, select: { id: true } }) : null;
-  const dateLeft = source.desiredDate !== null && source.desiredDate.toISOString().slice(0, 10) >= todayAstana();
+  const dateLeft = source.desiredDate !== null && !isPastDay(source.desiredDate);
   const draft = await tx.request.create({
     data: {
       clientId: user.id,

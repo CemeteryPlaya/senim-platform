@@ -14,6 +14,11 @@ export function todayAstana(now: number = Date.now()): string {
   return new Date(now + ASTANA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** Календарная дата из базы (полночь UTC) уже прошла по Астане; сегодняшняя — ещё нет. */
+export function isPastDay(day: Date, today: string = todayAstana()): boolean {
+  return day.toISOString().slice(0, 10) < today;
+}
+
 /** Дата через `days` дней от `from` («2026-11-16» → «2026-12-16»). */
 export function addDays(from: string, days: number): string {
   const [y, m, d] = from.split("-").map(Number);

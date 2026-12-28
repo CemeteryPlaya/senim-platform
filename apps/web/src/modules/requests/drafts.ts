@@ -6,6 +6,7 @@ import { attachFiles } from "@/modules/files";
 import type { CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
+import { isPastDay } from "@/platform/astana";
 import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { hitRateLimit } from "@/platform/rate-limit";
@@ -247,11 +248,13 @@ export async function sendToAll(user: CurrentUser, input: { requestId: string })
 }
 
 /**
- * Все экраны мастера сохранены; файлы дизайн-проекта — только с отметкой «убрал контакты»; в онлайн-замере
+ * Все экраны мастера сохранены; желаемая дата не прошла (черновик мог пролежать: при сохранении шага она ещё была
+ * впереди); файлы дизайн-проекта — только с отметкой «убрал контакты»; в онлайн-замере
  * (сценарий 5) — ещё три размера и фото с рулеткой.
  */
 async function requireComplete(tx: Tx, r: RequestWithType, path: RequestPath): Promise<void> {
   if (r.wizardStep < WIZARD_SCREENS.length || !r.segment || !(r.furnitureTypeId || r.customType)) fail.validation(e.incomplete);
+  if (r.desiredDate !== null && isPastDay(r.desiredDate)) fail.validation(e.datePassed);
   if (r.designConfirmedAt === null && (await tx.storedFile.count({ where: { requestId: r.id, purpose: "REQUEST_DESIGN" } })) > 0) {
     fail.validation(ru.requests.validation.designContactsRequired);
   }

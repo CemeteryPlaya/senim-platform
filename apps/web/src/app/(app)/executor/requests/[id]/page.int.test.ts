@@ -6,6 +6,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { computeDealMoney } from "@/modules/payments/client";
 import { acceptPrice, cancelRequest, declineInvitation, inviteExecutor, proposePrice, sendOffer, setDealAddress, withdrawOffer } from "@/modules/requests";
+import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../../../test/factories";
 import { freshBrowser } from "../../../../../../test/factories/identity";
@@ -121,9 +122,18 @@ describe("заявка мастера: состояния", () => {
     const { requestId } = await buyerRequest();
     await master();
     expect(text(await render(requestId))).not.toContain(t.form.wanted(""));
-    const desiredDate = new Date("2027-01-13T00:00:00Z");
-    await db.request.update({ where: { id: requestId }, data: { desiredDate } });
-    expect(text(await render(requestId))).toContain(t.form.wanted(formatDate(desiredDate)));
+    const setDate = async (days: number) => {
+      const desiredDate = new Date(`${addDays(todayAstana(), days)}T00:00:00Z`);
+      await db.request.update({ where: { id: requestId }, data: { desiredDate } });
+      return formatDate(desiredDate);
+    };
+    const soon = await setDate(20);
+    expect(text(await render(requestId))).toContain(t.form.wanted(soon));
+    // Дата прошла: «нужно к» было бы неправдой.
+    const past = await setDate(-1);
+    const out = text(await render(requestId));
+    expect(out).toContain(`Покупатель хотел мебель к ${past}. Эта дата прошла — предложите свой срок.`);
+    expect(out).not.toContain(t.form.wanted(past));
   });
 
   it.each(["mobile", "desktop"] as const)("%s цена покупателя: «Принять X», смета «Вы получите» без защиты и суммы к оплате покупателя", async (device) => {

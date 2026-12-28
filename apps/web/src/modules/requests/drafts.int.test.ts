@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import { MASK } from "@/modules/companies";
+import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makePortfolioItem } from "../../../test/factories/companies";
@@ -221,6 +222,20 @@ describe("черновик заявки", () => {
 });
 
 describe("отправка заявки DRAFT → OPEN", () => {
+  it("дата, к которой нужна мебель, прошла — отказ, заявка остаётся черновиком; сегодняшняя (по Астане) — ещё годится", async () => {
+    const client = await makeClient();
+    const requestId = await makeDraft(client);
+    const setDate = (day: string) => db.request.update({ where: { id: requestId }, data: { desiredDate: new Date(`${day}T00:00:00Z`) } });
+    await setDate(addDays(todayAstana(), -1));
+    await expect(publishRequest(client, { requestId })).rejects.toThrow(
+      expect.objectContaining({ code: "VALIDATION", message: "Дата, к которой нужна мебель, уже прошла. Выберите другую на шаге «Город и срок»" }),
+    );
+    expect(await db.request.findUniqueOrThrow({ where: { id: requestId } })).toMatchObject({ status: "DRAFT", publishedAt: null });
+    await setDate(todayAstana());
+    await publishRequest(client, { requestId });
+    expect((await db.request.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("OPEN");
+  });
+
   it("открывает заявку, пишет журнал и уведомляет исполнителей сегмента", async () => {
     const client = await makeClient();
     const comfort = await makeExecutor({ segment: "COMFORT" });
