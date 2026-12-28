@@ -16,9 +16,10 @@ const FORM = "payout-form";
 /**
  * Ввод IBAN. Номер проверяется в браузере теми же правилами, что на сервере (формат и контрольная сумма), и только потом
  * уходит. Поле пустое и после сохранения: полный номер не возвращается в браузер, экран обновляется и показывает последние
- * 4 знака. «Сохранить счёт» — главное действие экрана (док на телефоне).
+ * 4 знака. Счёт уже указан (`hasAccount`) — подпись поля и кнопка говорят о смене: иначе пустое поле читается как «счёт не
+ * сохранился». «Сохранить счёт» или «Сменить счёт» — главное действие экрана (док на телефоне).
  */
-export function PayoutForm({ device }: { device: Device }) {
+export function PayoutForm({ device, hasAccount }: { device: Device; hasAccount: boolean }) {
   const router = useRouter();
   // Номер держит поле IbanField (в форму уходит 20 знаков без пробелов); после сохранения поле пересоздаётся пустым.
   const [round, setRound] = useState(0);
@@ -47,7 +48,7 @@ export function PayoutForm({ device }: { device: Device }) {
       <Card>
         <form id={FORM} ref={root} method="post" onSubmit={submit} noValidate>
           <Stack>
-            <IbanField key={round} label={t.iban} name="iban" error={error} />
+            <IbanField key={round} label={hasAccount ? t.ibanNew : t.iban} name="iban" error={error} />
             <div>
               <Explain label={t.explain.label} title={t.explain.title} device={device}>
                 {t.explain.points.map((point) => (
@@ -63,7 +64,7 @@ export function PayoutForm({ device }: { device: Device }) {
       </Card>
       <ActionDock>
         <Button type="submit" form={FORM} pending={form.pending}>
-          {t.save}
+          {hasAccount ? t.change : t.save}
         </Button>
       </ActionDock>
     </>
