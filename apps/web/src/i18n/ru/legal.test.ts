@@ -14,7 +14,7 @@ import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
 const textsOf = (d: LegalDocument): string[] => [d.title, ...(d.edition ? [d.edition] : []), ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
 const joined = (d: LegalDocument) => textsOf(d).join("\n");
 const BUILDERS = { offer: publicOffer, privacy: privacyPolicy } as const;
-const VERSIONS = { offer: "2026-12-28-r1", privacy: "2026-12-25-r1" } as const;
+const VERSIONS = { offer: "2026-12-28-r1", privacy: "2026-12-28-r1" } as const;
 
 describe("оферта и политика: форма документа", () => {
   it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (name, build) => {
@@ -198,6 +198,34 @@ describe("политика конфиденциальности", () => {
       const transfer = sections.find((s) => s.id === "transfer")!.paragraphs.map((p) => p.replace(/^\d+\.\d+\. /u, ""));
       expect(transfer).toContain(consent[4]!.body);
     }
+  });
+
+  it("чьи данные: покупатели, мастера и представитель товарищества", () => {
+    expect(policy).toContain("Мы обрабатываем данные покупателей и мастеров. Если мастер — товарищество, мы также обрабатываем данные его представителя");
+  });
+
+  it("черновик заявки — в учётной записи, несохранённый ввод — только в браузере; ссылки на разделы 7 и 13 верны", () => {
+    expect(policy).toMatch(/^7\. Сроки хранения$/mu);
+    expect(policy).toMatch(/^13\. Cookie и хранилище браузера$/mu);
+    expect(policy).toMatch(/^7\.3\. Черновик заявки хранится на площадке: .*до 12 месяцев с последней активности\. Черновик можно удалить самому\. .*есть только в вашем браузере \(раздел 13\)\.$/mu);
+    expect(policy).toContain("Сохранённый черновик заявки при этом остаётся в вашей учётной записи (раздел 7).");
+  });
+
+  it("журнал кодов и расписка объяснены: код не хранится открыто, расписка — документ для платёжного партнёра", () => {
+    expect(policy).toContain("Сам код в открытом виде не хранится: он действует 5 минут, и войти по нему повторно нельзя.");
+    expect(policy).toContain("Расписка — документ для платёжного партнёра: сколько выплатить по сделке и кому.");
+  });
+
+  it("передача партнёру: покупатель даёт согласие до оплаты, мастер — до подписания оферты; цель — в самом согласии", () => {
+    const transfer = privacyPolicy(sampleCompany(0, null)).sections.find((s) => s.id === "transfer")!.paragraphs.at(-1)!;
+    expect(transfer).toMatch(/отдельно по каждой сделке\. Покупатель даёт его до оплаты; .* Мастер даёт его до подписания оферты сделки; .*IBAN для выплаты\. Цель и получатель названы в тексте этого согласия\.$/u);
+  });
+
+  it("кто отменяет сделку и куда возражать — почта организации", () => {
+    const c = { ...sampleCompany(0, null), email: "objections@example.kz" };
+    const automated = privacyPolicy(c).sections.find((s) => s.id === "automated")!.paragraphs;
+    expect(automated.at(-1)).toContain("До начала работ сделку отменяют сами стороны по правилам публичной оферты. Оператор прекращает сделку только решением по спору.");
+    expect(automated.at(-1)).toContain("напишите по адресу objections@example.kz.");
   });
 
   it("сдача работы: расстояние — только если устройство передало место сдачи (координаты необязательны)", () => {
