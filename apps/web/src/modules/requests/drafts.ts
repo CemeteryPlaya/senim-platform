@@ -9,6 +9,7 @@ import { ru } from "@/i18n/ru";
 import { isPastDay } from "@/platform/astana";
 import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
+import type { JobHandler } from "@/platform/jobs";
 import { hitRateLimit } from "@/platform/rate-limit";
 import { suggestSegment } from "@/verticals/furniture";
 import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, requireOrderer, type RequestWithType } from "./access";
@@ -316,7 +317,44 @@ const ERASED_ANSWERS = {
   complex: null,
   addressLat: null,
   addressLng: null,
+  portfolioItemId: null,
+  targetExecutorId: null,
 } satisfies Prisma.RequestUncheckedUpdateManyInput;
+
+/**
+ * Файлы и иллюстрации удаляемых черновиков. Файлы открепляются (записи и байты заберёт files.cleanupOrphans), картинки
+ * иллюстраций — тоже и до удаления самих иллюстраций: каскад убрал бы записи файлов, и байты остались бы в хранилище.
+ */
+async function dropDraftFiles(tx: Tx, requestIds: string[]): Promise<void> {
+  const requestId = { in: requestIds };
+  await tx.storedFile.updateMany({ where: { requestId }, data: { requestId: null } });
+  await tx.storedFile.updateMany({ where: { visualization: { requestId } }, data: { visualizationId: null } });
+  await tx.visualization.deleteMany({ where: { requestId } });
+}
+
+export const JOB_ERASE_DELETED_DRAFTS = "requests.eraseDeletedDrafts";
+const ERASE_BATCH = 200;
+
+/**
+ * Разовая чистка черновиков, удалённых до того, как удаление стало стирать ответы. Нестёртый узнаётся по городу: у колонки
+ * есть умолчание, а стёртый — с пустым; поэтому повтор задачи ничего не меняет.
+ */
+export const eraseDeletedDrafts: JobHandler = async (_payload, ctx) => {
+  let erased = 0;
+  for (;;) {
+    const batch = await transaction(async (tx) => {
+      const drafts = await tx.request.findMany({ where: { ...DELETED_DRAFT, city: { not: "" } }, select: { id: true }, take: ERASE_BATCH });
+      const ids = drafts.map((r) => r.id);
+      if (ids.length === 0) return 0;
+      await dropDraftFiles(tx, ids);
+      await tx.request.updateMany({ where: { id: { in: ids }, ...DELETED_DRAFT }, data: ERASED_ANSWERS });
+      return ids.length;
+    });
+    erased += batch;
+    if (batch < ERASE_BATCH) break;
+  }
+  ctx.log.info("requests.deleted_drafts.erased", { erased });
+};
 
 /**
  * Заказчик отменяет заявку до договора или удаляет черновик (его ответы стираются, файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
@@ -347,7 +385,7 @@ async function cancel(user: CurrentUser, input: { requestId: string; reason?: st
     const erased = r.status === "DRAFT" ? ERASED_ANSWERS : {};
     expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date(), ...erased } }));
 
-    if (r.status === "DRAFT") await tx.storedFile.updateMany({ where: { requestId: r.id }, data: { requestId: null } });
+    if (r.status === "DRAFT") await dropDraftFiles(tx, [r.id]);
 
     const affected = await tx.offer.findMany({
       where: { requestId: r.id, status: { in: ["SENT", "ACCEPTED"] } },

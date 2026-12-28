@@ -36,4 +36,10 @@ describe("разбор очереди за один вызов cron", () => {
     await enqueueDailyJobs(new Date("2026-10-31T10:11:00Z"));
     expect(await db.job.count({ where: { kind } })).toBe(2);
   });
+
+  it("стирание прежних удалённых черновиков ставится один раз, а не в каждом окне", async () => {
+    await enqueueDailyJobs(new Date("2026-10-31T10:00:00Z"));
+    await enqueueDailyJobs(new Date("2026-10-31T10:11:00Z"));
+    expect(await db.job.count({ where: { kind: "requests.eraseDeletedDrafts" } })).toBe(1);
+  });
 });

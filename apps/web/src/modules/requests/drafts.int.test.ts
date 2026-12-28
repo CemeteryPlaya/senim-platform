@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { MASK } from "@/modules/companies";
 import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
+import { runDueJobs } from "@/platform/jobs";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makePortfolioItem } from "../../../test/factories/companies";
 import {
@@ -16,7 +17,7 @@ import {
   segmentStep,
   withPreContractFlows,
 } from "../../../test/factories/requests";
-import { agreeToContract, cancelRequest, deleteDraft, getClientRequest, getDraft, likeTarget, listMyRequests, publishRequest, saveDraftSchema, saveDraftStep } from "./index";
+import { agreeToContract, cancelRequest, deleteDraft, getClientRequest, getDraft, jobHandlers, likeTarget, listMyRequests, publishRequest, saveDraftSchema, saveDraftStep } from "./index";
 
 const code = (code: string) => expect.objectContaining({ code });
 
@@ -459,11 +460,54 @@ describe("удаление черновика", () => {
     expect(before.desiredDate).not.toBeNull();
 
     await deleteDraft(client, { requestId: draft });
-    const erased = { status: "CANCELLED", details: {}, wishes: "", furnitureTypeId: null, customType: null, style: null, segment: null, segmentSuggested: null, city: "", desiredDate: null, address: null, district: null, complex: null, addressLat: null, addressLng: null };
+    const erased = { status: "CANCELLED", details: {}, wishes: "", furnitureTypeId: null, customType: null, style: null, segment: null, segmentSuggested: null, city: "", desiredDate: null, address: null, district: null, complex: null, addressLat: null, addressLng: null, portfolioItemId: null, targetExecutorId: null };
     expect(await db.request.findUniqueOrThrow({ where: { id: draft } })).toMatchObject(erased);
 
     await deleteDraft(client, { requestId: draft });
     expect(await db.request.findUniqueOrThrow({ where: { id: draft } })).toMatchObject(erased);
+  });
+
+  /** Черновик «Хочу похожее» с фото и готовой иллюстрацией. */
+  async function illustrated(client: Awaited<ReturnType<typeof makeClient>>) {
+    const item = await makePortfolioItem(await makeExecutor());
+    const draft = await makeDraft(client, { like: item.id, typeId: item.furnitureTypeId });
+    const file = (key: string, link: object) =>
+      db.storedFile.create({ data: { storageKey: `test/${draft}-${key}`, provider: "local", purpose: key === "room" ? "REQUEST_ROOM" : "VISUALIZATION", contentType: "image/jpeg", size: 1, sha256: "x", uploadedById: client.id, ...link } });
+    const room = await file("room", { requestId: draft });
+    const viz = await db.visualization.create({ data: { requestId: draft, sourceFileId: room.id, prompt: "Белая кухня у окна", status: "DONE" } });
+    const picture = await file("viz", { visualizationId: viz.id });
+    return { draft, files: [room.id, picture.id] };
+  }
+  /** Черновик забыт: ни мастера, ни работы, ни иллюстраций; файлы откреплены, но записи живы — байты заберёт чистка. */
+  async function expectForgotten({ draft, files }: Awaited<ReturnType<typeof illustrated>>) {
+    expect(await db.request.findUniqueOrThrow({ where: { id: draft } })).toMatchObject({ status: "CANCELLED", details: {}, city: "", portfolioItemId: null, targetExecutorId: null });
+    expect(await db.visualization.count({ where: { requestId: draft } })).toBe(0);
+    expect(await db.storedFile.findMany({ where: { id: { in: files } }, select: { requestId: true, visualizationId: true } })).toEqual(files.map(() => ({ requestId: null, visualizationId: null })));
+  }
+
+  it("стираются и адресат, работа «Хочу похожее» и иллюстрации с их текстом", async () => {
+    const client = await makeClient();
+    const made = await illustrated(client);
+    expect((await db.request.findUniqueOrThrow({ where: { id: made.draft } })).targetExecutorId).not.toBeNull();
+    await deleteDraft(client, { requestId: made.draft });
+    await expectForgotten(made);
+  });
+
+  it("разовая чистка: черновик, удалённый раньше со всеми ответами, стирается; черновики и отменённые заявки не тронуты", async () => {
+    const client = await makeClient();
+    const old = await illustrated(client);
+    await db.request.update({ where: { id: old.draft }, data: { status: "CANCELLED", closedAt: new Date() } });
+    const kept = [await makeDraft(client), await makeOpenRequest(client)];
+    await cancelRequest(client, { requestId: kept[1] });
+    const rows = () => db.request.findMany({ where: { id: { in: kept } }, orderBy: { id: "asc" } });
+    const before = await rows();
+
+    for (let run = 0; run < 2; run++) {
+      await db.job.create({ data: { kind: "requests.eraseDeletedDrafts" } });
+      expect(await runDueJobs(jobHandlers)).toMatchObject({ failed: 0, retried: 0 });
+      await expectForgotten(old);
+      expect(await rows()).toEqual(before);
+    }
   });
 
   it("отмена отправленной заявки ответы не стирает — они нужны для «Отправить заново»", async () => {

@@ -8,7 +8,7 @@ import { jobHandlers as identity } from "@/modules/identity";
 import { jobHandlers as notifications } from "@/modules/notifications";
 import { jobHandlers as operator } from "@/modules/operator";
 import { JOB_POLL_PENDING, paymentJobHandlers } from "@/modules/payments";
-import { jobHandlers as requests } from "@/modules/requests";
+import { JOB_ERASE_DELETED_DRAFTS, jobHandlers as requests } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { enqueueJob, runDueJobs, type JobHandlers, type RunSummary } from "@/platform/jobs";
 import { registerPorts } from "@/ports";
@@ -39,12 +39,14 @@ const BUCKET_MS = 10 * 60_000;
 
 /**
  * Обслуживающие задачи раз в 10 минут: чистка брошенных загрузок и опрос ждущих операций провайдеров (вебхук мог не
- * дойти). Ставятся перед каждым проходом; повтор в том же окне отсекает dedupeKey.
+ * дойти). Ставятся перед каждым проходом; повтор в том же окне отсекает dedupeKey. Стирание черновиков, удалённых до
+ * выпуска 28.12.2026, — один раз на базу: ключ без окна.
  */
 export async function enqueueDailyJobs(now = new Date()): Promise<void> {
   const bucket = Math.floor(now.getTime() / BUCKET_MS);
   await enqueueJob(db, { kind: JOB_CLEANUP_ORPHANS, dedupeKey: `${JOB_CLEANUP_ORPHANS}:${bucket}` });
   await enqueueJob(db, { kind: JOB_POLL_PENDING, dedupeKey: `${JOB_POLL_PENDING}:${bucket}`, maxAttempts: 1 });
+  await enqueueJob(db, { kind: JOB_ERASE_DELETED_DRAFTS, dedupeKey: JOB_ERASE_DELETED_DRAFTS });
 }
 
 /**
