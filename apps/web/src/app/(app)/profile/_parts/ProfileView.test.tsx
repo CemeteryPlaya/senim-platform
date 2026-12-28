@@ -213,9 +213,9 @@ describe("история покупателя", () => {
   it("модель: счётчики и строки в порядке модуля, адреса v2, тон по статусу", () => {
     const m = profileModel(client, history).history!;
     expect(m.stats).toEqual([
-      { label: h.stats.orders, value: 4 },
-      { label: h.stats.deals, value: 3 },
-      { label: h.stats.successful, value: 1 },
+      { label: "Заявки", value: 4 },
+      { label: "Сделки", value: 3 },
+      { label: "Завершено", value: 1 },
     ]);
     expect(m.rows.map((r) => r.title)).toEqual(["Шкаф", "Стол", "Кровать", "Полка"]);
     // Дата заявки — с предлогом, как в «Моих заявках».
@@ -230,6 +230,18 @@ describe("история покупателя", () => {
     ]);
   });
 
+  it.each([
+    [0, "Заявок", "Сделок"],
+    [1, "Заявка", "Сделка"],
+    [2, "Заявки", "Сделки"],
+    [5, "Заявок", "Сделок"],
+    [11, "Заявок", "Сделок"],
+    [21, "Заявка", "Сделка"],
+  ])("подписи сводки склоняются по числу: %i", (n, orders, deals) => {
+    const m = profileModel(client, { ...history, counts: { orders: n, deals: n, successful: n } }).history!;
+    expect(m.stats.map((s) => s.label)).toEqual([orders, deals, "Завершено"]);
+  });
+
   it("без истории (мастер, сотрудник, не передана) — модель без блока", () => {
     expect(profileModel(client).history).toBeNull();
     expect(profileModel(master("APPROVED"), history).history).toBeNull();
@@ -239,7 +251,7 @@ describe("история покупателя", () => {
   it.each(["mobile", "desktop"] as const)("%s: счётчики, строки-ссылки со статусом, мастер и сумма, вопросы и ответы внизу", (device) => {
     const out = render(client, device, history);
     expect(out).toContain(`>${h.title}</h2>`);
-    for (const label of [h.stats.orders, h.stats.deals, h.stats.successful]) expect(out).toContain(label);
+    for (const label of [h.stats.orders(4), h.stats.deals(3), h.stats.successful]) expect(out).toContain(label);
     for (const href of ["/deals/d1", "/deals/d2", "/requests/r1", "/requests/d"]) expect(out).toContain(`href="${href}"`);
     for (const label of Object.values(h.status)) expect(count(out, `>${label}</span>`)).toBe(1);
     expect(out).not.toContain("В процессе");

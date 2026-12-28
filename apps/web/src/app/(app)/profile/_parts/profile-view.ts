@@ -30,7 +30,7 @@ export type HistoryModel = {
 };
 
 /**
- * Плашка истории — только у законченных: «Успешно», «Отменено», «Заказ не выполнен». Идущий заказ без пометки: жёлтый
+ * Плашка истории — только у законченных: «Завершено», «Отменено», «Заказ не выполнен». Идущий заказ без пометки: жёлтый
  * значит «нужно ваше действие» (rules.md), а здесь заказ просто идёт.
  */
 const TONES: Record<Exclude<BuyerHistoryState, "progress">, StatusTone> = { success: "accent", failed: "danger", cancelled: "neutral" };
@@ -40,8 +40,8 @@ export function historyModel(history: BuyerHistory): HistoryModel {
   const h = t.history;
   return {
     stats: [
-      { label: h.stats.orders, value: history.counts.orders },
-      { label: h.stats.deals, value: history.counts.deals },
+      { label: h.stats.orders(history.counts.orders), value: history.counts.orders },
+      { label: h.stats.deals(history.counts.deals), value: history.counts.deals },
       { label: h.stats.successful, value: history.counts.successful },
     ],
     rows: history.rows.map((r) => ({
