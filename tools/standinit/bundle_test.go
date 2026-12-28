@@ -252,7 +252,6 @@ func TestProdBundleHasNoStand(t *testing.T) {
 				"SMSC_API_KEY":                     owner("SMSC_API_KEY"),
 				"SMSC_SENDER":                      owner("SMSC_SENDER"),
 				"PAYMENT_PROVIDER":                 "manual",
-				"FEATURE_SUBMERCHANT_REGISTRY":     "false",
 				"FEATURE_REVIEWS":                  owner("FEATURE_REVIEWS"),
 				"FEATURE_DEAL_PORTFOLIO":           owner("FEATURE_DEAL_PORTFOLIO"),
 			},
@@ -264,10 +263,9 @@ func TestProdBundleHasNoStand(t *testing.T) {
 		t.Errorf("compose.prod.yaml:\n%v\nожидалось:\n%v", overlay, want)
 	}
 	web := services["web"].(yamlMap)["environment"].(yamlMap)
-	// Реестр мастеров в prod выключен до решения основателей об основании передачи данных (ADR-017).
-	for key, want := range map[string]string{"V2_ENABLED": "true", "FEATURE_SUBMERCHANT_REGISTRY": "false"} {
-		if web[key] != want {
-			t.Errorf("web.%s = %v, нужно %s", key, web[key], want)
+	for _, key := range []string{"V2_ENABLED", "FEATURE_SUBMERCHANT_REGISTRY"} {
+		if web[key] != "true" {
+			t.Errorf("web.%s = %v, нужно true", key, web[key])
 		}
 	}
 }

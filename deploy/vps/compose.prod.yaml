@@ -1,7 +1,7 @@
 # Комплект VPS, боевой режим: накладывается на compose.yaml, когда режим каталога — prod (файл mode, его пишет
 # senim init --prod). Спека docs/superpowers/specs/2026-12-17-prod-launch-design.md, 4.1, 4.2 и 4.6.
 # Общим сервисам — только новые ключи environment и тома с новым путём (tools/standinit, TestProdBundleHasNoStand).
-# Сида здесь нет. V2_ENABLED — в compose.yaml, лимиты кодов — умолчания identity.
+# Сида здесь нет. V2_ENABLED и FEATURE_SUBMERCHANT_REGISTRY — в compose.yaml, лимиты кодов — умолчания identity.
 # Данные владельца здесь необязательны для compose («:-», а не «:?»): пустые называет senim up — все сразу, с пояснением.
 # Настройки со своим умолчанием («:-4») init не пишет: умолчание — то же, что в коде сервиса, образец — stand.vars.prod.example.
 
@@ -33,9 +33,6 @@ services:
       SMSC_SENDER: ${SMSC_SENDER:-}
       # Оплату и выплату проводит банк, оператор отмечает их вручную (ADR-009).
       PAYMENT_PROVIDER: manual
-      # Реестр мастеров для платёжного партнёра на стенде включён, в prod — нет, пока основатели не решили, чем закрыта
-      # передача данных (ADR-017, «Последствия»).
-      FEATURE_SUBMERCHANT_REGISTRY: "false"
       # Выключенный флаг — явное false: пустую строку web счёл бы включением, поэтому senim up на ней останавливается.
       FEATURE_REVIEWS: ${FEATURE_REVIEWS:-}
       FEATURE_DEAL_PORTFOLIO: ${FEATURE_DEAL_PORTFOLIO:-}
