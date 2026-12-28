@@ -259,6 +259,10 @@ describe("спор мастера: решён", () => {
     expect(h1s(out)).toEqual([td.resolved.title]);
     expect(plain(out)).toContain(td.resolved.outcome.FULL_REFUND.title);
     expect(plain(out)).toContain("Решение принято по материалам спора");
+    // На чём основано решение: своё описание — на месте, покупатель позицию так и не отправил.
+    expect(plain(out)).toContain(`${td.open.description} ${DESCRIPTION}`);
+    expect(plain(out)).toContain(`${td.open.otherPosition} ${td.open.neverSent}`);
+    expect(out).not.toMatch(/<form|<textarea/);
     expect(plain(out)).not.toContain(td.resolved.shareToYou);
     const refund = (await journalOf(f.dealId)).find((e) => e.type === "REFUND");
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);

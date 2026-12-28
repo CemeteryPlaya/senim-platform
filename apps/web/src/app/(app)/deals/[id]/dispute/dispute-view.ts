@@ -19,14 +19,18 @@ export function positionsOf(side: DealSide, dispute: { clientPosition: string | 
   return side === "CLIENT" ? { mine: dispute.clientPosition, other: dispute.executorPosition } : { mine: dispute.executorPosition, other: dispute.clientPosition };
 }
 
-type Positions = { openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
+type Positions = { status: "OPEN" | "RESOLVED"; openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
 
-/** Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». */
+/**
+ * Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». Спор
+ * решён — без «пока»: отправить позицию уже нельзя.
+ */
 export function positionRows(side: DealSide, dispute: Positions): { mine: string; other: string } {
   const o = disputeTexts(side).open;
   const { mine, other } = positionsOf(side, dispute);
   const opener = dispute.openedBy === side;
-  return { mine: mine ?? (opener ? o.describedByYou : o.noPosition), other: other ?? (opener ? o.noPosition : o.describedByOther) };
+  const none = dispute.status === "OPEN" ? o.noPosition : o.neverSent;
+  return { mine: mine ?? (opener ? o.describedByYou : none), other: other ?? (opener ? none : o.describedByOther) };
 }
 
 /** Открывшему, пока он ничего не дописал, — «Дополнить». */

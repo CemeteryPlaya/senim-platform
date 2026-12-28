@@ -265,6 +265,26 @@ describe("спор решён", () => {
     expect(plain(out)).not.toMatch(FORBIDDEN);
   });
 
+  it("после решения видно, на чём оно основано: описание, фото, обе позиции — без формы и «Дополнить»", async () => {
+    const client = await buyer();
+    const f = await dealAt("READY", { client });
+    await signInAs(client);
+    await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [await makePhoto(client, "DISPUTE")] });
+    const { id: disputeId } = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
+    await submitDisputePosition(f.executor, { disputeId, position: "Дверцы отрегулирую за один выезд" });
+    await resolveDispute(await makeOperator(), { disputeId, outcome: "CONTINUE", rationale: "Решение принято по материалам спора" });
+    const out = await page(f.dealId);
+    const text = plain(out);
+    expect(text).toContain(`${t.open.reason} ${t.reasons.QUALITY}`);
+    expect(text).toContain(`${t.open.description} ${DESCRIPTION}`);
+    expect(text).toContain(`${t.open.yourPosition} ${t.open.describedByYou}`);
+    expect(text).toContain(`${t.open.otherPosition} Дверцы отрегулирую за один выезд`);
+    expect(out).toContain(`alt="${t.open.photoAlt(1, 1)}"`);
+    expect(out).not.toMatch(/<form|<textarea/);
+    expect(text).not.toContain(t.open.supplement);
+    expect(text).not.toContain(t.open.settled.support);
+  });
+
   it("банк ещё возвращает: «Вернётся вам», а не «Возвращено вам»", async () => {
     for (const [kind, share] of [["FULL_REFUND", undefined], ["PARTIAL_SPLIT", 60_000_00n]] as const) {
       const f = await resolved(kind, { ...(share ? { masterShareTiyn: share } : {}), provider: "manual" });

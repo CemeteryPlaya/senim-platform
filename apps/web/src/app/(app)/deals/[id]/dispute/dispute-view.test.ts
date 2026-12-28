@@ -117,15 +117,16 @@ describe("спор мастера", () => {
   });
 
   it("открывшему позицию «не отправлена» не пишем: он описал её при открытии; второй стороне — «Описана выше»", () => {
-    const d = { openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
+    const d = { status: "OPEN" as const, openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
     const [client, master] = [disputeTexts("CLIENT").open, disputeTexts("EXECUTOR").open];
     expect(positionRows("CLIENT", d)).toEqual({ mine: client.describedByYou, other: client.noPosition });
     expect(positionRows("EXECUTOR", d)).toEqual({ mine: master.noPosition, other: master.describedByOther });
     expect(positionRows("CLIENT", { ...d, clientPosition: "Дополнение", executorPosition: "Ответ" })).toEqual({ mine: "Дополнение", other: "Ответ" });
+    expect(positionRows("CLIENT", { ...d, status: "RESOLVED" })).toEqual({ mine: client.describedByYou, other: "Не отправлена" });
   });
 
   it("«Дополнить» — только открывшему и пока он ничего не дописал", () => {
-    const d = { openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
+    const d = { status: "OPEN" as const, openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
     expect(canSupplement("EXECUTOR", d)).toBe(true);
     expect(canSupplement("CLIENT", d)).toBe(false);
     expect(canSupplement("EXECUTOR", { ...d, executorPosition: "Дополнение" })).toBe(false);
