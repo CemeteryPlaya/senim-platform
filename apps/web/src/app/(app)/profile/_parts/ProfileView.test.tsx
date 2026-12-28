@@ -204,6 +204,8 @@ describe("история покупателя", () => {
       { label: h.stats.successful, value: 1 },
     ]);
     expect(m.rows.map((r) => r.title)).toEqual(["Шкаф", "Стол", "Кровать", "Полка"]);
+    // Дата заявки — с предлогом, как в «Моих заявках».
+    for (const r of m.rows) expect(r.date).toMatch(/^от\s\d/);
     expect(m.rows.map((r) => r.href)).toEqual(["/deals/d1", "/deals/d2", "/requests/r1", "/requests/d"]);
     // Плашка — только у законченных; идущий заказ без пометки (жёлтый — только «нужно ваше действие»).
     expect(m.rows.map((r) => r.status)).toEqual([

@@ -51,7 +51,7 @@ export function historyModel(history: BuyerHistory): HistoryModel {
       status: r.state === "progress" ? null : { text: h.status[r.state], tone: TONES[r.state] },
       executorLabel: r.executorLabel,
       priceTiyn: r.priceTiyn,
-      date: formatShortDate(r.at),
+      date: ru.app.requests.list.sentOn(formatShortDate(r.at)),
     })),
   };
 }
