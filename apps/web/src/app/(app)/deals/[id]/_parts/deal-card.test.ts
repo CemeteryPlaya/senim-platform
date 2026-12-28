@@ -123,7 +123,7 @@ describe("nowView: таблица «что сейчас» покупателя",
   it("ручной провайдер: «Запрос отправлен», как перевести — подскажет поддержка (ссылка на почту); передумал — напишет, запрос снимут; дальше — банк подтвердит", () => {
     const view = now("waitPaymentConfirmation", false, { manual: true });
     expect(view.title).toBe(`Запрос отправлен. Поддержка подскажет, как перевести ${formatMoney(102_000_00n)}`);
-    expect(view.body).toBe("Если передумаете, напишите в поддержку: мы снимем запрос, и сделку можно будет отменить.");
+    expect(view.body).toBe("Если передумаете, напишите в поддержку: мы снимем запрос, и сделку можно будет отменить. Если вы уже отправили перевод, скажите об этом.");
     expect(view).toMatchObject({ next: n.payTransfer.next, body: n.payTransfer.body, link: { label: n.payTransfer.support, href: `mailto:${brand.support.email}` } });
     expect(view.link?.label).toContain(brand.support.email);
     // Реквизитов в оферте нет, вид партнёра не утверждается: ни «реквизитов из оферты», ни нового «счёта в банке».
