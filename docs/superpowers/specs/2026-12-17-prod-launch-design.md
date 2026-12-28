@@ -308,7 +308,7 @@ SIGEX Lite, решение основателей».
 
 | Сервис | prod |
 |---|---|
-| web | `APP_ENV=prod`; `STAND_*` нет; `SIGNATURE_PROVIDER=sigex`, `SIGEX_TLS_CERT_FILE`, `SIGEX_TLS_KEY_FILE` (смонтированные `secrets/sigex/`); `SMS_PROVIDER=http`, `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER` из `stand.vars`; `PAYMENT_PROVIDER=manual`; `FEATURE_REVIEWS`, `FEATURE_DEAL_PORTFOLIO` из `stand.vars` (`prod-readiness.md`, раздел 9); `V2_ENABLED=true`, `FEATURE_SUBMERCHANT_REGISTRY=true` — как на стенде |
+| web | `APP_ENV=prod`; `STAND_*` нет; `SIGNATURE_PROVIDER=sigex`, `SIGEX_TLS_CERT_FILE`, `SIGEX_TLS_KEY_FILE` (смонтированные `secrets/sigex/`); `SMS_PROVIDER=http`, `SMS_HTTP_URL`, `SMS_HTTP_TOKEN`, `SMS_SENDER` из `stand.vars`; `PAYMENT_PROVIDER=manual`; `FEATURE_REVIEWS`, `FEATURE_DEAL_PORTFOLIO` из `stand.vars` (`prod-readiness.md`, раздел 9); `V2_ENABLED=true` — как на стенде; `FEATURE_SUBMERCHANT_REGISTRY=false` — до решения основателей об основании передачи данных (ADR-017; исправлено 28.12.2026) |
 | identity, identity-migrate | `APP_ENV=prod`; лимиты кодов не задаются (умолчания сервиса); `IDENTITY_OTP_PROVIDER`, `IDENTITY_EMAIL_PROVIDER` из `stand.vars` |
 | stand (сид) | нет |
 
