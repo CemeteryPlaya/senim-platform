@@ -23,45 +23,46 @@ const steps = ru.app.deal.steps;
 
 describe("dealStepsView: полный ход сделки", () => {
   it.each([
-    ["CREATED", ["current", "todo", "todo", "todo", "todo"]],
-    ["PAID_HOLD", ["done", "current", "todo", "todo", "todo"]],
-    ["IN_PROGRESS", ["done", "current", "todo", "todo", "todo"]],
-    ["READY", ["done", "done", "done", "current", "todo"]],
-    ["ACCEPTED", ["done", "done", "done", "done", "current"]],
-    ["SPLIT_PAYOUT", ["done", "done", "done", "done", "done"]],
-  ] as const)("%s", (status, states) => {
-    const view = dealStepsView(status, false, null, "CLIENT");
+    ["CREATED", false, ["current", "todo", "todo", "todo", "todo", "todo"]],
+    ["CREATED", true, ["done", "current", "todo", "todo", "todo", "todo"]],
+    ["PAID_HOLD", true, ["done", "done", "current", "todo", "todo", "todo"]],
+    ["IN_PROGRESS", true, ["done", "done", "current", "todo", "todo", "todo"]],
+    ["READY", true, ["done", "done", "done", "done", "current", "todo"]],
+    ["ACCEPTED", true, ["done", "done", "done", "done", "done", "current"]],
+    ["SPLIT_PAYOUT", true, ["done", "done", "done", "done", "done", "done"]],
+  ] as const)("%s, оферта заключена: %s", (status, signed, states) => {
+    const view = dealStepsView({ status, signed, hasOpenDispute: false }, null, "CLIENT");
     expect(view.kind === "steps" ? view.items.map((i) => i.state) : null).toEqual(states);
   });
 
-  it("подписи шкалы — те же, что в строке «Шаг N из 5»: первый — «Оферта и оплата», последний — «Оплата мастеру»", () => {
-    const view = dealStepsView("PAID_HOLD", false, null, "CLIENT");
+  it("подписи шкалы — те же, что в строке «Шаг N из 6»: первый — «Подпись оферты», второй — «Оплата», последний — «Оплата мастеру»", () => {
+    const view = dealStepsView({ status: "PAID_HOLD", signed: true, hasOpenDispute: false }, null, "CLIENT");
     expect(view.kind === "steps" ? view.items.map((i) => i.label) : null).toEqual([...steps]);
-    expect(steps[0]).toBe("Оферта и оплата");
+    expect(steps.slice(0, 2)).toEqual(["Подпись оферты", "Оплата"]);
     expect(steps.at(-1)).toBe("Оплата мастеру");
-    expect(view.kind === "steps" ? view.caption : null).toBe(ru.app.deal.stepCaption(2, 5, steps[1]));
+    expect(view.kind === "steps" ? view.caption : null).toBe("Шаг 3 из 6: Изготовление");
     expect(steps.join(" ")).not.toMatch(/выплат/i);
   });
 
   it("спор, отмена, возврат — строка вместо шкалы; возврат — «Сделка закрыта» (о деньгах говорят плашка и блок денег)", () => {
-    expect(dealStepsView("READY", true, null, "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.dispute });
-    expect(dealStepsView("CANCELLED", false, null, "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.cancelled });
-    expect(dealStepsView("REFUNDED", false, null, "CLIENT")).toEqual({ kind: "stopped", label: "Сделка закрыта" });
+    expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: true }, null, "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.dispute });
+    expect(dealStepsView({ status: "CANCELLED", signed: true, hasOpenDispute: false }, null, "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.cancelled });
+    expect(dealStepsView({ status: "REFUNDED", signed: true, hasOpenDispute: false }, null, "CLIENT")).toEqual({ kind: "stopped", label: "Сделка закрыта" });
   });
 
   it("спор решён разделом или возвратом — шкала остановлена; «продолжить» — обычная шкала", () => {
-    expect(dealStepsView("SPLIT_PAYOUT", false, "PARTIAL_SPLIT", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeSplit });
-    expect(dealStepsView("READY", false, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeRefund });
-    expect(dealStepsView("REFUNDED", false, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.refunded });
-    expect(dealStepsView("IN_PROGRESS", false, "CONTINUE", "CLIENT").kind).toBe("steps");
+    expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "PARTIAL_SPLIT", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeSplit });
+    expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: false }, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeRefund });
+    expect(dealStepsView({ status: "REFUNDED", signed: true, hasOpenDispute: false }, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.refunded });
+    expect(dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, "CONTINUE", "CLIENT").kind).toBe("steps");
   });
 });
 
 describe("progressCaption", () => {
-  it("«Шаг N из 5: …» с подписями шкалы, «Все шаги пройдены», остановленный — без строки", () => {
-    expect(progressCaption({ kind: "steps", done: 1, total: 5 }, "CLIENT")).toBe(ru.app.deal.stepCaption(2, 5, "Изготовление"));
-    expect(progressCaption({ kind: "steps", done: 0, total: 5 }, "CLIENT")).toBe(ru.app.deal.stepCaption(1, 5, "Оферта и оплата"));
-    expect(progressCaption({ kind: "steps", done: 5, total: 5 }, "CLIENT")).toBe(ru.app.deal.allStepsDone);
+  it("«Шаг N из 6: …» с подписями шкалы, «Все шаги пройдены», остановленный — без строки", () => {
+    expect(progressCaption({ kind: "steps", done: 1, total: 6 }, "CLIENT")).toBe("Шаг 2 из 6: Оплата");
+    expect(progressCaption({ kind: "steps", done: 0, total: 6 }, "CLIENT")).toBe("Шаг 1 из 6: Подпись оферты");
+    expect(progressCaption({ kind: "steps", done: 6, total: 6 }, "CLIENT")).toBe(ru.app.deal.allStepsDone);
     expect(progressCaption({ kind: "stopped", reason: "dispute" }, "CLIENT")).toBeNull();
   });
 });
@@ -246,17 +247,17 @@ describe("сторона мастера: плашка, ход, строка де
     expect(masterConsentMissing(null, { mine: false })).toBe(false);
   });
 
-  it("ход: те же пять этапов, последний — «Оплата вам»; спор — «оплата вам приостановлена»", () => {
-    const view = dealStepsView("PAID_HOLD", false, null, "EXECUTOR");
+  it("ход: те же шесть этапов, последний — «Оплата вам»; спор — «оплата вам приостановлена»", () => {
+    const view = dealStepsView({ status: "PAID_HOLD", signed: true, hasOpenDispute: false }, null, "EXECUTOR");
     expect(view.kind === "steps" ? view.items.map((i) => i.label) : null).toEqual([...ru.app.master.deal.steps]);
     expect(ru.app.master.deal.steps.at(-1)).toBe("Оплата вам");
-    expect(view.kind === "steps" ? view.caption : null).toBe(ru.app.deal.stepCaption(2, 5, "Изготовление"));
-    expect(progressCaption({ kind: "steps", done: 4, total: 5 }, "EXECUTOR")).toBe(ru.app.deal.stepCaption(5, 5, "Оплата вам"));
-    expect(dealStepsView("READY", true, null, "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stopped.dispute });
+    expect(view.kind === "steps" ? view.caption : null).toBe("Шаг 3 из 6: Изготовление");
+    expect(progressCaption({ kind: "steps", done: 5, total: 6 }, "EXECUTOR")).toBe("Шаг 6 из 6: Оплата вам");
+    expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: true }, null, "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stopped.dispute });
     expect(stoppedLabel("dispute", "EXECUTOR")).toBe("Открыт спор — оплата вам приостановлена");
     expect(stoppedLabel("cancelled", "EXECUTOR")).toBe(ru.app.master.deal.stopped.cancelled);
-    expect(dealStepsView("READY", false, "FULL_REFUND", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeRefund });
-    expect(dealStepsView("SPLIT_PAYOUT", false, "PARTIAL_SPLIT", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeSplit });
+    expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: false }, "FULL_REFUND", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeRefund });
+    expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "PARTIAL_SPLIT", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeSplit });
   });
 
   describe("строка денег мастера: без сумм покупателя", () => {

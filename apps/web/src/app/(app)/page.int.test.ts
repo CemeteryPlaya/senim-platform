@@ -116,7 +116,7 @@ describe("главная для покупателя: по одному глав
     const out = await render();
     expect(primaries(out)).toEqual([{ href: `/deals/${deal.dealId}`, label: t.now.pay.action }]);
     expect(out).toContain(">Тестовый заказ</a>");
-    expect(out).toContain(ru.app.deal.steps[0]);
+    expect(out).toContain(ru.app.deal.stepCaption(2, 6, ru.app.deal.steps[1]));
     expect(out).toContain(ru.common.home.client.toPay);
     expect(out).not.toMatch(/тестов(ый|ая) (платёж|сделк)|демо|комисси|эскроу/i);
   });

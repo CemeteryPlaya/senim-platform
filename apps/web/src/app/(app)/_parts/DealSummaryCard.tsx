@@ -15,7 +15,7 @@ import { dealMoneyLine, dealProgress, progressCaption, quietChip, stoppedLabel, 
  */
 export function DealSummaryCard({ deal, side, chip, progressLabel }: { deal: DealListItem; side: DealSide; chip: DealChip; progressLabel: string }) {
   const money = dealMoneyLine(deal.money, deal.estimate, side, deal.status);
-  const progress = dealProgress(deal.status, deal.hasOpenDispute);
+  const progress = dealProgress(deal);
   const ordinary = quietChip(chip) === null && progress.kind === "steps" && progress.done < progress.total;
   return (
     <Card

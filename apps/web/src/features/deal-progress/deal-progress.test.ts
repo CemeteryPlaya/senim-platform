@@ -1,29 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { dealProgressView } from "./deal-progress";
 
-describe("dealProgressView — таблица спеки 8а", () => {
+describe("dealProgressView — шесть шагов (подпись оферты и оплата — раздельно)", () => {
   it.each([
-    ["CREATED", 0],
-    ["PAID_HOLD", 1],
-    ["IN_PROGRESS", 1],
-    ["READY", 3],
-    ["ACCEPTED", 4],
-    ["SPLIT_PAYOUT", 5],
-  ] as const)("%s → шаг %i", (status, current) => {
-    expect(dealProgressView(status, false)).toEqual({ kind: "steps", current, muted: false });
+    ["CREATED", false, 0],
+    ["CREATED", true, 1],
+    ["PAID_HOLD", true, 2],
+    ["IN_PROGRESS", true, 2],
+    ["READY", true, 4],
+    ["ACCEPTED", true, 5],
+    ["SPLIT_PAYOUT", true, 6],
+  ] as const)("%s, оферта заключена: %s → шаг %i", (status, signed, current) => {
+    expect(dealProgressView({ status, signed, hasOpenDispute: false })).toEqual({ kind: "steps", current, muted: false });
   });
 
   it("CANCELLED и REFUNDED — плашка вместо шагов", () => {
-    expect(dealProgressView("CANCELLED", false)).toEqual({ kind: "banner", tone: "cancelled" });
-    expect(dealProgressView("REFUNDED", false)).toEqual({ kind: "banner", tone: "refunded" });
+    expect(dealProgressView({ status: "CANCELLED", signed: true, hasOpenDispute: false })).toEqual({ kind: "banner", tone: "cancelled" });
+    expect(dealProgressView({ status: "REFUNDED", signed: true, hasOpenDispute: false })).toEqual({ kind: "banner", tone: "refunded" });
   });
 
   it("спор поверх PAID_HOLD и READY: шаги те же, но серые", () => {
-    expect(dealProgressView("PAID_HOLD", true)).toEqual({ kind: "steps", current: 1, muted: true });
-    expect(dealProgressView("READY", true)).toEqual({ kind: "steps", current: 3, muted: true });
+    expect(dealProgressView({ status: "PAID_HOLD", signed: true, hasOpenDispute: true })).toEqual({ kind: "steps", current: 2, muted: true });
+    expect(dealProgressView({ status: "READY", signed: true, hasOpenDispute: true })).toEqual({ kind: "steps", current: 4, muted: true });
   });
 
   it("у конечных статусов спор не меняет вид", () => {
-    expect(dealProgressView("CANCELLED", true)).toEqual({ kind: "banner", tone: "cancelled" });
+    expect(dealProgressView({ status: "CANCELLED", signed: true, hasOpenDispute: true })).toEqual({ kind: "banner", tone: "cancelled" });
   });
 });

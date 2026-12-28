@@ -355,19 +355,20 @@ describe("buyerHome: дополнительные случаи", () => {
 
 describe("dealProgress", () => {
   it.each([
-    ["CREATED", 0],
-    ["PAID_HOLD", 1],
-    ["IN_PROGRESS", 1],
-    ["READY", 3],
-    ["ACCEPTED", 4],
-    ["SPLIT_PAYOUT", 5],
-  ] as const)("%s: пройдено шагов %i из 5", (status, done) => {
-    expect(dealProgress(status, false)).toEqual({ kind: "steps", done, total: 5 });
+    ["CREATED", false, 0],
+    ["CREATED", true, 1],
+    ["PAID_HOLD", true, 2],
+    ["IN_PROGRESS", true, 2],
+    ["READY", true, 4],
+    ["ACCEPTED", true, 5],
+    ["SPLIT_PAYOUT", true, 6],
+  ] as const)("%s, оферта заключена: %s — пройдено шагов %i из 6", (status, signed, done) => {
+    expect(dealProgress({ status, signed, hasOpenDispute: false })).toEqual({ kind: "steps", done, total: 6 });
   });
 
   it("спор, отмена, возврат — «остановлено»", () => {
-    expect(dealProgress("READY", true)).toEqual({ kind: "stopped", reason: "dispute" });
-    expect(dealProgress("CANCELLED", false)).toEqual({ kind: "stopped", reason: "cancelled" });
-    expect(dealProgress("REFUNDED", false)).toEqual({ kind: "stopped", reason: "refunded" });
+    expect(dealProgress({ status: "READY", signed: true, hasOpenDispute: true })).toEqual({ kind: "stopped", reason: "dispute" });
+    expect(dealProgress({ status: "CANCELLED", signed: true, hasOpenDispute: false })).toEqual({ kind: "stopped", reason: "cancelled" });
+    expect(dealProgress({ status: "REFUNDED", signed: true, hasOpenDispute: false })).toEqual({ kind: "stopped", reason: "refunded" });
   });
 });

@@ -1,5 +1,5 @@
 import type { DealStatus } from "@/generated/prisma/enums";
-import { dealProgressView } from "@/features/deal-progress/deal-progress";
+import { dealProgressView, type ProgressDeal } from "@/features/deal-progress/deal-progress";
 import { ru } from "@/i18n/ru";
 import type { StepState } from "@/kit";
 import type { NextStep } from "@/modules/deal-core";
@@ -15,7 +15,7 @@ import type { DealSide } from "../_shell/side";
 
 const s = ru.app.buyer.home.deal;
 
-/** Подписи пяти шагов хода сделки — одни и те же в строке «Шаг N из 5» (список, главная) и на шкале карточки. */
+/** Подписи шести шагов хода сделки — одни и те же в строке «Шаг N из 6» (список, главная) и на шкале карточки. */
 const stepNames = (side: DealSide): readonly string[] => (side === "CLIENT" ? ru.app.deal.steps : ru.app.master.deal.steps);
 
 /** Исход решённого спора (последний спор сделки, `Dispute.outcome`). */
@@ -25,16 +25,16 @@ export type DealProgress =
   | { kind: "steps"; /** Сколько шагов пройдено: номер текущего шага минус один; равен `total`, когда пройдены все. */ done: number; total: number }
   | { kind: "stopped"; reason: "dispute" | "cancelled" | "refunded" };
 
-/** Ход сделки для компактной карточки: сколько шагов из пяти пройдено; спор, отмена и возврат — «остановлено». */
-export function dealProgress(status: DealStatus, hasOpenDispute: boolean): DealProgress {
-  const view = dealProgressView(status, hasOpenDispute);
+/** Ход сделки для компактной карточки: сколько шагов из шести пройдено; спор, отмена и возврат — «остановлено». */
+export function dealProgress(deal: ProgressDeal): DealProgress {
+  const view = dealProgressView(deal);
   if (view.kind === "banner") return { kind: "stopped", reason: view.tone };
   if (view.muted) return { kind: "stopped", reason: "dispute" };
   // Шагов у обеих сторон одинаково: этапы сделки одни, различаются только подписи.
   return { kind: "steps", done: view.current, total: stepNames("CLIENT").length };
 }
 
-/** Строка хода компактной карточки: «Шаг 2 из 5: Изготовление» или «Все шаги пройдены»; остановленной — `null`. */
+/** Строка хода компактной карточки: «Шаг 3 из 6: Изготовление» или «Все шаги пройдены»; остановленной — `null`. */
 export function progressCaption(progress: DealProgress, side: DealSide): string | null {
   if (progress.kind === "stopped") return null;
   const d = ru.app.deal;
@@ -51,14 +51,15 @@ export type DealStepsView =
   | { kind: "stopped"; label: string };
 
 /**
- * Полный ход сделки для карточки: пять шагов с отметками и строка «Шаг N из 5»; спор, отмена и возврат — строка вместо
+ * Полный ход сделки для карточки: шесть шагов с отметками и строка «Шаг N из 6»; спор, отмена и возврат — строка вместо
  * шкалы. Спор, решённый разделом или возвратом, тоже останавливает шкалу: «все шаги пройдены» было бы неправдой.
  */
-export function dealStepsView(status: DealStatus, hasOpenDispute: boolean, outcome: DisputeOutcome | null, side: DealSide): DealStepsView {
+export function dealStepsView(deal: ProgressDeal, outcome: DisputeOutcome | null, side: DealSide): DealStepsView {
+  const { status, hasOpenDispute } = deal;
   const card = side === "CLIENT" ? ru.app.deal.card.steps : ru.app.master.deal.stepsStopped;
   if (!hasOpenDispute && outcome === "PARTIAL_SPLIT") return { kind: "stopped", label: card.disputeSplit };
   if (!hasOpenDispute && outcome === "FULL_REFUND" && status !== "REFUNDED") return { kind: "stopped", label: card.disputeRefund };
-  const progress = dealProgress(status, hasOpenDispute);
+  const progress = dealProgress(deal);
   if (progress.kind === "stopped") return { kind: "stopped", label: stoppedLabel(progress.reason, side) };
   const items = stepNames(side).map((label, index) => {
     const state: StepState = index < progress.done ? "done" : index === progress.done ? "current" : "todo";

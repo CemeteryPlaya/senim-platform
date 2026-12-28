@@ -3,7 +3,7 @@ import type { DealCover } from "./deal-cover";
 
 export type DealCoverPhotoProps = {
   cover: DealCover;
-  /** Шаг сделки на фото («Шаг 2 из 5: Изготовление»); `null` — без капсулы (сделка остановлена). */
+  /** Шаг сделки на фото («Шаг 3 из 6: Изготовление»); `null` — без капсулы (сделка остановлена). */
   caption: string | null;
   /** Ширина фото на экране для выбора размера файла. */
   sizes: string;

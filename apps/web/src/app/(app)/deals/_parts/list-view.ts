@@ -19,6 +19,8 @@ export type ListDealInput = {
   id: string;
   title: string;
   status: DealStatus;
+  /** Оферта заключена (`DealListItem.signed`): ход — «Оплата», а не «Подпись оферты». */
+  signed: boolean;
   hasOpenDispute: boolean;
   /** Открытый спор ждёт моей позиции (`DealListItem.needsPosition`). */
   needsPosition?: boolean;
@@ -73,7 +75,7 @@ function chosenGroup(raw: string | undefined, counts: Record<DealGroup, number>)
  * `bankWait` — оплата закрыта до согласия для банка: у покупателя — согласия мастера, у мастера — своего.
  */
 function cardOf(deal: ListDealInput, next: NextStep | null, bankWait: boolean, side: DealSide): DealCardView {
-  const progress = dealProgress(deal.status, deal.hasOpenDispute);
+  const progress = dealProgress(deal);
   const bank = side === "CLIENT" ? { payWaitsMaster: bankWait } : { consentMissing: bankWait };
   return {
     id: deal.id,

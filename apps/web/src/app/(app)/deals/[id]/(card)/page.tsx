@@ -284,7 +284,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
       : null,
     accepted: deal.dates.acceptedAt !== null,
     now,
-    steps: dealStepsView(deal.status, openDispute, outcome, side),
+    steps: dealStepsView({ status: deal.status, signed: deal.dates.signedAt !== null, hasOpenDispute: openDispute }, outcome, side),
     cover: cardCover(deal),
     money: neverPaid(deal.status, deal.moneyBlock) ? null : { ...money, historyHref: money.operations ? hrefs.money : null },
     order: orderRows({

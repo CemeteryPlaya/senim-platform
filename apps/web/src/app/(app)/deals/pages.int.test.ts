@@ -85,6 +85,7 @@ describe("карточка сделки покупателя: «что сейч�
     expect(out).toContain(`href="/chats/${f.offerId}"`);
     expect(out).toContain(`aria-label="${t.card.actions.menu}"`);
     expect(out).toContain(now.signOffer.body);
+    expect(plain(out)).toContain(t.stepCaption(1, 6, "Подпись оферты"));
     // Подпись от руки поставлена, ЭЦП — нет: карточка говорит, что осталось; кнопка та же.
     await db.handSignature.create({ data: { documentId: contract.id, userId: client.id, party: "CLIENT", typedName: "Подписант", documentSha256: contract.sha256 } });
     const half = await card(f.dealId);

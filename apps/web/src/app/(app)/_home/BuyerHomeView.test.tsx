@@ -27,6 +27,7 @@ const listItem = (over: Partial<DealListItem> = {}): DealListItem => ({
   estimate: { party: "CLIENT", priceTiyn: 120_000_000n, extraTiyn: 2_400_000n, totalTiyn: 122_400_000n },
   money: { kind: "protected", amountTiyn: 122_400_000n, reservedAt: new Date("2026-11-01T10:00:00Z"), operationRef: null, bankBalanceTiyn: 122_400_000n, isTest: true },
   hasOpenDispute: false,
+  signed: true,
   needsPosition: false,
   executorLabel: "Исполнитель №3",
   updatedAt: new Date("2026-11-02T10:00:00Z"),
@@ -152,8 +153,8 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     // Статус называет «Сейчас» (заголовок карточки), плашки в герое нет — заголовок, плашка и кнопка не повторяют одно и то же.
     expect(out).toContain(`>${t.now.waiting.waitReady}</h2>`);
     expect(out).not.toContain("data-status-chip");
-    // Компактно: одна строка хода и полоса, а не пять шагов; полный ход — на экране сделки.
-    expect(out).toContain(ru.app.deal.stepCaption(2, 5, ru.app.deal.steps[1]));
+    // Компактно: одна строка хода и полоса, а не шесть шагов; полный ход — на экране сделки.
+    expect(out).toContain(ru.app.deal.stepCaption(3, 6, ru.app.deal.steps[2]));
     expect(out).toContain('role="progressbar"');
     expect(out).not.toContain("<ol");
     // Сумма — герой карточки: 40 px, знак «₸» меньше (Money large).
@@ -239,9 +240,9 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     const out = html(<BuyerHomeView view={buyerHome({ deals: [dealInput()], requests: [] })} name="Иван" deal={listItem()} cover={cover} device={device} />);
     expect(out).toContain('alt="Корпуса собраны: фото 1"');
     expect(out).toContain("scrim-photo");
-    expect(out).toMatch(/glass-clear[^>]*>Шаг 2 из 5/);
+    expect(out).toMatch(/glass-clear[^>]*>Шаг 3 из 6/);
     // Шаг — один раз: на фото, а не ещё строкой под ним.
-    expect(count(out, ru.app.deal.stepCaption(2, 5, ru.app.deal.steps[1]))).toBe(1);
+    expect(count(out, ru.app.deal.stepCaption(3, 6, ru.app.deal.steps[2]))).toBe(1);
     expect(render({ deals: [dealInput()], requests: [] }, device, listItem())).not.toContain("<img");
   });
 
@@ -251,7 +252,7 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     const input = { deals: [dealInput({ id: "d0", title: "Прихожая", status: "CREATED", paid: false, next: { action: "signContract", mine: true } }), dealInput({ id: "d6", title: "Кухня" })], requests: [] };
     const out = html(<BuyerHomeView view={buyerHome(input)} name="Иван" deal={current} inWork={inWork} device={device} />);
     expect(out).toContain('alt="Корпуса собраны: фото 1"');
-    expect(out).toMatch(/glass-clear[^>]*>Шаг 2 из 5/);
+    expect(out).toMatch(/glass-clear[^>]*>Шаг 3 из 6/);
     // Вторая карточка — после первой, ссылка «Открыть сделку» обычная (не главное действие); главное действие одно.
     expect(out.indexOf('href="/deals/d6"')).toBeGreaterThan(out.indexOf('href="/deals/d0"'));
     expect(out).toMatch(new RegExp(`<a [^>]*href="/deals/d6"[^>]*>${ru.app.buyer.home.now.unknown.link}<svg`));
@@ -283,12 +284,12 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(render({ deals: [dealInput()], requests: [] }, device, listItem())).toContain(t.now.waiting.body);
   });
 
-  it("первый шаг — «Оферта и оплата» и до подписи, и после (как на шкале карточки); плашка называет шаг", () => {
-    const out = render({ deals: [dealInput({ status: "CREATED", paid: false, next: { action: "signContract", mine: true } })], requests: [] }, device, listItem({ status: "CREATED" }));
-    expect(out).toContain(ru.app.deal.stepCaption(1, 5, "Оферта и оплата"));
+  it("подпись оферты и оплата — разные шаги (как на шкале карточки); плашка называет шаг", () => {
+    const out = render({ deals: [dealInput({ status: "CREATED", paid: false, next: { action: "signContract", mine: true } })], requests: [] }, device, listItem({ status: "CREATED", signed: false }));
+    expect(out).toContain("Шаг 1 из 6: Подпись оферты");
     expect(out).toContain(ru.app.deal.status.signOffer);
     const after = render({ deals: [dealInput({ status: "CREATED", paid: false, next: { action: "pay", mine: true } })], requests: [] }, device, listItem({ status: "CREATED" }));
-    expect(after).toContain(ru.app.deal.stepCaption(1, 5, "Оферта и оплата"));
+    expect(after).toContain("Шаг 2 из 6: Оплата");
     expect(after).toContain(ru.app.deal.status.pay);
   });
 
