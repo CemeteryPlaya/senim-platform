@@ -45,6 +45,7 @@ const base: NowInput = {
   paidAt: null,
   chatHref: "/chats/o1",
   canDispute: false,
+  ecpLeft: false,
 };
 const now = (action: NextAction, mine: boolean, over: Partial<NowInput> = {}) => nowView({ ...base, next: { action, mine }, ...over });
 const pay = { label: n.pay.action(formatMoney(102_000_00n)), href: "/deals/d1/pay" };
@@ -189,6 +190,24 @@ describe("nowView: таблица «что сейчас» покупателя",
   it("приёмка: «Есть замечания» — ссылкой на спор, только когда его можно открыть", () => {
     expect(now("signAct", true, { canDispute: true }).link).toEqual({ label: "Есть замечания", href: "/deals/d1/dispute?new=1" });
     expect(now("signAct", true).link).toBeNull();
+  });
+
+  it("акт подписал только покупатель: спор ещё открыть можно — так и сказано, со ссылкой; нельзя — прежняя строка", () => {
+    const view = now("waitMasterActSignature", false, { canDispute: true });
+    expect(view.body).toBe("Вы подписали акт приёмки. Заметили недостаток или мастер не подписывает акт? Напишите ему или откройте спор: это можно сделать, пока мастер не подписал акт.");
+    expect(view.link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
+    expect(now("waitMasterActSignature", false)).toMatchObject({ body: n.waitAct.body, link: null });
+  });
+
+  it("подпись — в два шага: до первой сказано об обоих, после подписи от руки — что осталась ЭЦП; кнопка та же", () => {
+    const left = "Подпись от руки принята. Осталась электронная подпись (ЭЦП).";
+    for (const [action, words] of [["signContract", n.signOffer], ["signAct", n.accept]] as const) {
+      expect(now(action, true).body).toContain("в два шага: от руки на экране, затем ЭЦП");
+      const view = now(action, true, { ecpLeft: true });
+      expect(view.body).toBe(left);
+      expect(view.primary).toEqual(now(action, true).primary);
+      expect(view.primary?.label).toBe(words.action);
+    }
   });
 
   it("отменена до оплаты: «Заказать мебель снова» — на новую заявку; с предложением отзыва «Деньги не списывались» и ссылка остаются", () => {
@@ -653,6 +672,12 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("signContract", true).body).toBe(mn.signOffer.body);
     expect(master("signContract", true, { bank: { mine: false, other: false } }).body).toBe(mn.signOffer.body);
     expect(master("signContract", true, { bank: { mine: true, other: false } }).body).toBe(mn.signOffer.bodyConsentGiven);
+  });
+
+  it("оферта подписана от руки — осталась ЭЦП, и о согласии для банка уже не говорится", () => {
+    const view = master("signContract", true, { ecpLeft: true, bank: { mine: true, other: false } });
+    expect(view.body).toBe("Подпись от руки принята. Осталась электронная подпись (ЭЦП).");
+    expect(view.primary).toEqual({ label: mn.signOffer.action, href: "/deals/d1/sign/c1" });
   });
 
   it("сдача работы: второстепенная ссылка — отчёт о ходе работ; ожидаемая дата, когда модуль её знает", () => {

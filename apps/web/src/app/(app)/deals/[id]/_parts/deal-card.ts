@@ -113,6 +113,8 @@ export type NowInput = {
   chatHref: string;
   /** Спор можно открыть (`deal.can.openDispute`): иначе ссылка вела бы в отказ. */
   canDispute: boolean;
+  /** Документ, который ждёт подписи смотрящего, он уже подписал от руки — осталась ЭЦП. */
+  ecpLeft: boolean;
 };
 
 export type NowView = {
@@ -191,7 +193,7 @@ function buyerNow(i: NowInput): NowView {
   const again = { label: n.cancelled.again, href: to("/requests/new") };
   switch (action) {
     case "signContract":
-      return mine && i.contractId ? row("sign-offer", n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
+      return mine && i.contractId ? row("sign-offer", i.ecpLeft ? { ...n.signOffer, body: n.signOffer.bodyEcpLeft } : n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
     case "waitContractSignature":
       return row("wait-offer", n.waitOffer);
     case "pay":
@@ -226,9 +228,15 @@ function buyerNow(i: NowInput): NowView {
       }
       return row("wait-ready", { ...n.waitReady, body: i.plannedReadyAt ? n.waitReady.readyBy(formatDate(i.plannedReadyAt)) : n.waitReady.body });
     case "signAct":
-      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }, i.canDispute ? { label: n.accept.remarks, href: h.openDispute } : null) : row("unknown", n.unknown);
+      if (!mine || !i.actId) return row("unknown", n.unknown);
+      return row(
+        "accept",
+        i.ecpLeft ? { ...n.accept, body: n.accept.bodyEcpLeft } : n.accept,
+        { label: n.accept.action, href: h.sign(i.actId) },
+        i.canDispute ? { label: n.accept.remarks, href: h.openDispute } : null,
+      );
     case "waitMasterActSignature":
-      return row("wait-act", n.waitAct);
+      return dispute ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, dispute) : row("wait-act", n.waitAct);
     case "waitPayout":
       return row("wait-payout", n.waitPayout);
     case "waitRefund":
@@ -292,7 +300,8 @@ function masterNow(i: NowInput): NowView {
   switch (action) {
     case "signContract": {
       if (!mine || !i.contractId) return row("unknown", n.unknown);
-      const body = i.bank?.mine ? n.signOffer.bodyConsentGiven : n.signOffer.body;
+      const unsigned = i.bank?.mine ? n.signOffer.bodyConsentGiven : n.signOffer.body;
+      const body = i.ecpLeft ? n.signOffer.bodyEcpLeft : unsigned;
       const next = i.buyerSigned ? n.signOffer.nextBuyerSigned : n.signOffer.next;
       return row("sign-offer", { title: n.signOffer.title, body, next }, { label: n.signOffer.action, href: h.sign(i.contractId) });
     }

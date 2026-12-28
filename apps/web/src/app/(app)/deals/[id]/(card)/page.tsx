@@ -208,6 +208,16 @@ function actNeedsHand(documents: CardInput["documents"], actId: string | null): 
   return mine ? mine.required.hand && mine.hand === null : false;
 }
 
+/**
+ * Смотрящий подписал действующий документ от руки, а ЭЦП ещё нет: карточка говорит, что осталось. Документ, где подпись от
+ * руки не требуется (акт мастера без флага), сюда не попадает.
+ */
+function ecpLeft(documents: CardInput["documents"], side: DealSide, documentId: string | null): boolean {
+  const doc = documents.find((d) => d.id === documentId);
+  const signedByHand = doc?.parties.some((p) => p.party === side && p.hand !== null) ?? false;
+  return doc !== undefined && signedByHand && doc.canSign.ecp;
+}
+
 /** Покупатель уже поставил на оферте все свои подписи — мастеру не говорят «когда покупатель подпишет». */
 function buyerSigned(documents: CardInput["documents"], contractId: string | null): boolean {
   const buyer = documents.find((d) => d.id === contractId)?.parties.find((p) => p.party === "CLIENT");
@@ -249,6 +259,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     paidAt: deal.dates.paidAt,
     chatHref,
     canDispute: deal.can.openDispute,
+    ecpLeft: ecpLeft(documents, side, deal.act?.id ?? deal.contract?.id ?? null),
   });
   // Решение оператора — из «Истории», если его нет в «Сейчас» (спор решён «продолжить»).
   const decision = deal.dispute?.status === "RESOLVED" && now.link?.href !== hrefs.dispute ? { label: t.now.dispute.decision, href: hrefs.dispute } : null;

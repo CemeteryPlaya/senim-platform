@@ -36,6 +36,7 @@ const nowBase: NowInput = {
   paidAt: null,
   chatHref: "/chats/o1",
   canDispute: false,
+  ecpLeft: false,
 };
 
 function view(over: Partial<CardView> = {}, block: MoneyBlock = awaiting, now: Partial<NowInput> = {}): CardView {
