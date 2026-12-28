@@ -3,20 +3,10 @@
 // Сам текст согласия — правовой, живёт в ru.consent (CONSENT_DOCUMENTS) и здесь не повторяется.
 // Постоянных подсказок под полями нет (решение владельца): пояснения — по нажатию (Explain).
 // Отказы identity по почте (неверный код, лимиты) — ru.app.login.email.errors (remote-errors.ts), здесь их не повторяем.
+import { editionLabel } from "../edition";
 
 /** «0:45» — минуты и секунды до повторной отправки кода. */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-
-/** Месяцы в родительном падеже: «11 ноября 2026». */
-const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] as const;
-
-/** «Редакция от 11 ноября 2026» из версии вида «2026-11-11-d1»; версия без даты в начале — как есть. */
-function editionLabel(version: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(version);
-  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
-  if (!match || !month || Number(match[3]) < 1 || Number(match[3]) > 31) return `Редакция ${version}`;
-  return `Редакция от ${Number(match[3])} ${month} ${match[1]}`;
-}
 
 export const onboarding = {
   /** Счётчик анкеты после входа (согласие, имя — «шаг N из 2»); на входе счётчика нет. */

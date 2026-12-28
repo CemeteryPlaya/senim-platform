@@ -22,10 +22,11 @@ import {
   sentence,
   transferList,
 } from "./company-words";
+import { editionLabel } from "./edition";
 
 export type LegalSection = { id: string; heading: string; paragraphs: string[] };
-/** `edition` — дата редакции (ДД.ММ.ГГГГ) из `company.documentsEdition`; нет даты — строка «Редакция от …» не показывается. */
-export type LegalDocument = { version: string; title: string; edition: string | null; sections: LegalSection[] };
+/** `version` — дата публикации и номер редакции: из неё же страница показывает «Редакция от …» (`view.edition`). */
+export type LegalDocument = { version: string; title: string; sections: LegalSection[] };
 
 /**
  * Редакция каждого документа: правка текста — новая версия (латиница, цифры, точка, дефис, до 32 символов).
@@ -100,7 +101,6 @@ export function publicOffer(c: Company = company): LegalDocument {
   return {
     version: OFFER_VERSION,
     title: "Публичная оферта",
-    edition: c.documentsEdition,
     sections: numbered([
       {
         id: "general",
@@ -262,7 +262,6 @@ export function privacyPolicy(c: Company = company): LegalDocument {
   return {
     version: PRIVACY_VERSION,
     title: "Политика конфиденциальности",
-    edition: c.documentsEdition,
     sections: numbered([
       {
         id: "general",
@@ -396,6 +395,7 @@ export const legal = {
   view: {
     backLabel: "Главная",
     tocTitle: "Содержание",
-    edition: (date: string) => `Редакция от ${date}`,
+    /** Строка под заголовком: «Редакция от 25 декабря 2026 · № 2026-12-25-r1» — из версии этого документа. */
+    edition: (version: string) => `${editionLabel(version)} · № ${version}`,
   },
 } as const;

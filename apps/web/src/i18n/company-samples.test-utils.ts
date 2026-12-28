@@ -17,7 +17,6 @@ export const OPTIONAL: readonly ((c: Company) => void)[] = [
   (c) => (c.processors.hosting = "ТОО «Хостинг»"),
   (c) => (c.pdAuthority = "Комитет по защите персональных данных МЦРИАП РК."),
   (c) => (c.phone = "+7 700 000 00 02"),
-  (c) => (c.documentsEdition = "30.11.2026"),
 ];
 export const ALL_FILLED = (1 << OPTIONAL.length) - 1;
 export const KINDS: readonly (PaymentPartnerKind | null)[] = [null, "bank", "payment-organization"];
@@ -34,7 +33,6 @@ export function sampleCompany(mask: number, kind: PaymentPartnerKind | null): Co
     paymentPartner: { name: null, kind },
     processors: { signature: null, sms: null, hosting: null },
     pdAuthority: null,
-    documentsEdition: null,
   };
   OPTIONAL.forEach((fill, bit) => {
     if (mask & (1 << bit)) fill(c);

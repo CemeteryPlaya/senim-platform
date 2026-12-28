@@ -39,6 +39,7 @@ describe("/privacy", () => {
     const out = (res as { page: string }).page;
     expect(count(out, "<h1")).toBe(1);
     expect(out).toContain(`>${doc.title}</h1>`);
+    expect(out).toContain(ru.legal.view.edition(doc.version));
     for (const s of doc.sections) {
       expect(out).toContain(`<h2 id="${s.id}"`);
       expect(out).toContain(`>${s.heading}</h2>`);

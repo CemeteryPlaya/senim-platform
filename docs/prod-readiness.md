@@ -98,9 +98,9 @@
 
 ## 6. Реквизиты, домен, почта
 
-- Все реквизиты — в [`src/config/company.ts`](../apps/web/src/config/company.ts): `legalName`, `bin`, `legalAddress`, `phone`, `email`, `pdResponsible`, `paymentPartner`, `processors`, `pdAuthority`, `documentsEdition`. Подвал ([`_shell/SiteFooter.tsx`](../apps/web/src/app/%28app%29/_shell/SiteFooter.tsx)), оферта, политика и согласия берут их оттуда; пустое поле — фраза опускается.
+- Все реквизиты — в [`src/config/company.ts`](../apps/web/src/config/company.ts): `legalName`, `bin`, `legalAddress`, `phone`, `email`, `pdResponsible`, `paymentPartner`, `processors`, `pdAuthority`. Подвал ([`_shell/SiteFooter.tsx`](../apps/web/src/app/%28app%29/_shell/SiteFooter.tsx)), оферта, политика и согласия берут их оттуда; пустое поле — фраза опускается.
 - Домена нет: e-mail организации — адрес поддержки из [`brand.ts`](../apps/web/src/config/brand.ts) (почтовый ящик не на домене компании). Когда будет домен — заменить в `brand.ts`/`company.ts` и задать `APP_URL`, `EMAIL_FROM`, `VAPID_SUBJECT`.
-- Пока нет `documentsEdition`, у оферты и политики нет строки «Редакция от …».
+- Строка «Редакция от … · № …» на страницах оферты и политики — из версии самого документа (`OFFER_VERSION`, `PRIVACY_VERSION` в [`legal.ts`](../apps/web/src/i18n/ru/legal.ts)): дата в версии — день публикации. Выкладка в другой день — поправить дату в версии.
 
 ## 7. Знаки платёжных систем
 
@@ -118,7 +118,7 @@
 ## 9. Флаги
 
 - Отзывы и портфолио сделок **включены по умолчанию** (`FEATURE_REVIEWS`, `FEATURE_DEAL_PORTFOLIO` — `boolOn` в [`env.ts`](../apps/web/src/platform/env.ts), решение владельца 17.11.2026): в prod они видны. Выключить — `FEATURE_REVIEWS=false`, `FEATURE_DEAL_PORTFOLIO=false`.
-- Остальные флаги Фазы 2 ([`platform/features.ts`](../apps/web/src/platform/features.ts)) выключены. Публичная оферта описывает только Фазу 1: **при включении флага Фазы 2 нужна новая редакция оферты** (и `documentsEdition`).
+- Остальные флаги Фазы 2 ([`platform/features.ts`](../apps/web/src/platform/features.ts)) выключены. Публичная оферта описывает только Фазу 1: **при включении флага Фазы 2 нужна новая редакция оферты** (`OFFER_VERSION`).
 
 ### Вопрос владельцу: отзывы и «работа из сделки» в документах
 
@@ -136,7 +136,6 @@
 - Платёжный партнёр: наименование и вид (банк или платёжная организация). От вида уже зависят оферта, согласия и PDF сделки (раздел 5); если не банк — ещё ответ, как говорить в интерфейсе вместо «деньги в банке под защитой» и как назвать согласие `BANK_TRANSFER` и его цель.
 - Отзывы и «работа из сделки» в prod: выключить или дополнить документы (раздел 9, «Вопрос владельцу»).
 - Провайдеры: ключ API и имя отправителя SMSC.kz, его юридическое наименование (`company.processors.sms`); почтовый сервис; хостинг в РК; наименование сервиса подписи для документов.
-- Дата редакции оферты и политики.
 - Наименование уполномоченного органа по ПДн (проверить актуальное).
 - Домен (и почтовый сервис).
 - От банка или партнёра: файл Visa Secure (VDAM); нужны ли знаки 3-D Secure; Mastercard Symbol или Acceptance Mark ([`SOURCES.md`](../apps/web/public/payments/SOURCES.md)).

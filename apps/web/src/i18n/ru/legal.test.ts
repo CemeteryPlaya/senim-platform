@@ -11,22 +11,24 @@ import { legal, privacyPolicy, publicOffer, type LegalDocument } from "./legal";
  * реквизиты — только из config/company.ts, текст правдив при любом наборе реквизитов и любом виде платёжного партнёра.
  */
 
-const textsOf = (d: LegalDocument): string[] => [d.title, ...(d.edition ? [d.edition] : []), ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
+const textsOf = (d: LegalDocument): string[] => [d.title, ...d.sections.flatMap((s) => [s.heading, ...s.paragraphs])];
 const joined = (d: LegalDocument) => textsOf(d).join("\n");
 const BUILDERS = { offer: publicOffer, privacy: privacyPolicy } as const;
 const VERSIONS = { offer: "2026-12-28-r1", privacy: "2026-12-28-r1" } as const;
 
 describe("оферта и политика: форма документа", () => {
-  it.each(Object.entries(BUILDERS))("%s: версия, редакция из company, уникальные якоря, нумерация разделов", (name, build) => {
+  it.each(Object.entries(BUILDERS))("%s: версия, уникальные якоря, нумерация разделов", (name, build) => {
     const empty = build(sampleCompany(0, null));
     expect(empty.version).toBe(VERSIONS[name as keyof typeof VERSIONS]);
-    expect(empty.edition).toBeNull();
-    expect(build(sampleCompany(ALL_FILLED, "bank")).edition).toBe("30.11.2026");
     const ids = empty.sections.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(?:-[a-z]+)*$/);
     empty.sections.forEach((s, i) => expect(s.heading.startsWith(`${i + 1}. `), s.heading).toBe(true));
     for (const s of empty.sections) expect(s.paragraphs.length, s.id).toBeGreaterThan(0);
+  });
+
+  it("строка редакции — дата и номер из версии самого документа", () => {
+    expect(legal.view.edition("2026-12-25-r1")).toBe("Редакция от 25 декабря 2026 · № 2026-12-25-r1");
   });
 
   it("действующие тексты в ru.legal собраны по реквизитам организации", () => {
@@ -38,7 +40,7 @@ describe("оферта и политика: форма документа", () =
 });
 
 describe("оферта и политика правдивы при любом наборе реквизитов", () => {
-  // 8192 наборов реквизитов × 3 вида партнёра × 2 документа: на полном прогоне под нагрузкой 5 с по умолчанию не хватает.
+  // 4096 наборов реквизитов × 3 вида партнёра × 2 документа: на полном прогоне под нагрузкой 5 с по умолчанию не хватает.
   it("без заглушек, пустых «БИН», «null» и следов пропущенных частей; у платёжной организации нет слов о банке", { timeout: 30_000 }, () => {
     const texts = new Set<string>();
     const wrongBankWords: string[] = [];
