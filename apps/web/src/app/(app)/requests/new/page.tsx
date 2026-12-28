@@ -15,7 +15,7 @@ import {
   TZ_PATH,
   WIZARD_SCREENS,
 } from "@/modules/requests";
-import { isWorkingMaster } from "@/modules/identity";
+import { cannotOrder } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
@@ -76,7 +76,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
   const params = await searchParams;
   const here = pageHref("/requests/new", params);
   const visitor = await requireV2User(here, "CLIENT", "EXECUTOR");
-  const working = isWorkingMaster(visitor.executor);
+  const working = cannotOrder(visitor.executor);
   if (working && visitor.role === "EXECUTOR") return <OrderRefused role="EXECUTOR" />;
   const user = await requireBuyer(here);
   const draftId = one(params.draft);

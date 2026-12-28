@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { OfferStatus, PreContractFlow } from "@/generated/prisma/enums";
-import { actorOf, isWorkingMaster, type CurrentUser } from "@/modules/identity";
+import { actorOf, cannotOrder, type CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { recordAudit, type AuditInput } from "@/modules/audit";
 import { ru } from "@/i18n/ru";
@@ -30,7 +30,7 @@ export async function requireOrderer(tx: Tx, user: CurrentUser): Promise<void> {
   requireClient(user);
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR SHARE`;
   const profile = await tx.executorProfile.findUnique({ where: { userId: user.id }, select: { status: true } });
-  if (isWorkingMaster(profile)) fail.forbidden(ru.oneRole.errors.masterCannotOrder);
+  if (cannotOrder(profile)) fail.forbidden(ru.oneRole.errors.masterCannotOrder);
 }
 
 /**

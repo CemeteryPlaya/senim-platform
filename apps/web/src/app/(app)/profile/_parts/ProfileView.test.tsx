@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { count, html } from "@/kit/test-utils";
 import type { BuyerHistory } from "@/modules/requests";
 import type { Device } from "@/platform/device";
+import { withFeature } from "../../../../../test/factories/companies";
 
 // Действия сервера в статическом рендере не вызываются; их модули тянут env и базу.
 vi.mock("../../_shell/session-actions", () => ({ logout: vi.fn() }));
@@ -80,10 +81,12 @@ describe("profileModel", () => {
     ]);
   });
 
-  it.each(["PENDING", "APPROVED"] as const)("роль: мастер (%s) — только «Мои прежние заказы» и только если они есть (ADR-023)", (status) => {
+  it.each(["PENDING", "APPROVED"] as const)("роль: мастер (%s) — только «Мои прежние заказы» и только если они есть (ADR-023); правило выключено — обычное переключение", async (status) => {
     const user = { ...client, ...both, role: "EXECUTOR" as const, executor: { ...approved, status } };
     expect(roleLinks(user, false)).toEqual([]);
-    expect(roleLinks(user, true)).toEqual([{ label: ru.oneRole.oldOrders.row, href: `/switch-role?to=CLIENT&returnTo=${encodeURIComponent("/profile")}` }]);
+    const href = `/switch-role?to=CLIENT&returnTo=${encodeURIComponent("/profile")}`;
+    await withFeature("oneRole", true, async () => expect(roleLinks(user, true)).toEqual([{ label: ru.oneRole.oldOrders.row, href }]));
+    expect(roleLinks(user, true)).toEqual([{ label: t.role.switchTo.CLIENT, href }]);
   });
 
   it("роль: мастер после отказа заказывает как все — обычное переключение на покупателя", () => {

@@ -1,7 +1,7 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import type { CurrentUser } from "@/modules/identity";
@@ -9,6 +9,7 @@ import { sendOffer } from "@/modules/requests";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../test/factories";
 import { makePortfolioItem } from "../../../../test/factories/companies";
+import { setEnv } from "../../../../test/factories/identity";
 import { makeDraft, makeFurnitureType, makeOpenRequest, offerInput } from "../../../../test/factories/requests";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop", user: null as CurrentUser | null, asked: [] as string[] }));
@@ -217,7 +218,9 @@ describe("мастер заявки", () => {
   });
 });
 
-describe("мастер не заказывает (ADR-023)", () => {
+describe("мастер не заказывает (ADR-023, флаг oneRole)", () => {
+  beforeEach(() => setEnv({ FEATURE_ONE_ROLE: "true" }));
+  afterEach(() => setEnv({ FEATURE_ONE_ROLE: undefined }));
   const refused = ru.oneRole.orderRefused;
 
   it.each(["PENDING", "APPROVED"] as const)("анкета %s, роль мастера: вместо шагов — почему нельзя, одно действие «На главную»", async (status) => {

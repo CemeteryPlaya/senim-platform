@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { formatShortDate } from "@/features/format/format";
 import type { BuyerHistory, BuyerHistoryState } from "@/modules/requests";
 import type { StatusTone } from "@/kit";
-import { formatPhone, isStaffRole, isWorkingMaster, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
+import { cannotOrder, formatPhone, isStaffRole, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
 import { masterStatusOf, switchRoleTo } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 
@@ -91,7 +91,7 @@ const usefulTargets = (user: RoleUser, mayBuy: boolean) => switchTargets(user).f
 /** Строки раздела «Роль»: переключение и, у покупателя без анкеты, «Стать мастером». */
 export function roleLinks(user: RoleUser, mayBuy: boolean): ProfileLink[] {
   const links: ProfileLink[] = usefulTargets(user, mayBuy).map((role) => ({
-    label: role === "CLIENT" && isWorkingMaster(user.executor) ? ru.oneRole.oldOrders.row : t.role.switchTo[role],
+    label: role === "CLIENT" && cannotOrder(user.executor) ? ru.oneRole.oldOrders.row : t.role.switchTo[role],
     href: switchRoleTo(role, to("/profile")),
   }));
   if (user.role === "CLIENT" && (user.executor ?? null) === null) links.push({ label: t.role.becomeMaster, href: to("/register/executor") });

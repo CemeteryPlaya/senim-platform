@@ -46,7 +46,7 @@ vi.mock("@/kit/theme", async (importOriginal) => ({
 vi.mock("@/kit/fonts", () => ({ fontVariables: "font-vars" }));
 vi.mock("@/platform/device", () => ({ getDevice: async () => h.device }));
 vi.mock("@/platform/features", () => ({
-  features: () => ({ preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false }),
+  features: () => ({ preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false, oneRole: false }),
 }));
 vi.mock("@/modules/identity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/identity")>()),

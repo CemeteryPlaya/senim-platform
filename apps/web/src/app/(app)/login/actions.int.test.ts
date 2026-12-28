@@ -21,7 +21,7 @@ const NEXT = "/deals/1";
 
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
-  setEnv({ SMS_PROVIDER: "mock" });
+  setEnv({ SMS_PROVIDER: "mock", FEATURE_ONE_ROLE: undefined });
 });
 
 /** Итог действия: адрес перехода (redirect) или результат. */
@@ -251,6 +251,7 @@ describe("verifyCodeAction", () => {
     ["без прежних заказов остаётся мастером", false, "EXECUTOR"],
     ["с прежними заказами — в роль покупателя", true, "CLIENT"],
   ] as const)("мастер выбрал «Заказать мебель»: %s (ADR-023)", async (_, ordered, role) => {
+    setEnv({ FEATURE_ONE_ROLE: "true" });
     const user = await clientAndMaster("EXECUTOR");
     if (ordered) await db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "CLOSED", publishedAt: new Date() } });
     await run(chooseRoleAction({ role: "client", next: "" }));

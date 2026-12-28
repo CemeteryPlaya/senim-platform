@@ -159,11 +159,7 @@ describe("прямая заявка по номеру мастера", () => {
     const me = actingAs(executor, "CLIENT");
 
     await expect(executorTarget(executor.executor.publicNumber, me)).rejects.toThrow(code("NOT_FOUND"));
-    // Мастер в деле заявок не заводит вовсе (ADR-023); после отказа заводит, но не себе.
-    await expect(fillDraft(me, { executor: executor.executor.publicNumber })).rejects.toThrow(code("FORBIDDEN"));
-    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { status: "REJECTED" } });
     await expect(fillDraft(me, { executor: executor.executor.publicNumber })).rejects.toThrow(code("NOT_FOUND"));
-    await db.executorProfile.update({ where: { id: executor.executor.id }, data: { status: "APPROVED" } });
     expect(await db.request.count({ where: { clientId: me.id } })).toBe(0);
     // Другой заказчик того же мастера выбирает как обычно.
     await expect(executorTarget(executor.executor.publicNumber, await makeClient())).resolves.toMatchObject({ publicNumber: executor.executor.publicNumber });

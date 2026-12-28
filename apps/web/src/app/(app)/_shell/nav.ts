@@ -88,7 +88,7 @@ export type NavUser = {
 };
 
 /** Флаги (platform/features), от которых зависят вкладки: раздел за выключенным флагом в меню не показывается. */
-export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean; submerchantRegistry: boolean };
+export type NavFeatures = { preContractFlows: boolean; inspiration: boolean; materialsCalculator: boolean; submerchantRegistry: boolean; oneRole: boolean };
 
 const t = shell.nav;
 
@@ -232,8 +232,8 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   }
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
-  // Мастер в деле в роли покупателя смотрит прежние заказы: новых он не заводит (ADR-023).
-  const action = user.role === "CLIENT" && !user.becomingMaster && !isWorkingMaster(user.executor) ? { href: to("/requests/new"), label: shell.order } : undefined;
+  // Мастер в деле в роли покупателя смотрит прежние заказы: новых он не заводит (ADR-023, флаг oneRole).
+  const action = user.role === "CLIENT" && !user.becomingMaster && !(f.oneRole && isWorkingMaster(user.executor)) ? { href: to("/requests/new"), label: shell.order } : undefined;
   // Идущий в мастера (роль ещё CLIENT): «Как работает сервис» рассказывает ему о работе мастера.
   const role = user.role === "CLIENT" && user.becomingMaster ? "EXECUTOR" : user.role;
   const guides = role === "CLIENT" || role === "EXECUTOR" ? { role, owner: user.id } : undefined;

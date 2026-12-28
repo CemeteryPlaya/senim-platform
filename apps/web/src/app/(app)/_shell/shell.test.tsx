@@ -21,7 +21,7 @@ const { ThemeSwitch } = await import("./ThemeSwitch");
 const { navFor } = await import("./nav");
 const { initialsOf } = await import("./AvatarMenu");
 
-const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
+const OFF = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false, oneRole: false };
 const clientNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF);
 const guestNav = navFor(null, OFF);
 const focusNav = navFor({ id: "u-1", role: "CLIENT", executor: null }, OFF, { focus: true });

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { activeHref, isTabRoot, moreFor, navFor, operatorItems, visibleAction, type AppNav, type NavFeatures, type NavUser } from "./nav";
 import { NAV_ICONS } from "./nav-icons";
 
-const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false };
-const ON: NavFeatures = { preContractFlows: true, inspiration: true, materialsCalculator: true, submerchantRegistry: true };
+const OFF: NavFeatures = { preContractFlows: false, inspiration: false, materialsCalculator: false, submerchantRegistry: false, oneRole: false };
+const ON: NavFeatures = { preContractFlows: true, inspiration: true, materialsCalculator: true, submerchantRegistry: true, oneRole: true };
 
 const client: NavUser = { id: "u-client", role: "CLIENT", executor: null };
 const executor = (status: "PENDING" | "APPROVED" | "REJECTED"): NavUser => ({ id: "u-master", role: "EXECUTOR", executor: { status } });
@@ -156,8 +156,9 @@ describe("navFor: вкладки по ролям", () => {
     ["APPROVED", false],
     ["REJECTED", true],
   ] as const)("роль покупателя у человека с анкетой мастера (%s): «Заказать мебель» в шапке — %s (ADR-023)", (status, shown) => {
-    const nav = navFor({ ...client, executor: { status } }, OFF);
+    const nav = navFor({ ...client, executor: { status } }, { ...OFF, oneRole: true });
     expect(nav.action !== undefined).toBe(shown);
+    expect(navFor({ ...client, executor: { status } }, OFF).action).toBeDefined();
     expect(hrefs(nav)).toEqual(hrefs(navFor(client, OFF)));
   });
 
@@ -174,7 +175,7 @@ describe("navFor: вкладки по ролям", () => {
   it("оператор: «Реестр субмерчантов» — в отчётах и только при включённом флаге реестра (ADR-017)", () => {
     const reports = (f: NavFeatures) => navFor(operator, f).operator?.groups.find((g) => g.key === "dealsReports")?.items ?? [];
     expect(reports(ON).find((i) => i.href === "/operator/submerchants")).toMatchObject({ label: "Реестр субмерчантов" });
-    expect(reports({ ...ON, submerchantRegistry: false }).map((i) => i.href)).toEqual(["/operator/deals", "/operator/income", "/operator/report", "/operator/audit"]);
+    expect(reports({ ...ON, submerchantRegistry: false, oneRole: false }).map((i) => i.href)).toEqual(["/operator/deals", "/operator/income", "/operator/report", "/operator/audit"]);
   });
 
   it("оператор на втором шаге входа — сосредоточенная оболочка без меню", () => {

@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { listDeals } from "@/modules/deal-core";
 import { canCorrectIdentity, getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, hasOpenOrders, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import { masterStatusOf, requireV2User } from "../../_shell/auth";
 import { becomingMaster } from "../../_shell/role-choice";
@@ -82,6 +83,7 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       fullName={user.fullName}
       emailVerified={user.emailVerified}
       email={email}
+      noNewOrders={isEnabled("oneRole")}
       // Кто пришёл стать мастером, заявок покупателя обычно не имеет: «ваши заявки сохранятся» — не про него.
       keepsBuyer={!toMaster && user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
       isHome={isHome}

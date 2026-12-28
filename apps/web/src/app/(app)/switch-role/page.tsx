@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Narrow, NowNext, PageTitle, Stack, TextLink } from "@/kit";
-import { isWorkingMaster, mayActAsBuyer, parseSwitchableRole, SWITCHABLE_ROLES } from "@/modules/identity";
+import { cannotOrder, mayActAsBuyer, parseSwitchableRole, SWITCHABLE_ROLES } from "@/modules/identity";
 import { homeAfterSwitch, homeFor, pageHref, requireV2User, safeNext } from "../_shell/auth";
 import { to } from "../_shell/paths";
 import { SwitchRoleForm } from "./SwitchRoleForm";
@@ -37,7 +37,7 @@ export default async function SwitchRolePage({ searchParams }: Props) {
   const { now: refusedTitle, body: refusedBody } = ru.oneRole.orderRefused;
   const refused = target === "CLIENT" && !(await mayActAsBuyer(user)) ? { title: refusedTitle, body: refusedBody } : null;
   const granted = !refused && user.roles.includes(target);
-  const oldOrders = target === "CLIENT" && isWorkingMaster(user.executor);
+  const oldOrders = target === "CLIENT" && cannotOrder(user.executor);
   const canBecomeMaster = !granted && target === "EXECUTOR" && user.role === "CLIENT";
   const now = t.now(ru.app.profile.roleNames[user.role]);
   const back = { href: to("/profile"), label: t.back };

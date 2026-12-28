@@ -27,8 +27,8 @@ export {
 } from "./mfa";
 export { identityClientIp } from "./remote";
 export { newSessionToken, sessionCookieName, sessionCookieOptions } from "./session-cookie";
-export { STAFF_ROLES, SWITCHABLE_ROLES, SWITCH_ROLE_PATH, canGrant, isStaffRole, isWorkingMaster, parseSwitchableRole, roleToSwitch, switchRoleHref, switchTargets } from "./roles";
-export { hasOpenOrders, mayActAsBuyer } from "./one-role";
+export { STAFF_ROLES, SWITCHABLE_ROLES, SWITCH_ROLE_PATH, canGrant, isStaffRole, parseSwitchableRole, roleToSwitch, switchRoleHref, switchTargets } from "./roles";
+export { cannotOrder, hasOpenOrders, mayActAsBuyer } from "./one-role";
 export { requestOtp, verifyOtp, type OtpRequested, type OtpVerified } from "./otp";
 export { needsEmail, requestEmailCode, verifyEmailCode, type EmailCodeRequested } from "./email";
 export { isCodeTooOften, isEmailCodeAlreadySent, isEmailCodeExpired } from "./remote-errors";

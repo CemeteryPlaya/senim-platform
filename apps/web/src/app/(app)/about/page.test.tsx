@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney } from "@/kit";
 import { count, hasClass, html } from "@/kit/test-utils";
 import { computeDealMoney } from "@/modules/payments";
+import { withFeature } from "../../../../test/factories/companies";
 import { GuestHome } from "../_home/GuestHome";
 import { ABOUT_ANCHORS } from "./anchors";
 
@@ -132,6 +133,11 @@ describe("/about: как стать мастером", () => {
     expect(section).toContain("Понадобятся ИИН (для ТОО — БИН и ИИН директора) и почта.");
     expect(section).toContain("Оплата одна — после приёмки мебели, аванса нет.");
     expect(t.master.paragraphs.join(" ")).not.toMatch(/₸|%/);
+  });
+
+  it("что с номера мастера не заказать, сказано только при включённом правиле (ADR-023, флаг oneRole)", async () => {
+    expect(await render()).not.toContain(t.master.noOrders);
+    await withFeature("oneRole", true, async () => expect(await render()).toContain(t.master.noOrders));
   });
 });
 

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { CurrentUser } from "@/modules/identity";
 import { db, transaction } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../test/factories";
+import { setEnv } from "../../../test/factories/identity";
 import { makeDraft, makeExecutorWithTerms, makeFurnitureType, makeOpenRequest, offerInput, openProposal } from "../../../test/factories/requests";
 import { acceptPrice, cancelRequest, deleteDraft, inviteExecutor, listMyRequests, publishRequest, repeatRequest, saveDraftStep, sendOffer, sendToAll } from "./index";
 
@@ -15,6 +16,9 @@ import { acceptPrice, cancelRequest, deleteDraft, inviteExecutor, listMyRequests
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 
 const refused = expect.objectContaining({ code: "FORBIDDEN", message: ru.oneRole.errors.masterCannotOrder });
+
+// Правило закрыто флагом до решения владельца.
+beforeEach(() => setEnv({ FEATURE_ONE_ROLE: "true" }));
 
 /** Покупатель становится мастером: профиль от чужой фабрики переписывается на него, активной остаётся роль покупателя. */
 async function becomes(client: CurrentUser, status: Status): Promise<void> {
@@ -74,6 +78,17 @@ describe.each(["PENDING", "APPROVED"] as const)("анкета мастера %s:
     expect(await statusOf(dropped)).toBe("CANCELLED");
     expect(await statusOf(draft)).toBe("CANCELLED");
   });
+});
+
+it("флаг oneRole выключен (по умолчанию): одобренный мастер заводит черновик и приглашает мастера, как в ADR-004", async () => {
+  setEnv({ FEATURE_ONE_ROLE: undefined });
+  const client = await makeClient();
+  await becomes(client, "APPROVED");
+  await expect(start(client)).resolves.toBeDefined();
+  const open = await makeOpenRequest(client, { segment: "COMFORT" });
+  const other = await makeExecutor({ segment: "COMFORT" });
+  await inviteExecutor(client, { requestId: open, publicNumber: other.executor.publicNumber });
+  expect(await db.requestInvitation.count()).toBe(1);
 });
 
 it("мастеру отказали — заказывает как покупатель", async () => {

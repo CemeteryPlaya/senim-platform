@@ -40,6 +40,8 @@ type Props = {
   email: string | null;
   /** Покупатель становится мастером: пояснение на первом шаге. */
   keepsBuyer: boolean;
+  /** Правило «мастер не заказывает» включено (ADR-023): на первом шаге — что новых заказов с этого номера не будет. */
+  noNewOrders: boolean;
   /** Анкета — дом человека (мастер без профиля, идущий к профилю мастера): на первом шаге нет «Назад» на главную. */
   isHome: boolean;
   /** Покупатель идёт к профилю мастера по выбору «Я мастер»: на первом шаге — выход «Я хочу заказать мебель». */
@@ -74,6 +76,7 @@ export function RegisterWizard({
   emailVerified,
   email,
   keepsBuyer,
+  noNewOrders,
   isHome,
   becomingMaster,
   storageKey,
@@ -214,7 +217,9 @@ export function RegisterWizard({
       <Stack gap="section">
         <Stack gap="tight">
           <WizardHeader step={index + 1} total={STEPS.length} title={t.steps[step]} back={backOf(step, origin, isHome)} />
-          {step === "form" && keepsBuyer && <p className="text-body text-ink">{t.form.keepsBuyer}</p>}
+          {step === "form" && (keepsBuyer || noNewOrders) && (
+            <p className="text-body text-ink">{[keepsBuyer && t.form.keepsBuyer, noNewOrders && t.form.noNewOrders].filter(Boolean).join(" ")}</p>
+          )}
           {step === "form" && <StepExplain kind="form" device={device} />}
           {step === "name" && <StepExplain kind="name" device={device} />}
           {step === "place" && <p className="text-body text-muted">{t.place.lead}</p>}

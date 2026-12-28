@@ -6,7 +6,7 @@ import { cancelRequest, declineInvitation, deleteDraft, inviteExecutor, proposeP
 import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../../test/factories";
-import { freshBrowser } from "../../../../../test/factories/identity";
+import { freshBrowser, setEnv } from "../../../../../test/factories/identity";
 import { makeAccepted, makeDraft, makeExecutorWithTerms, makeOpenRequest, offerInput } from "../../../../../test/factories/requests";
 import { signInAs } from "../../../../../test/factories/session";
 import RequestCardPage from "./page";
@@ -24,6 +24,7 @@ beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
   h.device = "mobile";
   h.push = null;
+  setEnv({ FEATURE_ONE_ROLE: undefined });
 });
 
 async function buyer(fullName = "Сапаров Ерлан Ержанович") {
@@ -266,6 +267,7 @@ describe("/requests/[id]: сделка и отмена", () => {
     const client = await buyer();
     const requestId = await makeOpenRequest(client);
     await cancelRequest(client, { requestId });
+    setEnv({ FEATURE_ONE_ROLE: "true" });
     await db.executorProfile.update({ where: { userId: (await makeExecutor()).id }, data: { userId: client.id } });
     await signInAs(client);
     const out = await render(requestId);

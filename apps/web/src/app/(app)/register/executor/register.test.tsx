@@ -7,6 +7,7 @@ import { count, hasClass, html } from "@/kit/test-utils";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import { computeDealMoney } from "@/modules/payments";
 import { AppError } from "@/platform/errors";
+import { withFeature } from "../../../../../test/factories/companies";
 import { SUPPORT_HREF } from "../../_shell/support";
 
 const h = vi.hoisted(() => ({
@@ -165,6 +166,27 @@ describe("незаконченные заказы покупателя (ADR-023)
     h.user = person({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"], executor: { id: "e1", status: "PENDING" } });
     h.registration = registration("PENDING");
     expect(await page()).toContain(t.status.pending.now);
+  });
+});
+
+describe("предупреждение до анкеты: с номера мастера не заказать (ADR-023)", () => {
+  it("флаг oneRole включён: видит каждый, кто подаёт анкету, и выбравший «Я мастер» на входе; «заявки сохранятся» — только покупателю", async () => {
+    await withFeature("oneRole", true, async () => {
+      expect(await page()).toContain(`${t.form.keepsBuyer} ${t.form.noNewOrders}`);
+      h.chosen = "EXECUTOR";
+      const out = await page();
+      expect(out).toContain(t.form.noNewOrders);
+      expect(out).not.toContain(t.form.keepsBuyer);
+      h.chosen = null;
+      h.user = person({ role: "EXECUTOR", roles: ["EXECUTOR"] });
+      expect(await page()).toContain(t.form.noNewOrders);
+    });
+  });
+
+  it("флаг выключен (по умолчанию): запрета нет — и предупреждения нет", async () => {
+    expect(await page()).not.toContain(t.form.noNewOrders);
+    h.chosen = "EXECUTOR";
+    expect(await page()).not.toContain(t.form.noNewOrders);
   });
 });
 

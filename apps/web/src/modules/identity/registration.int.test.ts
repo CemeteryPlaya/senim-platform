@@ -10,7 +10,7 @@ import { AppError } from "@/platform/errors";
 import { makeClient, makeExecutor, makeOperator } from "../../../test/factories";
 import { makeDeal } from "../../../test/factories/deal";
 import { makeMeasured, withPreContractFlows } from "../../../test/factories/requests";
-import { asBrowser, freshBrowser } from "../../../test/factories/identity";
+import { asBrowser, freshBrowser, setEnv } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
 import { registerExecutor as register, reviewExecutorRegistration, type ExecutorRegistrationInput } from "./registration";
@@ -26,6 +26,8 @@ const sessions = new Map<string, Promise<string>>();
 beforeEach(() => {
   freshBrowser();
   sessions.clear();
+  // Правило ADR-023 закрыто флагом до решения владельца; без флага — свой случай ниже.
+  setEnv({ FEATURE_ONE_ROLE: "true" });
 });
 
 const t = ru.identity.registration.errors;
@@ -323,6 +325,14 @@ describe("registerExecutor", () => {
       (e: AppError) => e.message !== ru.oneRole.errors.openOrders,
     );
     expect(outcome).toBe(accepted);
+  });
+
+  it("флаг oneRole выключен (по умолчанию): открытая заявка анкете не мешает, как в ADR-004", async () => {
+    setEnv({ FEATURE_ONE_ROLE: undefined });
+    const user = await clientWithIin();
+    await db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "OPEN", publishedAt: new Date() } });
+    expect(await hasOpenOrders(user.id)).toBe(false);
+    await expect(registerExecutor(user, selfEmployed)).resolves.toMatchObject({ profileId: expect.any(String) });
   });
 
   it("чужие сделки и свои сделки мастером анкете после отказа не мешают", async () => {

@@ -67,6 +67,11 @@ describe("env: флаги отзывов и портфолио сделок", ()
     expect(featuresFrom(parseEnv(dev)).submerchantRegistry).toBe(false);
     expect(featuresFrom(parseEnv({ ...dev, FEATURE_SUBMERCHANT_REGISTRY: "true" })).submerchantRegistry).toBe(true);
   });
+
+  it("«мастер не заказывает» (ADR-023) выключено до решения владельца, FEATURE_ONE_ROLE=true включает", () => {
+    expect(featuresFrom(parseEnv(dev)).oneRole).toBe(false);
+    expect(featuresFrom(parseEnv({ ...dev, FEATURE_ONE_ROLE: "true" })).oneRole).toBe(true);
+  });
 });
 
 describe("env: production", () => {

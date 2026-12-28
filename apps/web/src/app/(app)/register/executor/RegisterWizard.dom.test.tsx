@@ -51,6 +51,7 @@ const wizard = (step: RegisterStep, emailVerified: boolean, recorded: Recorded =
     emailVerified={emailVerified}
     email={null}
     keepsBuyer={false}
+    noNewOrders={false}
     isHome
     becomingMaster
     storageKey={KEY}

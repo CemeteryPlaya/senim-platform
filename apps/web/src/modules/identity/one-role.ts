@@ -3,14 +3,21 @@ import type { Prisma } from "@/generated/prisma/client";
 import { ru } from "@/i18n/ru";
 import { db, type Db } from "@/platform/db";
 import { fail } from "@/platform/errors";
+import { isEnabled } from "@/platform/features";
 import { isWorkingMaster } from "./roles";
 import type { CurrentUser } from "./session";
 
 /**
- * Одна роль для новых заказов (ADR-023): мастер не заказывает (`isWorkingMaster`, запрет — requests, `requireOrderer`), а
+ * Одна роль для новых заказов (ADR-023): мастер не заказывает (`cannotOrder`, запрет — requests, `requireOrderer`), а
  * покупатель с незаконченными заказами не подаёт анкету мастера. Выданные роли никто не снимает: прежние заказы и сделки
- * человек доводит до конца в той роли, в которой начал.
+ * человек доводит до конца в той роли, в которой начал. Правило ждёт решения владельца и закрыто флагом `oneRole`: выключен —
+ * роли работают по ADR-004, и мастер заказывает как все.
  */
+
+/** Закрыты ли человеку новые заказы: мастер в деле при включённом правиле. */
+export function cannotOrder(profile: Parameters<typeof isWorkingMaster>[0]): boolean {
+  return isEnabled("oneRole") && isWorkingMaster(profile);
+}
 
 /** Незаконченный заказ: заявка отправлена и не закрыта, либо её сделка не дошла до конечного статуса. Черновик — не заказ. */
 const OPEN_ORDER = {
@@ -20,7 +27,9 @@ const OPEN_ORDER = {
   ],
 } satisfies Prisma.RequestWhereInput;
 
+/** Есть ли заказы, из-за которых анкету мастера подать нельзя; правило выключено — не мешают никакие. */
 export async function hasOpenOrders(userId: string, client: Db = db): Promise<boolean> {
+  if (!isEnabled("oneRole")) return false;
   return (await client.request.findFirst({ where: { clientId: userId, ...OPEN_ORDER }, select: { id: true } })) !== null;
 }
 
@@ -29,19 +38,22 @@ export async function assertNoOpenOrders(userId: string, client: Db = db): Promi
   if (await hasOpenOrders(userId, client)) fail.conflict(ru.oneRole.errors.openOrders);
 }
 
-/** Заказывал ли человек как покупатель: есть заявка, кроме черновика и удалённого черновика (отменён, не отправлялся). */
+/**
+ * Есть ли у человека что-то своё в роли покупателя: заявка или черновик, кроме удалённого (отменён, не отправлялся). Черновик
+ * считается: отправить его мастер уже не может, но удалить должен — а это делают в роли покупателя.
+ */
 async function hasOrders(userId: string): Promise<boolean> {
   const order = await db.request.findFirst({
-    where: { clientId: userId, status: { not: "DRAFT" }, NOT: { status: "CANCELLED", publishedAt: null } },
+    where: { clientId: userId, NOT: { status: "CANCELLED", publishedAt: null } },
     select: { id: true },
   });
   return order !== null;
 }
 
 /**
- * Есть ли человеку зачем переходить в роль покупателя: мастеру в деле — только к прежним заказам, без анкеты и после отказа
+ * Есть ли человеку зачем переходить в роль покупателя: мастеру в деле — только к прежним заказам и черновикам, без анкеты и после отказа
  * он заказывает как все. Выдана ли роль, проверяет identity (`switchRole`).
  */
 export async function mayActAsBuyer(user: Pick<CurrentUser, "id" | "executor">): Promise<boolean> {
-  return !isWorkingMaster(user.executor) || hasOrders(user.id);
+  return !cannotOrder(user.executor) || hasOrders(user.id);
 }

@@ -152,6 +152,8 @@ const base = z
     FEATURE_CLIENT_PHONE_CONSENT: bool,
     // Реестр субмерчантов для платёжного партнёра (ADR-017): до решения основателей об основании передачи — выключен.
     FEATURE_SUBMERCHANT_REGISTRY: bool,
+    // «Мастер не заказывает» (ADR-023): до решения владельца — выключено, действует ADR-004.
+    FEATURE_ONE_ROLE: bool,
 
     CRON_SECRET: optional,
 
