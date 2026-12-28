@@ -33,6 +33,8 @@ describe("«Мои заявки»", () => {
       { href: "/requests?status=waiting", label: t.chip(t.groups.waiting, 2), active: false },
     ]);
     expect(view.cards.map((c) => c.id)).toEqual(["b"]);
+    // Раздел шире одного этапа («выберите мастера», «ждём замера» тоже в нём), поэтому не повторяет слова плашки.
+    expect(t.groups.waiting).toBe("Открытые");
     expect(requestListView(list, "nonsense").group).toBe("all");
   });
 

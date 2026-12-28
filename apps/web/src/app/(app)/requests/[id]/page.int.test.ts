@@ -111,12 +111,13 @@ describe("/requests/[id]: заявка с предложениями", () => {
     }
   });
 
-  it("?sent=1 — разовая плашка «Заявка отправлена мастерам»; без параметра её нет", async () => {
+  it("?sent=1 — разовая плашка «Заявка опубликована»; без параметра её нет", async () => {
     const client = await buyer();
     const requestId = await makeOpenRequest(client);
     await signInAs(client);
-    expect(await render(requestId, { sent: "1" })).toContain(t.sent.title);
-    expect(await render(requestId)).not.toContain(t.sent.title);
+    expect(await render(requestId, { sent: "1" })).toContain(t.sent.text);
+    // Заголовок плашки есть и в тексте «Сейчас» — отличает её вторая строка.
+    expect(await render(requestId)).not.toContain(t.sent.text);
   });
 });
 
@@ -149,7 +150,7 @@ describe("/requests/[id]: отклонённые предложения не с�
 
   it("?sent=1 при уже пришедших предложениях плашку не показывает", async () => {
     const out = await render(await withDeclined(true), { sent: "1" });
-    expect(out).not.toContain(t.sent.title);
+    expect(out).not.toContain(t.sent.text);
   });
 });
 

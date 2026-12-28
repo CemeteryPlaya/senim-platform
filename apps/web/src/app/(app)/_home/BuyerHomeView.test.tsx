@@ -213,7 +213,7 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(online).toContain(t.now.waiting.body);
   });
 
-  it("заявка одному мастеру: «Ждём ответа мастера», а не «Мастера смотрят вашу заявку»", () => {
+  it("заявка одному мастеру: «Ждём ответа мастера», а не текст заявки на всех мастеров", () => {
     const out = shown({ deals: [], requests: [request({ mode: "DIRECT" })] }, device);
     const direct = ru.app.requestCard.now.waitingDirect;
     expect(out).toContain(direct.title);
@@ -222,6 +222,12 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
     expect(out).not.toContain("появится здесь");
     expect(out).not.toContain(t.now.requestWaiting.title);
     expect(out).not.toContain(t.now.requestWaiting.body);
+  });
+
+  it("заявка ждёт предложений: сказано только известное — просмотры нигде не записываются", () => {
+    const out = shown({ deals: [], requests: [request()] }, device);
+    expect(out).toContain("Заявка опубликована. Предложений пока нет.");
+    expect(out).not.toMatch(/смотрят/i);
   });
 
   it("черновик: обещаем только пройденные шаги (незаконченный живёт лишь в этой вкладке)", () => {

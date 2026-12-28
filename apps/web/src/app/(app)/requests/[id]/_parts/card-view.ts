@@ -109,7 +109,7 @@ function nowState(i: NowInput): Omit<NowView, "secondary"> {
   }
 }
 
-/** Плашка «Заявка отправлена мастерам» — разово, после отправки из мастера, пока предложений нет. */
+/** Плашка «Заявка опубликована» — разово, после отправки из мастера, пока предложений нет. */
 export function sentNotice(sent: boolean, status: RequestStatus, mode: "TENDER" | "DIRECT", offersCount: number): { title: string; text: string } | null {
   if (!sent || offersCount > 0 || (status !== "OPEN" && status !== "PLATFORM_MEASURING")) return null;
   return { title: mode === "DIRECT" ? t.sent.titleDirect : t.sent.title, text: t.sent.text };

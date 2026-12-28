@@ -40,7 +40,7 @@ export const requests = {
      */
     groups: {
       draft: "Черновики",
-      waiting: "Ищем мастера",
+      waiting: "Открытые",
       chosen: "Мастер выбран",
       contract: "Со сделкой",
       cancelled: "Отменённые",
@@ -119,7 +119,7 @@ export const requests = {
       more: "Указать размеры и материалы",
       less: "Скрыть размеры и материалы",
       sizeLegend: "Размеры",
-      sizeUnknown: "Не знаю — уточнит замер",
+      sizeUnknown: "Не знаю — уточню с мастером",
       sizeKnown: "Знаю примерные размеры",
       width: "Ширина",
       height: "Высота (необязательно)",

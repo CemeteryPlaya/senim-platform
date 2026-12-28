@@ -84,7 +84,7 @@ describe("главная гостя (лендинг)", () => {
         expect(count(out, 'data-theme="dark"')).toBe(1);
         for (const node of t.flow) expect(out).toContain(`>${node.label}</p>`);
         expect(out).toContain(`>${t.flow[0].state}</p>`);
-        expect(t.flow[0].state).toContain("без авансов");
+        expect(t.flow[0].state).toContain("до начала работ");
         expect(out).toContain(formatMoney(200_000n * 100n));
         expect(out).not.toContain(formatMoney(204_000n * 100n));
         expect(out).toContain(`>${t.example.price}</p>`);

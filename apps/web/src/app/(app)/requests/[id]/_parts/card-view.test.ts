@@ -59,9 +59,10 @@ describe("nowView: таблица состояний заявки (по обще
     expect(view.primary?.href ?? null).toBe(href);
   });
 
-  it("ожидание: срок в «Сейчас», уведомление в «Дальше», главного действия нет", () => {
+  it("ожидание: в «Сейчас» только известное (просмотров и сроков не обещаем), место предложений — в «Дальше»", () => {
     const view = nowView(base);
-    expect(view.body).toBe("Обычно первые приходят в течение дня.");
+    expect(view.body).toBe("Заявка опубликована. Предложений пока нет.");
+    expect(JSON.stringify(t)).not.toMatch(/в течение дня|смотрят/i);
     expect(view.next).toBe("Предложения появятся здесь, во вкладке «Заявки»");
     expect(JSON.stringify(t)).not.toMatch(/пришлём уведомление/i);
     expect(view.primary).toBeNull();
@@ -97,9 +98,9 @@ describe("текст подтверждения отмены", () => {
 
 describe("sentNotice", () => {
   it.each([
-    [true, "OPEN", "TENDER", 0, "Заявка отправлена мастерам"],
+    [true, "OPEN", "TENDER", 0, "Заявка опубликована"],
     [true, "OPEN", "DIRECT", 0, "Заявка отправлена мастеру"],
-    [true, "PLATFORM_MEASURING", "TENDER", 0, "Заявка отправлена мастерам"],
+    [true, "PLATFORM_MEASURING", "TENDER", 0, "Заявка опубликована"],
     [true, "OPEN", "TENDER", 1, null],
     [true, "CANCELLED", "TENDER", 0, null],
     [true, "CLOSED", "TENDER", 0, null],
