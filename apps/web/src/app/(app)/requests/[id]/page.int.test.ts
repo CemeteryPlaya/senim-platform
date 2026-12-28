@@ -5,7 +5,7 @@ import { ru } from "@/i18n/ru";
 import { cancelRequest, declineInvitation, deleteDraft, inviteExecutor, proposePrice, sendOffer, withdrawPrice } from "@/modules/requests";
 import { addDays, todayAstana } from "@/platform/astana";
 import { db } from "@/platform/db";
-import { makeClient } from "../../../../../test/factories";
+import { makeClient, makeExecutor } from "../../../../../test/factories";
 import { freshBrowser } from "../../../../../test/factories/identity";
 import { makeAccepted, makeDraft, makeExecutorWithTerms, makeOpenRequest, offerInput } from "../../../../../test/factories/requests";
 import { signInAs } from "../../../../../test/factories/session";
@@ -260,6 +260,18 @@ describe("/requests/[id]: сделка и отмена", () => {
     expect(count(out, "data-primary-action")).toBe(1);
     expect(out).not.toContain(`aria-label="${t.actions.menu}"`);
     expect(out).not.toContain(t.offers.section(0));
+  });
+
+  it("отменена, а человек стал мастером: заявка открывается, «Отправить заново» нет (ADR-023)", async () => {
+    const client = await buyer();
+    const requestId = await makeOpenRequest(client);
+    await cancelRequest(client, { requestId });
+    await db.executorProfile.update({ where: { userId: (await makeExecutor()).id }, data: { userId: client.id } });
+    await signInAs(client);
+    const out = await render(requestId);
+    expect(out).toContain(t.now.cancelled.title);
+    expect(out).not.toContain(t.now.cancelled.action);
+    expect(out).not.toContain(t.now.cancelled.next);
   });
 });
 

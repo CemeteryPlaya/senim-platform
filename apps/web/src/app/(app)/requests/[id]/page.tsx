@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import type { RequestStatus } from "@/generated/prisma/enums";
 import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
+import { isWorkingMaster } from "@/modules/identity";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { pushPublicKey } from "@/modules/notifications";
 import { getDevice } from "@/platform/device";
@@ -99,7 +100,10 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     photos: own.photos.length,
     sizesInFiles: request.design.length > 0 || (pre?.siteRows ?? []).length > 0,
   });
-  const now = withPre(base, pre);
+  // Мастер в деле прежнюю заявку заново не отправит (ADR-023): ни кнопки, ни совета.
+  const repeat = state.kind === "cancelled" && !isWorkingMaster(user.executor);
+  const card = withPre(base, pre);
+  const now = state.kind === "cancelled" && !repeat ? { ...card, next: undefined } : card;
   const view: CardView = {
     id,
     title: request.title,
@@ -108,7 +112,7 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
     now,
     datePassed: datePassedNotice(state.kind, request.desiredDate),
-    repeat: state.kind === "cancelled",
+    repeat,
     push: state.kind === "waiting" && pushPublicKey() !== null,
     invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
