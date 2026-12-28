@@ -5,7 +5,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney, type MoneyRow, type MoneyTone } from "@/kit";
 import type { DealPortfolioPanel } from "@/modules/companies";
 import type { BankConsentState, NextStep } from "@/modules/deal-core";
-import { readyOverdue, startLate } from "@/modules/deal-core/client";
+import { daysSince, readyOverdue, startLate } from "@/modules/deal-core/client";
 import type { MoneyBlock } from "@/modules/payments";
 import { mapQuery } from "@/platform/city";
 import { masterPaid, type DisputeOutcome } from "../../../_parts/deal-summary";
@@ -101,6 +101,8 @@ export type NowInput = {
   refundAll: boolean;
   /** Исход решённого спора (последний спор); открыт или не было — `null`. */
   disputeOutcome: DisputeOutcome | null;
+  /** До какой даты гарантия мастера (`dates.warrantyUntil`); мебель не принята или срок ноль — `null`. */
+  warrantyUntil: Date | null;
   /** Мастер: покупатель оферту уже подписал. */
   buyerSigned?: boolean;
   /** Мастер: оплата уже у него, а банк ещё проводит остальные операции (`masterPaid`). */
@@ -125,7 +127,7 @@ export type NowView = {
   /** Единственное главное действие экрана; `null` — от смотрящего сейчас ничего не нужно. */
   primary: { label: string; href: string } | null;
   /**
-   * Второстепенная ссылка под «Сейчас»: спор и решение по нему, согласие заранее (экран оплаты), замечания и спор, чат, новая заявка
+   * Второстепенная ссылка под «Сейчас»: спор и решение по нему, согласие заранее (экран оплаты), замечания и спор, чат (и о гарантии), новая заявка
    * или отчёт о ходе работ (мастер). `external` — файл в новой вкладке.
    */
   link: { label: string; href: string; external?: boolean } | null;
@@ -192,6 +194,10 @@ function buyerNow(i: NowInput): NowView {
   const resolved = resolvedDispute(i, review);
   if (resolved) return resolved;
   const again = { label: n.cancelled.again, href: to("/requests/new") };
+  // Гарантия действует (последний день — ещё да): у завершённой сделки — её срок и ссылка в чат.
+  const warranty = i.warrantyUntil && daysSince(i.warrantyUntil, i.today) <= 0 ? { next: n.warranty.next(formatDate(i.warrantyUntil)) } : null;
+  const aboutWarranty = warranty && { label: n.warranty.write, href: i.chatHref };
+  const done = row("done", { ...n.done, ...warranty }, null, aboutWarranty);
   switch (action) {
     case "signContract":
       return mine && i.contractId ? row("sign-offer", i.ecpLeft ? { ...n.signOffer, body: n.signOffer.bodyEcpLeft } : n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
@@ -247,9 +253,9 @@ function buyerNow(i: NowInput): NowView {
     case "leaveReview":
       if (review && i.cancelled) return row("cancelled", n.cancelled, review, again);
       // Деньги вернулись: мебели нет, заявка закрыта — заказать снова можно отсюда же, как после отмены до оплаты.
-      return review ? row("review", n.review, review, i.refundAll ? again : null) : row("done", n.done);
+      return review ? row("review", { ...n.review, ...warranty }, review, i.refundAll ? again : aboutWarranty) : done;
     case "done":
-      return row("done", n.done);
+      return done;
     case "cancelled":
       return row("cancelled", n.cancelled, null, again);
     case "refunded":

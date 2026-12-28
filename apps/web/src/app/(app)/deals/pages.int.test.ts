@@ -295,8 +295,9 @@ describe("карточка сделки покупателя: «что сейч�
     resetEnvCache();
     await signInAs(client);
     const done = await card(f.dealId);
-    // Завершена без шага: карточки «Сейчас» нет — о ней говорят плашка и сумма.
-    expect(h2s(done)).not.toContain(now.done.title);
+    // Шага нет, но гарантия мастера действует: «Сейчас» называет срок и ведёт в чат.
+    expect(h2s(done)).toContain(now.done.title);
+    expect(done).toContain(now.warranty.write);
     expect(plain(done)).toContain(t.status.done);
     // Своего шага нет; при флаге dealPortfolio (включён по умолчанию) главное — вход на выбор показа, пока выбора нет.
     const ask = { href: `/deals/${f.dealId}/showcase`, label: t.showcase.portfolio.action };

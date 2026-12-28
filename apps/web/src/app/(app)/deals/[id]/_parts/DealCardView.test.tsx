@@ -32,6 +32,7 @@ const nowBase: NowInput = {
   cancelled: false,
   refundAll: false,
   disputeOutcome: null,
+  warrantyUntil: null,
   today: "2026-12-07",
   paidAt: null,
   chatHref: "/chats/o1",
@@ -87,6 +88,14 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(stopped).toContain(t.now.dispute.title);
     const going = html(<DealCardView view={view({}, held, { next: { action: "waitReady", mine: false } })} device={device} />);
     expect(going).toContain(`>${t.steps.section}<`);
+  });
+
+  it("завершена, гарантия действует: «Сейчас» есть — срок гарантии и ссылка в чат, без главного действия", () => {
+    const out = html(<DealCardView view={view({}, held, { next: { action: "done", mine: false }, warrantyUntil: new Date("2027-12-06T19:00:00Z") })} device={device} />);
+    expect(out).toContain(`>${t.now.done.title}</h2>`);
+    expect(out).toContain(t.now.warranty.next("7 декабря 2027"));
+    expect(out).toMatch(new RegExp(String.raw`<a [^>]*href="/chats/o1"[^>]*>[\s\S]*?${t.now.warranty.write}`));
+    expect(count(out, "data-primary-action")).toBe(0);
   });
 
   it("«История» — со второго события; «История денег» — с первой операции", () => {

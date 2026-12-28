@@ -41,6 +41,7 @@ const base: NowInput = {
   cancelled: false,
   refundAll: true,
   disputeOutcome: null,
+  warrantyUntil: null,
   today: "2026-12-07",
   paidAt: null,
   chatHref: "/chats/o1",
@@ -225,6 +226,32 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("refunded", false).link).toEqual(again);
     expect(now("leaveReview", true, { refundAll: true }).link).toEqual(again);
     expect(now("leaveReview", true, { refundAll: false }).link).toBeNull();
+  });
+
+  it("гарантия действует: «Сделка завершена» и «Оставьте отзыв» говорят, до какой даты, и ведут в чат; главное действие прежнее", () => {
+    // Последний день гарантии — 7 декабря: в этот день она ещё действует.
+    const warrantyUntil = new Date("2026-12-06T19:00:00Z");
+    const about = { next: "Гарантия мастера — до 7 декабря 2026", link: { label: "Написать мастеру о гарантии", href: "/chats/o1" } };
+    expect(now("done", false, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "done", title: n.done.title, body: n.done.body, primary: null, ...about });
+    expect(now("leaveReview", false, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "done", primary: null, ...about });
+    expect(now("leaveReview", true, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "review", primary: { label: n.review.action, href: "/deals/d1/review" }, ...about });
+  });
+
+  it.each([
+    ["истекла вчера", new Date("2026-12-05T19:00:00Z")],
+    ["нет (мебель не принята или срок ноль)", null],
+  ])("гарантия %s — ни даты, ни ссылки", (_name, warrantyUntil) => {
+    for (const [action, mine] of [["done", false], ["leaveReview", true]] as const) {
+      const view = now(action, mine, { warrantyUntil, refundAll: false });
+      expect(view.link).toBeNull();
+      expect(view.next).toBeUndefined();
+    }
+  });
+
+  it("гарантия — только покупателю: мастеру писать мастеру не нужно", () => {
+    const view = now("done", false, { side: "EXECUTOR", warrantyUntil: new Date("2027-12-06T19:00:00Z") });
+    expect(view.link).toBeNull();
+    expect(view.next).toBeUndefined();
   });
 
   it("спор: ждут мою позицию — «Мастер открыл спор» и кнопка без второй ссылки; не ждут — «Посмотреть спор»", () => {

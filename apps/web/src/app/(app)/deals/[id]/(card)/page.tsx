@@ -255,6 +255,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     cancelled: deal.status === "CANCELLED",
     refundAll: deal.moneyBlock.kind === "refunded",
     disputeOutcome: outcome,
+    warrantyUntil: deal.dates.warrantyUntil,
     today: todayAstana(),
     paidAt: deal.dates.paidAt,
     chatHref,
