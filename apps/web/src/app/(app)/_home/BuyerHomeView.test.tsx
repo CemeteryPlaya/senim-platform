@@ -108,9 +108,9 @@ describe.each(["mobile", "desktop"] as const)("главная покупател
 
   it("новый человек: «Сейчас» — первой карточкой, «Первые шаги» под ней; ссылок у шагов нет; формулировки не повторяются", () => {
     const out = render({ deals: [], requests: [] }, device);
-    expect(out).toContain(ru.app.kit.firstSteps.left(3));
-    for (const label of [t.steps.profile, t.steps.order, t.steps.master, t.steps.pay]) expect(out).toContain(label);
-    expect(out.indexOf(t.now.order.title)).toBeLessThan(out.indexOf(ru.app.kit.firstSteps.left(3)));
+    expect(out).toContain(ru.app.kit.firstSteps.left(4));
+    for (const label of [t.steps.profile, t.steps.order, t.steps.master, t.steps.sign, t.steps.pay]) expect(out).toContain(label);
+    expect(out.indexOf(t.now.order.title)).toBeLessThan(out.indexOf(ru.app.kit.firstSteps.left(4)));
     // Текущий шаг — не ссылка: главное действие одно, у «Сейчас».
     expect(out).not.toMatch(/<li><a [^>]*href="\/requests/);
     expect(count(out, "data-primary-action")).toBe(1);

@@ -11,8 +11,8 @@ describe("FirstSteps", () => {
   });
 
   it("заголовок согласован по числу оставшихся шагов", () => {
-    expect(text(<FirstSteps steps={[{ label: "А", done: true }, { label: "Б", done: false }]} />)).toContain("Остался 1 шаг");
-    expect(text(<FirstSteps steps={[{ label: "А", done: false }, { label: "Б", done: false }]} />)).toContain("Осталось 2 шага");
+    expect(text(<FirstSteps steps={[{ label: "А", done: true }, { label: "Б", done: false }]} />)).toContain("Шаги до оплаты: остался 1");
+    expect(text(<FirstSteps steps={[{ label: "А", done: false }, { label: "Б", done: false }]} />)).toContain("Шаги до оплаты: осталось 2");
   });
 
   it("рисует полосу прогресса по выполненным шагам и все подписи", () => {
@@ -45,17 +45,17 @@ describe("FirstSteps", () => {
 
   it("склонение: пары и граничные числа", () => {
     const left = ru.app.kit.firstSteps.left;
-    expect(left(1)).toBe("Остался 1 шаг");
-    expect(left(2)).toBe("Осталось 2 шага");
-    expect(left(4)).toBe("Осталось 4 шага");
-    expect(left(5)).toBe("Осталось 5 шагов");
-    expect(left(11)).toBe("Осталось 11 шагов");
-    expect(left(12)).toBe("Осталось 12 шагов");
-    expect(left(21)).toBe("Остался 21 шаг");
-    expect(left(22)).toBe("Осталось 22 шага");
-    expect(left(25)).toBe("Осталось 25 шагов");
-    expect(left(101)).toBe("Остался 101 шаг");
-    expect(left(111)).toBe("Осталось 111 шагов");
+    expect(left(1)).toBe("Шаги до оплаты: остался 1");
+    expect(left(2)).toBe("Шаги до оплаты: осталось 2");
+    expect(left(4)).toBe("Шаги до оплаты: осталось 4");
+    expect(left(5)).toBe("Шаги до оплаты: осталось 5");
+    expect(left(11)).toBe("Шаги до оплаты: осталось 11");
+    expect(left(12)).toBe("Шаги до оплаты: осталось 12");
+    expect(left(21)).toBe("Шаги до оплаты: остался 21");
+    expect(left(22)).toBe("Шаги до оплаты: осталось 22");
+    expect(left(25)).toBe("Шаги до оплаты: осталось 25");
+    expect(left(101)).toBe("Шаги до оплаты: остался 101");
+    expect(left(111)).toBe("Шаги до оплаты: осталось 111");
   });
 });
 

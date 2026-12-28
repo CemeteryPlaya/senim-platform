@@ -132,6 +132,7 @@ export function BuyerHomeView({
           { label: t.steps.profile, done: true },
           { label: t.steps.order, ...first.order },
           { label: t.steps.master, ...first.master },
+          { label: t.steps.sign, ...first.sign },
           { label: t.steps.pay, ...first.pay },
         ]}
       />

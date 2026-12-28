@@ -73,7 +73,7 @@ describe("главная для покупателя: по одному глав
     await signInAs(await buyer());
     const out = await render();
     expect(out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1]).toBe("Здравствуйте, Ерлан");
-    expect(out).toContain(ru.app.kit.firstSteps.left(3));
+    expect(out).toContain(ru.app.kit.firstSteps.left(4));
     expect(h2s(out)).toContain(t.now.order.title);
     expect(primaries(out)).toEqual([{ href: "/requests/new", label: "Заказать мебель" }]);
     expect(out).not.toContain(t.requests.section);
