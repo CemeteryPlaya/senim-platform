@@ -124,6 +124,7 @@ export function LoginFlow({ step: requested, role, next, device, rolePhotos }: P
       {step === "phone" && (
         <PhoneStep
           next={next}
+          device={device}
           phone={sent?.phone}
           onSent={(data) => {
             codeSent(data, false);
@@ -221,8 +222,36 @@ function HaveAccount({ next }: { next: string | null }) {
 /** Ответ запроса кода; `alreadySent` — новый код не выдан (раньше минуты), действует прежний. */
 type SentData = { phone: string; shownCode: string | null; alreadySent: boolean };
 
-function PhoneStep({ next, phone, onSent }: { next: string | null; phone: string | undefined; onSent: (data: SentData) => void }) {
+/**
+ * Тихая строка с документом площадки у кнопки шага. Ссылка — 48 px по высоте, как все ссылки; документ открыт без входа — в
+ * новой вкладке: номер и отправленный код живут только на экране входа, уход с него их бы стёр.
+ */
+function DocumentLine({ words, path }: { words: { before: string; link: string }; path: string }) {
+  return (
+    <p data-login-terms className="text-sub text-muted">
+      {words.before}
+      <a href={to(path)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-control items-center text-ink underline">
+        {words.link}
+        <span className="sr-only"> ({kitTexts.externalHint})</span>
+      </a>
+    </p>
+  );
+}
+
+/** Шаг 2: номер. Строка о номере и политике — у кнопки: на телефоне над доком, на компьютере сразу под ним. */
+export function PhoneStep({
+  next,
+  device,
+  phone,
+  onSent,
+}: {
+  next: string | null;
+  device: Device;
+  phone: string | undefined;
+  onSent: (data: SentData) => void;
+}) {
   const form = useActionForm(requestCodeAction, { onSuccess: onSent });
+  const privacy = <DocumentLine words={t.phone.privacy} path="/privacy" />;
   return (
     <Stack gap="section">
       <PageTitle title={t.phone.title} back={{ href: loginStepHref("role", next), label: t.phone.backLabel }} lead={t.phone.lead} />
@@ -232,11 +261,13 @@ function PhoneStep({ next, phone, onSent }: { next: string | null; phone: string
           <FormError error={form.error} atField={Boolean(form.fieldErrors.phone)} />
         </Stack>
       </form>
+      {device === "mobile" && privacy}
       <ActionDock>
         <Button type="submit" form={FORM.phone} pending={form.pending}>
           {t.phone.submit}
         </Button>
       </ActionDock>
+      {device === "desktop" && privacy}
     </Stack>
   );
 }
@@ -282,17 +313,8 @@ export function CodeStep({
   );
 
   // Публичная оферта принимается входом и пользованием сервисом: тихая строка у «Войти» (на телефоне — над доком, на
-  // компьютере — сразу под ним). Ссылка — 48 px по высоте, как все ссылки; страница оферты открыта без входа — в новой
-  // вкладке: номер и отправленный код живут только на экране входа, уход с него их бы стёр.
-  const terms = (
-    <p data-login-terms className="text-sub text-muted">
-      {t.code.terms.before}
-      <a href={to("/offer")} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-control items-center text-ink underline">
-        {t.code.terms.link}
-        <span className="sr-only"> ({kitTexts.externalHint})</span>
-      </a>
-    </p>
-  );
+  // компьютере — сразу под ним).
+  const terms = <DocumentLine words={t.code.terms} path="/offer" />;
 
   return (
     <Stack gap="section">
