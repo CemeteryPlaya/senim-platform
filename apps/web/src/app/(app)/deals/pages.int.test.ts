@@ -104,6 +104,7 @@ describe("карточка сделки покупателя: «что сейч�
     expect(plain(out)).toContain(t.card.money.awaiting.title);
     expect(plain(out)).not.toContain("Защита сделки");
     expect(out).toContain("tel:");
+    expect(out).toContain(t.card.master.payHere);
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 

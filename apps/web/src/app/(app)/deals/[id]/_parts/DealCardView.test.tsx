@@ -113,6 +113,8 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(full).toContain("320 см");
     expect(full).not.toContain(o.noParams);
     expect(full).not.toContain(o.photos);
+    // «Проверьте … до подписи» — только на экране подписи оферты.
+    expect(full).not.toContain(o.beforeSign);
     const rows = [{ label: "Тип мебели", value: "Кухня" }];
     const bare = html(<DealCardView view={view({ ordered: { rows, hasParams: false, described: false } })} device={device} />);
     expect(bare).toContain(o.noParams);
@@ -208,6 +210,16 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(out).toContain('href="tel:+77000000204"');
     expect(out).toContain('href="https://www.instagram.com/master.kz/"');
     expect(out).not.toContain(t.master.hidden);
+  });
+
+  it("контакты открыты, оплаты ещё нет — «платите только через сделку» у каждой стороны; без контактов и после оплаты — нет", () => {
+    const contacts = { of: "executor" as const, phone: "+77000000204", phoneDisplay: "+7 700 000 02 04", instagram: null };
+    for (const [side, words] of [["CLIENT", t.master], ["EXECUTOR", ru.app.masterDeal.card.buyer]] as const) {
+      const shown = (party: Partial<CardView["party"]>) => html(<DealCardView view={view({ side, party: { contacts, chatHref: "/chats/o1", ...party } }, awaiting, { side })} device={device} />);
+      expect(shown({ unpaid: true })).toContain(words.payHere);
+      expect(shown({ unpaid: false })).not.toContain(words.payHere);
+      expect(shown({ unpaid: true, contacts: null })).not.toContain(words.payHere);
+    }
   });
 
   it("документы — ссылки на PDF модуля; история — «Показать всё»", () => {

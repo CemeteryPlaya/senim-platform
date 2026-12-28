@@ -85,6 +85,8 @@ describe("/help", () => {
     expect(t.money.paragraphs[0]).toContain("не проходят через счета сервиса");
     expect(out.toLowerCase()).not.toMatch(/комисси|эскроу|платформ|демо|тестов|отклик/);
     expect(out).toContain(ru.app.profile.help.price.intro);
+    // Где кончается защита: оплата напрямую — вне сделки.
+    expect(out).toContain("Деньги, переведённые мастеру напрямую, не под защитой");
     expect(out).not.toMatch(/Защита сделки|2\s?%/);
   });
 });
@@ -114,6 +116,7 @@ describe("/help для мастера", () => {
     expect(out).toContain(formatMoney(20_000_000n));
     expect(out).toContain(formatMoney(18_800_000n));
     expect(out).toContain(m.money.paragraphs[0]);
+    expect(out).toContain("Не принимайте оплату напрямую");
     expect(out).not.toMatch(/2\s?%|Защита сделки/);
   });
 

@@ -306,6 +306,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     party: {
       contacts,
       ended,
+      unpaid: deal.status === "CREATED",
       chatHref,
       buyerName: deal.buyerName,
     },

@@ -89,10 +89,10 @@ export type CardView = {
   documents: DocumentRow[] | null;
   /**
    * Другая сторона: мастеру — покупатель, покупателю — мастер; контакты — после оферты (сделка окончена без неё — `ended`: не
-   * откроются, строки о них нет). `buyerName` — мастеру после оферты;
+   * откроются, строки о них нет). `unpaid` — заказ ещё не оплачен: под контактами — платить только через сделку. `buyerName` — мастеру после оферты;
    * покупателю имени здесь нет: имя мастера — под заголовком экрана.
    */
-  party: { contacts: PartyContacts | null; chatHref: string; buyerName?: string | null; ended?: boolean };
+  party: { contacts: PartyContacts | null; chatHref: string; buyerName?: string | null; ended?: boolean; unpaid?: boolean };
   /** «Ход работ» мастера: отчёты и ссылка «Добавить отчёт» (`null` — не добавить); у покупателя блока нет (`null`). */
   reports: { items: ReportView[]; addHref: string | null } | null;
   /** «Сдача работы»: фото результата и место сдачи (`deliveryView`) — обеим сторонам; не сдано — нет. */
@@ -334,7 +334,7 @@ function Documents({ view }: { view: CardView }) {
  */
 function Party({ view, device }: { view: CardView; device: Device }) {
   const m = view.side === "EXECUTOR" ? tm.buyer : t.master;
-  const { contacts, buyerName, ended } = view.party;
+  const { contacts, buyerName, ended, unpaid } = view.party;
   const write = <TextLink href={view.party.chatHref}>{m.write}</TextLink>;
   if (!contacts && ended) return <Section title={m.section}>{write}</Section>;
   return (
@@ -364,6 +364,7 @@ function Party({ view, device }: { view: CardView; device: Device }) {
           )}
         </List>
       </Card>
+      {contacts && unpaid && <p className="text-body text-ink">{m.payHere}</p>}
       {write}
     </Section>
   );
