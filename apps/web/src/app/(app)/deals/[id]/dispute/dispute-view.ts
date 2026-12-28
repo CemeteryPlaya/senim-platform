@@ -75,14 +75,18 @@ export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, c
 }
 
 /**
- * Где сделка после решения «продолжить»: мебель сдана и ждёт подписи смотрящего покупателя (`inspect`), сделка идёт, и
- * новый спор открыть можно (`going`), или она уже ушла дальше — мебель принята, сделка отменена (`over`).
+ * Где сделка после решения «продолжить»: мебель сдана и ждёт подписи смотрящего покупателя (`inspect`); он подписал, ждём
+ * мастера (`buyerSigned`); мебель сдана, и акт не подписал смотрящий мастер (`masterSigns`); сделка идёт, и новый спор
+ * открыть можно (`going`); она уже ушла дальше — мебель принята, сделка отменена (`over`).
  */
-export type AfterDispute = "inspect" | "going" | "over";
+export type AfterDispute = "inspect" | "buyerSigned" | "masterSigns" | "going" | "over";
+
+/** Следующий шаг смотрящего (`nextStep`), при котором «после приёмки мебели» — неточно: дело уже в подписях акта. */
+const AT_ACT: Partial<Record<NextAction, AfterDispute>> = { signAct: "inspect", waitMasterActSignature: "buyerSigned", signActEcp: "masterSigns" };
 
 export function afterDispute(deal: { next: { action: NextAction }; can: { openDispute: boolean } }): AfterDispute {
   if (!deal.can.openDispute) return "over";
-  return deal.next.action === "signAct" ? "inspect" : "going";
+  return AT_ACT[deal.next.action] ?? "going";
 }
 
 /**
@@ -94,7 +98,9 @@ export function resolvedText(side: DealSide, outcome: DisputeOutcome, after: Aft
   const text = r.outcome[outcome];
   if (outcome !== "CONTINUE" || after === "going") return text;
   if (after === "over") return { title: text.title, body: r.continueOver };
-  return side === "CLIENT" ? { title: text.title, body: dealApp.dispute.resolved.continueInspect } : text;
+  const { continueInspect, continueSigned } = dealApp.dispute.resolved;
+  const atAct = side === "CLIENT" ? { inspect: continueInspect, buyerSigned: continueSigned, masterSigns: null } : { inspect: null, buyerSigned: null, masterSigns: masterDispute.resolved.continueSign };
+  return { title: text.title, body: atAct[after] ?? text.body };
 }
 
 /** Текст достаточной длины для отправки (короче границы модуля — до отправки покажем подсказку). */

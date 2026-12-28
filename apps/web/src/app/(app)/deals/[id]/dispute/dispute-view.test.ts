@@ -32,18 +32,29 @@ describe("resolvedText: решение словами стороны", () => {
   });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
     for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT", "FULL_PAYOUT"] as const) {
-      for (const after of ["inspect", "going", "over"] as const) expect(resolvedText(side, outcome, after)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
+      for (const after of ["inspect", "buyerSigned", "masterSigns", "going", "over"] as const) expect(resolvedText(side, outcome, after)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
     }
   });
   it("«проверьте мебель ещё раз» — только покупателю и только когда мебель сдана и он не подписал акт", () => {
     expect(resolvedText("CLIENT", "CONTINUE", "inspect").body).toMatch(/Проверьте мебель ещё раз.*не подписывайте акт/);
     expect(resolvedText("CLIENT", "CONTINUE", "going").body).not.toMatch(/Проверьте|акт/);
     expect(resolvedText("EXECUTOR", "CONTINUE", "inspect")).toEqual(disputeTexts("EXECUTOR").resolved.outcome.CONTINUE);
-    const deal = (action: "signAct" | "waitReady" | "waitMasterActSignature" | "cancelled", openDispute: boolean) => ({ next: { action }, can: { openDispute } });
+    const deal = (action: "signAct" | "waitReady" | "cancelled", openDispute: boolean) => ({ next: { action }, can: { openDispute } });
     expect(afterDispute(deal("signAct", true))).toBe("inspect");
     expect(afterDispute(deal("waitReady", true))).toBe("going");
-    expect(afterDispute(deal("waitMasterActSignature", true))).toBe("going");
     expect(afterDispute(deal("cancelled", false))).toBe("over");
+  });
+  it("покупатель акт подписал, мастер нет: одному — что ждём подпись мастера, другому — что подписать; обещания «когда примете мебель» нет", () => {
+    const buyer = resolvedText("CLIENT", "CONTINUE", afterDispute({ next: { action: "waitMasterActSignature" }, can: { openDispute: true } }));
+    expect(buyer.body).toMatch(/Вы уже подписали акт приёмки: мастер получит оплату, когда подпишет его тоже/);
+    const master = resolvedText("EXECUTOR", "CONTINUE", afterDispute({ next: { action: "signActEcp" }, can: { openDispute: true } }));
+    expect(master.body).toMatch(/Подпишите акт приёмки/);
+    for (const { title, body } of [buyer, master]) {
+      expect(title).toBe("Решено: сделка продолжается");
+      expect(body).not.toMatch(/прим(ете|ет) мебель/);
+    }
+    // Мастер подписал, покупатель нет: ждём, что он примет мебель.
+    expect(afterDispute({ next: { action: "waitAct" }, can: { openDispute: true } })).toBe("going");
   });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: вся цена мастеру — ни «части», ни «остатка»", (side) => {
     const { title, body } = resolvedText(side, "FULL_PAYOUT", "over");

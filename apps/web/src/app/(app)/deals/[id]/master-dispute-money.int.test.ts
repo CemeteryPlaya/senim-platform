@@ -293,7 +293,7 @@ describe("спор мастера: решён", () => {
     const f = await resolvedDeal("CONTINUE");
     const out = await disputePage(f.dealId);
     expect(h1s(out)).toEqual([td.resolved.title]);
-    expect(plain(out)).toContain(td.resolved.outcome.CONTINUE.body);
+    expect(plain(out)).toContain(td.resolved.continueSign);
     expect(plain(out)).toContain(`${td.resolved.rationale} Решение принято по материалам спора`);
     expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${td.resolved.openAgain}<`));
     expectNoBuyerAmounts(out);
