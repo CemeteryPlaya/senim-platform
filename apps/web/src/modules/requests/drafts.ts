@@ -292,7 +292,28 @@ export async function publishRequest(user: CurrentUser, input: { requestId: stri
 }
 
 /**
- * Заказчик отменяет заявку до договора или удаляет черновик (его файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
+ * Ответы покупателя в удалённом черновике: стираются из базы вместе с отменой — это обещают окно «Удалить черновик?» и политика
+ * конфиденциальности (п. 7.3). Адрес новые черновики не пишут (ADR-016), но прежние могли его сохранить.
+ */
+const ERASED_ANSWERS = {
+  details: {},
+  wishes: "",
+  furnitureTypeId: null,
+  customType: null,
+  style: null,
+  segment: null,
+  segmentSuggested: null,
+  city: "",
+  desiredDate: null,
+  address: null,
+  district: null,
+  complex: null,
+  addressLat: null,
+  addressLng: null,
+} satisfies Prisma.RequestUncheckedUpdateManyInput;
+
+/**
+ * Заказчик отменяет заявку до договора или удаляет черновик (его ответы стираются, файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
  * отменяется, а после выезда фиксируется как «без сделки» с платой за выезд по условиям отклика (только запись).
  * Все переходы — по таблицам (transitions.ts); заявка меняется первой, поэтому двойной клик даст CONFLICT.
  */
@@ -317,7 +338,8 @@ async function cancel(user: CurrentUser, input: { requestId: string; reason?: st
       return;
     }
     const to = transition(REQUEST_TRANSITIONS, "cancel", r.status, "CLIENT");
-    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date() } }));
+    const erased = r.status === "DRAFT" ? ERASED_ANSWERS : {};
+    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date(), ...erased } }));
 
     if (r.status === "DRAFT") await tx.storedFile.updateMany({ where: { requestId: r.id }, data: { requestId: null } });
 

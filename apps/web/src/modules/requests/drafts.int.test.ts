@@ -15,7 +15,7 @@ import {
   segmentStep,
   withPreContractFlows,
 } from "../../../test/factories/requests";
-import { agreeToContract, cancelRequest, getClientRequest, getDraft, likeTarget, listMyRequests, publishRequest, saveDraftSchema, saveDraftStep } from "./index";
+import { agreeToContract, cancelRequest, deleteDraft, getClientRequest, getDraft, likeTarget, listMyRequests, publishRequest, saveDraftSchema, saveDraftStep } from "./index";
 
 const code = (code: string) => expect.objectContaining({ code });
 
@@ -430,6 +430,34 @@ describe("удаление черновика", () => {
     await cancelRequest(client, { requestId: sent });
     expect(await db.storedFile.count({ where: { requestId: sent } })).toBe(2);
     expect((await listMyRequests(client)).map((r) => r.id)).toEqual([sent]);
+  });
+
+  // Политика конфиденциальности (п. 7.3) и окно «Удалить черновик?» обещают: ответы удаляются.
+  it("ответы удалённого черновика стираются из базы; повторное удаление — успех", async () => {
+    const client = await makeClient();
+    const draft = await makeDraft(client);
+    await saveDraftStep(client, { requestId: draft, step: { screen: "room", photoFileIds: [], description: "Кухня у окна, стена кривая" } });
+    // Адрес и свой тип: старые черновики могли их хранить.
+    await db.request.update({ where: { id: draft }, data: { customType: "Барная стойка", wishes: "Тихие петли", desiredDate: new Date("2027-02-01T00:00:00Z"), address: "ул. Кенесары, 40", district: "Есиль", complex: "Комфорт", addressLat: POINT.lat, addressLng: POINT.lng } });
+    const before = await db.request.findUniqueOrThrow({ where: { id: draft } });
+    expect(before.details).not.toEqual({});
+    expect(before.desiredDate).not.toBeNull();
+
+    await deleteDraft(client, { requestId: draft });
+    const erased = { status: "CANCELLED", details: {}, wishes: "", furnitureTypeId: null, customType: null, style: null, segment: null, segmentSuggested: null, city: "", desiredDate: null, address: null, district: null, complex: null, addressLat: null, addressLng: null };
+    expect(await db.request.findUniqueOrThrow({ where: { id: draft } })).toMatchObject(erased);
+
+    await deleteDraft(client, { requestId: draft });
+    expect(await db.request.findUniqueOrThrow({ where: { id: draft } })).toMatchObject(erased);
+  });
+
+  it("отмена отправленной заявки ответы не стирает — они нужны для «Отправить заново»", async () => {
+    const client = await makeClient();
+    const sent = await makeOpenRequest(client);
+    const answers = { details: true, wishes: true, furnitureTypeId: true, customType: true, style: true, segment: true, city: true, desiredDate: true } as const;
+    const before = await db.request.findUniqueOrThrow({ where: { id: sent }, select: answers });
+    await cancelRequest(client, { requestId: sent });
+    expect(await db.request.findUniqueOrThrow({ where: { id: sent }, select: answers })).toEqual(before);
   });
 });
 
