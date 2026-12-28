@@ -1,6 +1,7 @@
 import type { Role } from "@/generated/prisma/enums";
 import { shell } from "@/i18n/ru/app/shell";
 import { operator as operatorApp } from "@/i18n/ru/app/operator";
+import { isWorkingMaster } from "@/modules/identity/client";
 import { to } from "./paths";
 
 // Навигация оболочек v2 (спека редизайна, раздел 5): у каждой роли не больше пяти вкладок — панель вкладок на телефоне
@@ -231,7 +232,8 @@ export function navFor(user: NavUser | null, f: NavFeatures, options: { focus?: 
   }
   if (user.role === "OPERATOR") return { tabs: [], sections: [], guest: false, focus: false, operator: operatorNav(f) };
   const tabs = roleTabs(user).filter(shownWith(f));
-  const action = user.role === "CLIENT" && !user.becomingMaster ? { href: to("/requests/new"), label: shell.order } : undefined;
+  // Мастер в деле в роли покупателя смотрит прежние заказы: новых он не заводит (ADR-023).
+  const action = user.role === "CLIENT" && !user.becomingMaster && !isWorkingMaster(user.executor) ? { href: to("/requests/new"), label: shell.order } : undefined;
   // Идущий в мастера (роль ещё CLIENT): «Как работает сервис» рассказывает ему о работе мастера.
   const role = user.role === "CLIENT" && user.becomingMaster ? "EXECUTOR" : user.role;
   const guides = role === "CLIENT" || role === "EXECUTOR" ? { role, owner: user.id } : undefined;

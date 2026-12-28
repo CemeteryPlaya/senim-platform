@@ -151,6 +151,16 @@ describe("navFor: вкладки по ролям", () => {
     for (const item of items) expect(NAV_ICONS[item.icon]).toBeDefined();
   });
 
+  it.each([
+    ["PENDING", false],
+    ["APPROVED", false],
+    ["REJECTED", true],
+  ] as const)("роль покупателя у человека с анкетой мастера (%s): «Заказать мебель» в шапке — %s (ADR-023)", (status, shown) => {
+    const nav = navFor({ ...client, executor: { status } }, OFF);
+    expect(nav.action !== undefined).toBe(shown);
+    expect(hrefs(nav)).toEqual(hrefs(navFor(client, OFF)));
+  });
+
   it("оператор: «Цены материалов» — только при включённом флаге калькулятора материалов", () => {
     const hrefsOf = (f: NavFeatures) => {
       const menu = navFor(operator, f).operator;

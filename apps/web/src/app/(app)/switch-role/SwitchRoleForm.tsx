@@ -1,6 +1,5 @@
 "use client";
 
-import { profile } from "@/i18n/ru/app/profile";
 import { ActionDock, Button, HiddenField } from "@/kit";
 import { FormError } from "../_shell/FormError";
 import { useActionForm } from "../_shell/form";
@@ -9,7 +8,7 @@ import { switchRoleAction } from "./actions";
 const FORM = "switch-role-form";
 
 /** Кнопка переключения — главное действие экрана (в доке на телефоне). Роль и возврат уходят скрытыми полями. */
-export function SwitchRoleForm({ role, returnTo }: { role: "CLIENT" | "EXECUTOR"; returnTo: string | null }) {
+export function SwitchRoleForm({ role, returnTo, label }: { role: "CLIENT" | "EXECUTOR"; returnTo: string | null; label: string }) {
   const form = useActionForm(switchRoleAction);
   return (
     <>
@@ -20,7 +19,7 @@ export function SwitchRoleForm({ role, returnTo }: { role: "CLIENT" | "EXECUTOR"
       </form>
       <ActionDock>
         <Button type="submit" form={FORM} pending={form.pending}>
-          {profile.switchRole.action[role]}
+          {label}
         </Button>
       </ActionDock>
     </>

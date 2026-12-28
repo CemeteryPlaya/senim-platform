@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ru } from "@/i18n/ru";
-import { formatPhone, getCurrentUser, isCodeTooOften, parsePhone, requestOtp, switchRole, verifyOtp } from "@/modules/identity";
+import { formatPhone, getCurrentUser, isCodeTooOften, mayActAsBuyer, parsePhone, requestOtp, switchRole, verifyOtp } from "@/modules/identity";
 import { action } from "@/platform/action";
 import { digitsOnly } from "@/platform/digits";
 import { AppError, fail } from "@/platform/errors";
@@ -76,7 +76,7 @@ export const requestCodeAction = action("app.login.requestCode", z.strictObject(
  * Шаг 3: проверка кода и начало сессии, затем переход на первый непройденный шаг (согласие, имя), `next`
  * или дом. Код — только 6 цифр после удаления пробелов и прочего (`digitsOnly`): иначе ошибка у поля без вызова identity.
  * Выбор роли у нового человека живёт дальше (первые шаги, затем дом по выбору). У известного номера — по `loginChoice`:
- * выбор выданной, но не активной роли переключает на неё; заказчик без профиля мастера, выбравший «Я мастер», идёт к анкете
+ * выбор выданной, но не активной роли переключает на неё (мастера в деле на покупателя — только к прежним заказам); заказчик без профиля мастера, выбравший «Я мастер», идёт к анкете
  * мастера с выбором; в остальных случаях (и у оператора и замерщика) выбор забывается.
  */
 export const verifyCodeAction = action(
@@ -96,7 +96,8 @@ export const verifyCodeAction = action(
     if (!user) return fail.unavailable(ru.common.errors.generic);
     if (verified.isNew) redirect(nextStepFor(user, safeNext(next), chosen));
     const choice = loginChoice(user, chosen);
-    if (choice.switchTo) {
+    // «Заказать мебель» выбрал мастер без прежних заказов: в роли покупателя ему делать нечего (ADR-023).
+    if (choice.switchTo && (choice.switchTo !== "CLIENT" || (await mayActAsBuyer(user)))) {
       await switchRole(user, choice.switchTo);
       // Активная роль — роль сессии; остальные поля пользователя переключение не меняет.
       user = { ...user, role: choice.switchTo };

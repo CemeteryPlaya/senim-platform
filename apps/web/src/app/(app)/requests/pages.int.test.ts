@@ -22,6 +22,8 @@ vi.mock("@/app/(app)/_shell/auth", async (original) => ({
     h.asked.push(next);
     return h.user!;
   },
+  // Шаги заявки сначала узнают, не мастер ли пришёл (ADR-023), и только потом пускают через ворота покупателя.
+  requireV2User: async () => h.user!,
 }));
 
 const { default: MyRequestsPage } = await import("./(list)/page");
@@ -161,7 +163,7 @@ describe("мастер заявки", () => {
     expect(html).toContain(w.directFor(label));
     expect(html).toContain(`href="/executors/${executor.executor.publicNumber}"`);
     expect(await render(NewRequestPage, { like: "no-such-work" })).toEqual({ notFound: true });
-    const both = await makeExecutor({ roles: ["EXECUTOR", "CLIENT"] });
+    const both = await makeExecutor({ status: "REJECTED", roles: ["EXECUTOR", "CLIENT"] });
     const own = await makePortfolioItem(both);
     h.user = { ...both, role: "CLIENT" };
     expect(await render(NewRequestPage, { like: own.id })).toEqual({ notFound: true });
@@ -209,8 +211,48 @@ describe("мастер заявки", () => {
     expect(html).toContain(`href="/executors/${executor.executor.publicNumber}"`);
 
     for (const executorParam of ["abc", "0", "999999999"]) expect(await render(NewRequestPage, { executor: executorParam })).toEqual({ notFound: true });
-    const both = await makeExecutor({ roles: ["EXECUTOR", "CLIENT"] });
+    const both = await makeExecutor({ status: "REJECTED", roles: ["EXECUTOR", "CLIENT"] });
     h.user = { ...both, role: "CLIENT" };
     expect(await render(NewRequestPage, { executor: String(both.executor.publicNumber) })).toEqual({ notFound: true });
+  });
+});
+
+describe("мастер не заказывает (ADR-023)", () => {
+  const refused = ru.oneRole.orderRefused;
+
+  it.each(["PENDING", "APPROVED"] as const)("анкета %s, роль мастера: вместо шагов — почему нельзя, одно действие «На главную»", async (status) => {
+    h.user = await makeExecutor({ status, roles: ["EXECUTOR", "CLIENT"] });
+    for (const params of [{}, { executor: "1" }, { like: "any" }] as Params[]) {
+      const { html } = await render(NewRequestPage, params);
+      expect(html).toContain(refused.now);
+      expect(html).toContain(refused.home);
+      expect(html).not.toContain(w.submit);
+      expect(primaryCount(html!)).toBe(1);
+      expect(html!.split("<h1").length - 1).toBe(1);
+    }
+  });
+
+  it("роль покупателя: прежний черновик можно только удалить, действие — в роль мастера; отправленная — на свою карточку", async () => {
+    const client = h.user!;
+    const [draft, sent] = [await makeDraft(client), await makeOpenRequest(client)];
+    const master = await makeExecutor();
+    h.user = { ...client, roles: ["CLIENT", "EXECUTOR"], executor: master.executor };
+
+    const { html } = await render(NewRequestPage, { draft, step: "send" });
+    expect(html).toContain(refused.now);
+    expect(html).toContain(w.remove.action);
+    expect(html).toContain('href="/switch-role?to=EXECUTOR"');
+    expect(html).not.toContain(w.submit);
+    expect(await render(NewRequestPage, { draft: sent })).toEqual({ redirect: `/requests/${sent}` });
+  });
+
+  it("«Мои заявки» мастера: прежние заявки видны, «Заказать мебель» нет", async () => {
+    const client = h.user!;
+    const sent = await makeOpenRequest(client);
+    expect((await render(MyRequestsPage)).html).toContain('href="/requests/new"');
+    h.user = { ...client, roles: ["CLIENT", "EXECUTOR"], executor: (await makeExecutor()).executor };
+    const { html } = await render(MyRequestsPage);
+    expect(html).toContain(`href="/requests/${sent}"`);
+    expect(html).not.toContain('href="/requests/new"');
   });
 });

@@ -1,4 +1,3 @@
-import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
@@ -7,7 +6,7 @@ import { signInAs } from "../../../test/factories/session";
 import { makeClient, makeExecutor, makeUser } from "../../../test/factories";
 import { identityFake } from "../../../test/stubs/identity";
 import { sessionCookieName } from "./session-cookie";
-import { becomeClient, getCurrentUser, switchRole } from "./session";
+import { getCurrentUser, switchRole } from "./session";
 
 vi.mock("next/headers", async () => (await import("../../../test/factories/identity")).nextHeadersMock);
 
@@ -105,36 +104,6 @@ describe("switchRole", () => {
     freshBrowser();
     await signInAs(person);
     expect(await getCurrentUser()).toMatchObject({ role: "CLIENT" });
-  });
-});
-
-describe("becomeClient", () => {
-  it("исполнитель становится заказчиком сразу и переходит в эту роль; профиль исполнителя остаётся", async () => {
-    const executor = await makeExecutor();
-    await signInAs(executor);
-
-    await becomeClient(executor);
-    await becomeClient({ ...executor, roles: ["EXECUTOR", "CLIENT"] });
-
-    expect(await getCurrentUser()).toMatchObject({ role: "CLIENT", roles: ["EXECUTOR", "CLIENT"], executor: { id: executor.executor.id } });
-    expect(identityFake.calls.filter((c) => c.method === "grantRole").map((c) => (c.request as { role: number }).role)).toEqual([1, 1]);
-  });
-
-  it("стать заказчиком может только исполнитель в своей роли", async () => {
-    const client = await makeClient();
-    expect(await codeOf(becomeClient(client))).toBe("FORBIDDEN");
-    expect(identityFake.calls).toHaveLength(0);
-  });
-
-  it("роль выдана, а переключение не прошло: повтор довершает дело, роль одна", async () => {
-    const executor = await makeExecutor();
-    await signInAs(executor);
-    vi.spyOn(identityFake.client, "switchRole").mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable));
-
-    await expect(becomeClient(executor)).rejects.toMatchObject({ code: "UNAVAILABLE" });
-    await becomeClient(executor);
-
-    expect(await getCurrentUser()).toMatchObject({ role: "CLIENT", roles: ["EXECUTOR", "CLIENT"] });
   });
 });
 

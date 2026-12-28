@@ -5,7 +5,6 @@ import type { CurrentUser } from "./session";
 // Публичный API модуля identity. Другие модули импортируют только отсюда.
 export {
   actorOf,
-  becomeClient,
   endSession,
   getAccessToken,
   getCurrentUser,

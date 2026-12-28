@@ -302,16 +302,6 @@ export async function grantRole(role: Role, options: { idempotencyKey?: string }
   }
 }
 
-/**
- * «Стать заказчиком» из профиля исполнителя (ADR-004): у роли заказчика нет привилегий над чужими данными,
- * поэтому она выдаётся сразу, без модерации, и сессия переходит в неё. Повтор ничего не меняет.
- */
-export async function becomeClient(user: CurrentUser): Promise<void> {
-  if (user.role !== "EXECUTOR") return fail.forbidden();
-  await grantRole("CLIENT");
-  await switchRole(user, "CLIENT");
-}
-
 export function actorOf(user: Pick<CurrentUser, "id" | "role">): Actor {
   return { kind: "user", id: user.id, role: user.role };
 }

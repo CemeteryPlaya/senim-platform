@@ -15,18 +15,23 @@ const t = ru.app.profile;
 
 type User = Parameters<typeof profileModel>[0];
 const client: User = { role: "CLIENT", roles: ["CLIENT"], fullName: "Сапаров Ерлан", displayName: null, phone: "+77001234567" };
+const both = { roles: ["CLIENT", "EXECUTOR"] } satisfies Partial<User>;
+const approved = { id: "e1", publicNumber: 17, status: "APPROVED" } satisfies User["executor"];
 const render = (user: User, device: Device, history?: BuyerHistory) => html(<ProfileView model={profileModel(user, history)} theme="system" device={device} />);
 const { masterReadiness } = await import("../../_home/master-home");
 const { readinessView } = await import("../../executor/_parts/readiness-view");
 
 describe("profileModel", () => {
-  it("имя как записано, телефон форматированный; активная роль строкой — только когда ролей две", () => {
+  it("имя как записано, телефон форматированный; активная роль строкой — только когда есть на что переключиться", () => {
     const m = profileModel(client);
     expect(m.name).toBe("Сапаров Ерлан");
     expect(m.phone).toBe("+7 700 123 45 67");
     expect(m.roleLine).toBeNull();
-    expect(profileModel({ ...client, roles: ["CLIENT", "EXECUTOR"] }).roleLine).toBe("Вы сейчас — покупатель");
+    expect(profileModel({ ...client, ...both, executor: approved }).roleLine).toBe("Вы сейчас — покупатель");
     expect(profileModel({ ...client, role: "EXECUTOR", roles: ["EXECUTOR"] }).roleLine).toBeNull();
+    // Мастер, который не заказывал: обе роли выданы, но переключаться незачем (ADR-023).
+    expect(profileModel({ ...client, ...both, role: "EXECUTOR", executor: approved }).roleLine).toBeNull();
+    expect(profileModel({ ...client, ...both, role: "EXECUTOR", executor: approved }, undefined, [], true).roleLine).toBe("Вы сейчас — мастер");
   });
 
   it("без имени — «Имя не указано»", () => {
@@ -63,22 +68,31 @@ describe("profileModel", () => {
     expect(profileModel(client).sections.map((s) => s.href)).not.toContain("/inspiration");
   });
 
-  it("роль: только заказчик — «Стать мастером» (регистрация мастера)", () => {
-    expect(roleLinks(client)).toEqual([{ label: t.role.becomeMaster, href: "/register/executor" }]);
+  it("роль: покупатель без анкеты — «Стать мастером»; анкета не дошла до конца (роль выдана, профиля нет) — тоже", () => {
+    const become = [{ label: t.role.becomeMaster, href: "/register/executor" }];
+    expect(roleLinks(client, false)).toEqual(become);
+    expect(roleLinks({ ...client, ...both, executor: null }, false)).toEqual(become);
   });
 
-  it("роль: выдана и мастер — переключение на мастера с возвратом в профиль, «Стать мастером» нет", () => {
-    expect(roleLinks({ role: "CLIENT", roles: ["CLIENT", "EXECUTOR"] })).toEqual([
+  it.each(["PENDING", "APPROVED", "REJECTED"] as const)("роль: покупатель с анкетой мастера (%s) — переключение на мастера с возвратом в профиль", (status) => {
+    expect(roleLinks({ ...client, ...both, executor: { ...approved, status } }, false)).toEqual([
       { label: t.role.switchTo.EXECUTOR, href: `/switch-role?to=EXECUTOR&returnTo=${encodeURIComponent("/profile")}` },
     ]);
   });
 
-  it("роль: активный мастер с ролью покупателя — переключение на покупателя", () => {
-    expect(roleLinks({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"] }).map((r) => r.label)).toEqual([t.role.switchTo.CLIENT]);
+  it.each(["PENDING", "APPROVED"] as const)("роль: мастер (%s) — только «Мои прежние заказы» и только если они есть (ADR-023)", (status) => {
+    const user = { ...client, ...both, role: "EXECUTOR" as const, executor: { ...approved, status } };
+    expect(roleLinks(user, false)).toEqual([]);
+    expect(roleLinks(user, true)).toEqual([{ label: ru.oneRole.oldOrders.row, href: `/switch-role?to=CLIENT&returnTo=${encodeURIComponent("/profile")}` }]);
+  });
+
+  it("роль: мастер после отказа заказывает как все — обычное переключение на покупателя", () => {
+    const user = { ...client, ...both, role: "EXECUTOR" as const, executor: { ...approved, status: "REJECTED" as const } };
+    expect(roleLinks(user, true).map((r) => r.label)).toEqual([t.role.switchTo.CLIENT]);
   });
 
   it("оператору и замерщику роли не предлагаются", () => {
-    expect(roleLinks({ role: "OPERATOR", roles: ["OPERATOR"] })).toEqual([]);
+    expect(roleLinks({ role: "OPERATOR", roles: ["OPERATOR"] }, true)).toEqual([]);
   });
 });
 
