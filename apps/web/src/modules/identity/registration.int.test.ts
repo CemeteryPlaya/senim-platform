@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DealStatus } from "@/generated/prisma/enums";
 import { KycStatus, LegalForm } from "@/gen/senim/identity/v1/identity_pb";
 import { testBin, testIin } from "@/seed/kz-id";
 import { ru } from "@/i18n/ru";
@@ -13,6 +14,7 @@ import { asBrowser, freshBrowser } from "../../../test/factories/identity";
 import { signInAs } from "../../../test/factories/session";
 import { identityFake } from "../../../test/stubs/identity";
 import { registerExecutor as register, reviewExecutorRegistration, type ExecutorRegistrationInput } from "./registration";
+import { hasOpenOrders } from "./one-role";
 import { getOwnKyc, submitKycDocuments } from "./kyc";
 import { canCorrectIdentity, correctPersonIdentity, isPersonError } from "./person-identity";
 import { getCurrentUser } from "./session";
@@ -93,6 +95,11 @@ async function failure(p: Promise<unknown>): Promise<AppError> {
   );
   if (!(e instanceof AppError)) throw new Error(`ожидалась AppError, получено: ${String(e)}`);
   return e;
+}
+
+/** Статус сделки и её заявки — как после завершения или в пути: заявка подписанной сделки закрыта. */
+async function finishDeal(dealId: string, status: DealStatus) {
+  await db.deal.update({ where: { id: dealId }, data: { status, request: { update: { status: "CLOSED" } } } });
 }
 
 const codeOf = async (p: Promise<unknown>) => (await failure(p)).code;
@@ -275,14 +282,78 @@ describe("registerExecutor", () => {
     expect(callsOf("registerParty")).toHaveLength(before);
   });
 
-  it("заказчик с заявками становится исполнителем на том же номере: роль CLIENT и заявки остаются", async () => {
+  it("покупатель с законченным заказом и черновиком становится мастером на том же номере: роль CLIENT и заявки остаются", async () => {
     const user = await clientWithIin();
-    const request = await db.request.create({ data: { clientId: user.id, mode: "TENDER" } });
+    const request = await db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "CANCELLED", publishedAt: new Date() } });
+    await db.request.create({ data: { clientId: user.id, mode: "TENDER" } });
 
     await registerExecutor(user, selfEmployed);
 
     expect(await db.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ role: "CLIENT", roles: ["CLIENT", "EXECUTOR"] });
     expect(await db.request.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ clientId: user.id });
+  });
+
+  it.each(["PLATFORM_MEASURING", "OPEN", "OFFER_CHOSEN", "MEASURING", "CONTRACTING"] as const)("у покупателя открытая заявка (%s) — отказ до identity и лимита (ADR-023)", async (status) => {
+    const user = await clientWithIin();
+    await db.request.create({ data: { clientId: user.id, mode: "TENDER", status, publishedAt: new Date() } });
+
+    expect(await failure(registerExecutor(user, selfEmployed))).toMatchObject({ code: "CONFLICT", message: ru.oneRole.errors.openOrders });
+    expect(callsOf("grantRole")).toHaveLength(0);
+    expect(callsOf("registerParty")).toHaveLength(0);
+    expect(await db.rateLimitBucket.findUnique({ where: { key: `registration:user:${user.id}` } })).toBeNull();
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).roles).toEqual(["CLIENT"]);
+  });
+
+  it.each([
+    ["CREATED", false],
+    ["PAID_HOLD", false],
+    ["IN_PROGRESS", false],
+    ["READY", false],
+    ["ACCEPTED", false],
+    ["SPLIT_PAYOUT", true],
+    ["CANCELLED", true],
+    ["REFUNDED", true],
+  ] as const)("сделка покупателя %s: анкета принимается — %s", async (status, accepted) => {
+    const user = await clientWithIin();
+    const { dealId } = await makeDeal({ client: user });
+    await finishDeal(dealId, status);
+
+    const outcome = await registerExecutor(user, selfEmployed).then(
+      () => true,
+      (e: AppError) => e.message !== ru.oneRole.errors.openOrders,
+    );
+    expect(outcome).toBe(accepted);
+  });
+
+  it("чужие сделки и свои сделки мастером анкете после отказа не мешают", async () => {
+    const f = await makeDeal();
+    const user = await clientWithIin();
+    await expect(registerExecutor(user, selfEmployed)).resolves.toMatchObject({ profileId: expect.any(String) });
+    await db.executorProfile.update({ where: { userId: f.executor.id }, data: { status: "REJECTED" } });
+    expect(await hasOpenOrders(f.executor.id)).toBe(false);
+    expect(await hasOpenOrders(f.client.id)).toBe(true);
+  });
+
+  it("заявку отправили между проверкой и записью анкеты — профиля нет, после её отмены та же анкета проходит", async () => {
+    const client = await clientWithIin();
+    const user = { ...client, roles: ["CLIENT" as const, "EXECUTOR" as const] };
+    const draft = await db.request.create({ data: { clientId: user.id, mode: "TENDER" } });
+    const original = identityFake.client.registerParty.bind(identityFake.client);
+    const spy = vi.spyOn(identityFake.client, "registerParty").mockImplementationOnce(async (...args) => {
+      const res = await original(...args);
+      await db.request.update({ where: { id: draft.id }, data: { status: "OPEN", publishedAt: new Date() } });
+      return res;
+    });
+    try {
+      await db.user.update({ where: { id: user.id }, data: { roles: user.roles } });
+      expect(await failure(registerExecutor(user, selfEmployed))).toMatchObject({ code: "CONFLICT", message: ru.oneRole.errors.openOrders });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.executorProfile.count({ where: { userId: user.id } })).toBe(0);
+
+    await db.request.update({ where: { id: draft.id }, data: { status: "CANCELLED" } });
+    await expect(registerExecutor(user, selfEmployed)).resolves.toMatchObject({ profileId: expect.any(String) });
   });
 
   it("оператор не может зарегистрироваться исполнителем: identity не вызывается", async () => {
@@ -523,7 +594,9 @@ describe("ФИО и ИИН с ошибкой: исправление в анке
 
   it("у человека есть сделка — новый ИИН отклоняется до identity и лимита; другое ФИО идёт только в подписанта", async () => {
     const user = await clientWithIin();
-    await makeDeal({ client: user });
+    const { dealId } = await makeDeal({ client: user });
+    // Заказ завершён: с незаконченным анкету не подать вовсе (ADR-023).
+    await finishDeal(dealId, "SPLIT_PAYOUT");
     identityFake.calls.length = 0;
 
     const e = await failure(registerExecutor(user, { ...ip, ownIin: NEW_IIN }));
@@ -666,7 +739,9 @@ describe("подписант договора — свойство профил�
 
   it("исполнитель-ИП, ставший заказчиком, договор подписывает тем же ИИН; чужой аккаунт с этим ИИН указать не может", async () => {
     const me = await clientWithIin();
-    await registerExecutor(me, ip);
+    const { profileId } = await registerExecutor(me, ip);
+    // Мастер в деле не заказывает (ADR-023); заказывает тот, кому отказали.
+    await db.executorProfile.update({ where: { id: profileId }, data: { status: "REJECTED" } });
     const m = await makeMeasured(me);
 
     await inSession(me, () => agreeToContract(me, { requestId: m.requestId, identity: { fullName: "Жумабаев Ерлан", iin: IIN } }));

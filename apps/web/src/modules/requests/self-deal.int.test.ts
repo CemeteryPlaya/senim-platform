@@ -11,6 +11,7 @@ import { getIncomingRequest, likeTarget, listIncomingRequests, publishRequest, s
 /**
  * Самосделка запрещена (ADR-004): один человек с ролями заказчика и исполнителя не откликается
  * на свою заявку, не получает её прямым запросом, не заключает сделку сам с собой и не пишет себе отзыв.
+ * Мастер в деле новых заявок не заводит (ADR-023), поэтому своя заявка здесь — с тех времён, когда анкета была отклонена.
  */
 
 const code = (c: string) => expect.objectContaining({ code: c });
@@ -21,10 +22,21 @@ async function person() {
   return { executor, client: actingAs(executor, "CLIENT") };
 }
 
+/** Действие, пока анкета человека отклонена: тогда он заказывает как покупатель; после — анкета снова одобрена. */
+async function whileRejected<T>(me: Awaited<ReturnType<typeof person>>, act: () => Promise<T>): Promise<T> {
+  const set = (status: "REJECTED" | "APPROVED") => db.executorProfile.update({ where: { id: me.executor.executor.id }, data: { status } });
+  await set("REJECTED");
+  try {
+    return await act();
+  } finally {
+    await set("APPROVED");
+  }
+}
+
 describe("самосделка запрещена", () => {
   it("свою заявку-тендер исполнитель не видит во входящих и не может на неё откликнуться", async () => {
     const me = await person();
-    const own = await makeOpenRequest(me.client, { segment: "COMFORT" });
+    const own = await whileRejected(me, () => makeOpenRequest(me.client, { segment: "COMFORT" }));
     const foreign = await makeOpenRequest(await makeClient(), { segment: "COMFORT" });
 
     expect((await listIncomingRequests(me.executor)).map((r) => r.id)).toEqual([foreign]);
@@ -38,7 +50,9 @@ describe("самосделка запрещена", () => {
     const item = await makePortfolioItem(me.executor);
 
     await expect(likeTarget(item.id, me.client)).rejects.toThrow(code("NOT_FOUND"));
-    await expect(makeDraft(me.client, { like: item.id, typeId: item.furnitureTypeId })).rejects.toThrow(code("NOT_FOUND"));
+    const like = () => makeDraft(me.client, { like: item.id, typeId: item.furnitureTypeId });
+    await expect(like()).rejects.toThrow(code("FORBIDDEN"));
+    await expect(whileRejected(me, like)).rejects.toThrow(code("NOT_FOUND"));
     expect(await db.request.count({ where: { clientId: me.client.id } })).toBe(0);
     // Чужой заказчик ту же работу выбирает как обычно.
     await expect(likeTarget(item.id, await makeClient())).resolves.toMatchObject({ id: item.id });
@@ -53,7 +67,7 @@ describe("самосделка запрещена", () => {
     await db.user.update({ where: { id: executor.id }, data: { roles: ["EXECUTOR", "CLIENT"] } });
     await db.request.update({ where: { id: requestId }, data: { clientId: executor.id } });
 
-    await expect(publishRequest(actingAs({ ...executor, roles: ["EXECUTOR", "CLIENT"] }, "CLIENT"), { requestId })).rejects.toThrow(code("CONFLICT"));
+    await expect(publishRequest(actingAs({ ...executor, roles: ["EXECUTOR", "CLIENT"] }, "CLIENT"), { requestId })).rejects.toThrow(code("FORBIDDEN"));
   });
 
   it("сделку с самим собой не создать", async () => {

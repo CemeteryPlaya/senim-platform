@@ -10,7 +10,7 @@ import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform
 import { expectOneUpdated, fail } from "@/platform/errors";
 import { hitRateLimit } from "@/platform/rate-limit";
 import { suggestSegment } from "@/verticals/furniture";
-import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, type RequestWithType } from "./access";
+import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, requireOrderer, type RequestWithType } from "./access";
 import { roomPhotos } from "./adapters";
 import { coverPhoto, coversOf } from "./covers";
 import { designWithHidden } from "./design-files";
@@ -183,6 +183,7 @@ export async function saveDraftStep(user: CurrentUser, input: SaveDraftInput): P
 async function saveDraftStepOnce(user: CurrentUser, input: SaveDraftInput): Promise<{ requestId: string; wizardStep: number }> {
   const step = maskStepTexts(input.step);
   return transaction(async (tx) => {
+    await requireOrderer(tx, user);
     let r: RequestWithType;
     if (input.requestId) {
       r = await loadOwnRequest(tx, user, input.requestId);
@@ -226,6 +227,7 @@ async function saveDraftStepOnce(user: CurrentUser, input: SaveDraftInput): Prom
  */
 export async function sendToAll(user: CurrentUser, input: { requestId: string }): Promise<void> {
   await transaction(async (tx) => {
+    await requireOrderer(tx, user);
     const r = await loadOwnRequest(tx, user, input.requestId);
     const { count } = await tx.request.updateMany({
       where: { id: r.id, status: "DRAFT", mode: "DIRECT" },
@@ -265,6 +267,7 @@ async function requireComplete(tx: Tx, r: RequestWithType, path: RequestPath): P
  */
 export async function publishRequest(user: CurrentUser, input: { requestId: string }): Promise<void> {
   await transaction(async (tx) => {
+    await requireOrderer(tx, user);
     const r = await loadOwnRequest(tx, user, input.requestId);
     const path = await newRequestPath(tx);
     const to = transition(REQUEST_TRANSITIONS, "publish", r.status, "CLIENT", path);

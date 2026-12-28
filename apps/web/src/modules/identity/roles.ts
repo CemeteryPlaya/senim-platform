@@ -1,4 +1,4 @@
-import type { Role } from "@/generated/prisma/enums";
+import type { RegistrationStatus, Role } from "@/generated/prisma/enums";
 import { safeReturnTo } from "./return-to";
 
 /**
@@ -30,6 +30,14 @@ export const isStaffRole = (role: Role): boolean => (STAFF_ROLES as readonly Rol
 export function canGrant(granted: readonly Role[], role: Role): boolean {
   if (granted.includes(role)) return false;
   return !isStaffRole(role) && !granted.some(isStaffRole);
+}
+
+/**
+ * Мастер в деле (ADR-023): анкета на проверке или одобрена. Такой человек новых заказов не делает; без анкеты и после
+ * отказа — делает. Решает статус анкеты, а не выданные роли: роль CLIENT остаётся у мастера ради его прежних заказов.
+ */
+export function isWorkingMaster(profile: { status: RegistrationStatus } | null | undefined): boolean {
+  return profile?.status === "PENDING" || profile?.status === "APPROVED";
 }
 
 /**

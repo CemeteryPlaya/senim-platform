@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MASK } from "@/modules/companies";
 import { db } from "@/platform/db";
-import { actingAs, makeClient, makeExecutor } from "../../../test/factories";
+import { makeClient, makeExecutor } from "../../../test/factories";
 import { makeOpenRequest, offerInput } from "../../../test/factories/requests";
 import {
   cancelRequest,
@@ -99,15 +99,14 @@ describe("приглашение мастера", () => {
     await expect(inviteExecutor(client, { requestId, publicNumber: blocked.executor.publicNumber })).rejects.toThrow(code("NOT_FOUND"));
   });
 
-  it("самого себя пригласить нельзя", async () => {
-    const me = await makeExecutor({ segment: "COMFORT", roles: ["EXECUTOR", "CLIENT"] });
-    const client = actingAs(me, "CLIENT");
+  it("самого себя пригласить нельзя: мастер в деле не приглашает никого (ADR-023)", async () => {
+    const client = await makeClient();
     const requestId = await makeOpenRequest(client, { segment: "COMFORT" });
+    // Заявка осталась с тех пор, когда человек ещё не был мастером.
+    const me = await makeExecutor({ segment: "COMFORT" });
+    await db.executorProfile.update({ where: { id: me.executor.id }, data: { userId: client.id } });
 
-    await expect(inviteExecutor(client, { requestId, publicNumber: me.executor.publicNumber })).rejects.toMatchObject({
-      code: "VALIDATION",
-      details: { reason: "selfInvite" },
-    });
+    await expect(inviteExecutor(client, { requestId, publicNumber: me.executor.publicNumber })).rejects.toThrow(code("FORBIDDEN"));
     expect(await db.requestInvitation.count({ where: { requestId } })).toBe(0);
   });
 

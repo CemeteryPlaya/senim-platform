@@ -13,6 +13,7 @@ import { landing } from "./ru/landing";
 import { legal } from "./ru/legal";
 import { materials } from "./ru/materials";
 import { notifications } from "./ru/notifications";
+import { oneRole } from "./ru/one-role";
 import { operator } from "./ru/operator";
 import { payments } from "./ru/payments";
 import { pwa } from "./ru/pwa";
@@ -47,6 +48,8 @@ export const ru = {
   chats,
   /** Публичная оферта и политика конфиденциальности (страницы /offer и /privacy). */
   legal,
+  /** Одна роль для новых заказов (ADR-023). */
+  oneRole,
   /** Новый интерфейс (v2, /): свои тексты, отдельно от зон v1. */
   app,
   /** Тестовый стенд: строка на экране входа и памятка для платёжного партнёра. */

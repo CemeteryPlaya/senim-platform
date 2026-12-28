@@ -8,7 +8,7 @@ import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { logger } from "@/platform/logger";
 import { enforceRateLimit } from "@/platform/rate-limit";
-import { auditByUser, loadOwnRequest, requireClient, type RequestWithType } from "./access";
+import { auditByUser, loadOwnRequest, requireOrderer, type RequestWithType } from "./access";
 import { findDraftByKey } from "./drafts";
 import { LIMITS, parseDetails, screenIndex, type RepeatRequestInput } from "./schema";
 
@@ -26,7 +26,8 @@ export type RepeatedRequest = { requestId: string; toAll: boolean; designLeft: b
  * же ключом — тот же черновик, пока он черновик.
  */
 export async function repeatRequest(user: CurrentUser, input: RepeatRequestInput): Promise<RepeatedRequest> {
-  requireClient(user);
+  // До копирования фото — чтобы не писать их зря; решает повторная проверка в транзакции (createCopy).
+  await transaction((tx) => requireOrderer(tx, user));
   const source = await loadOwnRequest(db, user, input.requestId);
   const known = await findDraftByKey(db, user, input.clientKey);
   if (known) {
@@ -77,6 +78,7 @@ async function copyRoomPhotos(user: CurrentUser, requestId: string): Promise<str
 }
 
 async function createCopy(tx: Tx, user: CurrentUser, source: RequestWithType, clientKey: string, fileIds: string[]) {
+  await requireOrderer(tx, user);
   const target = await availableTarget(tx, user, source);
   const type = source.furnitureTypeId ? await tx.furnitureType.findFirst({ where: { id: source.furnitureTypeId, active: true }, select: { id: true } }) : null;
   const dateLeft = source.desiredDate !== null && source.desiredDate.toISOString().slice(0, 10) >= todayAstana();
