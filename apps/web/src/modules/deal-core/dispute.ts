@@ -10,7 +10,7 @@ import type { ResolveDispute } from "./contracts";
 import { disputeLink, notifyBoth, notifyParty, orderOf, otherParty, partyText } from "./effects";
 import { freezePayout, processDealMoney, requestPayout, requestRefund, unfreezePayout } from "./money";
 import { attachOwnFiles } from "./ports";
-import { disputePositionSchema, openDisputeSchema, resolveDisputeSchema } from "./schemas";
+import { disputePositionSchema, MAX_PHOTOS, openDisputeSchema, resolveDisputeSchema } from "./schemas";
 import { contextOf, lockDeal, refuse, requireRole, scopeOf, type DealState } from "./state";
 import { DISPUTABLE } from "./transitions";
 
@@ -78,14 +78,19 @@ async function lockDispute(tx: Tx, disputeId: string) {
 
 /**
  * Фото запроса, которые ещё не приложены к этому спору. Свои уже приложенные пропускаем: повтор запроса (двойное нажатие,
- * потерянный ответ) не ошибка и не даёт дублей. Чужие и занятые другим файлы остаются в списке — на них откажет files.
+ * потерянный ответ) не ошибка и не даёт дублей. Чужие и занятые другим файлы остаются в списке — на них откажет files. Вместе с уже
+ * приложенными у стороны не больше MAX_PHOTOS на спор: сделка заблокирована вызывающим, поэтому параллельные запросы предел
+ * не обойдут.
  */
 async function newPhotos(tx: Tx, disputeId: string, userId: string, photoIds: readonly string[]): Promise<string[]> {
   const ids = [...new Set(photoIds)];
   if (ids.length === 0) return [];
-  const attached = await tx.storedFile.findMany({ where: { id: { in: ids }, disputeId, uploadedById: userId }, select: { id: true } });
+  const attached = await tx.storedFile.findMany({ where: { disputeId, uploadedById: userId }, select: { id: true } });
   const known = new Set(attached.map((file) => file.id));
-  return ids.filter((id) => !known.has(id));
+  const fresh = ids.filter((id) => !known.has(id));
+  const tooMany = ru.deal.validation.tooManyPhotos(MAX_PHOTOS);
+  if (fresh.length > 0 && known.size + fresh.length > MAX_PHOTOS) fail.validation(tooMany, { fieldErrors: { photoIds: [tooMany] } });
+  return fresh;
 }
 
 /**

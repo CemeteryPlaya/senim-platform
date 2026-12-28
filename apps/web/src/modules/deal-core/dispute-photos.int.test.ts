@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ru } from "@/i18n/ru";
+import { db } from "@/platform/db";
 import { makeClient, makeOperator } from "../../../test/factories";
 import { dealAt, makePhoto } from "../../../test/factories/deal";
 import { disputePhotos, openDispute, submitDisputePosition } from "./index";
@@ -35,6 +37,22 @@ describe("disputePhotos: фото последнего спора", () => {
     const { disputeId } = await open(f, 1);
     await submitDisputePosition(f.executor, { disputeId, position: "Фасады те, что в оферте", photoIds: [await makePhoto(f.executor, "DISPUTE")] });
     for (const user of [f.client, f.executor, await makeOperator()]) expect((await disputePhotos(user, f.dealId)).map((p) => p.by)).toEqual(["CLIENT", "EXECUTOR"]);
+  });
+
+  it("не больше 12 фото от стороны на весь спор: сверх предела — отказ без изменений, повтор тех же фото — не новые", async () => {
+    const f = await dealAt("PAID_HOLD");
+    const { disputeId } = await open(f, 5);
+    const photos = (user: typeof f.client | typeof f.executor, n: number) => Promise.all(Array.from({ length: n }, () => makePhoto(user, "DISPUTE")));
+    const more = await photos(f.client, 7);
+    await submitDisputePosition(f.client, { disputeId, position: "Прикладываю ещё фото", photoIds: more });
+
+    const over = submitDisputePosition(f.client, { disputeId, position: "И ещё одно фото", photoIds: await photos(f.client, 1) });
+    await expect(over).rejects.toMatchObject({ code: "VALIDATION", message: ru.deal.validation.tooManyPhotos(12) });
+    expect(await db.dispute.findUniqueOrThrow({ where: { id: disputeId } })).toMatchObject({ clientPosition: "Прикладываю ещё фото" });
+    await submitDisputePosition(f.client, { disputeId, position: "Прикладываю ещё фото", photoIds: more });
+    // У второй стороны — свой предел.
+    await submitDisputePosition(f.executor, { disputeId, position: "Вот фото из цеха", photoIds: await photos(f.executor, 12) });
+    expect((await disputePhotos(f.client, f.dealId)).filter((p) => p.by === "CLIENT")).toHaveLength(12);
   });
 
   it("чужой — «не найдено», несуществующая сделка — тоже", async () => {
