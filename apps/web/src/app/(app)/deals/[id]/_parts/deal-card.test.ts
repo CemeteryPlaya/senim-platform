@@ -411,7 +411,7 @@ describe("заказ", () => {
   it("работа не начата: срок — с начала работы; приёмки нет — гарантия месяцами, принято — «до …»", () => {
     expect(orderRows(order).find((r) => r.label === t.order.duration)?.value).toBe(`${formatDays(30)} с начала работы`);
     expect(orderRows(order).at(-1)).toEqual({ label: t.order.warranty, value: formatMonths(12) });
-    expect(orderRows({ ...order, warrantyUntil: new Date("2027-12-06T19:00:00Z") }).at(-1)).toEqual({ label: "Гарантия", value: "до 7 декабря 2027" });
+    expect(orderRows({ ...order, warrantyUntil: new Date("2027-12-06T19:00:00Z") }).at(-1)).toEqual({ label: "Гарантия на мебель", value: "до 7 декабря 2027" });
   });
   it("дату уже назвала карточка «Сейчас» — здесь не повторяется", () => {
     const rows = orderRows({ ...order, plannedReadyAt: new Date("2026-12-20T10:00:00Z"), readyShownInNow: true });

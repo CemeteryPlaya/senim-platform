@@ -52,7 +52,7 @@ export const preContract = {
     addLine: "Добавить строку",
     removeLine: (n: number) => `Убрать строку ${n}`,
     duration: "Срок изготовления, дней",
-    warranty: "Гарантия, месяцев",
+    warranty: "Гарантия на мебель, месяцев",
     total: "Итоговая цена",
     totalHint: "Сумма строк расшифровки",
     send: "Отправить проект",
@@ -72,7 +72,7 @@ export const preContract = {
     yourComment: "Ваш комментарий",
     history: "Предыдущие версии",
     durationTile: "Срок изготовления",
-    warrantyTile: "Гарантия",
+    warrantyTile: "Гарантия на мебель",
     totalRow: "Итого",
   },
 

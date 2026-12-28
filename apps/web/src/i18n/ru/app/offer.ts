@@ -147,7 +147,7 @@ export const offer = {
   conditions: {
     title: "Условия",
     duration: "Срок изготовления",
-    warranty: "Гарантия",
+    warranty: "Гарантия на мебель",
     comment: "Комментарий мастера",
   },
 
