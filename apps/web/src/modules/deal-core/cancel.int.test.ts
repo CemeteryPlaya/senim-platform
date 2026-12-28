@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { makeOperator } from "../../../test/factories";
 import { dealAt, dealOf, journalOf, makeDeal, PRICE } from "../../../test/factories/deal";
 import { computeDealMoney, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { cancelDeal, getDealView, openDispute, payForDeal, startWork } from "./index";
+import { cancelDeal, getDealView, openDispute, payForDeal, resolveDispute, startWork } from "./index";
 
 const money = computeDealMoney(PRICE);
 
@@ -62,6 +63,44 @@ describe("отмена после оплаты (PAID_HOLD)", () => {
     const results = await Promise.allSettled([cancelDeal(f.client, { dealId: f.dealId }), cancelDeal(f.client, { dealId: f.dealId })]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await db.moneyTransaction.count({ where: { dealId: f.dealId, type: "REFUND" } })).toBe(1);
+  });
+});
+
+describe("разные действия наперегонки (PAID_HOLD, manual): проходит ровно одно", () => {
+  const DISPUTE = { reason: "OTHER", description: "Покупатель пропал после оплаты" } as const;
+  const refunds = (dealId: string) => db.moneyTransaction.count({ where: { dealId, type: "REFUND" } });
+
+  it("отмена и начало работ: или возврат, или работа — не вместе", async () => {
+    const f = await dealAt("PAID_HOLD", { provider: "manual" });
+    const [cancel, start] = await Promise.allSettled([cancelDeal(f.client, { dealId: f.dealId }), startWork(f.executor, { dealId: f.dealId })]);
+    expect([cancel.status, start.status].sort()).toEqual(["fulfilled", "rejected"]);
+    const refused = cancel.status === "rejected" ? cancel : start;
+    expect(refused).toMatchObject({ reason: { code: "CONFLICT" } });
+    if (cancel.status === "fulfilled") {
+      expect(await dealOf(f.dealId)).toMatchObject({ status: "PAID_HOLD", startedAt: null });
+      expect(await refunds(f.dealId)).toBe(1);
+    } else {
+      expect(await dealOf(f.dealId)).toMatchObject({ status: "IN_PROGRESS" });
+      expect(await refunds(f.dealId)).toBe(0);
+    }
+  });
+
+  it("отмена и спор: возврат и открытый спор вместе не бывают", async () => {
+    const f = await dealAt("PAID_HOLD", { provider: "manual" });
+    const [cancel, dispute] = await Promise.allSettled([cancelDeal(f.client, { dealId: f.dealId }), openDispute(f.executor, { dealId: f.dealId, ...DISPUTE })]);
+    expect([cancel.status, dispute.status].sort()).toEqual(["fulfilled", "rejected"]);
+    const refused = cancel.status === "rejected" ? cancel : dispute;
+    expect(refused).toMatchObject({ reason: { code: "CONFLICT" } });
+    const open = await db.dispute.count({ where: { dealId: f.dealId, status: "OPEN" } });
+    expect([await refunds(f.dealId), open]).toEqual(cancel.status === "fulfilled" ? [1, 0] : [0, 1]);
+  });
+
+  it("возврат по решению спора и попытка отмены — один REFUND", async () => {
+    const f = await dealAt("PAID_HOLD", { provider: "manual" });
+    const { disputeId } = await openDispute(f.executor, { dealId: f.dealId, ...DISPUTE });
+    await resolveDispute(await makeOperator(), { disputeId, outcome: "FULL_REFUND", rationale: "Работы не начаты" });
+    await expect(cancelDeal(f.client, { dealId: f.dealId })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await refunds(f.dealId)).toBe(1);
   });
 });
 

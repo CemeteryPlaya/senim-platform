@@ -3,7 +3,7 @@ import { dealAt, dealOf, journalOf, makeDeal, makePhoto, PRICE, signAct, signCon
 import { makeOperator } from "../../../test/factories";
 import { computeDealMoney, computeSplit, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { getDealView, listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
+import { getDealView, listDeals, openDispute, processDealMoney, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
 
 const money = computeDealMoney(PRICE);
 const open = (user: Parameters<typeof openDispute>[0], dealId: string) => openDispute(user, { dealId, reason: "QUALITY", description: "Фасады не совпадают с договором" });
@@ -48,6 +48,17 @@ describe("открытие спора", () => {
     const ready = await dealAt("READY");
     await expect(open(await makeOperator(), ready.dealId)).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(open(f.client, ready.dealId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("акт подписал только покупатель — спор ещё можно открыть", async () => {
+    const f = await dealAt("READY");
+    const act = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "ACCEPTANCE_ACT" } });
+    const mine = { documentId: act.id, userId: f.client.id, party: "CLIENT" } as const;
+    await db.handSignature.create({ data: { ...mine, typedName: "Покупатель", documentSha256: act.sha256 } });
+    await db.signature.create({ data: { ...mine, method: "MOCK", signedSha256: act.sha256, signature: "подпись", certSubject: "Покупатель", certSerial: "1", verified: true } });
+    expect(await getDealView(f.client, f.dealId)).toMatchObject({ next: { action: "waitMasterActSignature" }, can: { openDispute: true } });
+    await open(f.client, f.dealId);
+    expect(await db.dispute.count({ where: { dealId: f.dealId, status: "OPEN" } })).toBe(1);
   });
 
   it("позиции сторон — без контактов; после решения — нельзя", async () => {
@@ -125,7 +136,7 @@ describe.each(["PAID_HOLD", "READY"] as const)("решение спора на %
     expect(await moneyView(f.dealId)).toMatchObject({ kind: "refunded", bankBalanceTiyn: 0n });
   });
 
-  it("PARTIAL_SPLIT: мастеру ⌊Y×0,96⌋, платформе ⌈Y×0,02⌉ + гарантия, остаток — покупателю; журнал сходится до тиына", async () => {
+  it("PARTIAL_SPLIT: мастеру ⌊Y×0,94⌋, платформе Y − выплата, остаток — покупателю; журнал сходится до тиына", async () => {
     const f = await dealAt(step);
     const { disputeId } = await open(f.client, f.dealId);
     const share = 33_333_33n;
@@ -160,6 +171,23 @@ describe("решение спора — проверки", () => {
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await db.moneyTransaction.count({ where: { dealId: f.dealId, type: "REFUND" } })).toBe(1);
+  });
+
+  it("повторное решение с разделом (параллельно и позже): операции журнала — по одной, суммы те же", async () => {
+    const f = await dealAt("READY", { priceTiyn: 250_000_000n });
+    const { disputeId } = await open(f.client, f.dealId);
+    const operator = await makeOperator();
+    const split = () => resolveDispute(operator, { disputeId, outcome: "PARTIAL_SPLIT", masterShareTiyn: 100_000_000n, rationale: "Сделана часть работ" });
+    const results = await Promise.allSettled([split(), split()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "CONFLICT" } });
+    await expect(split()).rejects.toMatchObject({ code: "CONFLICT" });
+    await processDealMoney(f.dealId);
+    const paidOut = (await journalOf(f.dealId)).filter((t) => ["RELEASE", "SPLIT_MASTER", "SPLIT_PLATFORM", "REFUND"].includes(t.type));
+    expect(paidOut.map((t) => t.type).sort()).toEqual(["REFUND", "RELEASE", "SPLIT_MASTER", "SPLIT_PLATFORM"]);
+    expect([sum(paidOut, "SPLIT_MASTER"), sum(paidOut, "SPLIT_PLATFORM"), sum(paidOut, "REFUND")]).toEqual([94_000_000n, 6_000_000n, 150_000_000n]);
+    expect(await dealOf(f.dealId)).toMatchObject({ status: "SPLIT_PAYOUT" });
+    expect(await moneyView(f.dealId)).toMatchObject({ bankBalanceTiyn: 0n });
   });
 
   it("Y = X — вся цена мастеру: возврата нет, доход платформы как при обычной выплате", async () => {
