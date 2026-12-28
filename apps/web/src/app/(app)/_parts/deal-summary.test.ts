@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ru } from "@/i18n/ru";
 import type { DealStatus } from "@/generated/prisma/enums";
-import type { NextAction } from "@/modules/deal-core";
+import type { DealView, NextAction } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import {
   dealChip,
@@ -12,6 +12,7 @@ import {
   paymentWait,
   progressCaption,
   quietChip,
+  resolvedOutcome,
   stoppedLabel,
   type DealChip,
   type DealMoneyLine,
@@ -52,9 +53,22 @@ describe("dealStepsView: полный ход сделки", () => {
 
   it("спор решён разделом или возвратом — шкала остановлена; «продолжить» — обычная шкала", () => {
     expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "PARTIAL_SPLIT", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeSplit });
+    expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "FULL_PAYOUT", "CLIENT")).toEqual({ kind: "stopped", label: "Спор решён — оплата мастеру" });
     expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: false }, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: ru.app.deal.card.steps.disputeRefund });
     expect(dealStepsView({ status: "REFUNDED", signed: true, hasOpenDispute: false }, "FULL_REFUND", "CLIENT")).toEqual({ kind: "stopped", label: s.stopped.refunded });
     expect(dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, "CONTINUE", "CLIENT").kind).toBe("steps");
+  });
+});
+
+describe("resolvedOutcome: исход спора словами экрана", () => {
+  const deal = (dispute: Partial<NonNullable<DealView["dispute"]>> | null) => ({ money: { priceTiyn: 100n }, dispute: dispute as DealView["dispute"] });
+  it("вся цена мастеру — отдельный исход; часть, возврат, «продолжить» — как решил оператор; спор открыт или не было — null", () => {
+    expect(resolvedOutcome(deal({ status: "RESOLVED", outcome: "PARTIAL_SPLIT", masterShareTiyn: 100n }))).toBe("FULL_PAYOUT");
+    expect(resolvedOutcome(deal({ status: "RESOLVED", outcome: "PARTIAL_SPLIT", masterShareTiyn: 99n }))).toBe("PARTIAL_SPLIT");
+    expect(resolvedOutcome(deal({ status: "RESOLVED", outcome: "FULL_REFUND", masterShareTiyn: null }))).toBe("FULL_REFUND");
+    expect(resolvedOutcome(deal({ status: "RESOLVED", outcome: "CONTINUE", masterShareTiyn: null }))).toBe("CONTINUE");
+    expect(resolvedOutcome(deal({ status: "OPEN", outcome: null }))).toBeNull();
+    expect(resolvedOutcome(deal(null))).toBeNull();
   });
 });
 
@@ -104,6 +118,7 @@ describe("dealChip: плашка называет текущий шаг — од
     ["спор открыт важнее ожидания оплаты", "CREATED", "waitPaymentConfirmation", false, awaiting("PENDING"), { dispute: true, provider: "MANUAL" }, st.dispute, "warn"],
     ["спор решён разделом, выплата идёт", "ACCEPTED", "waitPayout", false, completed(5n), {}, st.disputeResolved, "neutral"],
     ["спор решён разделом, сделка закрыта", "SPLIT_PAYOUT", "done", false, completed(5n), {}, st.disputeResolved, "neutral"],
+    ["спор решён: вся цена мастеру, банк переводит — не «возвращаются»", "READY", "waitRefund", false, completed(0n), {}, st.disputeResolved, "neutral"],
     ["отменена", "CANCELLED", "cancelled", false, awaiting("none"), {}, st.cancelled, "neutral"],
     ["деньги возвращены", "REFUNDED", "refunded", false, refundedBlock, {}, st.refunded, "neutral"],
     ["«что дальше» неизвестно: создана", "CREATED", null, false, awaiting("none"), {}, st.offer, "neutral"],
@@ -258,6 +273,7 @@ describe("сторона мастера: плашка, ход, строка де
     expect(stoppedLabel("cancelled", "EXECUTOR")).toBe(ru.app.master.deal.stopped.cancelled);
     expect(dealStepsView({ status: "READY", signed: true, hasOpenDispute: false }, "FULL_REFUND", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeRefund });
     expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "PARTIAL_SPLIT", "EXECUTOR")).toEqual({ kind: "stopped", label: ru.app.master.deal.stepsStopped.disputeSplit });
+    expect(dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, "FULL_PAYOUT", "EXECUTOR")).toEqual({ kind: "stopped", label: "Спор решён — оплата вам" });
   });
 
   describe("строка денег мастера: без сумм покупателя", () => {

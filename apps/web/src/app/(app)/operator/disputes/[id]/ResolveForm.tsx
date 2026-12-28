@@ -97,6 +97,8 @@ export function ResolveForm({ disputeId, maxTiyn, buyerTotalTiyn, mobile }: { di
   const confirm = (() => {
     if (outcome === "FULL_REFUND") return { title: d.confirm.FULL_REFUND.title, body: d.confirm.FULL_REFUND.body(formatMoney(buyerTotalTiyn)), action: d.confirm.FULL_REFUND.action };
     if (outcome === "PARTIAL_SPLIT" && preview && state === "fresh") {
+      const whole = d.confirm.FULL_PAYOUT;
+      if (preview.refundTiyn === 0n) return { title: whole.title, body: whole.body(formatMoney(preview.masterTiyn), formatMoney(preview.platformTiyn)), action: whole.action };
       const c = d.confirm.PARTIAL_SPLIT;
       return { title: c.title, body: c.body(formatMoney(preview.masterTiyn), formatMoney(preview.platformTiyn), formatMoney(preview.refundTiyn)), action: c.action };
     }

@@ -1,7 +1,8 @@
-import { DisputeReason, type DisputeOutcome } from "@/generated/prisma/enums";
+import { DisputeReason } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
 import type { MoneyBlock } from "@/modules/payments";
+import type { DisputeOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
 
 /** Тексты спора по стороне: покупатель — `dealApp.dispute`, мастер — `masterDispute` (структура общая). */
@@ -77,10 +78,10 @@ export function resolvedRefund(block: MoneyBlock): bigint | null {
 }
 
 /**
- * Сумма, которую по решению спора получает мастер, — из журнала (`moneyBlock`, часть оплаты мастеру): только при разделе
- * (часть вернулась покупателю). Полный возврат — мастеру ничего (строки нет), сделка продолжается — оплата как обычно, не
+ * Сумма, которую по решению спора получает мастер, — из журнала (`moneyBlock`, оплата мастеру): при разделе, в том числе
+ * когда ему отдана вся цена. Полный возврат — мастеру ничего (строки нет), сделка продолжается — оплата как обычно, не
  * решение. Суммы покупателя (возврат, защита) мастеру не показываются.
  */
-export function resolvedShare(block: MoneyBlock): bigint | null {
-  return block.kind === "completed" && block.refundedTiyn > 0n ? block.paidToMasterTiyn : null;
+export function resolvedShare(block: MoneyBlock, outcome: DisputeOutcome): bigint | null {
+  return block.kind === "completed" && (outcome === "PARTIAL_SPLIT" || outcome === "FULL_PAYOUT") ? block.paidToMasterTiyn : null;
 }

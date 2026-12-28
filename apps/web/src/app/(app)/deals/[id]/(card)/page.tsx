@@ -19,7 +19,7 @@ import { seenNotices } from "../../../_shell/seen-notices";
 import type { DealSide } from "../../../_shell/side";
 import { cardCover } from "../../../_parts/deal-cover";
 import { designView } from "../../../_parts/design-files";
-import { dealChip, dealStepsView, masterConsentMissing, masterPaid, neverPaid, payWaitsMaster } from "../../../_parts/deal-summary";
+import { dealChip, dealStepsView, masterConsentMissing, masterPaid, neverPaid, payWaitsMaster, resolvedOutcome } from "../../../_parts/deal-summary";
 import {
   cancelText,
   dealEnded,
@@ -230,14 +230,14 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
   const hrefs = dealHrefs(deal.id);
   const chatHref = to(`/chats/${encodeURIComponent(deal.offerId)}`);
   const openDispute = deal.dispute?.status === "OPEN";
-  const outcome = deal.dispute?.status === "RESOLVED" ? deal.dispute.outcome : null;
+  const outcome = resolvedOutcome(deal);
   const ended = dealEnded(deal.status);
   const papers = documentRows(documents, outcome);
   const manual = deal.paymentProvider === "MANUAL";
   // Мастеру — его смета (`deal.estimate` модуля по стороне: цена − гарантия 6%) и журнал; сумм покупателя нет.
   const money = master
-    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate, manual }, "card")
-    : moneyView({ block: deal.moneyBlock, estimate: deal.estimate, snapshot: deal.money, manual }, "card");
+    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate, manual, outcome }, "card")
+    : moneyView({ block: deal.moneyBlock, estimate: deal.estimate, snapshot: deal.money, manual, outcome }, "card");
   const now = nowView({
     id: deal.id,
     side,

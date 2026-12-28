@@ -9,6 +9,7 @@ import { dealAt, journalOf, makePhoto } from "../../../../../../test/factories/d
 import { freshBrowser } from "../../../../../../test/factories/identity";
 import { signInAs } from "../../../../../../test/factories/session";
 import { openDisputeAction, submitPositionAction } from "./actions";
+import MoneyPage from "../money/page";
 import DisputePage from "./page";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
@@ -284,6 +285,17 @@ describe("спор решён", () => {
     const refund = journal.find((e) => e.type === "REFUND");
     expect(plain(out)).not.toContain(money(master?.amountTiyn ?? 0n));
     expect(plain(out)).toContain(`${t.resolved.refundedToYou} ${money(refund?.amountTiyn ?? 0n)}`);
+  });
+
+  it("вся цена мастеру: «оплата — мастеру», ни «части», ни «остатка», ни суммы мастера; в истории денег — решение оператора, а не приёмка", async () => {
+    const f = await resolved("PARTIAL_SPLIT", { masterShareTiyn: 100_000_00n });
+    const text = plain(await page(f.dealId));
+    expect(text).toContain("Решено: оплата — мастеру Мастер получает оплату по решению оператора, возврата вам нет.");
+    expect(text).not.toMatch(/деньги делятся|часть оплаты|остаток/);
+    expect(text).not.toContain(t.resolved.moneySection);
+    expect(text).not.toContain(money(94_000_00n));
+    const history = plain(renderToStaticMarkup(await MoneyPage({ params: Promise.resolve({ id: f.dealId }), searchParams: Promise.resolve({}) })));
+    expect(history).not.toMatch(/приняли мебель|часть оплаты/);
   });
 
   it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {

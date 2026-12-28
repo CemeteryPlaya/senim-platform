@@ -113,7 +113,12 @@ export const masterDispute = {
         title: "Решено: деньги делятся",
         body: "Вы получаете часть оплаты, остаток возвращается покупателю.",
       },
-    } as const satisfies Readonly<Record<DisputeOutcome, { title: string; body: string }>>,
+      /** Раздел, в котором вам — вся цена. */
+      FULL_PAYOUT: {
+        title: "Решено: оплата — вам",
+        body: "Вы получаете цену по оферте за вычетом «Гарантия оплаты и клиента (6%)».",
+      },
+    } as const satisfies Readonly<Record<DisputeOutcome | "FULL_PAYOUT", { title: string; body: string }>>,
     /** «Продолжить», а сделка уже закончена (мебель принята, сделка отменена): обещание оплаты было бы неправдой. */
     continueOver: "Приостановка оплаты вам снята, сделка пошла дальше.",
     /** Сделка продолжается: спор можно открыть снова. */

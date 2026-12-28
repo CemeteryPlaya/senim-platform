@@ -30,9 +30,14 @@ describe("resolvedText: решение словами стороны", () => {
     expect(r.continueOver).not.toMatch(/получит/);
   });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
-    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT"] as const) {
+    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT", "FULL_PAYOUT"] as const) {
       for (const going of [true, false]) expect(resolvedText(side, outcome, going)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
     }
+  });
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: вся цена мастеру — ни «части», ни «остатка»", (side) => {
+    const { title, body } = resolvedText(side, "FULL_PAYOUT", false);
+    expect(`${title} ${body}`).not.toMatch(/част|остат|делят/);
+    expect(`${title} ${body}`).toMatch(side === "CLIENT" ? /мастеру.*возврата вам нет/ : /вам.*за вычетом/);
   });
 });
 
@@ -121,12 +126,13 @@ describe("спор мастера", () => {
     for (const reason of ["QUALITY", "DEADLINE", "SCOPE"] as const) expect(master[reason], reason).not.toBe(buyer[reason]);
   });
 
-  it("resolvedShare: часть мастера только при разделе; возврат целиком и деньги в банке — нет", () => {
+  it("resolvedShare: оплата мастера при разделе, и когда ему вся цена; возврат целиком, «продолжить» и деньги в банке — нет", () => {
     const completed = (paid: bigint, refunded: bigint) => ({ kind: "completed", paidToMasterTiyn: paid, refundedTiyn: refunded }) as MoneyBlock;
-    expect(resolvedShare(completed(40n, 60n))).toBe(40n);
-    expect(resolvedShare(completed(40n, 0n))).toBeNull();
-    expect(resolvedShare({ kind: "refunded", amountTiyn: 100n } as MoneyBlock)).toBeNull();
-    expect(resolvedShare({ kind: "protected" } as MoneyBlock)).toBeNull();
+    expect(resolvedShare(completed(40n, 60n), "PARTIAL_SPLIT")).toBe(40n);
+    expect(resolvedShare(completed(94n, 0n), "FULL_PAYOUT")).toBe(94n);
+    expect(resolvedShare(completed(94n, 0n), "CONTINUE")).toBeNull();
+    expect(resolvedShare({ kind: "refunded", amountTiyn: 100n } as MoneyBlock, "FULL_REFUND")).toBeNull();
+    expect(resolvedShare({ kind: "protected" } as MoneyBlock, "PARTIAL_SPLIT")).toBeNull();
   });
 });
 

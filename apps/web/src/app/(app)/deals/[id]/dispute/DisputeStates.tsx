@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { Card, List, ListRow, Money, Narrow, NowNext, PageTitle, PhotoSlot, Section, Stack, TextLink } from "@/kit";
 import type { DealView } from "@/modules/deal-core";
 import { needsPosition } from "@/modules/deal-core/client";
+import { resolvedOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
 import { dealHrefs } from "../_parts/deal-card";
 import { canSupplement, disputeTexts, positionRows, reasonText, resolvedRefund, resolvedShare, resolvedText } from "./dispute-view";
@@ -77,13 +78,13 @@ export function OpenState({ deal, side, dispute, photos }: { deal: DealView; sid
 }
 
 /**
- * Решённый спор: решение оператора словами, суммы по журналу (покупателю — возврат, мастеру — его часть при разделе),
+ * Решённый спор: решение оператора словами, суммы по журналу (покупателю — возврат, мастеру — его оплата при разделе),
  * объяснение оператора. Сделка продолжается — внизу ссылка на новый спор.
  */
 export function ResolvedState({ deal, side, dispute }: { deal: DealView; side: DealSide; dispute: Dispute }) {
   const t = disputeTexts(side);
   const r = t.resolved;
-  const outcome = dispute.outcome ?? "CONTINUE";
+  const outcome = resolvedOutcome(deal) ?? "CONTINUE";
   const block = deal.moneyBlock;
   // Банк ещё возвращает — «Вернётся вам»: «Возвращено» было бы неправдой.
   const refunding = "settled" in block && !block.settled;
@@ -91,7 +92,7 @@ export function ResolvedState({ deal, side, dispute }: { deal: DealView; side: D
   const moneyRow =
     side === "CLIENT"
       ? { label: refunding ? refund.refundingToYou : refund.refundedToYou, tiyn: resolvedRefund(block) }
-      : { label: ru.app.masterDispute.resolved.shareToYou, tiyn: resolvedShare(block) };
+      : { label: ru.app.masterDispute.resolved.shareToYou, tiyn: resolvedShare(block, outcome) };
   const hrefs = dealHrefs(deal.id);
   return (
     <Narrow>

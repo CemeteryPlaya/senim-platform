@@ -84,6 +84,8 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "спор решён разделом: банк делит деньги", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: null },
   { name: "спор решён разделом: деньги разделены", action: "done", mine: false, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: null },
   { name: "спор решён разделом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
+  { name: "спор решён, вся цена мастеру: банк переводит", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: "Спор решён: оплата — мастеру", primary: null },
+  { name: "спор решён, вся цена мастеру: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: n.disputePayout.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "спор решён возвратом: деньги возвращаются", action: "waitRefund", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.pending, primary: null },
   { name: "спор решён возвратом: деньги вернулись", action: "refunded", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: null },
   { name: "спор решён возвратом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: { label: n.review.action, href: "/deals/d1/review" } },
@@ -149,6 +151,8 @@ describe("nowView: таблица «что сейчас» покупателя",
   it("решённый спор разделом: текст по деньгам — идёт или завершено", () => {
     expect(now("waitRefund", false, { disputeOutcome: "PARTIAL_SPLIT", refundAll: false }).body).toBe(n.disputeSplit.pending);
     expect(now("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(n.disputeSplit.done);
+    expect(now("waitRefund", false, { disputeOutcome: "FULL_PAYOUT", refundAll: false }).body).toBe(n.disputePayout.pending);
+    expect(now("done", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(n.disputePayout.done);
     expect(now("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(n.disputeRefund.bodyDone);
     expect(now("waitRefund", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(n.disputeRefund.body);
   });
@@ -329,6 +333,10 @@ describe("moneyView: блок денег из журнала", () => {
     expect(money(block({ ...completed, settled: false })).explain).toEqual(t.money.explain.paying);
     expect(money(block({ ...completed, settled: true })).explain).toEqual(t.money.explain.paid);
     expect(JSON.stringify(money(block({ ...completed, settled: true })).explain)).not.toContain("лежат в банке");
+    // Вся цена — мастеру по решению спора: приёмки не было, и «вы приняли мебель» — неправда.
+    const byDispute = (settled: boolean) => moneyView({ block: block({ ...completed, settled }), estimate, snapshot, outcome: "FULL_PAYOUT" }).explain?.body;
+    expect(byDispute(false)).toContain("Оператор решил спор: оплата переводится мастеру.");
+    expect(byDispute(true)).toContain("Оператор решил спор: оплата переведена мастеру.");
   });
 
   it("пометки тестового платежа нет ни в одном тексте", () => {
@@ -488,6 +496,7 @@ describe("документы", () => {
 
   it.each([
     ["раздел по спору", "PARTIAL_SPLIT", "Не подписан: спор решён оператором"],
+    ["вся цена мастеру по спору", "FULL_PAYOUT", "Не подписан: спор решён оператором"],
     ["полный возврат по спору", "FULL_REFUND", "Не подписан: спор решён оператором"],
     ["спор решён «продолжить» — акт ещё ждёт подписей", "CONTINUE", "Ждёт подписей"],
     ["спора не было", null, "Ждёт подписей"],
@@ -633,6 +642,7 @@ const MASTER_TABLE: { name: string; action: NextAction; mine: boolean; over?: Pa
   // Решённый спор.
   { name: "спор решён разделом: банк делит деньги", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: mn.disputeSplit.title, primary: null },
   { name: "спор решён разделом: оплата вам проведена", action: "done", mine: false, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: mn.disputeSplit.title, primary: null },
+  { name: "спор решён, вся цена мастеру: банк переводит", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: "Спор решён: оплата — вам", primary: null },
   { name: "спор решён возвратом покупателю: идёт", action: "waitRefund", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: mn.disputeRefund.pending, primary: null },
   { name: "спор решён возвратом покупателю: вернулись", action: "refunded", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: mn.disputeRefund.done, primary: null },
   { name: "спор решён «продолжить»: обычная строка", action: "submitReady", mine: true, over: { disputeOutcome: "CONTINUE" }, kind: "ready", title: mn.ready.title, primary: { label: mn.ready.action, href: "/deals/d1/ready" } },
@@ -728,6 +738,9 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.pending);
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT", paid: true }).body).toBe(mn.disputeSplit.paid);
     expect(master("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.done);
+    expect(master("waitRefund", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(mn.disputePayout.pending);
+    expect(master("waitRefund", false, { disputeOutcome: "FULL_PAYOUT", paid: true }).body).toBe(mn.disputePayout.done);
+    expect(master("done", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(mn.disputePayout.done);
     expect(master("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(mn.disputeRefund.bodyDone);
   });
 
@@ -940,6 +953,9 @@ describe("masterMoneyView: блок денег мастера из журнал�
     expect(master(block({ ...completed, settled: false })).explain?.body).toBe(md.explain.paying);
     expect(master(block({ ...completed, settled: true })).explain?.body).toBe(md.explain.paid);
     expect(md.explain.paid).not.toContain("лежат в банке");
+    const byDispute = (settled: boolean) => masterMoneyView({ block: block({ ...completed, settled }), estimate: mine, outcome: "FULL_PAYOUT" }).explain?.body;
+    expect(byDispute(false)).toBe(md.explain.payingByDispute);
+    expect(byDispute(true)).toBe(md.explain.paidByDispute);
   });
 
   it("карточка: строки — цена и гарантия (6%) без итога «Вы получите» (он — главная сумма); без даты резерва; вернулись — без примечания", () => {

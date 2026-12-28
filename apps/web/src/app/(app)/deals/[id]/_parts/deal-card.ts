@@ -149,8 +149,9 @@ function resolvedDispute(i: NowInput, review: NowView["primary"]): NowView | nul
   const { action } = i.next;
   const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
-  if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done" || action === "leaveReview")) {
-    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, review, decision);
+  if ((i.disputeOutcome === "PARTIAL_SPLIT" || i.disputeOutcome === "FULL_PAYOUT") && (leaving || action === "done" || action === "leaveReview")) {
+    const text = i.disputeOutcome === "FULL_PAYOUT" ? n.disputePayout : n.disputeSplit;
+    return row("dispute-split", { title: text.title, body: leaving ? text.pending : text.done }, review, decision);
   }
   if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded" || action === "leaveReview")) {
     const done = action !== "waitRefund";
@@ -271,6 +272,9 @@ function masterResolvedDispute(i: NowInput): NowView | null {
   const { action } = i.next;
   const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
+  if (i.disputeOutcome === "FULL_PAYOUT" && (leaving || action === "done")) {
+    return row("dispute-split", { title: n.disputePayout.title, body: leaving && !i.paid ? n.disputePayout.pending : n.disputePayout.done }, null, decision);
+  }
   if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done")) {
     const pending = i.paid ? n.disputeSplit.paid : n.disputeSplit.pending;
     return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? pending : n.disputeSplit.done }, null, decision);
@@ -363,6 +367,8 @@ export type MoneyInput = {
   snapshot: { priceTiyn: bigint; buyerTotalTiyn: bigint };
   /** Оплата переводом по реквизитам (провайдер `MANUAL`); по умолчанию — нет. */
   manual?: boolean;
+  /** Исход решённого спора: при `FULL_PAYOUT` оплата ушла мастеру без приёмки — пояснение говорит о решении оператора. */
+  outcome?: DisputeOutcome | null;
 };
 
 /**
@@ -401,7 +407,7 @@ const hasOperations = (block: MoneyBlock): boolean => block.kind !== "awaiting" 
  * оплате») с пояснением по факту: до приёмки — деньги в банке, после — оплата мастеру. Пометка тестового платежа (`isTest`)
  * в v2 не выводится.
  */
-export function moneyView({ block, estimate, snapshot, manual = false }: MoneyInput, place: MoneyPlace = "history"): MoneyView {
+export function moneyView({ block, estimate, snapshot, manual = false, outcome = null }: MoneyInput, place: MoneyPlace = "history"): MoneyView {
   const m = t.money;
   const card = place === "card";
   const operations = hasOperations(block);
@@ -439,7 +445,8 @@ export function moneyView({ block, estimate, snapshot, manual = false }: MoneyIn
       const rows = [...offerRows, ...(split ? [{ label: block.settled ? m.refundedRow : m.refundingRow, amount: block.refundedTiyn }] : [])];
       const c = m.completed;
       const note = split ? (block.settled ? c.splitDone : c.splitPending) : block.settled ? c.done : c.pending;
-      const after = block.settled ? m.explain.paid : m.explain.paying;
+      const x = m.explain;
+      const after = outcome === "FULL_PAYOUT" ? (block.settled ? x.paidByDispute : x.payingByDispute) : block.settled ? x.paid : x.paying;
       // Сколько заплатил покупатель — из журнала (`paidTiyn`, подтверждённая оплата); снимок оферты — только если оплаты в журнале нет.
       return { tone: "completed", title: c.title, amount: block.paidTiyn ?? snapshot.buyerTotalTiyn, rows, note, ...(card ? {} : { explain: after }), operations };
     }
@@ -454,6 +461,8 @@ export type MasterMoneyInput = {
   estimate: { priceTiyn: bigint; extraTiyn: bigint; totalTiyn: bigint };
   /** Оплата переводом (провайдер `MANUAL`); по умолчанию — нет. */
   manual?: boolean;
+  /** Исход решённого спора — как у покупателя (`MoneyInput`). */
+  outcome?: DisputeOutcome | null;
 };
 
 /**
@@ -467,7 +476,7 @@ export type MasterMoneyInput = {
  * остаток в банке) мастеру не показываем; полный возврат — «Вы получите по этой сделке: 0 ₸», без суммы. Раздел по спору —
  * исключение: возвращённое покупателю и гарантия — строками из журнала, иначе часть мастера не сходится с ценой.
  */
-export function masterMoneyView({ block, estimate, manual = false }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
+export function masterMoneyView({ block, estimate, manual = false, outcome = null }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
   const m = tmd.card.money;
   const card = place === "card";
   const operations = hasOperations(block);
@@ -515,13 +524,15 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
           operations,
         };
       }
+      const x = m.explain;
+      const why = outcome === "FULL_PAYOUT" ? (paid ? x.paidByDispute : x.payingByDispute) : paid ? x.paid : x.paying;
       // Оплата получена — итог в прошедшем времени («Вы получили»); пока банк переводит — «Вы получите».
       return {
         tone: "completed",
         title: paid ? c.done : c.pending,
         amount: block.paidToMasterTiyn,
         rows: offerRows(block.paidToMasterTiyn, paid ? m.youGot : m.youGet),
-        explain: explain(paid ? m.explain.paid : m.explain.paying),
+        explain: explain(why),
         operations,
       };
     }
@@ -655,7 +666,7 @@ export type DocumentRow = {
 function documentStatus(doc: DocumentInput, outcome: DisputeOutcome | null): string | null {
   const d = t.documents;
   if (!doc.signable || (doc.kind !== "CONTRACT" && doc.kind !== "ACCEPTANCE_ACT")) return null;
-  if (doc.kind === "ACCEPTANCE_ACT" && doc.status === "SIGNING" && (outcome === "PARTIAL_SPLIT" || outcome === "FULL_REFUND")) return d.actByDispute;
+  if (doc.kind === "ACCEPTANCE_ACT" && doc.status === "SIGNING" && outcome !== null && outcome !== "CONTINUE") return d.actByDispute;
   if (doc.status === "SIGNING" && (doc.canSign.hand || doc.canSign.ecp)) return d.yours;
   return d.status[doc.kind][doc.status];
 }

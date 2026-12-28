@@ -27,6 +27,8 @@ export type HomeDealInput = {
   transferTiyn: bigint | null;
   /** Деньги по журналу уже внесены (всё, кроме «ждём оплату»): первые шаги больше не нужны. */
   paid: boolean;
+  /** Деньги уходят мастеру (журнал), целиком или частью: «ждём возврат» модуля тогда — решение спора, а не возврат денег. */
+  payout?: boolean;
   /** «Что дальше» из модуля; `null` — не удалось прочитать (сделка всё равно показывается). */
   next: { action: NextAction; mine: boolean } | null;
   /** Шаг — оплата, но она закрыта до согласия мастера для банка (`payWaitsMaster`): это ожидание, а не моё действие. */
@@ -183,7 +185,8 @@ function pick({ deals, requests }: HomeInput, today: string): Picked {
       return { now: nowOf("deal-unknown"), primary: null, secondary: { href: dealHref(waiting.id) }, deal: waiting };
     }
     const late = lateSince(waiting, today);
-    const now = nowOf("deal-waiting", { waitAction: waitOf(waiting.next.action), lateSince: late });
+    const byDispute = waiting.next.action === "waitRefund" && waiting.payout === true;
+    const now = nowOf("deal-waiting", { waitAction: byDispute ? null : waitOf(waiting.next.action), lateSince: late });
     return { now, primary: null, secondary: late && { href: dealHref(waiting.id) }, deal: waiting };
   }
   // (3) Заявка с действующими предложениями (то же правило, что у плашки заявки: `requestState`).

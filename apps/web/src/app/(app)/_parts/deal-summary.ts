@@ -2,7 +2,7 @@ import type { DealStatus } from "@/generated/prisma/enums";
 import { dealProgressView, type ProgressDeal } from "@/features/deal-progress/deal-progress";
 import { ru } from "@/i18n/ru";
 import type { StepState } from "@/kit";
-import type { NextStep } from "@/modules/deal-core";
+import type { DealView, NextStep } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import type { DealSide } from "../_shell/side";
 
@@ -18,8 +18,17 @@ const s = ru.app.buyer.home.deal;
 /** Подписи шести шагов хода сделки — одни и те же в строке «Шаг N из 6» (список, главная) и на шкале карточки. */
 const stepNames = (side: DealSide): readonly string[] => (side === "CLIENT" ? ru.app.deal.steps : ru.app.master.deal.steps);
 
-/** Исход решённого спора (последний спор сделки, `Dispute.outcome`). */
-export type DisputeOutcome = "CONTINUE" | "FULL_REFUND" | "PARTIAL_SPLIT";
+/**
+ * Исход решённого спора словами экрана: исход модуля (`Dispute.outcome`), а раздел, в котором мастеру отдана вся цена, —
+ * отдельно (`FULL_PAYOUT`): возврата нет, и слова «часть» и «остаток» были бы неправдой.
+ */
+export type DisputeOutcome = "CONTINUE" | "FULL_REFUND" | "PARTIAL_SPLIT" | "FULL_PAYOUT";
+
+/** Исход последнего спора сделки; спора не было или он открыт — `null`. */
+export function resolvedOutcome({ dispute, money }: Pick<DealView, "dispute"> & { money: Pick<DealView["money"], "priceTiyn"> }): DisputeOutcome | null {
+  if (dispute?.status !== "RESOLVED") return null;
+  return dispute.outcome === "PARTIAL_SPLIT" && dispute.masterShareTiyn === money.priceTiyn ? "FULL_PAYOUT" : dispute.outcome;
+}
 
 export type DealProgress =
   | { kind: "steps"; /** Сколько шагов пройдено: номер текущего шага минус один; равен `total`, когда пройдены все. */ done: number; total: number }
@@ -58,6 +67,7 @@ export function dealStepsView(deal: ProgressDeal, outcome: DisputeOutcome | null
   const { status, hasOpenDispute } = deal;
   const card = side === "CLIENT" ? ru.app.deal.card.steps : ru.app.master.deal.stepsStopped;
   if (!hasOpenDispute && outcome === "PARTIAL_SPLIT") return { kind: "stopped", label: card.disputeSplit };
+  if (!hasOpenDispute && outcome === "FULL_PAYOUT") return { kind: "stopped", label: card.disputePayout };
   if (!hasOpenDispute && outcome === "FULL_REFUND" && status !== "REFUNDED") return { kind: "stopped", label: card.disputeRefund };
   const progress = dealProgress(deal);
   if (progress.kind === "stopped") return { kind: "stopped", label: stoppedLabel(progress.reason, side) };
@@ -85,8 +95,11 @@ export function paymentWait(deal: { status: DealStatus; money: MoneyBlock; payme
 /** Оплата уже у мастера — даже если остальные операции банка по сделке ещё идут. */
 export const masterPaid = (m: MoneyBlock): boolean => m.kind === "completed" && (m.settled || m.masterPaid === true);
 
-/** Спор решён разделом денег (журнал: выплата проведена частично, остаток возвращён покупателю). */
-const splitByDispute = (m: MoneyBlock): boolean => m.kind === "completed" && m.refundedTiyn > 0n;
+/**
+ * Спор решён в пользу мастера, целиком или частью (по журналу): часть вернулась покупателю, или деньги уходят мастеру, а
+ * сделка не принята — «что дальше» у неё «ждём возврат», хотя возврата может и не быть.
+ */
+const paidByDispute = (m: MoneyBlock, next: DealChipInput["next"]): boolean => m.kind === "completed" && (m.refundedTiyn > 0n || next?.action === "waitRefund");
 
 export type DealChip = { text: string; tone: DealTone };
 
@@ -253,7 +266,7 @@ export function dealChip(i: DealChipInput): DealChip {
   if (i.hasOpenDispute) return chip(i.needsPosition ? t.disputeMine : t.dispute, "warn");
   if (i.status === "CANCELLED") return chip(t.cancelled, "neutral");
   if (i.status === "REFUNDED") return chip(t.refunded, "neutral");
-  if (splitByDispute(i.money)) return chip(t.disputeResolved, "neutral");
+  if (paidByDispute(i.money, i.next)) return chip(t.disputeResolved, "neutral");
   const wait = paymentWait(i);
   if (wait) {
     const transfer = i.side === "CLIENT" ? ru.app.deal.status.transfer : ru.app.master.deal.status.waitPay;

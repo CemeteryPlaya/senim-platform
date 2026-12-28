@@ -111,6 +111,9 @@ describe("buyerHome: что сейчас", () => {
   it("что ждём — в «Сейчас» (подпись), неизвестное ожидание — общая", () => {
     expect(buyerHome({ deals: [deal({ status: "IN_PROGRESS", paid: true, action: "waitReady" })], requests: [] }).now.waitAction).toBe("waitReady");
     expect(buyerHome({ deals: [deal({ status: "IN_PROGRESS", paid: true, action: "none" })], requests: [] }).now.waitAction).toBeNull();
+    // Спор решён, деньги уходят мастеру: модуль отвечает «ждём возврат», но возврата может и не быть.
+    expect(buyerHome({ deals: [deal({ status: "READY", paid: true, action: "waitRefund" })], requests: [] }).now.waitAction).toBe("waitRefund");
+    expect(buyerHome({ deals: [deal({ status: "READY", paid: true, payout: true, action: "waitRefund" })], requests: [] }).now.waitAction).toBeNull();
   });
 });
 

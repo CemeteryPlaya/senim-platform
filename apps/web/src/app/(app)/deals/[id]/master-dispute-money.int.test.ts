@@ -276,6 +276,15 @@ describe("спор мастера: решён", () => {
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);
   });
 
+  it("вся цена мастеру: «оплата — вам» и его сумма из журнала, ни «части», ни «остатка»", async () => {
+    const f = await resolvedDeal("PARTIAL_SPLIT", { masterShareTiyn: PRICE });
+    const out = await disputePage(f.dealId);
+    expect(plain(out)).toContain("Решено: оплата — вам Вы получаете цену по оферте за вычетом «Гарантия оплаты и клиента (6%)».");
+    expect(plain(out)).toContain(`${td.resolved.shareToYou} ${money(YOU_GET)}`);
+    expect(plain(out)).not.toMatch(/деньги делятся|часть оплаты|остаток/);
+    expectNoBuyerAmounts(out);
+  });
+
   it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolvedDeal("CONTINUE");
     const out = await disputePage(f.dealId);
