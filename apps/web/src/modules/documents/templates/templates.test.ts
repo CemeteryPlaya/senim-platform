@@ -167,7 +167,7 @@ describe("оферта", () => {
 
   it("в колонтитуле — номер, версия и редакция шаблона; договор сделки стенда (мок) совпадает с боевым — без «Тестовая сделка»", () => {
     const real = contractSpec(contract());
-    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-28, ТЗ MVP v1.0");
+    expect(real.footer).toBe("Договор № Д-0014/2026, версия 1 · ред. 2026-12-29, ТЗ MVP v1.0");
     expect(plainText(real)).not.toMatch(/тестов/i);
     expect(plainText(contractSpec(contract({ provider: "MOCK" })))).toBe(plainText(real));
   });
