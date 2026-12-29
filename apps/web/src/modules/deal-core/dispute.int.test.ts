@@ -3,7 +3,7 @@ import { dealAt, dealOf, journalOf, makeDeal, makePhoto, PRICE, signAct, signCon
 import { makeOperator } from "../../../test/factories";
 import { computeDealMoney, computeSplit, moneyView } from "@/modules/payments";
 import { db } from "@/platform/db";
-import { getDealView, listDeals, openDispute, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
+import { getDealView, listDeals, openDispute, processDealMoney, resolveDispute, startWork, submitDisputePosition, submitReady } from "./index";
 
 const money = computeDealMoney(PRICE);
 const open = (user: Parameters<typeof openDispute>[0], dealId: string) => openDispute(user, { dealId, reason: "QUALITY", description: "Фасады не совпадают с договором" });
@@ -50,6 +50,17 @@ describe("открытие спора", () => {
     await expect(open(f.client, ready.dealId)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  it("акт подписал только покупатель — спор ещё можно открыть", async () => {
+    const f = await dealAt("READY");
+    const act = await db.document.findFirstOrThrow({ where: { dealId: f.dealId, kind: "ACCEPTANCE_ACT" } });
+    const mine = { documentId: act.id, userId: f.client.id, party: "CLIENT" } as const;
+    await db.handSignature.create({ data: { ...mine, typedName: "Покупатель", documentSha256: act.sha256 } });
+    await db.signature.create({ data: { ...mine, method: "MOCK", signedSha256: act.sha256, signature: "подпись", certSubject: "Покупатель", certSerial: "1", verified: true } });
+    expect(await getDealView(f.client, f.dealId)).toMatchObject({ next: { action: "waitMasterActSignature" }, can: { openDispute: true } });
+    await open(f.client, f.dealId);
+    expect(await db.dispute.count({ where: { dealId: f.dealId, status: "OPEN" } })).toBe(1);
+  });
+
   it("позиции сторон — без контактов; после решения — нельзя", async () => {
     const f = await dealAt("READY");
     const { disputeId } = await open(f.client, f.dealId);
@@ -57,6 +68,69 @@ describe("открытие спора", () => {
     expect((await db.dispute.findUniqueOrThrow({ where: { id: disputeId } })).clientPosition).not.toContain("123 45 67");
     await resolveDispute(await makeOperator(), { disputeId, outcome: "CONTINUE", rationale: "Работа соответствует договору" });
     await expect(submitDisputePosition(f.executor, { disputeId, position: "Моя позиция по спору" })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
+
+describe("фото к позиции и дополнению", () => {
+  const POSITION = "Фасады соответствуют оферте, смотрите фото";
+  const photosOf = (disputeId: string) => db.storedFile.findMany({ where: { disputeId }, orderBy: { sortOrder: "asc" }, select: { id: true, sortOrder: true } });
+  const positionOf = async (disputeId: string) => (await db.dispute.findUniqueOrThrow({ where: { id: disputeId } })).executorPosition;
+
+  it("вторая сторона прикладывает фото к позиции, открывшая — к дополнению: после уже приложенных, по порядку", async () => {
+    const f = await dealAt("READY");
+    const first = await makePhoto(f.client, "DISPUTE");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады не совпадают с офертой", photoIds: [first] });
+    const [second, third, fourth] = [await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.client, "DISPUTE")];
+    await submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [second, third] });
+    await submitDisputePosition(f.client, { disputeId, position: "Добавляю фото при дневном свете", photoIds: [fourth] });
+    expect(await photosOf(disputeId)).toEqual([first, second, third, fourth].map((id, sortOrder) => ({ id, sortOrder })));
+  });
+
+  it("чужое фото, фото не для спора и уже приложенное к другому спору — отказ целиком: ни фото, ни позиции", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const other = await dealAt("READY", { executor: f.executor });
+    const taken = await makePhoto(f.executor, "DISPUTE");
+    await openDispute(f.executor, { dealId: other.dealId, reason: "OTHER", description: "Покупатель не пускает на объект", photoIds: [taken] });
+    const own = await makePhoto(f.executor, "DISPUTE");
+    for (const bad of [await makePhoto(f.client, "DISPUTE"), await makePhoto(f.executor, "DELIVERY"), taken, "net-takogo"]) {
+      await expect(submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [own, bad] })).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(await photosOf(disputeId)).toEqual([]);
+    expect(await positionOf(disputeId)).toBeNull();
+  });
+
+  it("фото, которое другая сторона уже приложила к этому спору, своим не станет — отказ", async () => {
+    const f = await dealAt("READY");
+    const theirs = await makePhoto(f.client, "DISPUTE");
+    const { disputeId } = await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады не совпадают с офертой", photoIds: [theirs] });
+    await expect(submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds: [theirs] })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await db.storedFile.findUniqueOrThrow({ where: { id: theirs } })).uploadedById).toBe(f.client.id);
+  });
+
+  it("повтор и двойное нажатие: фото и запись в журнале — по одному, ошибки нет", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const photoIds = [await makePhoto(f.executor, "DISPUTE"), await makePhoto(f.executor, "DISPUTE")];
+    const send = () => submitDisputePosition(f.executor, { disputeId, position: POSITION, photoIds });
+    await Promise.all([send(), send()]);
+    await send();
+    expect((await photosOf(disputeId)).map((p) => p.id)).toEqual(photoIds);
+    expect(await positionOf(disputeId)).toBe(POSITION);
+    expect(await db.auditEvent.count({ where: { action: "dispute.position.submitted", scope: `deal:${f.dealId}` } })).toBe(1);
+  });
+
+  it("спор решён — фото не добавить; чужой человек и оператор — тоже", async () => {
+    const f = await dealAt("READY");
+    const { disputeId } = await open(f.client, f.dealId);
+    const operator = await makeOperator();
+    const stranger = await dealAt("PAID_HOLD");
+    const send = async (user: typeof f.client) => submitDisputePosition(user, { disputeId, position: POSITION, photoIds: [await makePhoto(user, "DISPUTE")] });
+    await expect(send(stranger.executor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(send(operator)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await resolveDispute(operator, { disputeId, outcome: "CONTINUE", rationale: "Претензия не подтвердилась" });
+    await expect(send(f.executor)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await photosOf(disputeId)).toEqual([]);
   });
 });
 
@@ -125,7 +199,7 @@ describe.each(["PAID_HOLD", "READY"] as const)("решение спора на %
     expect(await moneyView(f.dealId)).toMatchObject({ kind: "refunded", bankBalanceTiyn: 0n });
   });
 
-  it("PARTIAL_SPLIT: мастеру ⌊Y×0,96⌋, платформе ⌈Y×0,02⌉ + гарантия, остаток — покупателю; журнал сходится до тиына", async () => {
+  it("PARTIAL_SPLIT: мастеру ⌊Y×0,94⌋, платформе Y − выплата, остаток — покупателю; журнал сходится до тиына", async () => {
     const f = await dealAt(step);
     const { disputeId } = await open(f.client, f.dealId);
     const share = 33_333_33n;
@@ -160,6 +234,23 @@ describe("решение спора — проверки", () => {
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await db.moneyTransaction.count({ where: { dealId: f.dealId, type: "REFUND" } })).toBe(1);
+  });
+
+  it("повторное решение с разделом (параллельно и позже): операции журнала — по одной, суммы те же", async () => {
+    const f = await dealAt("READY", { priceTiyn: 250_000_000n });
+    const { disputeId } = await open(f.client, f.dealId);
+    const operator = await makeOperator();
+    const split = () => resolveDispute(operator, { disputeId, outcome: "PARTIAL_SPLIT", masterShareTiyn: 100_000_000n, rationale: "Сделана часть работ" });
+    const results = await Promise.allSettled([split(), split()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "CONFLICT" } });
+    await expect(split()).rejects.toMatchObject({ code: "CONFLICT" });
+    await processDealMoney(f.dealId);
+    const paidOut = (await journalOf(f.dealId)).filter((t) => ["RELEASE", "SPLIT_MASTER", "SPLIT_PLATFORM", "REFUND"].includes(t.type));
+    expect(paidOut.map((t) => t.type).sort()).toEqual(["REFUND", "RELEASE", "SPLIT_MASTER", "SPLIT_PLATFORM"]);
+    expect([sum(paidOut, "SPLIT_MASTER"), sum(paidOut, "SPLIT_PLATFORM"), sum(paidOut, "REFUND")]).toEqual([94_000_000n, 6_000_000n, 150_000_000n]);
+    expect(await dealOf(f.dealId)).toMatchObject({ status: "SPLIT_PAYOUT" });
+    expect(await moneyView(f.dealId)).toMatchObject({ bankBalanceTiyn: 0n });
   });
 
   it("Y = X — вся цена мастеру: возврата нет, доход платформы как при обычной выплате", async () => {

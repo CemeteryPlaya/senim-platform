@@ -78,6 +78,9 @@ describe("экран подписи оферты", () => {
     expect(out).toContain(`href="/deals/${f.dealId}"`);
     expect(plain(out)).toContain(t.what.section);
     expect(plain(out)).toContain(ru.app.deal.ordered.section);
+    // Условия после подписи не поправить: сказано до неё.
+    expect(plain(out)).toContain(ru.app.deal.ordered.beforeSign);
+    expect(ru.app.deal.ordered.beforeSign).toContain("После подписи обеих сторон изменить оферту нельзя");
     expect(plain(out)).toContain(money(m.priceTiyn));
     expect(plain(out)).toContain(money(m.buyerTotalTiyn));
     expect(out).toContain(`href="/api/documents/${docId}/pdf"`);
@@ -182,6 +185,7 @@ describe("экран подписи акта приёмки", () => {
     expect(plain(out)).toContain(t.act.notLiked);
     expect(out).toContain(`href="/deals/${f.dealId}/dispute?new=1"`);
     expect(plain(out)).not.toContain(ru.app.deal.ordered.section);
+    expect(plain(out)).not.toContain("изменить оферту нельзя");
     expect(plain(out)).not.toContain(t.what.priceTotal);
     expect(plain(out)).not.toContain(t.act.farTitle);
     expect(primaries(out)).toHaveLength(1);
@@ -263,6 +267,8 @@ describe("экран подписи мастера", () => {
     expect(out).toContain(`>${tm.title.CONTRACT}<`);
     expect(out).toContain(`aria-label="${ru.app.deal.pay.consent.textLabel}"`);
     expect(plain(out)).toContain(tm.consent.agree);
+    expect(plain(out)).toContain(tm.beforeSign);
+    expect(plain(out)).not.toContain(ru.app.deal.ordered.beforeSign);
     expect(out).toMatch(/type="checkbox"[^>]*name="agreed"|name="agreed"[^>]*type="checkbox"/);
     expect(primaries(out)).toHaveLength(1);
     expect(primaries(out)[0]).toMatch(/\sdisabled=""/);

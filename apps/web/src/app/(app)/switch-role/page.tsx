@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Narrow, NowNext, PageTitle, Stack, TextLink } from "@/kit";
-import { parseSwitchableRole, SWITCHABLE_ROLES } from "@/modules/identity";
+import { cannotOrder, mayActAsBuyer, parseSwitchableRole, SWITCHABLE_ROLES } from "@/modules/identity";
 import { homeAfterSwitch, homeFor, pageHref, requireV2User, safeNext } from "../_shell/auth";
 import { to } from "../_shell/paths";
 import { SwitchRoleForm } from "./SwitchRoleForm";
@@ -21,7 +21,8 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
  * перейти в выданную роль или «Стать мастером». Неизвестное значение `to` — 404.
  * Ворота: вошедший с пройденной анкетой, любой роли (не requireBuyer — иначе петля). Роль уже активна — сразу на возврат
  * или в дом. Роль выдана — «Вы сейчас — …» и одно главное действие «Перейти …»; не выдана — «Стать мастером» (регистрация
- * мастера, до этапа 4 — заглушка со ссылкой на v1) или только пояснение.
+ * мастера, до этапа 4 — заглушка со ссылкой на v1) или только пояснение. Мастер в деле (ADR-023) переходит в роль покупателя
+ * только к прежним заказам, а без них видит, почему заказать нельзя.
  */
 export default async function SwitchRolePage({ searchParams }: Props) {
   const params = await searchParams;
@@ -33,7 +34,10 @@ export default async function SwitchRolePage({ searchParams }: Props) {
   const returnTo = safeNext(one(params.returnTo));
   if (user.role === target) redirect(returnTo ?? homeAfterSwitch(user));
 
-  const granted = user.roles.includes(target);
+  const { now: refusedTitle, body: refusedBody } = ru.oneRole.orderRefused;
+  const refused = target === "CLIENT" && !(await mayActAsBuyer(user)) ? { title: refusedTitle, body: refusedBody } : null;
+  const granted = !refused && user.roles.includes(target);
+  const oldOrders = target === "CLIENT" && cannotOrder(user.executor);
   const canBecomeMaster = !granted && target === "EXECUTOR" && user.role === "CLIENT";
   const now = t.now(ru.app.profile.roleNames[user.role]);
   const back = { href: to("/profile"), label: t.back };
@@ -44,17 +48,18 @@ export default async function SwitchRolePage({ searchParams }: Props) {
         <PageTitle title={t.title} back={back} />
         {granted ? (
           <>
-            <NowNext now={{ title: now, body: t.keeps }} />
-            <SwitchRoleForm role={target} returnTo={returnTo} />
+            <NowNext now={{ title: now, body: oldOrders ? ru.oneRole.oldOrders.keeps : t.keeps }} />
+            <SwitchRoleForm role={target} returnTo={returnTo} label={oldOrders ? ru.oneRole.oldOrders.action : t.action[target]} />
           </>
         ) : (
           <>
             {/* Без `to` человек пришёл узнать, кто он сейчас: заголовок — текущая роль; с `to` — чего не хватает. */}
             <NowNext
               now={
-                asked
+                refused ??
+                (asked
                   ? { title: t.noRole(ru.app.profile.roleNames[target]), ...(canBecomeMaster ? { body: t.becomeMasterBody } : {}) }
-                  : { title: now, body: canBecomeMaster ? t.becomeMasterBody : t.noRole(ru.app.profile.roleNames[target]) }
+                  : { title: now, body: canBecomeMaster ? t.becomeMasterBody : t.noRole(ru.app.profile.roleNames[target]) })
               }
             />
             <div>

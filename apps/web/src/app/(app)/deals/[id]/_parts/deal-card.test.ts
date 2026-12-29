@@ -41,10 +41,12 @@ const base: NowInput = {
   cancelled: false,
   refundAll: true,
   disputeOutcome: null,
+  warrantyUntil: null,
   today: "2026-12-07",
   paidAt: null,
   chatHref: "/chats/o1",
   canDispute: false,
+  ecpLeft: false,
 };
 const now = (action: NextAction, mine: boolean, over: Partial<NowInput> = {}) => nowView({ ...base, next: { action, mine }, ...over });
 const pay = { label: n.pay.action(formatMoney(102_000_00n)), href: "/deals/d1/pay" };
@@ -83,6 +85,8 @@ const TABLE: { name: string; action: NextAction; mine: boolean; over?: Partial<N
   { name: "спор решён разделом: банк делит деньги", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: null },
   { name: "спор решён разделом: деньги разделены", action: "done", mine: false, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: null },
   { name: "спор решён разделом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: n.disputeSplit.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
+  { name: "спор решён, вся цена мастеру: банк переводит", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: "Спор решён: оплата — мастеру", primary: null },
+  { name: "спор решён, вся цена мастеру: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: n.disputePayout.title, primary: { label: n.review.action, href: "/deals/d1/review" } },
   { name: "спор решён возвратом: деньги возвращаются", action: "waitRefund", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.pending, primary: null },
   { name: "спор решён возвратом: деньги вернулись", action: "refunded", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: null },
   { name: "спор решён возвратом: отзыв остаётся главным действием", action: "leaveReview", mine: true, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: n.disputeRefund.done, primary: { label: n.review.action, href: "/deals/d1/review" } },
@@ -123,7 +127,7 @@ describe("nowView: таблица «что сейчас» покупателя",
   it("ручной провайдер: «Запрос отправлен», как перевести — подскажет поддержка (ссылка на почту); передумал — напишет, запрос снимут; дальше — банк подтвердит", () => {
     const view = now("waitPaymentConfirmation", false, { manual: true });
     expect(view.title).toBe(`Запрос отправлен. Поддержка подскажет, как перевести ${formatMoney(102_000_00n)}`);
-    expect(view.body).toBe("Если передумаете, напишите в поддержку: мы снимем запрос, и сделку можно будет отменить.");
+    expect(view.body).toBe("Если передумаете, напишите в поддержку: мы снимем запрос, и сделку можно будет отменить. Если вы уже отправили перевод, скажите об этом.");
     expect(view).toMatchObject({ next: n.payTransfer.next, body: n.payTransfer.body, link: { label: n.payTransfer.support, href: `mailto:${brand.support.email}` } });
     expect(view.link?.label).toContain(brand.support.email);
     // Реквизитов в оферте нет, вид партнёра не утверждается: ни «реквизитов из оферты», ни нового «счёта в банке».
@@ -148,6 +152,8 @@ describe("nowView: таблица «что сейчас» покупателя",
   it("решённый спор разделом: текст по деньгам — идёт или завершено", () => {
     expect(now("waitRefund", false, { disputeOutcome: "PARTIAL_SPLIT", refundAll: false }).body).toBe(n.disputeSplit.pending);
     expect(now("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(n.disputeSplit.done);
+    expect(now("waitRefund", false, { disputeOutcome: "FULL_PAYOUT", refundAll: false }).body).toBe(n.disputePayout.pending);
+    expect(now("done", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(n.disputePayout.done);
     expect(now("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(n.disputeRefund.bodyDone);
     expect(now("waitRefund", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(n.disputeRefund.body);
   });
@@ -191,6 +197,24 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("signAct", true).link).toBeNull();
   });
 
+  it("акт подписал только покупатель: спор ещё открыть можно — так и сказано, со ссылкой; нельзя — прежняя строка", () => {
+    const view = now("waitMasterActSignature", false, { canDispute: true });
+    expect(view.body).toBe("Вы подписали акт приёмки. Заметили недостаток или мастер не подписывает акт? Напишите ему или откройте спор: это можно сделать, пока мастер не подписал акт.");
+    expect(view.link).toEqual({ label: t.actions.dispute, href: "/deals/d1/dispute?new=1" });
+    expect(now("waitMasterActSignature", false)).toMatchObject({ body: n.waitAct.body, link: null });
+  });
+
+  it("подпись — в два шага: до первой сказано об обоих, после подписи от руки — что осталась ЭЦП; кнопка та же", () => {
+    const left = "Подпись от руки принята. Осталась электронная подпись (ЭЦП).";
+    for (const [action, words] of [["signContract", n.signOffer], ["signAct", n.accept]] as const) {
+      expect(now(action, true).body).toContain("в два шага: от руки на экране, затем ЭЦП");
+      const view = now(action, true, { ecpLeft: true });
+      expect(view.body).toBe(left);
+      expect(view.primary).toEqual(now(action, true).primary);
+      expect(view.primary?.label).toBe(words.action);
+    }
+  });
+
   it("отменена до оплаты: «Заказать мебель снова» — на новую заявку; с предложением отзыва «Деньги не списывались» и ссылка остаются", () => {
     const again = { label: "Заказать мебель снова", href: "/requests/new" };
     expect(now("cancelled", false).link).toEqual(again);
@@ -202,6 +226,32 @@ describe("nowView: таблица «что сейчас» покупателя",
     expect(now("refunded", false).link).toEqual(again);
     expect(now("leaveReview", true, { refundAll: true }).link).toEqual(again);
     expect(now("leaveReview", true, { refundAll: false }).link).toBeNull();
+  });
+
+  it("гарантия действует: «Сделка завершена» и «Оставьте отзыв» говорят, до какой даты, и ведут в чат; главное действие прежнее", () => {
+    // Последний день гарантии — 7 декабря: в этот день она ещё действует.
+    const warrantyUntil = new Date("2026-12-06T19:00:00Z");
+    const about = { next: "Гарантия мастера — до 7 декабря 2026", link: { label: "Написать мастеру о гарантии", href: "/chats/o1" } };
+    expect(now("done", false, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "done", title: n.done.title, body: n.done.body, primary: null, ...about });
+    expect(now("leaveReview", false, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "done", primary: null, ...about });
+    expect(now("leaveReview", true, { warrantyUntil, refundAll: false })).toMatchObject({ kind: "review", primary: { label: n.review.action, href: "/deals/d1/review" }, ...about });
+  });
+
+  it.each([
+    ["истекла вчера", new Date("2026-12-05T19:00:00Z")],
+    ["нет (мебель не принята или срок ноль)", null],
+  ])("гарантия %s — ни даты, ни ссылки", (_name, warrantyUntil) => {
+    for (const [action, mine] of [["done", false], ["leaveReview", true]] as const) {
+      const view = now(action, mine, { warrantyUntil, refundAll: false });
+      expect(view.link).toBeNull();
+      expect(view.next).toBeUndefined();
+    }
+  });
+
+  it("гарантия — только покупателю: мастеру писать мастеру не нужно", () => {
+    const view = now("done", false, { side: "EXECUTOR", warrantyUntil: new Date("2027-12-06T19:00:00Z") });
+    expect(view.link).toBeNull();
+    expect(view.next).toBeUndefined();
   });
 
   it("спор: ждут мою позицию — «Мастер открыл спор» и кнопка без второй ссылки; не ждут — «Посмотреть спор»", () => {
@@ -310,6 +360,10 @@ describe("moneyView: блок денег из журнала", () => {
     expect(money(block({ ...completed, settled: false })).explain).toEqual(t.money.explain.paying);
     expect(money(block({ ...completed, settled: true })).explain).toEqual(t.money.explain.paid);
     expect(JSON.stringify(money(block({ ...completed, settled: true })).explain)).not.toContain("лежат в банке");
+    // Вся цена — мастеру по решению спора: приёмки не было, и «вы приняли мебель» — неправда.
+    const byDispute = (settled: boolean) => moneyView({ block: block({ ...completed, settled }), estimate, snapshot, outcome: "FULL_PAYOUT" }).explain?.body;
+    expect(byDispute(false)).toContain("Оператор решил спор: оплата переводится мастеру.");
+    expect(byDispute(true)).toContain("Оператор решил спор: оплата переведена мастеру.");
   });
 
   it("пометки тестового платежа нет ни в одном тексте", () => {
@@ -411,7 +465,7 @@ describe("заказ", () => {
   it("работа не начата: срок — с начала работы; приёмки нет — гарантия месяцами, принято — «до …»", () => {
     expect(orderRows(order).find((r) => r.label === t.order.duration)?.value).toBe(`${formatDays(30)} с начала работы`);
     expect(orderRows(order).at(-1)).toEqual({ label: t.order.warranty, value: formatMonths(12) });
-    expect(orderRows({ ...order, warrantyUntil: new Date("2027-12-06T19:00:00Z") }).at(-1)).toEqual({ label: "Гарантия", value: "до 7 декабря 2027" });
+    expect(orderRows({ ...order, warrantyUntil: new Date("2027-12-06T19:00:00Z") }).at(-1)).toEqual({ label: "Гарантия на мебель", value: "до 7 декабря 2027" });
   });
   it("дату уже назвала карточка «Сейчас» — здесь не повторяется", () => {
     const rows = orderRows({ ...order, plannedReadyAt: new Date("2026-12-20T10:00:00Z"), readyShownInNow: true });
@@ -469,6 +523,7 @@ describe("документы", () => {
 
   it.each([
     ["раздел по спору", "PARTIAL_SPLIT", "Не подписан: спор решён оператором"],
+    ["вся цена мастеру по спору", "FULL_PAYOUT", "Не подписан: спор решён оператором"],
     ["полный возврат по спору", "FULL_REFUND", "Не подписан: спор решён оператором"],
     ["спор решён «продолжить» — акт ещё ждёт подписей", "CONTINUE", "Ждёт подписей"],
     ["спора не было", null, "Ждёт подписей"],
@@ -614,6 +669,7 @@ const MASTER_TABLE: { name: string; action: NextAction; mine: boolean; over?: Pa
   // Решённый спор.
   { name: "спор решён разделом: банк делит деньги", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: mn.disputeSplit.title, primary: null },
   { name: "спор решён разделом: оплата вам проведена", action: "done", mine: false, over: { disputeOutcome: "PARTIAL_SPLIT" }, kind: "dispute-split", title: mn.disputeSplit.title, primary: null },
+  { name: "спор решён, вся цена мастеру: банк переводит", action: "waitRefund", mine: false, over: { refundAll: false, disputeOutcome: "FULL_PAYOUT" }, kind: "dispute-split", title: "Спор решён: оплата — вам", primary: null },
   { name: "спор решён возвратом покупателю: идёт", action: "waitRefund", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: mn.disputeRefund.pending, primary: null },
   { name: "спор решён возвратом покупателю: вернулись", action: "refunded", mine: false, over: { disputeOutcome: "FULL_REFUND" }, kind: "dispute-refund", title: mn.disputeRefund.done, primary: null },
   { name: "спор решён «продолжить»: обычная строка", action: "submitReady", mine: true, over: { disputeOutcome: "CONTINUE" }, kind: "ready", title: mn.ready.title, primary: { label: mn.ready.action, href: "/deals/d1/ready" } },
@@ -653,6 +709,12 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("signContract", true).body).toBe(mn.signOffer.body);
     expect(master("signContract", true, { bank: { mine: false, other: false } }).body).toBe(mn.signOffer.body);
     expect(master("signContract", true, { bank: { mine: true, other: false } }).body).toBe(mn.signOffer.bodyConsentGiven);
+  });
+
+  it("оферта подписана от руки — осталась ЭЦП, и о согласии для банка уже не говорится", () => {
+    const view = master("signContract", true, { ecpLeft: true, bank: { mine: true, other: false } });
+    expect(view.body).toBe("Подпись от руки принята. Осталась электронная подпись (ЭЦП).");
+    expect(view.primary).toEqual({ label: mn.signOffer.action, href: "/deals/d1/sign/c1" });
   });
 
   it("сдача работы: второстепенная ссылка — отчёт о ходе работ; ожидаемая дата, когда модуль её знает", () => {
@@ -703,6 +765,9 @@ describe("nowView: таблица «что сейчас» мастера", () =>
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.pending);
     expect(master("waitPayout", false, { disputeOutcome: "PARTIAL_SPLIT", paid: true }).body).toBe(mn.disputeSplit.paid);
     expect(master("done", false, { disputeOutcome: "PARTIAL_SPLIT" }).body).toBe(mn.disputeSplit.done);
+    expect(master("waitRefund", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(mn.disputePayout.pending);
+    expect(master("waitRefund", false, { disputeOutcome: "FULL_PAYOUT", paid: true }).body).toBe(mn.disputePayout.done);
+    expect(master("done", false, { disputeOutcome: "FULL_PAYOUT" }).body).toBe(mn.disputePayout.done);
     expect(master("refunded", false, { disputeOutcome: "FULL_REFUND" }).body).toBe(mn.disputeRefund.bodyDone);
   });
 
@@ -915,6 +980,9 @@ describe("masterMoneyView: блок денег мастера из журнал�
     expect(master(block({ ...completed, settled: false })).explain?.body).toBe(md.explain.paying);
     expect(master(block({ ...completed, settled: true })).explain?.body).toBe(md.explain.paid);
     expect(md.explain.paid).not.toContain("лежат в банке");
+    const byDispute = (settled: boolean) => masterMoneyView({ block: block({ ...completed, settled }), estimate: mine, outcome: "FULL_PAYOUT" }).explain?.body;
+    expect(byDispute(false)).toBe(md.explain.payingByDispute);
+    expect(byDispute(true)).toBe(md.explain.paidByDispute);
   });
 
   it("карточка: строки — цена и гарантия (6%) без итога «Вы получите» (он — главная сумма); без даты резерва; вернулись — без примечания", () => {

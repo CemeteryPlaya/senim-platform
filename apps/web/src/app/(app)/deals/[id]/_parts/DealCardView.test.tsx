@@ -32,10 +32,12 @@ const nowBase: NowInput = {
   cancelled: false,
   refundAll: false,
   disputeOutcome: null,
+  warrantyUntil: null,
   today: "2026-12-07",
   paidAt: null,
   chatHref: "/chats/o1",
   canDispute: false,
+  ecpLeft: false,
 };
 
 function view(over: Partial<CardView> = {}, block: MoneyBlock = awaiting, now: Partial<NowInput> = {}): CardView {
@@ -47,7 +49,7 @@ function view(over: Partial<CardView> = {}, block: MoneyBlock = awaiting, now: P
     lead: t.lead(7, "Исполнитель №4"),
     chip: null,
     now: nowView({ ...nowBase, ...now }),
-    steps: dealStepsView("CREATED", false, null, "CLIENT"),
+    steps: dealStepsView({ status: "CREATED", signed: true, hasOpenDispute: false }, null, "CLIENT"),
     cover: null,
     money: { ...money, historyHref: "/deals/d1/money" },
     order: [{ label: t.order.city, value: "Астана" }],
@@ -77,15 +79,23 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
   });
 
   it("оконченная сделка: ни «Хода сделки», ни карточки «Сейчас» у завершённой; у остановленной — без «Хода сделки»", () => {
-    const done = html(<DealCardView view={view({ steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
+    const done = html(<DealCardView view={view({ steps: dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
     expect(done).not.toContain(`>${t.steps.section}<`);
     expect(done).not.toContain(t.now.done.title);
     expect(done).not.toContain(ru.app.deal.allStepsDone);
-    const stopped = html(<DealCardView view={view({ steps: dealStepsView("IN_PROGRESS", true, null, "CLIENT") }, held, { next: { action: "waitDispute", mine: false } })} device={device} />);
+    const stopped = html(<DealCardView view={view({ steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: true }, null, "CLIENT") }, held, { next: { action: "waitDispute", mine: false } })} device={device} />);
     expect(stopped).not.toContain(`>${t.steps.section}<`);
     expect(stopped).toContain(t.now.dispute.title);
     const going = html(<DealCardView view={view({}, held, { next: { action: "waitReady", mine: false } })} device={device} />);
     expect(going).toContain(`>${t.steps.section}<`);
+  });
+
+  it("завершена, гарантия действует: «Сейчас» есть — срок гарантии и ссылка в чат, без главного действия", () => {
+    const out = html(<DealCardView view={view({}, held, { next: { action: "done", mine: false }, warrantyUntil: new Date("2027-12-06T19:00:00Z") })} device={device} />);
+    expect(out).toContain(`>${t.now.done.title}</h2>`);
+    expect(out).toContain(t.now.warranty.next("7 декабря 2027"));
+    expect(out).toMatch(new RegExp(String.raw`<a [^>]*href="/chats/o1"[^>]*>[\s\S]*?${t.now.warranty.write}`));
+    expect(count(out, "data-primary-action")).toBe(0);
   });
 
   it("«История» — со второго события; «История денег» — с первой операции", () => {
@@ -99,7 +109,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
   });
 
   it("отменена до оплаты: блока денег нет, «Заказать мебель снова» — на новую заявку", () => {
-    const out = html(<DealCardView view={view({ money: null, steps: dealStepsView("CANCELLED", false, null, "CLIENT") }, awaiting, { next: { action: "cancelled", mine: false } })} device={device} />);
+    const out = html(<DealCardView view={view({ money: null, steps: dealStepsView({ status: "CANCELLED", signed: true, hasOpenDispute: false }, null, "CLIENT") }, awaiting, { next: { action: "cancelled", mine: false } })} device={device} />);
     expect(out).not.toContain('id="deal-money"');
     expect(out).not.toMatch(/К оплате|₸/);
     expect(out).toMatch(/<a [^>]*href="\/requests\/new"[^>]*>Заказать мебель снова/);
@@ -112,6 +122,8 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(full).toContain("320 см");
     expect(full).not.toContain(o.noParams);
     expect(full).not.toContain(o.photos);
+    // «Проверьте … до подписи» — только на экране подписи оферты.
+    expect(full).not.toContain(o.beforeSign);
     const rows = [{ label: "Тип мебели", value: "Кухня" }];
     const bare = html(<DealCardView view={view({ ordered: { rows, hasParams: false, described: false } })} device={device} />);
     expect(bare).toContain(o.noParams);
@@ -197,7 +209,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
   });
 
   it("спор ждёт моей позиции — одно главное действие «Изложить свою позицию»", () => {
-    const out = html(<DealCardView view={view({ steps: dealStepsView("IN_PROGRESS", true, null, "CLIENT") }, held, { next: { action: "waitDispute", mine: false }, needsPosition: true })} device={device} />);
+    const out = html(<DealCardView view={view({ steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: true }, null, "CLIENT") }, held, { next: { action: "waitDispute", mine: false }, needsPosition: true })} device={device} />);
     expect(primaries(out)).toEqual([{ href: "/deals/d1/dispute", label: t.now.dispute.position }]);
   });
 
@@ -207,6 +219,16 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
     expect(out).toContain('href="tel:+77000000204"');
     expect(out).toContain('href="https://www.instagram.com/master.kz/"');
     expect(out).not.toContain(t.master.hidden);
+  });
+
+  it("контакты открыты, оплаты ещё нет — «платите только через сделку» у каждой стороны; без контактов и после оплаты — нет", () => {
+    const contacts = { of: "executor" as const, phone: "+77000000204", phoneDisplay: "+7 700 000 02 04", instagram: null };
+    for (const [side, words] of [["CLIENT", t.master], ["EXECUTOR", ru.app.masterDeal.card.buyer]] as const) {
+      const shown = (party: Partial<CardView["party"]>) => html(<DealCardView view={view({ side, party: { contacts, chatHref: "/chats/o1", ...party } }, awaiting, { side })} device={device} />);
+      expect(shown({ unpaid: true })).toContain(words.payHere);
+      expect(shown({ unpaid: false })).not.toContain(words.payHere);
+      expect(shown({ unpaid: true, contacts: null })).not.toContain(words.payHere);
+    }
   });
 
   it("документы — ссылки на PDF модуля; история — «Показать всё»", () => {
@@ -232,7 +254,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки, %s
   });
 });
 
-it("телефон: деньги сразу после «Сейчас», ход — компактно («Шаг N из 5», полная шкала по нажатию); компьютер — полная шкала", () => {
+it("телефон: деньги сразу после «Сейчас», ход — компактно («Шаг N из 6», полная шкала по нажатию); компьютер — полная шкала", () => {
   const mobile = html(<DealCardView view={view({}, held, { next: { action: "waitReady", mine: false } })} device="mobile" />);
   expect(mobile.indexOf(t.money.section)).toBeLessThan(mobile.indexOf(t.steps.section));
   expect(mobile.indexOf(t.now.waitReady.title)).toBeLessThan(mobile.indexOf(t.money.section));
@@ -244,15 +266,15 @@ it("телефон: деньги сразу после «Сейчас», ход 
 
 it("обложка — фото отчёта: по нажатию на весь экран; в «Ходе работ» это фото второй раз не показано; на телефоне шага под обложкой нет", () => {
   const items = reportsView([{ id: "r1", title: "Корпус готов", text: "Собрал", createdAt: new Date("2026-11-12T10:00:00Z"), photos: [{ id: "p1", src: "/f/p1.jpg" }, { id: "p2", src: "/f/p2.jpg" }] }]);
-  const over = { steps: dealStepsView("IN_PROGRESS", false, null, "CLIENT"), cover: { src: "/f/p1.jpg", alt: "Корпус готов" }, reports: { items, addHref: null } };
+  const over = { steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, null, "CLIENT"), cover: { src: "/f/p1.jpg", alt: "Корпус готов" }, reports: { items, addHref: null } };
   const mobile = html(<DealCardView view={view(over, held, { next: { action: "waitReady", mine: false } })} device="mobile" />);
   expect(count(mobile, 'src="/f/p1.jpg"')).toBe(1);
   expect(mobile).toContain('src="/f/p2.jpg"');
   expect(mobile.slice(0, mobile.indexOf("photo-capsule"))).toContain('aria-haspopup="dialog"');
-  // «Шаг 2 из 5» — только на фото.
-  expect(count(mobile, "Шаг 2 из 5")).toBe(1);
+  // «Шаг 3 из 6» — только на фото.
+  expect(count(mobile, "Шаг 3 из 6")).toBe(1);
   // Завершённая сделка: на обложке нет плашки «Все шаги пройдены».
-  const done = html(<DealCardView view={view({ ...over, steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device="mobile" />);
+  const done = html(<DealCardView view={view({ ...over, steps: dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device="mobile" />);
   expect(done).not.toContain("photo-capsule");
   expect(done).not.toContain(ru.app.deal.allStepsDone);
 });
@@ -260,7 +282,7 @@ it("обложка — фото отчёта: по нажатию на весь 
 it("после сдачи обложка — фото сдачи: по нажатию на весь экран, в «Сдаче работы» второй раз не показано; фото отчёта остаются в «Ходе работ»", () => {
   const items = reportsView([{ id: "r1", title: "Корпус готов", text: "", createdAt: new Date("2026-11-12T10:00:00Z"), photos: [{ id: "p1", src: "/f/p1.jpg" }] }]);
   const delivery = deliveryView({ at: new Date("2026-11-20T10:00:00Z"), photos: [{ id: "p8", src: "/f/p8.jpg" }, { id: "p9", src: "/f/p9.jpg" }], marked: false, distanceM: null, withinRadius: null, radiusM: 500 });
-  const over = { steps: dealStepsView("READY", false, null, "CLIENT"), cover: { src: "/f/p8.jpg", alt: t.delivery.photoAlt(1) }, reports: { items, addHref: null }, delivery };
+  const over = { steps: dealStepsView({ status: "READY", signed: true, hasOpenDispute: false }, null, "CLIENT"), cover: { src: "/f/p8.jpg", alt: t.delivery.photoAlt(1) }, reports: { items, addHref: null }, delivery };
   const out = html(<DealCardView view={view(over, held, { next: { action: "signAct", mine: true }, actId: "a1" })} device="mobile" />);
   for (const src of ["/f/p8.jpg", "/f/p9.jpg", "/f/p1.jpg"]) expect(count(out, `src="${src}"`)).toBe(1);
   expect(out.slice(0, out.indexOf("photo-capsule"))).toContain('aria-haspopup="dialog"');
@@ -269,12 +291,12 @@ it("после сдачи обложка — фото сдачи: по нажа�
 
 it("фото-герой: обложка сразу под заголовком с шагом на стекле, сумма сразу под обложкой, «Ход работ» выше хода и «Заказа»", () => {
   const items = reportsView([{ id: "r1", title: "Корпус готов", text: "", createdAt: new Date("2026-11-12T10:00:00Z"), photos: [{ id: "p1", src: "/f/p1.jpg" }] }]);
-  const over = { steps: dealStepsView("IN_PROGRESS", false, null, "CLIENT"), cover: { src: "/f/p1.jpg", alt: "Корпус готов" }, reports: { items, addHref: null } };
+  const over = { steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, null, "CLIENT"), cover: { src: "/f/p1.jpg", alt: "Корпус готов" }, reports: { items, addHref: null } };
   const mobile = html(<DealCardView view={view(over, held, { next: { action: "waitReady", mine: false } })} device="mobile" />);
   const cover = mobile.indexOf("photo-capsule");
   expect(cover).toBeGreaterThan(mobile.indexOf("<h1"));
   // Шаг сделки — на фото капсулой; сумма сразу под обложкой (раньше «Сейчас»), заголовок «Деньги» — только для диктора.
-  expect(mobile.slice(cover, cover + 300)).toContain("Шаг 2 из 5");
+  expect(mobile.slice(cover, cover + 300)).toContain("Шаг 3 из 6");
   const sum = mobile.indexOf("Деньги в банке под защитой");
   expect(sum).toBeGreaterThan(cover);
   expect(sum).toBeLessThan(mobile.indexOf(t.now.waitReady.title));
@@ -350,7 +372,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки м�
       lead: tm.lead(7),
       chip: { text: ru.app.master.deal.status.inWork, tone: "accent" },
       now: nowView({ ...nowBase, side: "EXECUTOR", payTiyn: 0n, ...now }),
-      steps: dealStepsView("IN_PROGRESS", false, null, "EXECUTOR"),
+      steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, null, "EXECUTOR"),
       money: { ...masterMoneyView({ block, estimate }), historyHref: "/deals/d1/money" },
       party: { contacts: null, chatHref: "/chats/o1" },
       reports: { items: [], addHref: null },
@@ -443,7 +465,7 @@ describe("«Сдача работы» — фото результата и ме�
 
 describe.each(["mobile", "desktop"] as const)("карточка сделки: цели подсказок и путь сделки, %s", (device) => {
   const target = (out: string, name: string) => count(out, `data-guide="${name}"`);
-  const going = () => view({ steps: dealStepsView("IN_PROGRESS", false, null, "CLIENT") }, held, { next: { action: "waitReady", mine: false } });
+  const going = () => view({ steps: dealStepsView({ status: "IN_PROGRESS", signed: true, hasOpenDispute: false }, null, "CLIENT") }, held, { next: { action: "waitReady", mine: false } });
 
   it("идущая сделка: «Сейчас» — deal-now, блок денег — deal-money, ход сделки — deal-path; по одной цели", () => {
     const out = html(<DealCardView view={going()} device={device} />);
@@ -469,7 +491,7 @@ describe.each(["mobile", "desktop"] as const)("карточка сделки: ц
   });
 
   it("завершённая сделка: «Сейчас» и хода нет — нет и их целей; блок денег остаётся целью", () => {
-    const out = html(<DealCardView view={view({ steps: dealStepsView("SPLIT_PAYOUT", false, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
+    const out = html(<DealCardView view={view({ steps: dealStepsView({ status: "SPLIT_PAYOUT", signed: true, hasOpenDispute: false }, null, "CLIENT") }, held, { next: { action: "done", mine: false } })} device={device} />);
     expect(target(out, "deal-now")).toBe(0);
     expect(target(out, "deal-path")).toBe(0);
     expect(target(out, "deal-money")).toBe(1);

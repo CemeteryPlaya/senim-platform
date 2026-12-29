@@ -27,6 +27,8 @@ export type HomeDealInput = {
   transferTiyn: bigint | null;
   /** Деньги по журналу уже внесены (всё, кроме «ждём оплату»): первые шаги больше не нужны. */
   paid: boolean;
+  /** Деньги уходят мастеру (журнал), целиком или частью: «ждём возврат» модуля тогда — решение спора, а не возврат денег. */
+  payout?: boolean;
   /** «Что дальше» из модуля; `null` — не удалось прочитать (сделка всё равно показывается). */
   next: { action: NextAction; mine: boolean } | null;
   /** Шаг — оплата, но она закрыта до согласия мастера для банка (`payWaitsMaster`): это ожидание, а не моё действие. */
@@ -96,10 +98,14 @@ export type BuyerHomeView = {
   /** До двух живых заявок для списка; заявка из «Сейчас» отдельной карточкой не повторяется. */
   requests: HomeRequestInput[];
   /** Первые шаги; `null` — у человека уже есть оплаченная сделка. */
-  firstSteps: { order: FirstStepState; master: FirstStepState; pay: FirstStepState } | null;
+  firstSteps: Record<StepKey, FirstStepState> | null;
 };
 
 export type FirstStepState = { done: boolean; href?: string };
+
+/** Путь до оплаты по порядку: без подписанной оферты оплатить нельзя (`nextStep` модуля сделки). */
+const STEP_KEYS = ["order", "master", "sign", "pay"] as const;
+type StepKey = (typeof STEP_KEYS)[number];
 
 /** Какое действие от покупателя; порядок — срочность между разными сделками. Отзыв не срочный: он последний в `pick`. */
 const MINE: readonly { action: NextAction; now: NowKind; primary: PrimaryAction["kind"] }[] = [
@@ -179,7 +185,8 @@ function pick({ deals, requests }: HomeInput, today: string): Picked {
       return { now: nowOf("deal-unknown"), primary: null, secondary: { href: dealHref(waiting.id) }, deal: waiting };
     }
     const late = lateSince(waiting, today);
-    const now = nowOf("deal-waiting", { waitAction: waitOf(waiting.next.action), lateSince: late });
+    const byDispute = waiting.next.action === "waitRefund" && waiting.payout === true;
+    const now = nowOf("deal-waiting", { waitAction: byDispute ? null : waitOf(waiting.next.action), lateSince: late });
     return { now, primary: null, secondary: late && { href: dealHref(waiting.id) }, deal: waiting };
   }
   // (3) Заявка с действующими предложениями (то же правило, что у плашки заявки: `requestState`).
@@ -219,16 +226,19 @@ export function buyerHome(input: HomeInput, today: string = todayAstana()): Buye
   const paid = counted.some((d) => d.paid);
   const ordered = requests.some((r) => LIVE_REQUEST.has(r.status) || WITH_DEAL_REQUEST.has(r.status)) || counted.length > 0;
   const chosen = counted.length > 0 || requests.some((r) => CHOSEN_REQUEST.has(r.status) || WITH_DEAL_REQUEST.has(r.status));
-  const payDeal = running[0];
-  const steps = {
-    order: { done: ordered, href: ORDER_HREF } as FirstStepState,
-    master: { done: chosen, ...(requests.length > 0 ? { href: to("/requests") } : {}) } as FirstStepState,
-    pay: { done: false, ...(payDeal ? { href: dealHref(payDeal.id) } : {}) } as FirstStepState,
+  // Своя подпись стоит, когда сделка ждёт уже не её (в том числе подписи мастера); «что дальше» неизвестно — не стоит.
+  const signed = counted.some((d) => d.next !== null && d.next.action !== "signContract");
+  const dealLink = running[0] ? { href: dealHref(running[0].id) } : {};
+  const steps: Record<StepKey, FirstStepState> = {
+    order: { done: ordered, href: ORDER_HREF },
+    master: { done: chosen, ...(requests.length > 0 ? { href: to("/requests") } : {}) },
+    sign: { done: signed, ...dealLink },
+    pay: { done: false, ...dealLink },
   };
   // Ссылка только у будущих шагов: текущий (первый невыполненный) — это и есть главное действие «Сейчас».
-  const current = (["order", "master", "pay"] as const).find((k) => !steps[k].done);
+  const current = STEP_KEYS.find((k) => !steps[k].done);
   if (current) steps[current] = { done: false };
-  for (const k of ["order", "master", "pay"] as const) if (steps[k].done) steps[k] = { done: true };
+  for (const k of STEP_KEYS) if (steps[k].done) steps[k] = { done: true };
   const firstSteps = paid ? null : steps;
 
   return { now: picked.now, primary: picked.primary, secondary: picked.secondary, deal, dealCounts: { running: running.length, all: deals.length }, requests: listed, firstSteps };

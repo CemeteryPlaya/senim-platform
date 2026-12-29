@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
+import { mayActAsBuyer } from "@/modules/identity";
 import { buyerHistory } from "@/modules/requests";
 import { getTheme } from "@/kit/theme";
 import { getDevice } from "@/platform/device";
@@ -30,10 +31,11 @@ export default async function ProfilePage() {
   const device = await getDevice();
   const master = user.role === "EXECUTOR" && masterStatusOf(user) === "approved";
   const readiness = master ? readinessInput(user) : null;
-  const [theme, history, ready, guides] = await Promise.all([
+  const [theme, history, mayBuy, ready, guides] = await Promise.all([
     getTheme(),
     // История — только у покупателя: у мастера buyerHistory отказывает (FORBIDDEN), а экран остаётся прежним.
     user.role === "CLIENT" ? buyerHistory(user) : undefined,
+    user.role === "EXECUTOR" && mayActAsBuyer(user),
     readiness,
     master && readiness
       ? guideProps(user, {
@@ -49,7 +51,7 @@ export default async function ProfilePage() {
   return (
     <>
       <ProfileView
-        model={profileModel(user, history, moreFor(user.role, features()))}
+        model={profileModel(user, history, moreFor(user.role, features()), mayBuy)}
         theme={theme}
         device={device}
         readiness={r && r.percent < 100 ? readinessView(r) : null}

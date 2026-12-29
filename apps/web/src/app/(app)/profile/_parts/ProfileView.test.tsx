@@ -3,6 +3,7 @@ import { ru } from "@/i18n/ru";
 import { count, html } from "@/kit/test-utils";
 import type { BuyerHistory } from "@/modules/requests";
 import type { Device } from "@/platform/device";
+import { withFeature } from "../../../../../test/factories/companies";
 
 // Действия сервера в статическом рендере не вызываются; их модули тянут env и базу.
 vi.mock("../../_shell/session-actions", () => ({ logout: vi.fn() }));
@@ -15,18 +16,23 @@ const t = ru.app.profile;
 
 type User = Parameters<typeof profileModel>[0];
 const client: User = { role: "CLIENT", roles: ["CLIENT"], fullName: "Сапаров Ерлан", displayName: null, phone: "+77001234567" };
+const both = { roles: ["CLIENT", "EXECUTOR"] } satisfies Partial<User>;
+const approved = { id: "e1", publicNumber: 17, status: "APPROVED" } satisfies User["executor"];
 const render = (user: User, device: Device, history?: BuyerHistory) => html(<ProfileView model={profileModel(user, history)} theme="system" device={device} />);
 const { masterReadiness } = await import("../../_home/master-home");
 const { readinessView } = await import("../../executor/_parts/readiness-view");
 
 describe("profileModel", () => {
-  it("имя как записано, телефон форматированный; активная роль строкой — только когда ролей две", () => {
+  it("имя как записано, телефон форматированный; активная роль строкой — только когда есть на что переключиться", () => {
     const m = profileModel(client);
     expect(m.name).toBe("Сапаров Ерлан");
     expect(m.phone).toBe("+7 700 123 45 67");
     expect(m.roleLine).toBeNull();
-    expect(profileModel({ ...client, roles: ["CLIENT", "EXECUTOR"] }).roleLine).toBe("Вы сейчас — покупатель");
+    expect(profileModel({ ...client, ...both, executor: approved }).roleLine).toBe("Вы сейчас — покупатель");
     expect(profileModel({ ...client, role: "EXECUTOR", roles: ["EXECUTOR"] }).roleLine).toBeNull();
+    // Мастер, который не заказывал: обе роли выданы, но переключаться незачем (ADR-023).
+    expect(profileModel({ ...client, ...both, role: "EXECUTOR", executor: approved }).roleLine).toBeNull();
+    expect(profileModel({ ...client, ...both, role: "EXECUTOR", executor: approved }, undefined, [], true).roleLine).toBe("Вы сейчас — мастер");
   });
 
   it("без имени — «Имя не указано»", () => {
@@ -63,22 +69,33 @@ describe("profileModel", () => {
     expect(profileModel(client).sections.map((s) => s.href)).not.toContain("/inspiration");
   });
 
-  it("роль: только заказчик — «Стать мастером» (регистрация мастера)", () => {
-    expect(roleLinks(client)).toEqual([{ label: t.role.becomeMaster, href: "/register/executor" }]);
+  it("роль: покупатель без анкеты — «Стать мастером»; анкета не дошла до конца (роль выдана, профиля нет) — тоже", () => {
+    const become = [{ label: t.role.becomeMaster, href: "/register/executor" }];
+    expect(roleLinks(client, false)).toEqual(become);
+    expect(roleLinks({ ...client, ...both, executor: null }, false)).toEqual(become);
   });
 
-  it("роль: выдана и мастер — переключение на мастера с возвратом в профиль, «Стать мастером» нет", () => {
-    expect(roleLinks({ role: "CLIENT", roles: ["CLIENT", "EXECUTOR"] })).toEqual([
+  it.each(["PENDING", "APPROVED", "REJECTED"] as const)("роль: покупатель с анкетой мастера (%s) — переключение на мастера с возвратом в профиль", (status) => {
+    expect(roleLinks({ ...client, ...both, executor: { ...approved, status } }, false)).toEqual([
       { label: t.role.switchTo.EXECUTOR, href: `/switch-role?to=EXECUTOR&returnTo=${encodeURIComponent("/profile")}` },
     ]);
   });
 
-  it("роль: активный мастер с ролью покупателя — переключение на покупателя", () => {
-    expect(roleLinks({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"] }).map((r) => r.label)).toEqual([t.role.switchTo.CLIENT]);
+  it.each(["PENDING", "APPROVED"] as const)("роль: мастер (%s) — только «Мои прежние заказы» и только если они есть (ADR-023); правило выключено — обычное переключение", async (status) => {
+    const user = { ...client, ...both, role: "EXECUTOR" as const, executor: { ...approved, status } };
+    expect(roleLinks(user, false)).toEqual([]);
+    const href = `/switch-role?to=CLIENT&returnTo=${encodeURIComponent("/profile")}`;
+    await withFeature("oneRole", true, async () => expect(roleLinks(user, true)).toEqual([{ label: ru.oneRole.oldOrders.row, href }]));
+    expect(roleLinks(user, true)).toEqual([{ label: t.role.switchTo.CLIENT, href }]);
+  });
+
+  it("роль: мастер после отказа заказывает как все — обычное переключение на покупателя", () => {
+    const user = { ...client, ...both, role: "EXECUTOR" as const, executor: { ...approved, status: "REJECTED" as const } };
+    expect(roleLinks(user, true).map((r) => r.label)).toEqual([t.role.switchTo.CLIENT]);
   });
 
   it("оператору и замерщику роли не предлагаются", () => {
-    expect(roleLinks({ role: "OPERATOR", roles: ["OPERATOR"] })).toEqual([]);
+    expect(roleLinks({ role: "OPERATOR", roles: ["OPERATOR"] }, true)).toEqual([]);
   });
 });
 
@@ -199,11 +216,13 @@ describe("история покупателя", () => {
   it("модель: счётчики и строки в порядке модуля, адреса v2, тон по статусу", () => {
     const m = profileModel(client, history).history!;
     expect(m.stats).toEqual([
-      { label: h.stats.orders, value: 4 },
-      { label: h.stats.deals, value: 3 },
-      { label: h.stats.successful, value: 1 },
+      { label: "Заявки", value: 4 },
+      { label: "Сделки", value: 3 },
+      { label: "Завершено", value: 1 },
     ]);
     expect(m.rows.map((r) => r.title)).toEqual(["Шкаф", "Стол", "Кровать", "Полка"]);
+    // Дата заявки — с предлогом, как в «Моих заявках».
+    for (const r of m.rows) expect(r.date).toMatch(/^от\s\d/);
     expect(m.rows.map((r) => r.href)).toEqual(["/deals/d1", "/deals/d2", "/requests/r1", "/requests/d"]);
     // Плашка — только у законченных; идущий заказ без пометки (жёлтый — только «нужно ваше действие»).
     expect(m.rows.map((r) => r.status)).toEqual([
@@ -212,6 +231,18 @@ describe("история покупателя", () => {
       { text: h.status.cancelled, tone: "neutral" },
       null,
     ]);
+  });
+
+  it.each([
+    [0, "Заявок", "Сделок"],
+    [1, "Заявка", "Сделка"],
+    [2, "Заявки", "Сделки"],
+    [5, "Заявок", "Сделок"],
+    [11, "Заявок", "Сделок"],
+    [21, "Заявка", "Сделка"],
+  ])("подписи сводки склоняются по числу: %i", (n, orders, deals) => {
+    const m = profileModel(client, { ...history, counts: { orders: n, deals: n, successful: n } }).history!;
+    expect(m.stats.map((s) => s.label)).toEqual([orders, deals, "Завершено"]);
   });
 
   it("без истории (мастер, сотрудник, не передана) — модель без блока", () => {
@@ -223,7 +254,7 @@ describe("история покупателя", () => {
   it.each(["mobile", "desktop"] as const)("%s: счётчики, строки-ссылки со статусом, мастер и сумма, вопросы и ответы внизу", (device) => {
     const out = render(client, device, history);
     expect(out).toContain(`>${h.title}</h2>`);
-    for (const label of [h.stats.orders, h.stats.deals, h.stats.successful]) expect(out).toContain(label);
+    for (const label of [h.stats.orders(4), h.stats.deals(3), h.stats.successful]) expect(out).toContain(label);
     for (const href of ["/deals/d1", "/deals/d2", "/requests/r1", "/requests/d"]) expect(out).toContain(`href="${href}"`);
     for (const label of Object.values(h.status)) expect(count(out, `>${label}</span>`)).toBe(1);
     expect(out).not.toContain("В процессе");

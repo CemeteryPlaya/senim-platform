@@ -88,6 +88,9 @@ describe("экран оплаты", () => {
     expect(primaries(out)[0]?.text).toContain(money(m.buyerTotalTiyn));
     expect(primaries(out)[0]?.tag).toMatch(/\sdisabled=""/);
     expect(plain(out)).toContain(t.disabledReason);
+    // Рядом с кнопкой: это вся цена, один раз и до начала работ; мастер аванса не получает.
+    expect(plain(out)).toContain(t.fullPayment);
+    expect(plain(out).indexOf(t.fullPayment)).toBeLessThan(plain(out).indexOf(t.disabledReason));
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 
@@ -109,6 +112,7 @@ describe("экран оплаты", () => {
     const amount = formatMoney(computeDealMoney(PRICE).buyerTotalTiyn);
     expect(primaries(out)).toHaveLength(1);
     expect(primaries(out)[0]?.text).toBe(t.manual.submit);
+    expect(plain(out)).toContain(t.fullPayment);
     // Что даст нажатие и как передумать — до текста согласия, а не после него.
     expect(plain(out).indexOf(t.manual.changedMind)).toBeGreaterThan(0);
     expect(plain(out).indexOf(t.manual.changedMind)).toBeLessThan(plain(out).indexOf(t.consent.section));

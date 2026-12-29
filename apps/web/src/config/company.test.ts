@@ -12,7 +12,6 @@ const filled: Company = {
   paymentPartner: { name: "Партнёр", kind: "bank" },
   processors: { signature: "A", sms: "B", hosting: "C" },
   pdAuthority: "орган",
-  documentsEdition: "30.11.2026",
 };
 
 describe("реквизиты организации", () => {
@@ -27,7 +26,6 @@ describe("реквизиты организации", () => {
     paymentPartner: { name: null, kind: null },
     processors: { signature: null, sms: null, hosting: null },
     pdAuthority: null,
-    documentsEdition: null,
   };
 
   it("пустой образец: нет ни БИН, ни платёжного партнёра", () => {

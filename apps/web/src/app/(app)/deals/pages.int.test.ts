@@ -84,6 +84,13 @@ describe("карточка сделки покупателя: «что сейч�
     expect(out).not.toContain("tel:");
     expect(out).toContain(`href="/chats/${f.offerId}"`);
     expect(out).toContain(`aria-label="${t.card.actions.menu}"`);
+    expect(out).toContain(now.signOffer.body);
+    expect(plain(out)).toContain(t.stepCaption(1, 6, "Подпись оферты"));
+    // Подпись от руки поставлена, ЭЦП — нет: карточка говорит, что осталось; кнопка та же.
+    await db.handSignature.create({ data: { documentId: contract.id, userId: client.id, party: "CLIENT", typedName: "Подписант", documentSha256: contract.sha256 } });
+    const half = await card(f.dealId);
+    expect(half).toContain(now.signOffer.bodyEcpLeft);
+    expect(primaries(half)).toEqual(primaries(out));
   });
 
   it("ждём оплату: «Оплатить 100 000 ₸» — на экран оплаты; деньги «К оплате» без доплат; контакты мастера открыты", async () => {
@@ -98,6 +105,7 @@ describe("карточка сделки покупателя: «что сейч�
     expect(plain(out)).toContain(t.card.money.awaiting.title);
     expect(plain(out)).not.toContain("Защита сделки");
     expect(out).toContain("tel:");
+    expect(out).toContain(t.card.master.payHere);
     expect(shown(out)).not.toMatch(FORBIDDEN);
   });
 
@@ -287,8 +295,9 @@ describe("карточка сделки покупателя: «что сейч�
     resetEnvCache();
     await signInAs(client);
     const done = await card(f.dealId);
-    // Завершена без шага: карточки «Сейчас» нет — о ней говорят плашка и сумма.
-    expect(h2s(done)).not.toContain(now.done.title);
+    // Шага нет, но гарантия мастера действует: «Сейчас» называет срок и ведёт в чат.
+    expect(h2s(done)).toContain(now.done.title);
+    expect(done).toContain(now.warranty.write);
     expect(plain(done)).toContain(t.status.done);
     // Своего шага нет; при флаге dealPortfolio (включён по умолчанию) главное — вход на выбор показа, пока выбора нет.
     const ask = { href: `/deals/${f.dealId}/showcase`, label: t.showcase.portfolio.action };

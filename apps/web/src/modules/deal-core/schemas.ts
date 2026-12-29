@@ -12,7 +12,9 @@ import { SHOWCASE_ADDRESS_CHOICES } from "./ports";
 const v = ru.deal.validation;
 export const id = z.string().trim().min(1, v.badRef).max(64, v.badRef);
 const text = (min: number, max: number, tooShort: string) => z.string().trim().min(min, tooShort).max(max, v.tooLong(max));
-const photos = (min: number, tooFew: string) => z.array(id).min(min, tooFew).max(12, v.tooManyPhotos(12));
+/** Фото в одном запросе. Для спора это и предел стороны на весь спор (dispute.ts, `newPhotos`). */
+export const MAX_PHOTOS = 12;
+const photos = (min: number, tooFew: string) => z.array(id).min(min, tooFew).max(MAX_PHOTOS, v.tooManyPhotos(MAX_PHOTOS));
 /** Тиыны: bigint или строка цифр (формы и JSON не передают bigint). */
 export const tiyn = z.union([z.bigint(), z.string().regex(/^\d{1,15}$/).transform(BigInt)]);
 
@@ -63,7 +65,11 @@ export const openDisputeSchema = z.object({
   clientKey: z.uuid().optional(),
 });
 
-export const disputePositionSchema = z.object({ disputeId: id, position: text(10, 2000, v.disputePosition) });
+export const disputePositionSchema = z.object({
+  disputeId: id,
+  position: text(10, 2000, v.disputePosition),
+  photoIds: photos(0, v.deliveryPhotos).default([]),
+});
 
 /** Решение спора (ADR-009 раздел 3): доля мастера Y — только при частичном разделе, 0 < Y ≤ X. */
 export const resolveDisputeSchema = z

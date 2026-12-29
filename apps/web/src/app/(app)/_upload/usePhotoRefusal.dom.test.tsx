@@ -10,7 +10,7 @@ import { files as filesTexts } from "@/i18n/ru/files";
 import { mount, submit, type Mounted } from "@/kit/test-utils";
 import { createUploadAction } from "./actions";
 
-const actions = vi.hoisted(() => ({ openDisputeAction: vi.fn(), progressReportAction: vi.fn(), createWorkAction: vi.fn(), updateWorkAction: vi.fn(), submitKycAction: vi.fn(), completeSiteMeasurementAction: vi.fn() }));
+const actions = vi.hoisted(() => ({ openDisputeAction: vi.fn(), submitPositionAction: vi.fn(), progressReportAction: vi.fn(), createWorkAction: vi.fn(), updateWorkAction: vi.fn(), submitKycAction: vi.fn(), completeSiteMeasurementAction: vi.fn() }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/kit", async (original) => ({ ...(await original<typeof import("@/kit")>()), toast }));
 vi.mock("../deals/[id]/dispute/actions", () => actions);
@@ -26,6 +26,7 @@ vi.mock("./actions", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
 import { DisputeForm } from "../deals/[id]/dispute/DisputeForm";
+import { PositionForm } from "../deals/[id]/dispute/PositionForm";
 import { ProgressForm } from "../deals/[id]/progress/ProgressForm";
 import { WorkForm } from "../executor/portfolio/_parts/WorkForm";
 import { EMPTY_VALUES } from "../executor/portfolio/_parts/work-view";
@@ -49,6 +50,7 @@ const alerts = (container: HTMLElement) => [...container.querySelectorAll('[role
 /** Имя, форма и её просьба подождать загрузку. */
 const FORMS: [name: string, form: ReactElement, uploading: string][] = [
   ["спор", <DisputeForm key="f" dealId="d1" side="CLIENT" dealTitle="Кухня" backHref="/deals/1" device="mobile" />, deal.dispute.form.uploading],
+  ["позиция по спору", <PositionForm key="f" disputeId="s1" side="EXECUTOR" />, deal.dispute.form.uploading],
   ["ход работ", <ProgressForm key="f" dealId="d1" dealHref="/deals/1" device="mobile" />, masterSteps.progress.photos.uploading],
   ["работа портфолио", <WorkForm key="f" device="mobile" types={[]} initial={{ ...EMPTY_VALUES, title: "Кухня" }} photos={[]} maxPhotos={10} />, masterPortfolio.form.uploading],
   ["документы KYC", <KycForm key="f" device="mobile" />, masterCompany.kyc.form.uploading],

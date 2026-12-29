@@ -61,11 +61,11 @@ const groupHref = (group: RequestGroup | "all") => (group === "all" ? to("/reque
  */
 function cardOf(r: MyRequestRow, offers: readonly RequestOfferInput[], now: Date): RequestCard {
   const draft = r.status === "DRAFT";
-  // Дата — короткая («21 окт», год — только если не текущий): строка списка, а не документ. Без «отправлена»: у
-  // отправленной заявки дата и так читается как дата отправки, а слово повторялось бы в каждой строке.
+  // Дата отправки — короткая («от 21 окт», год — только если не текущий): строка списка, а не документ. Предлог отличает
+  // её от даты, к которой нужна мебель; слово «отправлена» повторялось бы в каждой строке.
   const meta = draft
     ? t.draftProgress(Math.min(r.wizardStep, WIZARD_SCREENS.length), WIZARD_SCREENS.length)
-    : [r.mode === "DIRECT" ? t.direct : null, formatShortDate(r.publishedAt ?? r.createdAt, now)].filter(Boolean).join(" · ");
+    : [r.mode === "DIRECT" ? t.direct : null, t.sentOn(formatShortDate(r.publishedAt ?? r.createdAt, now))].filter(Boolean).join(" · ");
   const state = requestState({ status: r.status, offers });
   return {
     id: r.id,
@@ -82,7 +82,7 @@ function cardOf(r: MyRequestRow, offers: readonly RequestOfferInput[], now: Date
 }
 
 /**
- * Разделы — группы статусов из `src/features/requests` (черновики, ищем мастера, мастер выбран, со сделкой, отменённые) и
+ * Разделы — группы статусов из `src/features/requests` (черновики, открытые, мастер выбран, со сделкой, отменённые) и
  * «Все»; пустые разделы не показываются (выбранный остаётся, даже если опустел). Раздел из адреса (`?status=`) разбирает
  * `groupOf`: неизвестное значение — «Все». `offers` — предложения заявок (`myOfferStates`) по заявке; нет записи — нет
  * предложений.

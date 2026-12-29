@@ -3,7 +3,7 @@ import { ru } from "@/i18n/ru";
 import { formatShortDate } from "@/features/format/format";
 import type { BuyerHistory, BuyerHistoryState } from "@/modules/requests";
 import type { StatusTone } from "@/kit";
-import { formatPhone, isStaffRole, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
+import { cannotOrder, formatPhone, isStaffRole, nameOf, switchTargets, type CurrentUser } from "@/modules/identity";
 import { masterStatusOf, switchRoleTo } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 
@@ -30,7 +30,7 @@ export type HistoryModel = {
 };
 
 /**
- * Плашка истории — только у законченных: «Успешно», «Отменено», «Заказ не выполнен». Идущий заказ без пометки: жёлтый
+ * Плашка истории — только у законченных: «Завершено», «Отменено», «Заказ не выполнен». Идущий заказ без пометки: жёлтый
  * значит «нужно ваше действие» (rules.md), а здесь заказ просто идёт.
  */
 const TONES: Record<Exclude<BuyerHistoryState, "progress">, StatusTone> = { success: "accent", failed: "danger", cancelled: "neutral" };
@@ -40,8 +40,8 @@ export function historyModel(history: BuyerHistory): HistoryModel {
   const h = t.history;
   return {
     stats: [
-      { label: h.stats.orders, value: history.counts.orders },
-      { label: h.stats.deals, value: history.counts.deals },
+      { label: h.stats.orders(history.counts.orders), value: history.counts.orders },
+      { label: h.stats.deals(history.counts.deals), value: history.counts.deals },
       { label: h.stats.successful, value: history.counts.successful },
     ],
     rows: history.rows.map((r) => ({
@@ -51,7 +51,7 @@ export function historyModel(history: BuyerHistory): HistoryModel {
       status: r.state === "progress" ? null : { text: h.status[r.state], tone: TONES[r.state] },
       executorLabel: r.executorLabel,
       priceTiyn: r.priceTiyn,
-      date: formatShortDate(r.at),
+      date: ru.app.requests.list.sentOn(formatShortDate(r.at)),
     })),
   };
 }
@@ -59,7 +59,7 @@ export function historyModel(history: BuyerHistory): HistoryModel {
 export type ProfileModel = {
   name: string;
   phone: string;
-  /** «Вы сейчас — …» — только когда у человека две роли; одна роль — строки нет (переключать нечего). */
+  /** «Вы сейчас — …» — только когда есть переключение роли; переключать нечего — строки нет. */
   roleLine: string | null;
   /** Разделы мастера (компания, документы, счёт, портфолио, финансы): только у активной роли «мастер»; у остальных пусто. */
   work: ProfileLink[];
@@ -68,7 +68,7 @@ export type ProfileModel = {
    * площадки (её ответы — для покупателя и мастера, а у оператора раздел вёл бы в заглушку v1).
    */
   sections: ProfileLink[];
-  /** Смена роли: другая выданная роль и, если роли мастера нет, «Стать мастером». */
+  /** Смена роли: другая роль, если человеку есть зачем в неё переходить, и, если анкеты мастера нет, «Стать мастером». */
   roles: ProfileLink[];
   /** Документы сервиса (публичная оферта, политика конфиденциальности) — у всех, кроме сотрудников площадки. */
   documents: ProfileLink[];
@@ -78,15 +78,23 @@ export type ProfileModel = {
 
 type ProfileUser = Pick<CurrentUser, "role" | "roles" | "fullName" | "displayName" | "phone"> & Partial<Pick<CurrentUser, "executor">>;
 
+type RoleUser = Pick<ProfileUser, "role" | "roles" | "executor">;
+
 const isParty = (role: Role): boolean => role === "CLIENT" || role === "EXECUTOR";
 
-/** Строки раздела «Роль»: переключение только на выданную роль; роли мастера нет — регистрация мастера. */
-export function roleLinks(user: Pick<CurrentUser, "role" | "roles">): ProfileLink[] {
-  const links: ProfileLink[] = switchTargets(user).map((role) => ({
-    label: t.role.switchTo[role],
+/**
+ * Роли, в которые человеку есть зачем переходить (ADR-023): в мастера — если есть анкета (в роли покупателя иначе не
+ * вернуться), в покупателя — по `mayBuy` (`mayActAsBuyer` модуля: у мастера в деле — только ради прежних заказов).
+ */
+const usefulTargets = (user: RoleUser, mayBuy: boolean) => switchTargets(user).filter((role) => (role === "EXECUTOR" ? (user.executor ?? null) !== null : mayBuy));
+
+/** Строки раздела «Роль»: переключение и, у покупателя без анкеты, «Стать мастером». */
+export function roleLinks(user: RoleUser, mayBuy: boolean): ProfileLink[] {
+  const links: ProfileLink[] = usefulTargets(user, mayBuy).map((role) => ({
+    label: role === "CLIENT" && cannotOrder(user.executor) ? ru.oneRole.oldOrders.row : t.role.switchTo[role],
     href: switchRoleTo(role, to("/profile")),
   }));
-  if (isParty(user.role) && !user.roles.includes("EXECUTOR")) links.push({ label: t.role.becomeMaster, href: to("/register/executor") });
+  if (user.role === "CLIENT" && (user.executor ?? null) === null) links.push({ label: t.role.becomeMaster, href: to("/register/executor") });
   return links;
 }
 
@@ -112,9 +120,9 @@ export function masterLinks(executor: CurrentUser["executor"] | undefined): Prof
 
 /**
  * Что показать на экране профиля: имя как записано, телефон, активная роль, разделы и роли. `more` — разделы роли вне
- * вкладок (`moreFor` навигации: «Вдохновение» покупателя за флагом), идут после «Моих данных». Чистая функция.
+ * вкладок (`moreFor` навигации: «Вдохновение» покупателя за флагом), идут после «Моих данных». `mayBuy` — см. `roleLinks`. Чистая функция.
  */
-export function profileModel(user: ProfileUser, history?: BuyerHistory, more: readonly ProfileLink[] = []): ProfileModel {
+export function profileModel(user: ProfileUser, history?: BuyerHistory, more: readonly ProfileLink[] = [], mayBuy = false): ProfileModel {
   const sections: ProfileLink[] = [];
   if (isParty(user.role)) {
     sections.push({ label: t.rows.contacts, href: to("/profile/contacts") }, {
@@ -130,10 +138,10 @@ export function profileModel(user: ProfileUser, history?: BuyerHistory, more: re
   return {
     name: nameOf(user) ?? user.fullName ?? t.nameMissing,
     phone: formatPhone(user.phone),
-    roleLine: switchTargets(user).length > 0 ? t.roleLine(t.roleNames[user.role]) : null,
+    roleLine: usefulTargets(user, mayBuy).length > 0 ? t.roleLine(t.roleNames[user.role]) : null,
     work: user.role === "EXECUTOR" ? masterLinks(user.executor) : [],
     sections,
-    roles: roleLinks(user),
+    roles: roleLinks(user, mayBuy),
     documents: isStaffRole(user.role)
       ? []
       : [

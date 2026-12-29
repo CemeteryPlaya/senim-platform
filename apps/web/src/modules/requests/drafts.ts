@@ -6,11 +6,13 @@ import { attachFiles } from "@/modules/files";
 import type { CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
+import { isPastDay } from "@/platform/astana";
 import { db, isUniqueViolation, transaction, type Db, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
+import type { JobHandler } from "@/platform/jobs";
 import { hitRateLimit } from "@/platform/rate-limit";
 import { suggestSegment } from "@/verticals/furniture";
-import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, type RequestWithType } from "./access";
+import { auditByUser, links, loadOwnRequest, requestTitle, requireClient, requireOrderer, type RequestWithType } from "./access";
 import { roomPhotos } from "./adapters";
 import { coverPhoto, coversOf } from "./covers";
 import { designWithHidden } from "./design-files";
@@ -183,6 +185,7 @@ export async function saveDraftStep(user: CurrentUser, input: SaveDraftInput): P
 async function saveDraftStepOnce(user: CurrentUser, input: SaveDraftInput): Promise<{ requestId: string; wizardStep: number }> {
   const step = maskStepTexts(input.step);
   return transaction(async (tx) => {
+    await requireOrderer(tx, user);
     let r: RequestWithType;
     if (input.requestId) {
       r = await loadOwnRequest(tx, user, input.requestId);
@@ -226,6 +229,7 @@ async function saveDraftStepOnce(user: CurrentUser, input: SaveDraftInput): Prom
  */
 export async function sendToAll(user: CurrentUser, input: { requestId: string }): Promise<void> {
   await transaction(async (tx) => {
+    await requireOrderer(tx, user);
     const r = await loadOwnRequest(tx, user, input.requestId);
     const { count } = await tx.request.updateMany({
       where: { id: r.id, status: "DRAFT", mode: "DIRECT" },
@@ -245,11 +249,13 @@ export async function sendToAll(user: CurrentUser, input: { requestId: string })
 }
 
 /**
- * Все экраны мастера сохранены; файлы дизайн-проекта — только с отметкой «убрал контакты»; в онлайн-замере
+ * Все экраны мастера сохранены; желаемая дата не прошла (черновик мог пролежать: при сохранении шага она ещё была
+ * впереди); файлы дизайн-проекта — только с отметкой «убрал контакты»; в онлайн-замере
  * (сценарий 5) — ещё три размера и фото с рулеткой.
  */
 async function requireComplete(tx: Tx, r: RequestWithType, path: RequestPath): Promise<void> {
   if (r.wizardStep < WIZARD_SCREENS.length || !r.segment || !(r.furnitureTypeId || r.customType)) fail.validation(e.incomplete);
+  if (r.desiredDate !== null && isPastDay(r.desiredDate)) fail.validation(e.datePassed);
   if (r.designConfirmedAt === null && (await tx.storedFile.count({ where: { requestId: r.id, purpose: "REQUEST_DESIGN" } })) > 0) {
     fail.validation(ru.requests.validation.designContactsRequired);
   }
@@ -265,6 +271,7 @@ async function requireComplete(tx: Tx, r: RequestWithType, path: RequestPath): P
  */
 export async function publishRequest(user: CurrentUser, input: { requestId: string }): Promise<void> {
   await transaction(async (tx) => {
+    await requireOrderer(tx, user);
     const r = await loadOwnRequest(tx, user, input.requestId);
     const path = await newRequestPath(tx);
     const to = transition(REQUEST_TRANSITIONS, "publish", r.status, "CLIENT", path);
@@ -292,7 +299,65 @@ export async function publishRequest(user: CurrentUser, input: { requestId: stri
 }
 
 /**
- * Заказчик отменяет заявку до договора или удаляет черновик (его файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
+ * Ответы покупателя в удалённом черновике: стираются из базы вместе с отменой — это обещают окно «Удалить черновик?» и политика
+ * конфиденциальности (п. 7.3). Адрес новые черновики не пишут (ADR-016), но прежние могли его сохранить.
+ */
+const ERASED_ANSWERS = {
+  details: {},
+  wishes: "",
+  furnitureTypeId: null,
+  customType: null,
+  style: null,
+  segment: null,
+  segmentSuggested: null,
+  city: "",
+  desiredDate: null,
+  address: null,
+  district: null,
+  complex: null,
+  addressLat: null,
+  addressLng: null,
+  portfolioItemId: null,
+  targetExecutorId: null,
+} satisfies Prisma.RequestUncheckedUpdateManyInput;
+
+/**
+ * Файлы и иллюстрации удаляемых черновиков. Файлы открепляются (записи и байты заберёт files.cleanupOrphans), картинки
+ * иллюстраций — тоже и до удаления самих иллюстраций: каскад убрал бы записи файлов, и байты остались бы в хранилище.
+ */
+async function dropDraftFiles(tx: Tx, requestIds: string[]): Promise<void> {
+  const requestId = { in: requestIds };
+  await tx.storedFile.updateMany({ where: { requestId }, data: { requestId: null } });
+  await tx.storedFile.updateMany({ where: { visualization: { requestId } }, data: { visualizationId: null } });
+  await tx.visualization.deleteMany({ where: { requestId } });
+}
+
+export const JOB_ERASE_DELETED_DRAFTS = "requests.eraseDeletedDrafts";
+const ERASE_BATCH = 200;
+
+/**
+ * Разовая чистка черновиков, удалённых до того, как удаление стало стирать ответы. Нестёртый узнаётся по городу: у колонки
+ * есть умолчание, а стёртый — с пустым; поэтому повтор задачи ничего не меняет.
+ */
+export const eraseDeletedDrafts: JobHandler = async (_payload, ctx) => {
+  let erased = 0;
+  for (;;) {
+    const batch = await transaction(async (tx) => {
+      const drafts = await tx.request.findMany({ where: { ...DELETED_DRAFT, city: { not: "" } }, select: { id: true }, take: ERASE_BATCH });
+      const ids = drafts.map((r) => r.id);
+      if (ids.length === 0) return 0;
+      await dropDraftFiles(tx, ids);
+      await tx.request.updateMany({ where: { id: { in: ids }, ...DELETED_DRAFT }, data: ERASED_ANSWERS });
+      return ids.length;
+    });
+    erased += batch;
+    if (batch < ERASE_BATCH) break;
+  }
+  ctx.log.info("requests.deleted_drafts.erased", { erased });
+};
+
+/**
+ * Заказчик отменяет заявку до договора или удаляет черновик (его ответы стираются, файлы открепляются — их заберёт чистка). Неотвеченные и выбранный отклики отклоняются; замер до выезда
  * отменяется, а после выезда фиксируется как «без сделки» с платой за выезд по условиям отклика (только запись).
  * Все переходы — по таблицам (transitions.ts); заявка меняется первой, поэтому двойной клик даст CONFLICT.
  */
@@ -317,9 +382,10 @@ async function cancel(user: CurrentUser, input: { requestId: string; reason?: st
       return;
     }
     const to = transition(REQUEST_TRANSITIONS, "cancel", r.status, "CLIENT");
-    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date() } }));
+    const erased = r.status === "DRAFT" ? ERASED_ANSWERS : {};
+    expectOneUpdated(await tx.request.updateMany({ where: { id: r.id, status: r.status }, data: { status: to, closedAt: new Date(), ...erased } }));
 
-    if (r.status === "DRAFT") await tx.storedFile.updateMany({ where: { requestId: r.id }, data: { requestId: null } });
+    if (r.status === "DRAFT") await dropDraftFiles(tx, [r.id]);
 
     const affected = await tx.offer.findMany({
       where: { requestId: r.id, status: { in: ["SENT", "ACCEPTED"] } },

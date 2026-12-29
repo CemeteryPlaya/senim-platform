@@ -259,6 +259,10 @@ describe("спор мастера: решён", () => {
     expect(h1s(out)).toEqual([td.resolved.title]);
     expect(plain(out)).toContain(td.resolved.outcome.FULL_REFUND.title);
     expect(plain(out)).toContain("Решение принято по материалам спора");
+    // На чём основано решение: своё описание — на месте, покупатель позицию так и не отправил.
+    expect(plain(out)).toContain(`${td.open.description} ${DESCRIPTION}`);
+    expect(plain(out)).toContain(`${td.open.otherPosition} ${td.open.neverSent}`);
+    expect(out).not.toMatch(/<form|<textarea/);
     expect(plain(out)).not.toContain(td.resolved.shareToYou);
     const refund = (await journalOf(f.dealId)).find((e) => e.type === "REFUND");
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);
@@ -276,11 +280,20 @@ describe("спор мастера: решён", () => {
     expectNoBuyerAmounts(out, [refund?.amountTiyn ?? BUYER_TOTAL]);
   });
 
+  it("вся цена мастеру: «оплата — вам» и его сумма из журнала, ни «части», ни «остатка»", async () => {
+    const f = await resolvedDeal("PARTIAL_SPLIT", { masterShareTiyn: PRICE });
+    const out = await disputePage(f.dealId);
+    expect(plain(out)).toContain("Решено: оплата — вам Вы получаете цену по оферте за вычетом «Гарантия оплаты и клиента (6%)».");
+    expect(plain(out)).toContain(`${td.resolved.shareToYou} ${money(YOU_GET)}`);
+    expect(plain(out)).not.toMatch(/деньги делятся|часть оплаты|остаток/);
+    expectNoBuyerAmounts(out);
+  });
+
   it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolvedDeal("CONTINUE");
     const out = await disputePage(f.dealId);
     expect(h1s(out)).toEqual([td.resolved.title]);
-    expect(plain(out)).toContain(td.resolved.outcome.CONTINUE.body);
+    expect(plain(out)).toContain(td.resolved.continueSign);
     expect(plain(out)).toContain(`${td.resolved.rationale} Решение принято по материалам спора`);
     expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${td.resolved.openAgain}<`));
     expectNoBuyerAmounts(out);

@@ -9,6 +9,7 @@ import { dealAt, journalOf, makePhoto } from "../../../../../../test/factories/d
 import { freshBrowser } from "../../../../../../test/factories/identity";
 import { signInAs } from "../../../../../../test/factories/session";
 import { openDisputeAction, submitPositionAction } from "./actions";
+import MoneyPage from "../money/page";
 import DisputePage from "./page";
 
 const h = vi.hoisted(() => ({ device: "mobile" as "mobile" | "desktop" }));
@@ -214,6 +215,22 @@ describe("спор открыт", () => {
     expect(late.ok ? null : late.code).toBe("CONFLICT");
   });
 
+  it("вторая сторона приложила фото к позиции: у покупателя — «Ваши фото» и «Фото мастера»; чужое фото действие не принимает", async () => {
+    const client = await buyer();
+    const f = await dealAt("PAID_HOLD", { client });
+    await signInAs(client);
+    await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [await makePhoto(client, "DISPUTE")] });
+    const { id: disputeId } = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
+    await signInAs(f.executor);
+    const position = "Дверцы отрегулированы, это видно на фото";
+    const foreign = await submitPositionAction({ disputeId, position, photoIds: [await makePhoto(client, "DISPUTE")] });
+    expect(foreign.ok ? null : foreign.code).toBe("CONFLICT");
+    expect((await submitPositionAction({ disputeId, position, photoIds: [await makePhoto(f.executor, "DISPUTE")] })).ok).toBe(true);
+    await signInAs(client);
+    const out = await page(f.dealId);
+    expect(out).toMatch(/Ваши фото<\/h2>[\s\S]*Фото к спору 1 из 2[\s\S]*Фото мастера<\/h2>[\s\S]*Фото к спору 2 из 2/);
+  });
+
   it("позиция: короткая — ошибка схемы; чужой спор — «не найдено»", async () => {
     const client = await buyer();
     const f = await dealAt("PAID_HOLD", { client });
@@ -264,6 +281,26 @@ describe("спор решён", () => {
     expect(plain(out)).not.toMatch(FORBIDDEN);
   });
 
+  it("после решения видно, на чём оно основано: описание, фото, обе позиции — без формы и «Дополнить»", async () => {
+    const client = await buyer();
+    const f = await dealAt("READY", { client });
+    await signInAs(client);
+    await openDisputeAction({ dealId: f.dealId, reason: "QUALITY", description: DESCRIPTION, photoIds: [await makePhoto(client, "DISPUTE")] });
+    const { id: disputeId } = await db.dispute.findFirstOrThrow({ where: { dealId: f.dealId } });
+    await submitDisputePosition(f.executor, { disputeId, position: "Дверцы отрегулирую за один выезд" });
+    await resolveDispute(await makeOperator(), { disputeId, outcome: "CONTINUE", rationale: "Решение принято по материалам спора" });
+    const out = await page(f.dealId);
+    const text = plain(out);
+    expect(text).toContain(`${t.open.reason} ${t.reasons.QUALITY}`);
+    expect(text).toContain(`${t.open.description} ${DESCRIPTION}`);
+    expect(text).toContain(`${t.open.yourPosition} ${t.open.describedByYou}`);
+    expect(text).toContain(`${t.open.otherPosition} Дверцы отрегулирую за один выезд`);
+    expect(out).toContain(`alt="${t.open.photoAlt(1, 1)}"`);
+    expect(out).not.toMatch(/<form|<textarea/);
+    expect(text).not.toContain(t.open.supplement);
+    expect(text).not.toContain(t.open.settled.support);
+  });
+
   it("банк ещё возвращает: «Вернётся вам», а не «Возвращено вам»", async () => {
     for (const [kind, share] of [["FULL_REFUND", undefined], ["PARTIAL_SPLIT", 60_000_00n]] as const) {
       const f = await resolved(kind, { ...(share ? { masterShareTiyn: share } : {}), provider: "manual" });
@@ -286,11 +323,27 @@ describe("спор решён", () => {
     expect(plain(out)).toContain(`${t.resolved.refundedToYou} ${money(refund?.amountTiyn ?? 0n)}`);
   });
 
+  it("вся цена мастеру: «оплата — мастеру», ни «части», ни «остатка», ни суммы мастера; в истории денег — решение оператора, а не приёмка", async () => {
+    const f = await resolved("PARTIAL_SPLIT", { masterShareTiyn: 100_000_00n });
+    const text = plain(await page(f.dealId));
+    expect(text).toContain("Решено: оплата — мастеру Мастер получает оплату по решению оператора, возврата вам нет.");
+    expect(text).not.toMatch(/деньги делятся|часть оплаты|остаток/);
+    expect(text).not.toContain(t.resolved.moneySection);
+    expect(text).not.toContain(money(94_000_00n));
+    const history = plain(renderToStaticMarkup(await MoneyPage({ params: Promise.resolve({ id: f.dealId }), searchParams: Promise.resolve({}) })));
+    expect(history).not.toMatch(/приняли мебель|часть оплаты/);
+  });
+
   it("сделка продолжается: сначала решение и объяснение оператора, новый спор — ссылкой на форму", async () => {
     const f = await resolved("CONTINUE");
     const out = await page(f.dealId);
     expect(h1s(out)).toEqual([t.resolved.title]);
-    expect(plain(out)).toContain(t.resolved.outcome.CONTINUE.body);
+    // Мебель сдана, акт не подписан — просим проверить ещё раз; до сдачи проверять нечего.
+    expect(plain(out)).toContain(t.resolved.continueInspect);
+    const early = plain(await page((await resolved("CONTINUE", { at: "PAID_HOLD" })).dealId));
+    expect(early).toContain(t.resolved.outcome.CONTINUE.body);
+    expect(early).not.toContain("Проверьте мебель");
+    await signInAs(f.client);
     expect(plain(out)).toContain(`${t.resolved.rationale} Решение принято по материалам спора`);
     expect(plain(out)).not.toContain(t.resolved.moneySection);
     expect(out).toMatch(new RegExp(`href="/deals/${f.dealId}/dispute\\?new=1"[^>]*>${t.resolved.openAgain}<`));

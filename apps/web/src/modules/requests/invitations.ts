@@ -6,7 +6,7 @@ import { notifyTemplate } from "@/modules/notifications";
 import { ru } from "@/i18n/ru";
 import { db, isUniqueViolation, transaction, type Tx } from "@/platform/db";
 import { expectOneUpdated, fail } from "@/platform/errors";
-import { auditByUser, loadExecutor, loadOwnRequest, requestTitle, requireClient } from "./access";
+import { auditByUser, loadExecutor, loadOwnRequest, requestTitle, requireClient, requireOrderer } from "./access";
 import { pathOf, TZ_PATH } from "./flows";
 import { declineInvitationSchema, INVITATIONS_PER_REQUEST, inviteExecutorSchema } from "./schema";
 import { INVITATION_TRANSITIONS, transition } from "./transitions";
@@ -28,6 +28,7 @@ export async function inviteExecutor(user: CurrentUser, raw: { requestId: string
   const input = parsed.data;
   try {
     return await transaction(async (tx) => {
+      await requireOrderer(tx, user);
       const own = await loadOwnRequest(tx, user, input.requestId);
       await tx.$queryRaw`SELECT id FROM "Request" WHERE id = ${own.id} FOR UPDATE`;
       // Состояние — после блокировки: отмену или отклик между чтением и блокировкой не пропускаем.

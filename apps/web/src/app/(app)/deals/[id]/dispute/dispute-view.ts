@@ -1,7 +1,9 @@
-import { DisputeReason, type DisputeOutcome } from "@/generated/prisma/enums";
+import { DisputeReason } from "@/generated/prisma/enums";
 import { deal as dealApp } from "@/i18n/ru/app/deal";
 import { masterDispute } from "@/i18n/ru/app/master-dispute";
+import type { DisputePhoto, NextAction } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
+import type { DisputeOutcome } from "../../../_parts/deal-summary";
 import type { DealSide } from "../../../_shell/side";
 
 /** Тексты спора по стороне: покупатель — `dealApp.dispute`, мастер — `masterDispute` (структура общая). */
@@ -17,14 +19,33 @@ export function positionsOf(side: DealSide, dispute: { clientPosition: string | 
   return side === "CLIENT" ? { mine: dispute.clientPosition, other: dispute.executorPosition } : { mine: dispute.executorPosition, other: dispute.clientPosition };
 }
 
-type Positions = { openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
+type Photo = Pick<DisputePhoto, "id" | "src" | "by">;
+export type PhotoGroup = { title: string; photos: { id: string; src: string; alt: string }[] };
 
-/** Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». */
+/** Фото спора группами «Ваши фото» и «Фото другой стороны»; пустой группы нет. Номера в подписях — сквозные. */
+export function photoGroups(side: DealSide, photos: readonly Photo[]): PhotoGroup[] {
+  const o = disputeTexts(side).open;
+  const mine = photos.filter((photo) => photo.by === side);
+  const other = photos.filter((photo) => photo.by !== side);
+  const group = (title: string, items: readonly Photo[], before: number): PhotoGroup => ({
+    title,
+    photos: items.map(({ id, src }, index) => ({ id, src, alt: o.photoAlt(before + index + 1, photos.length) })),
+  });
+  return [group(o.yourPhotos, mine, 0), group(o.otherPhotos, other, mine.length)].filter((g) => g.photos.length > 0);
+}
+
+type Positions = { status: "OPEN" | "RESOLVED"; openedBy: DealSide; clientPosition: string | null; executorPosition: string | null };
+
+/**
+ * Строки «Позиции сторон»: открывший спор описал ситуацию при открытии — его позиция «выше», а не «не отправлена». Спор
+ * решён — без «пока»: отправить позицию уже нельзя.
+ */
 export function positionRows(side: DealSide, dispute: Positions): { mine: string; other: string } {
   const o = disputeTexts(side).open;
   const { mine, other } = positionsOf(side, dispute);
   const opener = dispute.openedBy === side;
-  return { mine: mine ?? (opener ? o.describedByYou : o.noPosition), other: other ?? (opener ? o.noPosition : o.describedByOther) };
+  const none = dispute.status === "OPEN" ? o.noPosition : o.neverSent;
+  return { mine: mine ?? (opener ? o.describedByYou : none), other: other ?? (opener ? none : o.describedByOther) };
 }
 
 /** Открывшему, пока он ничего не дописал, — «Дополнить». */
@@ -54,13 +75,32 @@ export function disputeScreen(dispute: { status: "OPEN" | "RESOLVED" } | null, c
 }
 
 /**
- * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт (`going`);
- * позже (мебель принята, сделка отменена) — только что приостановка снята.
+ * Где сделка после решения «продолжить»: мебель сдана и ждёт подписи смотрящего покупателя (`inspect`); он подписал, ждём
+ * мастера (`buyerSigned`); мебель сдана, и акт не подписал смотрящий мастер (`masterSigns`); сделка идёт, и новый спор
+ * открыть можно (`going`); она уже ушла дальше — мебель принята, сделка отменена (`over`).
  */
-export function resolvedText(side: DealSide, outcome: DisputeOutcome, going: boolean): { title: string; body: string } {
+export type AfterDispute = "inspect" | "buyerSigned" | "masterSigns" | "going" | "over";
+
+/** Следующий шаг смотрящего (`nextStep`), при котором «после приёмки мебели» — неточно: дело уже в подписях акта. */
+const AT_ACT: Partial<Record<NextAction, AfterDispute>> = { signAct: "inspect", waitMasterActSignature: "buyerSigned", signActEcp: "masterSigns" };
+
+export function afterDispute(deal: { next: { action: NextAction }; can: { openDispute: boolean } }): AfterDispute {
+  if (!deal.can.openDispute) return "over";
+  return AT_ACT[deal.next.action] ?? "going";
+}
+
+/**
+ * Решение оператора словами стороны. «Продолжить» обещает оплату после приёмки — это правда, пока сделка идёт; позже —
+ * только что приостановка снята. «Проверьте мебель ещё раз» — покупателю и только когда мебель сдана: раньше проверять нечего.
+ */
+export function resolvedText(side: DealSide, outcome: DisputeOutcome, after: AfterDispute): { title: string; body: string } {
   const r = disputeTexts(side).resolved;
   const text = r.outcome[outcome];
-  return outcome === "CONTINUE" && !going ? { title: text.title, body: r.continueOver } : text;
+  if (outcome !== "CONTINUE" || after === "going") return text;
+  if (after === "over") return { title: text.title, body: r.continueOver };
+  const { continueInspect, continueSigned } = dealApp.dispute.resolved;
+  const atAct = side === "CLIENT" ? { inspect: continueInspect, buyerSigned: continueSigned, masterSigns: null } : { inspect: null, buyerSigned: null, masterSigns: masterDispute.resolved.continueSign };
+  return { title: text.title, body: atAct[after] ?? text.body };
 }
 
 /** Текст достаточной длины для отправки (короче границы модуля — до отправки покажем подсказку). */
@@ -77,10 +117,10 @@ export function resolvedRefund(block: MoneyBlock): bigint | null {
 }
 
 /**
- * Сумма, которую по решению спора получает мастер, — из журнала (`moneyBlock`, часть оплаты мастеру): только при разделе
- * (часть вернулась покупателю). Полный возврат — мастеру ничего (строки нет), сделка продолжается — оплата как обычно, не
+ * Сумма, которую по решению спора получает мастер, — из журнала (`moneyBlock`, оплата мастеру): при разделе, в том числе
+ * когда ему отдана вся цена. Полный возврат — мастеру ничего (строки нет), сделка продолжается — оплата как обычно, не
  * решение. Суммы покупателя (возврат, защита) мастеру не показываются.
  */
-export function resolvedShare(block: MoneyBlock): bigint | null {
-  return block.kind === "completed" && block.refundedTiyn > 0n ? block.paidToMasterTiyn : null;
+export function resolvedShare(block: MoneyBlock, outcome: DisputeOutcome): bigint | null {
+  return block.kind === "completed" && (outcome === "PARTIAL_SPLIT" || outcome === "FULL_PAYOUT") ? block.paidToMasterTiyn : null;
 }

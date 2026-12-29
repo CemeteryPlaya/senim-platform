@@ -229,7 +229,7 @@ export function withPre(now: NowView, pre: BuyerPreView | null): NowView {
   if (!pre) return now;
   const own = pre.now ? { title: pre.now.title, body: pre.now.body, next: pre.now.next } : { title: now.title, body: now.body, next: now.next };
   const link = pre.now ? pre.link : now.primary;
-  const merged: NowView = { kind: now.kind, title: own.title, primary: pre.block ? null : link, secondary: pre.block ? (link ?? now.secondary) : now.secondary };
+  const merged: NowView = { kind: now.kind, title: own.title, primary: pre.block ? null : link, secondary: pre.block ? (link ?? now.secondary) : now.secondary, support: now.support };
   if (own.body) merged.body = own.body;
   if (own.next) merged.next = own.next;
   return merged;

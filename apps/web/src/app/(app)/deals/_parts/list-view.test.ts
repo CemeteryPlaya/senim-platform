@@ -14,6 +14,7 @@ const deal = (id: string, status: DealStatus, over: Partial<ListDealInput> = {})
   id,
   title: `Заказ ${id}`,
   status,
+  signed: true,
   hasOpenDispute: false,
   money: status === "CREATED" ? awaiting : held,
   estimate: { totalTiyn: 102_000_00n },
@@ -52,9 +53,14 @@ describe("dealListView", () => {
       href: "/deals/a",
       title: expect.any(String),
       chip: { text: ru.app.deal.status.pay, tone: "warn" },
-      progress: { kind: "steps", caption: ru.app.deal.stepCaption(1, 5, ru.app.deal.steps[0]), done: 0, total: 5 },
+      progress: { kind: "steps", caption: "Шаг 2 из 6: Оплата", done: 1, total: 6 },
       money: { amountTiyn: 102_000_00n, label: ru.app.deal.line.toPay },
     });
+  });
+
+  it("оферта ещё не подписана обеими сторонами — первый шаг", () => {
+    const [card] = dealListView([deal("a", "CREATED", { signed: false })], none, undefined).cards;
+    expect(card?.progress).toEqual({ kind: "steps", caption: "Шаг 1 из 6: Подпись оферты", done: 0, total: 6 });
   });
 
   it("отменена до оплаты: «Оплаты не было» обеим сторонам, без суммы", () => {

@@ -22,6 +22,7 @@ const dealItem = (over: Partial<DealListItem> = {}): DealListItem => ({
   estimate: { party: "EXECUTOR", priceTiyn: 120_000_000n, extraTiyn: 4_800_000n, totalTiyn: 115_200_000n },
   money: { kind: "protected", amountTiyn: 122_400_000n, reservedAt: new Date("2026-11-01T10:00:00Z"), operationRef: null, bankBalanceTiyn: 122_400_000n, isTest: false },
   hasOpenDispute: false,
+  signed: true,
   needsPosition: false,
   executorLabel: "Исполнитель №3",
   updatedAt: new Date("2026-11-02T10:00:00Z"),

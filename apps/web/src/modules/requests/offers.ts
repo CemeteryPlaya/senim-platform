@@ -182,10 +182,12 @@ export async function getOfferForClient(user: CurrentUser, input: { requestId: s
   const r = await loadOwnRequest(db, user, input.requestId);
   const o = await db.offer.findFirst({ where: { id: input.offerId, requestId: r.id, status: { not: "WITHDRAWN" } } });
   if (!o) return fail.notFound(e.offerNotFound);
-  const [executor, portfolio, reviews] = await Promise.all([
+  const { widthCm, heightCm, depthCm } = parseDetails(r.details);
+  const [executor, portfolio, reviews, shownDesign] = await Promise.all([
     publicExecutorView(o.executorId),
     executorPortfolio(o.executorId, 8),
     executorReviews(o.executorId),
+    db.storedFile.count({ where: { requestId: r.id, purpose: "REQUEST_DESIGN", hiddenAt: null } }),
   ]);
   return {
     id: o.id,
@@ -199,7 +201,15 @@ export async function getOfferForClient(user: CurrentUser, input: { requestId: s
     createdAt: o.createdAt,
     /** Выбор без торга — только в сценарии до договора; на пути ТЗ отклик выбирается акцептом цены в торге. */
     canChoose: r.status === "OPEN" && o.status === "SENT" && pathOf(r) !== TZ_PATH && isEnabled("preContractFlows"),
-    request: { id: r.id, number: r.number, title: requestTitle(r), status: r.status, path: pathOf(r) },
+    request: {
+      id: r.id,
+      number: r.number,
+      title: requestTitle(r),
+      status: r.status,
+      path: pathOf(r),
+      /** Мастер считал цену по размерам: они в заявке или, возможно, в дизайн-проекте, который он видит. */
+      sizesKnown: Boolean(widthCm || heightCm || depthCm) || shownDesign > 0,
+    },
     executor,
     portfolio,
     reviews,

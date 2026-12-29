@@ -373,6 +373,7 @@ export const operator = {
       executorHandSignsAct: "Мастер подписывает акт собственноручно",
       clientPhoneConsent: "Телефон покупателя до оферты по согласию",
       submerchantRegistry: "Реестр субмерчантов для платёжного партнёра",
+      oneRole: "Мастер не заказывает мебель со своего номера",
     },
   },
 

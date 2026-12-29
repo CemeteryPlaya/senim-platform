@@ -1,11 +1,11 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { OfferStatus, PreContractFlow } from "@/generated/prisma/enums";
-import { actorOf, type CurrentUser } from "@/modules/identity";
+import { actorOf, cannotOrder, type CurrentUser } from "@/modules/identity";
 import { notify } from "@/modules/notifications";
 import { recordAudit, type AuditInput } from "@/modules/audit";
 import { ru } from "@/i18n/ru";
-import type { Db } from "@/platform/db";
+import type { Db, Tx } from "@/platform/db";
 import { fail } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
 
@@ -18,6 +18,19 @@ const e = ru.requests.errors;
 
 export function requireClient(user: CurrentUser): void {
   if (user.role !== "CLIENT") fail.forbidden();
+}
+
+/**
+ * Покупатель, который может завести новый заказ: черновик, отправка, «показать всем», повтор, приглашение мастера (ADR-023).
+ * Мастеру в деле — отказ; прежние заказы он доводит до конца (`requireClient`). Статус анкеты — из БД под общей блокировкой
+ * строки человека: подача анкеты берёт её же `FOR UPDATE` (identity, `register`), поэтому анкета и отправка заявки идут по
+ * очереди. `FOR SHARE`, а не `FOR UPDATE`: вставкам со ссылкой на человека (уведомления, сделки) она не мешает.
+ */
+export async function requireOrderer(tx: Tx, user: CurrentUser): Promise<void> {
+  requireClient(user);
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR SHARE`;
+  const profile = await tx.executorProfile.findUnique({ where: { userId: user.id }, select: { status: true } });
+  if (cannotOrder(profile)) fail.forbidden(ru.oneRole.errors.masterCannotOrder);
 }
 
 /**

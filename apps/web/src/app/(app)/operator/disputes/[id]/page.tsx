@@ -115,7 +115,7 @@ function Work({ view }: { view: WorkView }) {
   );
 }
 
-/** Фото к спору миниатюрами; контрольные суммы — под раскрытием: нужны только для сверки оригинала. */
+/** Фото к спору миниатюрами, отдельно каждой стороны (номера — общие, как у контрольных сумм); контрольные суммы — под раскрытием: нужны только для сверки оригинала. */
 function Attachments({ items }: { items: Card_["attachments"] }) {
   if (items.length === 0) {
     return (
@@ -124,11 +124,16 @@ function Attachments({ items }: { items: Card_["attachments"] }) {
       </Card>
     );
   }
+  const photos = items.map((a, i) => ({ id: a.id, src: a.url, alt: c.attachmentAlt(i + 1), by: a.by }));
+  const groups = (["CLIENT", "EXECUTOR"] as const).map((by) => ({ by, photos: photos.filter((p) => p.by === by) })).filter((g) => g.photos.length > 0);
   return (
     <>
-      <Card>
-        <PhotoRow photos={items.map((a, i) => ({ id: a.id, src: a.url, alt: c.attachmentAlt(i + 1) }))} />
-      </Card>
+      {groups.map((g) => (
+        <Card key={g.by}>
+          <h3 className="mb-3 text-headline text-ink">{c.attachmentsBy[g.by]}</h3>
+          <PhotoRow photos={g.photos} />
+        </Card>
+      ))}
       <DisclosureList label={c.attachmentHashes}>
         <Disclosure title={c.attachmentHashes}>
           {items.map((a, i) => (

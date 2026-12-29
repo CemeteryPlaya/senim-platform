@@ -11,8 +11,8 @@ import { assertOperator } from "./access";
 import { toAuditView } from "./audit-view";
 import type { ResolveDisputeFormInput } from "./schemas";
 
-/** Кто открыл спор — сторона этой сделки, а не активная роль человека. */
-const sideOf = (openedById: string, clientId: string): "CLIENT" | "EXECUTOR" => (openedById === clientId ? "CLIENT" : "EXECUTOR");
+/** Кто открыл спор и чьё фото — сторона этой сделки, а не активная роль человека. */
+const sideOf = (userId: string | null, clientId: string): "CLIENT" | "EXECUTOR" => (userId === clientId ? "CLIENT" : "EXECUTOR");
 
 /** Очередь споров: сначала открытые (по дате открытия), затем решённые. */
 export async function listDisputes(user: CurrentUser) {
@@ -58,7 +58,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
       openedById: true,
       resolvedBy: { select: { fullName: true, displayName: true } },
       attachments: {
-        select: { id: true, contentType: true, size: true, sha256: true, createdAt: true, provider: true, storageKey: true },
+        select: { id: true, contentType: true, size: true, sha256: true, createdAt: true, provider: true, storageKey: true, uploadedById: true },
         orderBy: { sortOrder: "asc" },
       },
       deal: {
@@ -89,7 +89,7 @@ export async function getDisputeCard(user: CurrentUser, disputeId: string) {
   ]);
   // Подписанная ссылка на просмотр; ключ хранилища наружу не отдаём.
   const attachments = await Promise.all(
-    dispute.attachments.map(async ({ provider, storageKey, ...a }) => ({ ...a, url: await fileUrl({ provider, storageKey }) })),
+    dispute.attachments.map(async ({ provider, storageKey, uploadedById, ...a }) => ({ ...a, by: sideOf(uploadedById, dispute.deal.clientId), url: await fileUrl({ provider, storageKey }) })),
   );
   // Подсказка ИИ по спору — только при флаге ai (ADR-009 раздел 3); своего кода подсказки у спора пока нет.
   return { ...card, openedBySide, attachments, history, money, moneyHistory: moneyItems, aiHintEnabled: isEnabled("ai") };

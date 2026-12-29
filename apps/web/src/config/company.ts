@@ -17,8 +17,6 @@ export type Company = {
   paymentPartner: { name: string | null; kind: PaymentPartnerKind | null };
   processors: { signature: string | null; sms: string | null; hosting: string | null };
   pdAuthority: string | null;
-  /** Дата редакции оферты и политики, ДД.ММ.ГГГГ. */
-  documentsEdition: string | null;
 };
 
 /** Домена продукта пока нет: почта — временный адрес поддержки из brand. */
@@ -32,7 +30,6 @@ export const company: Company = {
   paymentPartner: { name: null, kind: null },
   processors: { signature: null, sms: null, hosting: null },
   pdAuthority: null,
-  documentsEdition: null,
 };
 
 /** Ссылка «написать на почту» организации (поддержка): на телефоне открывает почтовое приложение. */

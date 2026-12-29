@@ -40,7 +40,7 @@ export const requests = {
      */
     groups: {
       draft: "Черновики",
-      waiting: "Ищем мастера",
+      waiting: "Открытые",
       chosen: "Мастер выбран",
       contract: "Со сделкой",
       cancelled: "Отменённые",
@@ -54,6 +54,8 @@ export const requests = {
     draftProgress: (done: number, total: number) => `Заполнено ${done} из ${total} шагов`,
     /** «Нет предложений», «1 предложение», «3 предложения». */
     offers: (n: number) => (n === 0 ? "Нет предложений" : `${n} ${offersWord[pluralForm(n)]}`),
+    /** Дата отправки в строке списка и истории: «от 12 нояб» — не путается с датой, к которой нужна мебель. */
+    sentOn: (date: string) => `от\u00a0${date}`,
     /** Заявка только одному мастеру. */
     direct: "одному мастеру",
     emptyTitle: "Здесь будут ваши заявки",
@@ -119,7 +121,7 @@ export const requests = {
       more: "Указать размеры и материалы",
       less: "Скрыть размеры и материалы",
       sizeLegend: "Размеры",
-      sizeUnknown: "Не знаю — уточнит замер",
+      sizeUnknown: "Не знаю — уточню с мастером",
       sizeKnown: "Знаю примерные размеры",
       width: "Ширина",
       height: "Высота (необязательно)",

@@ -3,7 +3,7 @@ import { disputePositionSchema, openDisputeSchema } from "@/modules/deal-core";
 import type { MoneyBlock } from "@/modules/payments";
 import { DisputeReason } from "@/generated/prisma/enums";
 import { ru } from "@/i18n/ru";
-import { canSupplement, disputeScreen, disputeTexts, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { afterDispute, canSupplement, disputeScreen, disputeTexts, photoGroups, positionRows, positionsOf, reasonText, REASONS, resolvedRefund, resolvedShare, resolvedText, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
 
 describe("disputeScreen: какой экран по состоянию спора", () => {
   const open = { status: "OPEN" as const };
@@ -25,14 +25,56 @@ describe("disputeScreen: какой экран по состоянию спор�
 describe("resolvedText: решение словами стороны", () => {
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: «продолжить» обещает оплату после приёмки, только пока сделка идёт", (side) => {
     const r = disputeTexts(side).resolved;
-    expect(resolvedText(side, "CONTINUE", true)).toEqual(r.outcome.CONTINUE);
-    expect(resolvedText(side, "CONTINUE", false)).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
+    expect(resolvedText(side, "CONTINUE", "going")).toEqual(r.outcome.CONTINUE);
+    expect(r.outcome.CONTINUE.body).toContain("новый спор");
+    expect(resolvedText(side, "CONTINUE", "over")).toEqual({ title: r.outcome.CONTINUE.title, body: r.continueOver });
     expect(r.continueOver).not.toMatch(/получит/);
   });
   it.each(["CLIENT", "EXECUTOR"] as const)("%s: возврат и раздел — одни слова, идёт сделка или нет", (side) => {
-    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT"] as const) {
-      for (const going of [true, false]) expect(resolvedText(side, outcome, going)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
+    for (const outcome of ["FULL_REFUND", "PARTIAL_SPLIT", "FULL_PAYOUT"] as const) {
+      for (const after of ["inspect", "buyerSigned", "masterSigns", "going", "over"] as const) expect(resolvedText(side, outcome, after)).toEqual(disputeTexts(side).resolved.outcome[outcome]);
     }
+  });
+  it("«проверьте мебель ещё раз» — только покупателю и только когда мебель сдана и он не подписал акт", () => {
+    expect(resolvedText("CLIENT", "CONTINUE", "inspect").body).toMatch(/Проверьте мебель ещё раз.*не подписывайте акт/);
+    expect(resolvedText("CLIENT", "CONTINUE", "going").body).not.toMatch(/Проверьте|акт/);
+    expect(resolvedText("EXECUTOR", "CONTINUE", "inspect")).toEqual(disputeTexts("EXECUTOR").resolved.outcome.CONTINUE);
+    const deal = (action: "signAct" | "waitReady" | "cancelled", openDispute: boolean) => ({ next: { action }, can: { openDispute } });
+    expect(afterDispute(deal("signAct", true))).toBe("inspect");
+    expect(afterDispute(deal("waitReady", true))).toBe("going");
+    expect(afterDispute(deal("cancelled", false))).toBe("over");
+  });
+  it("покупатель акт подписал, мастер нет: одному — что ждём подпись мастера, другому — что подписать; обещания «когда примете мебель» нет", () => {
+    const buyer = resolvedText("CLIENT", "CONTINUE", afterDispute({ next: { action: "waitMasterActSignature" }, can: { openDispute: true } }));
+    expect(buyer.body).toMatch(/Вы уже подписали акт приёмки: мастер получит оплату, когда подпишет его тоже/);
+    const master = resolvedText("EXECUTOR", "CONTINUE", afterDispute({ next: { action: "signActEcp" }, can: { openDispute: true } }));
+    expect(master.body).toMatch(/Подпишите акт приёмки/);
+    for (const { title, body } of [buyer, master]) {
+      expect(title).toBe("Решено: сделка продолжается");
+      expect(body).not.toMatch(/прим(ете|ет) мебель/);
+    }
+    // Мастер подписал, покупатель нет: ждём, что он примет мебель.
+    expect(afterDispute({ next: { action: "waitAct" }, can: { openDispute: true } })).toBe("going");
+  });
+  it.each(["CLIENT", "EXECUTOR"] as const)("%s: вся цена мастеру — ни «части», ни «остатка»", (side) => {
+    const { title, body } = resolvedText(side, "FULL_PAYOUT", "over");
+    expect(`${title} ${body}`).not.toMatch(/част|остат|делят/);
+    expect(`${title} ${body}`).toMatch(side === "CLIENT" ? /мастеру.*возврата вам нет/ : /вам.*за вычетом/);
+  });
+});
+
+describe("photoGroups: чьё фото", () => {
+  const photo = (id: string, by: "CLIENT" | "EXECUTOR") => ({ id, src: `/f/${id}`, by });
+  it("свои — первыми, у каждой стороны свои слова; номера сквозные; пустой группы нет", () => {
+    const photos = [photo("a", "CLIENT"), photo("b", "EXECUTOR"), photo("c", "CLIENT")];
+    const shape = (side: "CLIENT" | "EXECUTOR", list = photos) => photoGroups(side, list).map((g) => [g.title, g.photos.map((p) => p.id), g.photos.map((p) => p.alt)]);
+    expect(shape("CLIENT")).toEqual([
+      ["Ваши фото", ["a", "c"], ["Фото к спору 1 из 3", "Фото к спору 2 из 3"]],
+      ["Фото мастера", ["b"], ["Фото к спору 3 из 3"]],
+    ]);
+    expect(shape("EXECUTOR").map(([title, ids]) => [title, ids])).toEqual([["Ваши фото", ["b"]], ["Фото покупателя", ["a", "c"]]]);
+    expect(shape("CLIENT", [photo("b", "EXECUTOR")]).map(([title]) => title)).toEqual(["Фото мастера"]);
+    expect(shape("CLIENT", [])).toEqual([]);
   });
 });
 
@@ -101,15 +143,16 @@ describe("спор мастера", () => {
   });
 
   it("открывшему позицию «не отправлена» не пишем: он описал её при открытии; второй стороне — «Описана выше»", () => {
-    const d = { openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
+    const d = { status: "OPEN" as const, openedBy: "CLIENT" as const, clientPosition: null, executorPosition: null };
     const [client, master] = [disputeTexts("CLIENT").open, disputeTexts("EXECUTOR").open];
     expect(positionRows("CLIENT", d)).toEqual({ mine: client.describedByYou, other: client.noPosition });
     expect(positionRows("EXECUTOR", d)).toEqual({ mine: master.noPosition, other: master.describedByOther });
     expect(positionRows("CLIENT", { ...d, clientPosition: "Дополнение", executorPosition: "Ответ" })).toEqual({ mine: "Дополнение", other: "Ответ" });
+    expect(positionRows("CLIENT", { ...d, status: "RESOLVED" })).toEqual({ mine: client.describedByYou, other: "Не отправлена" });
   });
 
   it("«Дополнить» — только открывшему и пока он ничего не дописал", () => {
-    const d = { openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
+    const d = { status: "OPEN" as const, openedBy: "EXECUTOR" as const, clientPosition: null, executorPosition: null };
     expect(canSupplement("EXECUTOR", d)).toBe(true);
     expect(canSupplement("CLIENT", d)).toBe(false);
     expect(canSupplement("EXECUTOR", { ...d, executorPosition: "Дополнение" })).toBe(false);
@@ -121,12 +164,13 @@ describe("спор мастера", () => {
     for (const reason of ["QUALITY", "DEADLINE", "SCOPE"] as const) expect(master[reason], reason).not.toBe(buyer[reason]);
   });
 
-  it("resolvedShare: часть мастера только при разделе; возврат целиком и деньги в банке — нет", () => {
+  it("resolvedShare: оплата мастера при разделе, и когда ему вся цена; возврат целиком, «продолжить» и деньги в банке — нет", () => {
     const completed = (paid: bigint, refunded: bigint) => ({ kind: "completed", paidToMasterTiyn: paid, refundedTiyn: refunded }) as MoneyBlock;
-    expect(resolvedShare(completed(40n, 60n))).toBe(40n);
-    expect(resolvedShare(completed(40n, 0n))).toBeNull();
-    expect(resolvedShare({ kind: "refunded", amountTiyn: 100n } as MoneyBlock)).toBeNull();
-    expect(resolvedShare({ kind: "protected" } as MoneyBlock)).toBeNull();
+    expect(resolvedShare(completed(40n, 60n), "PARTIAL_SPLIT")).toBe(40n);
+    expect(resolvedShare(completed(94n, 0n), "FULL_PAYOUT")).toBe(94n);
+    expect(resolvedShare(completed(94n, 0n), "CONTINUE")).toBeNull();
+    expect(resolvedShare({ kind: "refunded", amountTiyn: 100n } as MoneyBlock, "FULL_REFUND")).toBeNull();
+    expect(resolvedShare({ kind: "protected" } as MoneyBlock, "PARTIAL_SPLIT")).toBeNull();
   });
 });
 

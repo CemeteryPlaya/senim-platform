@@ -85,7 +85,38 @@ describe("/help", () => {
     expect(t.money.paragraphs[0]).toContain("не проходят через счета сервиса");
     expect(out.toLowerCase()).not.toMatch(/комисси|эскроу|платформ|демо|тестов|отклик/);
     expect(out).toContain(ru.app.profile.help.price.intro);
+    // Где кончается защита: оплата напрямую — вне сделки.
+    expect(out).toContain("Деньги, переведённые мастеру напрямую, не под защитой");
     expect(out).not.toMatch(/Защита сделки|2\s?%/);
+  });
+
+  it("оплата — вся сумма до начала работ; без акта деньги уходят мастеру только по решению оператора", async () => {
+    const out = await render();
+    expect(out).toContain("Всю сумму — один раз, до начала работ.");
+    expect(out).toContain("Оплатите всю цену заказа — до начала работ.");
+    expect(out).toContain("Без акта деньги уходят мастеру, только если так решил оператор по спору.");
+  });
+
+  it("недостатки: сначала написать мастеру, спор — если ответа нет; передумали — раздел об отмене назван так же, как на странице", async () => {
+    const [first, second, third] = t.notFit.paragraphs;
+    expect(first).toBe("Не подписывайте акт и сфотографируйте, что не так.");
+    expect(second).toMatch(/напишите мастеру в чате сделки\. Если ответа нет, откройте спор\./);
+    expect(third).toContain("пока акт не подписали вы и мастер");
+    expect(t.notFit.paragraphs.at(-1)).toContain(`«${t.cancel.title}»`);
+  });
+
+  it("слова «Помощи» — как на экранах: строка гарантии, раздел документов, отмена заявки за тремя точками", async () => {
+    const card = ru.app.deal.card;
+    expect(t.broken.paragraphs[0]).toContain(`раздел «${card.order.section}», строка «${card.order.warranty}»`);
+    expect(t.broken.paragraphs[1]).toContain(`в разделе «${card.documents.section}»`);
+    expect(t.cancel.paragraphs[0]).toContain(`«${ru.app.requestCard.actions.cancel}»`);
+    // Подпись кнопки с тремя точками на экране не видна — человека к ней не отсылаем.
+    expect(t.cancel.paragraphs[0]).not.toContain(ru.app.requestCard.actions.menu);
+  });
+
+  it("ФИО и ИИН — когда принимают цену, а не «когда заключаете оферту»", () => {
+    expect(t.how.steps[2]).toBe("Примите цену мастера и подпишите оферту: в ней цена, срок и условия.");
+    expect(t.change.paragraphs[1]).toContain("когда принимаете цену мастера или предлагаете свою");
   });
 });
 
@@ -114,6 +145,8 @@ describe("/help для мастера", () => {
     expect(out).toContain(formatMoney(20_000_000n));
     expect(out).toContain(formatMoney(18_800_000n));
     expect(out).toContain(m.money.paragraphs[0]);
+    expect(out).toContain("Не принимайте оплату напрямую");
+    expect(m.dispute.paragraphs[1]).toContain("Если деньги делятся, акт не нужен.");
     expect(out).not.toMatch(/2\s?%|Защита сделки/);
   });
 

@@ -20,7 +20,7 @@ vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} }),
 }));
-vi.mock("@/app/(app)/_shell/auth", async (original) => ({ ...(await original<object>()), requireBuyer: async () => h.user! }));
+vi.mock("@/app/(app)/_shell/auth", async (original) => ({ ...(await original<object>()), requireBuyer: async () => h.user!, requireV2User: async () => h.user! }));
 vi.mock("@/modules/identity", async (original) => {
   const { fail } = await import("@/platform/errors");
   return {

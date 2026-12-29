@@ -43,7 +43,7 @@ function negotiation(rounds: Round[], opts: { live?: boolean; dealId?: string | 
   };
 }
 
-function offer(over: { status?: OfferDetail["status"]; requestStatus?: OfferDetail["request"]["status"]; comment?: string } = {}): OfferDetail {
+function offer(over: { status?: OfferDetail["status"]; requestStatus?: OfferDetail["request"]["status"]; comment?: string; sizesKnown?: boolean } = {}): OfferDetail {
   return {
     id: "offer-1",
     status: over.status ?? "SENT",
@@ -55,7 +55,7 @@ function offer(over: { status?: OfferDetail["status"]; requestStatus?: OfferDeta
     comment: over.comment ?? "Своё производство, срок фиксируем в оферте.",
     createdAt: at,
     canChoose: false,
-    request: { id: "req-1", number: 18, title: "Кухня", status: over.requestStatus ?? "OPEN", path: "TZ" },
+    request: { id: "req-1", number: 18, title: "Кухня", status: over.requestStatus ?? "OPEN", path: "TZ", sizesKnown: over.sizesKnown ?? true },
     executor: {
       id: "ex-1",
       publicNumber: 7,
@@ -85,6 +85,29 @@ const input = (n: NegotiationView, o: OfferDetail = offer()): OfferStateInput =>
   rounds: n.rounds,
   offerStatus: o.status,
   requestStatus: o.request.status,
+});
+
+describe("в заявке нет размеров: цена мастера могла быть примерной", () => {
+  const masterPrice = negotiation([round("p1", "EXECUTOR", 500_000, "PROPOSED")]);
+  const confirmText = (known: boolean) => {
+    const { primary } = offerView(offer({ sizesKnown: known }), masterPrice);
+    return primary?.kind === "accept" ? primary.confirmDescription : null;
+  };
+
+  it("пока идёт торг — подсказка на экране и в окне «Принять цену»; размеры есть — нет ни там, ни там", () => {
+    expect(offerView(offer({ sizesKnown: false }), masterPrice).sizesHint).toBe(t.noSizes);
+    expect(confirmText(false)).toContain(t.noSizes);
+    expect(offerView(offer(), masterPrice).sizesHint).toBeNull();
+    expect(confirmText(true)).not.toContain(t.noSizes);
+  });
+
+  it("цены на столе нет или ждём мастера — подсказка есть; торг закрыт или создана сделка — поздно, подсказки нет", () => {
+    const hint = (n: NegotiationView) => offerView(offer({ sizesKnown: false }), n).sizesHint;
+    expect(hint(negotiation([round("p2", "CLIENT", 450_000, "PROPOSED")]))).toBe(t.noSizes);
+    expect(hint(negotiation([round("p1", "EXECUTOR", 500_000, "WITHDRAWN")]))).toBe(t.noSizes);
+    expect(hint(negotiation([round("p1", "EXECUTOR", 500_000, "PROPOSED")], { live: false }))).toBeNull();
+    expect(hint(negotiation([round("p1", "EXECUTOR", 500_000, "ACCEPTED")], { live: false, dealId: "d1" }))).toBeNull();
+  });
 });
 
 describe("offerState: каждая строка таблицы состояний", () => {
@@ -170,7 +193,7 @@ describe("offerView: действия, смета и тексты по сост�
       confirmDescription: t.acceptConfirm.description({ price }),
     });
     if (view.primary?.kind !== "accept") throw new Error("нет принятия");
-    expect(view.primary.confirmDescription).toContain(`Будет создана сделка на ${price}. К оплате — ${price}, без доплат.`);
+    expect(view.primary.confirmDescription).toContain(`Будет создана сделка на ${price}. К оплате — ${price}, без доплат. Дальше вы и мастер подпишете оферту.`);
     expect(view.secondary).toEqual({ kind: "propose" });
     // Сумма к оплате — в блоке денег сразу ниже, в «Сейчас» не повторяется.
     expect(view.now).toEqual({ title: t.now.masterPrice.title(price) });

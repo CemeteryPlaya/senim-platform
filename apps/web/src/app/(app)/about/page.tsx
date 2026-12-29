@@ -4,6 +4,7 @@ import { computeDealMoney } from "@/modules/payments";
 import { ActionDock, ButtonLink, Card, List, ListRow, Money, PageTitle, Section, Split, Stack, TextLink } from "@/kit";
 import { getTheme } from "@/kit/theme";
 import { getDevice } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { userPastOnboarding } from "../_shell/auth";
 import { to } from "../_shell/paths";
 import { ThemeSwitch } from "../_shell/ThemeSwitch";
@@ -128,7 +129,7 @@ export default async function AboutPage() {
               <Paragraphs items={t.refusal.paragraphs} />
             </Section>
             <Section id={ABOUT_ANCHORS.master} title={t.master.title}>
-              <Paragraphs items={t.master.paragraphs} />
+              <Paragraphs items={isEnabled("oneRole") ? [...t.master.paragraphs, t.master.noOrders] : t.master.paragraphs} />
               {canBecomeMaster && (
                 <div>
                   <TextLink href={loginHref("executor")}>{t.master.action}</TextLink>

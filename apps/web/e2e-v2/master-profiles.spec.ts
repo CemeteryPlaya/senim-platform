@@ -9,8 +9,8 @@ import { open } from "./support";
  * включается, данные не меняются). Ожидаемые числа берутся из базы e2e по тем же правилам, что у модулей: сценарии `flows`
  * меняют сделки, и числа должны сходиться в любом состоянии стенда.
  *
- * - Профиль засеянного покупателя (Айгерим): сводка «Заказов / Сделок / Успешно», история заказов со статусами (засеянная
- *   оконченная «Гостиная и ТВ-зона» — «Успешно», ведёт на сделку), «Вопросы и ответы» раскрываются.
+ * - Профиль засеянного покупателя (Айгерим): сводка «Заявок / Сделок / Завершено», история заказов со статусами (засеянная
+ *   оконченная «Гостиная и ТВ-зона» — «Завершено», ведёт на сделку), «Вопросы и ответы» раскрываются.
  * - Страница мастера без входа: числа под заголовком («Завершено сделок», их доля среди оконченных), «Сделки на площадке»
  *   — только оконченные, ни одной улицы из адресов покупателей; приглашать гость не может. Мастер без оконченных сделок —
  *   без процента.
@@ -34,8 +34,8 @@ test("профиль покупателя: сводка заказов, исто
 
   await open(page, "/profile");
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(stat(page, h.statsLabel, h.stats.orders)).toHaveText(String(counts.orders));
-  await expect(stat(page, h.statsLabel, h.stats.deals)).toHaveText(String(counts.deals));
+  await expect(stat(page, h.statsLabel, h.stats.orders(counts.orders))).toHaveText(String(counts.orders));
+  await expect(stat(page, h.statsLabel, h.stats.deals(counts.deals))).toHaveText(String(counts.deals));
   await expect(stat(page, h.statsLabel, h.stats.successful)).toHaveText(String(counts.successful));
   expect(counts.successful).toBeGreaterThan(0);
 

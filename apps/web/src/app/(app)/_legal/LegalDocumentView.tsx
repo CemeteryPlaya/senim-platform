@@ -15,7 +15,7 @@ export type LegalDocumentViewProps = {
 
 /**
  * Страница документа площадки (публичная оферта, политика конфиденциальности): заголовок с «Назад», строка «Редакция от …»
- * (если дата редакции есть), нумерованные разделы с якорями, текст `text-body`. Компьютер — `Split` с прилипающим
+ * (дата и номер — из версии документа), нумерованные разделы с якорями, текст `text-body`. Компьютер — `Split` с прилипающим
  * оглавлением справа (как «О сервисе»); телефон — одна колонка без оглавления. Главного действия нет: это документ.
  * Страница открыта всем, в том числе вошедшему с непройденными первыми шагами: человек на шаге согласия читает политику
  * и возвращается к шагу, барьер первых шагов здесь не вызывается.
@@ -38,7 +38,7 @@ export function LegalDocumentView({ doc, path, device }: LegalDocumentViewProps)
 
   return (
     <Stack gap="section">
-      <PageTitle title={doc.title} back={{ href: to("/"), label: t.backLabel }} lead={doc.edition ? t.edition(doc.edition) : undefined} />
+      <PageTitle title={doc.title} back={{ href: to("/"), label: t.backLabel }} lead={t.edition(doc.version)} />
       <Split
         stickyAside={device === "desktop"}
         main={

@@ -111,6 +111,9 @@ describe("buyerHome: что сейчас", () => {
   it("что ждём — в «Сейчас» (подпись), неизвестное ожидание — общая", () => {
     expect(buyerHome({ deals: [deal({ status: "IN_PROGRESS", paid: true, action: "waitReady" })], requests: [] }).now.waitAction).toBe("waitReady");
     expect(buyerHome({ deals: [deal({ status: "IN_PROGRESS", paid: true, action: "none" })], requests: [] }).now.waitAction).toBeNull();
+    // Спор решён, деньги уходят мастеру: модуль отвечает «ждём возврат», но возврата может и не быть.
+    expect(buyerHome({ deals: [deal({ status: "READY", paid: true, action: "waitRefund" })], requests: [] }).now.waitAction).toBe("waitRefund");
+    expect(buyerHome({ deals: [deal({ status: "READY", paid: true, payout: true, action: "waitRefund" })], requests: [] }).now.waitAction).toBeNull();
   });
 });
 
@@ -248,25 +251,47 @@ describe("buyerHome: сделка и заявки ниже «Сейчас»", ()
 describe("buyerHome: первые шаги", () => {
   it("новый человек: профиль пройден; первый невыполненный шаг — без ссылки (это главное действие «Сейчас»)", () => {
     const view = buyerHome({ deals: [], requests: [] });
-    expect(view.firstSteps).toEqual({ order: { done: false }, master: { done: false }, pay: { done: false } });
+    expect(view.firstSteps).toEqual({ order: { done: false }, master: { done: false }, sign: { done: false }, pay: { done: false } });
     expect(view.primary?.kind).toBe("order");
   });
 
   it("с заявкой: заказ сделан, текущий шаг — выбор мастера, без ссылки", () => {
-    expect(buyerHome({ deals: [], requests: [request()] }).firstSteps).toEqual({ order: { done: true }, master: { done: false }, pay: { done: false } });
+    expect(buyerHome({ deals: [], requests: [request()] }).firstSteps).toEqual({ order: { done: true }, master: { done: false }, sign: { done: false }, pay: { done: false } });
   });
 
   it("черновик — ещё не заказ", () => {
     expect(buyerHome({ deals: [], requests: [request({ status: "DRAFT" })] }).firstSteps?.order.done).toBe(false);
   });
 
-  it("со сделкой до оплаты: заказ и мастер пройдены, текущий шаг — оплата", () => {
-    expect(buyerHome({ deals: [deal({ action: "pay", mine: true })], requests: [] }).firstSteps).toEqual({ order: { done: true }, master: { done: true }, pay: { done: false } });
+  it("сделка ждёт моей подписи: текущий шаг — оферта, оплата ещё впереди и ведёт в сделку", () => {
+    expect(buyerHome({ deals: [deal({ action: "signContract", mine: true })], requests: [] }).firstSteps).toEqual({
+      order: { done: true },
+      master: { done: true },
+      sign: { done: false },
+      pay: { done: false, href: "/deals/d1" },
+    });
+  });
+
+  it.each([
+    ["ждём подпись мастера", "waitContractSignature", false],
+    ["пора платить", "pay", true],
+    ["банк подтверждает оплату", "waitPaymentConfirmation", false],
+  ] as const)("моя подпись стоит (%s): оферта пройдена, текущий шаг — оплата", (_name, action, mine) => {
+    expect(buyerHome({ deals: [deal({ action, mine })], requests: [] }).firstSteps).toEqual({
+      order: { done: true },
+      master: { done: true },
+      sign: { done: true },
+      pay: { done: false },
+    });
+  });
+
+  it("«что дальше» по сделке неизвестно — подпись не считаем поставленной", () => {
+    expect(buyerHome({ deals: [deal()], requests: [] }).firstSteps?.sign.done).toBe(false);
   });
 
   it("единственная отменённая до оплаты сделка: шаги не выполнены, «Сейчас» — «Закажите мебель», без противоречия", () => {
     const view = buyerHome({ deals: [deal({ status: "CANCELLED", action: "cancelled" })], requests: [] });
-    expect(view.firstSteps).toEqual({ order: { done: false }, master: { done: false }, pay: { done: false } });
+    expect(view.firstSteps).toEqual({ order: { done: false }, master: { done: false }, sign: { done: false }, pay: { done: false } });
     expect(view.now.kind).toBe("empty");
     expect(view.deal).toBeNull();
   });
@@ -333,19 +358,20 @@ describe("buyerHome: дополнительные случаи", () => {
 
 describe("dealProgress", () => {
   it.each([
-    ["CREATED", 0],
-    ["PAID_HOLD", 1],
-    ["IN_PROGRESS", 1],
-    ["READY", 3],
-    ["ACCEPTED", 4],
-    ["SPLIT_PAYOUT", 5],
-  ] as const)("%s: пройдено шагов %i из 5", (status, done) => {
-    expect(dealProgress(status, false)).toEqual({ kind: "steps", done, total: 5 });
+    ["CREATED", false, 0],
+    ["CREATED", true, 1],
+    ["PAID_HOLD", true, 2],
+    ["IN_PROGRESS", true, 2],
+    ["READY", true, 4],
+    ["ACCEPTED", true, 5],
+    ["SPLIT_PAYOUT", true, 6],
+  ] as const)("%s, оферта заключена: %s — пройдено шагов %i из 6", (status, signed, done) => {
+    expect(dealProgress({ status, signed, hasOpenDispute: false })).toEqual({ kind: "steps", done, total: 6 });
   });
 
   it("спор, отмена, возврат — «остановлено»", () => {
-    expect(dealProgress("READY", true)).toEqual({ kind: "stopped", reason: "dispute" });
-    expect(dealProgress("CANCELLED", false)).toEqual({ kind: "stopped", reason: "cancelled" });
-    expect(dealProgress("REFUNDED", false)).toEqual({ kind: "stopped", reason: "refunded" });
+    expect(dealProgress({ status: "READY", signed: true, hasOpenDispute: true })).toEqual({ kind: "stopped", reason: "dispute" });
+    expect(dealProgress({ status: "CANCELLED", signed: true, hasOpenDispute: false })).toEqual({ kind: "stopped", reason: "cancelled" });
+    expect(dealProgress({ status: "REFUNDED", signed: true, hasOpenDispute: false })).toEqual({ kind: "stopped", reason: "refunded" });
   });
 });

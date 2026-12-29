@@ -1,5 +1,5 @@
 import "server-only";
-import type { CurrentUser } from "@/modules/identity";
+import { cannotOrder, type CurrentUser } from "@/modules/identity";
 import { invitationsOfExecutor, listMyRequests, myOfferStates } from "@/modules/requests";
 import { invitable } from "../../_parts/list-view";
 import { inviteView, masterOffer, offerStands, type InviteInput, type InviteView, type OwnInvitable } from "./invite";
@@ -22,6 +22,8 @@ export async function loadInvite(
   const offers = await myOfferStates(user);
   const offer = masterOffer(offers, { publicNumber: executor.publicNumber, requestId, offerId });
   if (offer) return inviteView({ executor, buyer: true, context: null, own: [], offer });
+  // Мастер в деле к прежним заказам никого не приглашает (ADR-023).
+  if (cannotOrder(user.executor)) return { kind: "none" };
   const open = (await listMyRequests(user)).filter(invitable);
   const context = open.find((r) => r.id === requestId);
   const answered = new Set(offers.filter((o) => o.publicNumber === executor.publicNumber && offerStands(o)).map((o) => o.requestId));

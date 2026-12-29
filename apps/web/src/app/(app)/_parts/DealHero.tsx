@@ -37,7 +37,7 @@ const COVER_SIZES = "(min-width: 64rem) 380px, 100vw";
  */
 export function DealHero({ deal, side, cover, now, action, link, progressLabel }: DealHeroProps) {
   const money = dealMoneyLine(deal.money, deal.estimate, side, deal.status);
-  const progress = dealProgress(deal.status, deal.hasOpenDispute);
+  const progress = dealProgress(deal);
   const caption = progressCaption(progress, side);
   const n = ru.app.kit.nowNext;
   const coverNode = cover && <DealCoverPhoto cover={cover} caption={caption} sizes={COVER_SIZES} />;

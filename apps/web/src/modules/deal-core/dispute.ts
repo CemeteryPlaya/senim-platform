@@ -10,7 +10,7 @@ import type { ResolveDispute } from "./contracts";
 import { disputeLink, notifyBoth, notifyParty, orderOf, otherParty, partyText } from "./effects";
 import { freezePayout, processDealMoney, requestPayout, requestRefund, unfreezePayout } from "./money";
 import { attachOwnFiles } from "./ports";
-import { disputePositionSchema, openDisputeSchema, resolveDisputeSchema } from "./schemas";
+import { disputePositionSchema, MAX_PHOTOS, openDisputeSchema, resolveDisputeSchema } from "./schemas";
 import { contextOf, lockDeal, refuse, requireRole, scopeOf, type DealState } from "./state";
 import { DISPUTABLE } from "./transitions";
 
@@ -76,8 +76,28 @@ async function lockDispute(tx: Tx, disputeId: string) {
   return { deal, dispute };
 }
 
-/** Позиция стороны по открытому спору (текст без контактов и имени мастера). */
-export async function submitDisputePosition(user: CurrentUser, raw: { disputeId: string; position: string }): Promise<void> {
+/**
+ * Фото запроса, которые ещё не приложены к этому спору. Свои уже приложенные пропускаем: повтор запроса (двойное нажатие,
+ * потерянный ответ) не ошибка и не даёт дублей. Чужие и занятые другим файлы остаются в списке — на них откажет files. Вместе с уже
+ * приложенными у стороны не больше MAX_PHOTOS на спор: сделка заблокирована вызывающим, поэтому параллельные запросы предел
+ * не обойдут.
+ */
+async function newPhotos(tx: Tx, disputeId: string, userId: string, photoIds: readonly string[]): Promise<string[]> {
+  const ids = [...new Set(photoIds)];
+  if (ids.length === 0) return [];
+  const attached = await tx.storedFile.findMany({ where: { disputeId, uploadedById: userId }, select: { id: true } });
+  const known = new Set(attached.map((file) => file.id));
+  const fresh = ids.filter((id) => !known.has(id));
+  const tooMany = ru.deal.validation.tooManyPhotos(MAX_PHOTOS);
+  if (fresh.length > 0 && known.size + fresh.length > MAX_PHOTOS) fail.validation(tooMany, { fieldErrors: { photoIds: [tooMany] } });
+  return fresh;
+}
+
+/**
+ * Позиция стороны по открытому спору: текст (без контактов и имени мастера) и фото — в одной транзакции. Повтор того же
+ * запроса ничего не меняет; в решённый спор не добавить ни текст, ни фото.
+ */
+export async function submitDisputePosition(user: CurrentUser, raw: { disputeId: string; position: string; photoIds?: string[] }): Promise<void> {
   const input = parseInput(disputePositionSchema, raw);
   await transaction(async (tx) => {
     const { deal, dispute } = await lockDispute(tx, input.disputeId);
@@ -85,9 +105,12 @@ export async function submitDisputePosition(user: CurrentUser, raw: { disputeId:
     if (who === "OPERATOR") return fail.forbidden(e.positionNotParty);
     if (dispute.status !== "OPEN") return fail.conflict(e.disputeResolved);
     const text = await partyText(tx, deal, who, input.position);
+    const photoIds = await newPhotos(tx, dispute.id, user.id, input.photoIds);
+    if (photoIds.length === 0 && text === (who === "CLIENT" ? dispute.clientPosition : dispute.executorPosition)) return;
     const result = await tx.dispute.updateMany({ where: { id: dispute.id, status: "OPEN" }, data: who === "CLIENT" ? { clientPosition: text } : { executorPosition: text } });
     expectOneUpdated(result, e.disputeResolved);
-    await recordAudit(tx, { actor: actorOf(user), action: "dispute.position.submitted", entity: { type: "dispute", id: dispute.id }, scope: scopeOf(deal.id) });
+    await attachOwnFiles(tx, { fileIds: photoIds, uploadedById: user.id, owner: { disputeId: dispute.id } });
+    await recordAudit(tx, { actor: actorOf(user), action: "dispute.position.submitted", entity: { type: "dispute", id: dispute.id }, scope: scopeOf(deal.id), after: { photos: photoIds.length } });
   });
 }
 

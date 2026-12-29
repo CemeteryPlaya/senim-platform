@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: t.metaTitle };
  * «Счёт для оплаты» мастера: на экране только последние 4 знака счёта («KZ •••• 0100»). Открыт мастеру на проверке и после
  * отказа; нет профиля мастера — на регистрацию. Пока банк проводит оплату по сделке (часть мастера в обработке), смена
  * закрыта: объяснение и ссылка в поддержку вместо формы (сервер проверяет то же самое). Иначе — форма и главное действие
- * «Сохранить счёт».
+ * «Сохранить счёт», а когда счёт уже указан — «Сменить счёт».
  */
 export default async function PayoutPage() {
   const { user, status } = await requireMaster(to("/executor/profile/payout"));
@@ -55,7 +55,7 @@ export default async function PayoutPage() {
           )}
           {locked && <TextLink href={SUPPORT_HREF}>{t.support}</TextLink>}
         </Stack>
-        {!locked && <PayoutForm device={device} />}
+        {!locked && <PayoutForm device={device} hasAccount={last4 !== null} />}
       </Stack>
     </Narrow>
   );

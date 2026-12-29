@@ -81,6 +81,8 @@ export type DealListItem = {
   /** Своя смета: покупателю — к оплате, мастеру — к выплате; оператору — к оплате. */
   estimate: PartyEstimate;
   money: MoneyBlock;
+  /** Оферта заключена — подписали обе стороны (`signedAt`): до этого ход сделки стоит на подписи, после — на оплате. */
+  signed: boolean;
   /** Последний спор по сделке открыт — то же правило, что у экрана сделки (виден серый ход сделки). */
   hasOpenDispute: boolean;
   /** Открытый спор ждёт позиции смотрящего: открыла его другая сторона, а своей позиции ещё нет. */
@@ -118,6 +120,7 @@ export async function listDeals(user: CurrentUser): Promise<DealListItem[]> {
       priceTiyn: d.priceTiyn,
       estimate: partyEstimate(myRole ?? "CLIENT", d.priceTiyn),
       money: projectMoney(d.transactions.map(toLedgerEntry), d),
+      signed: d.signedAt !== null,
       hasOpenDispute: lastDisputeOpen(d.disputes),
       needsPosition: dispute !== undefined && needsPosition(myRole ?? "OPERATOR", { ...dispute, openedBy: openedBy(dispute, d) }),
       paidAt: d.paidAt,

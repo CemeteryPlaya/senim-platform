@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
 import { ActionDock, ButtonLink, Card, Chips, EmptyState, List, ListRow, PageTitle, Stack, StatusChip, TextLink } from "@/kit";
+import { cannotOrder } from "@/modules/identity";
 import { listMyRequests, myOfferStates } from "@/modules/requests";
 import { isEnabled } from "@/platform/features";
 import { getDevice } from "@/platform/device";
@@ -77,14 +78,15 @@ export default async function MyRequestsPage({ searchParams }: Props) {
   const pre = isEnabled("preContractFlows");
   const view = requestListView(list, status, new Map(list.map((r) => [r.id, withChoosable(byRequest.get(r.id) ?? [], r.status, pre)])));
   const device = await getDevice();
-  const create = { href: wizardHref(), label: t.create };
+  // Мастер в деле смотрит прежние заявки, новых не заводит (ADR-023).
+  const create = cannotOrder(user.executor) ? undefined : { href: wizardHref(), label: t.create };
   const title = <PageTitle title={t.title} />;
 
   if (view.empty === "none") {
     return (
       <Stack gap="section">
         {title}
-        <EmptyState title={t.emptyTitle} body={t.emptyBody} action={create} />
+        <EmptyState title={t.emptyTitle} body={create ? t.emptyBody : ru.oneRole.orderRefused.body} action={create} />
       </Stack>
     );
   }
@@ -102,9 +104,11 @@ export default async function MyRequestsPage({ searchParams }: Props) {
     <Stack gap="section">
       {title}
       <Requests view={view} />
-      <ActionDock>
-        <ButtonLink href={create.href}>{create.label}</ButtonLink>
-      </ActionDock>
+      {create && (
+        <ActionDock>
+          <ButtonLink href={create.href}>{create.label}</ButtonLink>
+        </ActionDock>
+      )}
     </Stack>
   );
 }

@@ -15,15 +15,17 @@ import {
   TZ_PATH,
   WIZARD_SCREENS,
 } from "@/modules/requests";
+import { cannotOrder } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
 import { isAppError } from "@/platform/errors";
 import { isEnabled } from "@/platform/features";
 import { suggestSegment } from "@/verticals/furniture";
 import { GuideMount } from "../../_guides/GuideMount";
 import { guideProps } from "../../_guides/screen";
-import { pageHref, requireBuyer } from "../../_shell/auth";
+import { pageHref, requireBuyer, requireV2User } from "../../_shell/auth";
 import { to } from "../../_shell/paths";
 import { choicePhotos } from "./choice-photos";
+import { OrderRefused } from "./OrderRefused";
 import { WizardPlace } from "./WizardPlace";
 import { WizardRoom } from "./WizardRoom";
 import { WizardSegment } from "./WizardSegment";
@@ -63,7 +65,7 @@ function segmentHint(details: Parameters<typeof segmentInputOf>[0]): SegmentHint
  * → город и дата → проверка. Черновик сохраняется на каждом шаге; открыть можно сохранённый шаг или любой до него (resumeIndex
  * модуля), «Мои заявки» без шага открывают первый незаполненный. До черновика адрес может нести кому адресована заявка:
  * `like=<работа>` («Хочу похожее») или `executor=<номер>` (профиль мастера) — чужой, несуществующий или свой — 404.
- * Отправленная заявка — на свою карточку. Флаг preContractFlows со сценарием «Онлайн-замер» (путь новой заявки —
+ * Отправленная заявка — на свою карточку. Мастеру в деле (ADR-023) вместо шагов — почему заказать нельзя (`OrderRefused`). Флаг preContractFlows со сценарием «Онлайн-замер» (путь новой заявки —
  * `newRequestPath` модуля, как в v1): на первом шаге — «как замерить» и обязательные размеры, на шаге фото — обязательное
  * фото стены с рулеткой. Флаг `ai` (как в v1, у черновика): «Опишите своими словами» на первом шаге, иллюстрация на фото
  * помещения на шаге фото (есть сохранённые фото). Подсказка уровня по материалам на шаге «Уровень» — без флага, как в v1:
@@ -72,10 +74,15 @@ function segmentHint(details: Parameters<typeof segmentInputOf>[0]): SegmentHint
  */
 export default async function NewRequestPage({ searchParams }: Props) {
   const params = await searchParams;
-  const user = await requireBuyer(pageHref("/requests/new", params));
+  const here = pageHref("/requests/new", params);
+  const visitor = await requireV2User(here, "CLIENT", "EXECUTOR");
+  const working = cannotOrder(visitor.executor);
+  if (working && visitor.role === "EXECUTOR") return <OrderRefused role="EXECUTOR" />;
+  const user = await requireBuyer(here);
   const draftId = one(params.draft);
   const draft = draftId ? await orNotFound(getDraft(user, draftId)) : null;
   if (draft && draft.status !== "DRAFT") redirect(to(`/requests/${encodeURIComponent(draft.id)}`));
+  if (working) return <OrderRefused role="CLIENT" draft={draft && { id: draft.id, device: await getDevice() }} />;
 
   const likeId = draft ? undefined : one(params.like);
   const like = likeId ? await orNotFound(likeTarget(likeId, user)) : null;

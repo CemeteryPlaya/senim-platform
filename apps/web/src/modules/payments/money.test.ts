@@ -75,6 +75,10 @@ describe("раздел по спору (ADR-009, OPEN_QUESTIONS №38)", () => {
     expect(computeSplit(x, 0n)).toEqual({ masterTiyn: 0n, platformTiyn: 0n, refundTiyn: paid(x) });
   });
 
+  it("цена 2 500 000 ₸, мастеру признан 1 000 000 ₸: мастеру 940 000, доход 60 000, покупателю 1 500 000", () => {
+    expect(computeSplit(kztToTiyn(2_500_000), kztToTiyn(1_000_000))).toEqual({ masterTiyn: 94_000_000n, platformTiyn: 6_000_000n, refundTiyn: 150_000_000n });
+  });
+
   it("мастеру больше цены или меньше нуля — ошибка", () => {
     expect(() => computeSplit(100n, 101n)).toThrow();
     expect(() => computeSplit(100n, -1n)).toThrow();

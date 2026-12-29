@@ -196,6 +196,22 @@ describe("форма решения спора", () => {
     expect(replace).toHaveBeenCalledTimes(1);
   });
 
+  it("мастеру вся цена, возврата нет — окно говорит об этом, а не «вернётся 0 ₸»", async () => {
+    open();
+    preview.mockResolvedValue({ ok: true, data: { shareTiyn: "100000000", masterTiyn: "94000000", platformTiyn: "6000000", refundTiyn: "0" } } satisfies ActionResult<unknown>);
+    pickSplit();
+    edit(share(), "1000000", { data: "0" });
+    act(() => button(d.previewButton).click());
+    await settle();
+    write("Работа сделана полностью");
+    submitForm();
+    await settle();
+    const text = dialog()?.textContent ?? "";
+    expect(text).toContain("Отдать всю оплату мастеру?");
+    expect(text).toContain(`Мастеру — ${formatMoney(94_000_000n)}, доход платформы — ${formatMoney(6_000_000n)}. Покупателю ничего не вернётся. Решение нельзя отменить.`);
+    expect(text).not.toMatch(/Разделить|вернётся 0/);
+  });
+
   it.each([true, false])("код попросили после окна (телефон: %s) — фокус в поле кода, а не на кнопке", async (mobile) => {
     resolve.mockResolvedValueOnce({ ok: false, code: "MFA_REQUIRED", error: ru.identity.mfa.stepUp });
     open(mobile);

@@ -4,9 +4,11 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ru } from "@/i18n/ru";
 import { getCurrentUser } from "@/modules/identity";
+import { deleteDraft } from "@/modules/requests";
 import type { ActionResult } from "@/platform/action";
 import { db } from "@/platform/db";
 import { makeClient, makeExecutor } from "../../../../test/factories";
+import { makeDraft } from "../../../../test/factories/requests";
 import { freshBrowser, setEnv } from "../../../../test/factories/identity";
 import { signInAs } from "../../../../test/factories/session";
 
@@ -24,7 +26,8 @@ const t = ru.app.profile.switchRole;
 
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
-  setEnv({ SMS_PROVIDER: "mock" });
+  // Правило ADR-023 закрыто флагом до решения владельца; без флага — случай ниже.
+  setEnv({ SMS_PROVIDER: "mock", FEATURE_ONE_ROLE: "true" });
 });
 
 async function run<T>(p: Promise<ActionResult<T>>): Promise<{ redirect: string } | ActionResult<T>> {
@@ -54,9 +57,13 @@ async function signed(user: { id: string }, role?: "CLIENT" | "EXECUTOR") {
 
 const primaryCount = (html: string) => html.split("data-primary-action").length - 1;
 
-/** Человек с ролями покупателя и мастера, вошедший покупателем. */
+/** Отправленная когда-то заявка покупателя: мастеру есть зачем переходить в роль покупателя (ADR-023). */
+const orderedBefore = (user: { id: string }) => db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "CANCELLED", publishedAt: new Date() } });
+
+/** Человек с ролями покупателя и мастера и прежним заказом, вошедший покупателем. */
 async function both() {
   const user = await makeExecutor({ roles: ["CLIENT", "EXECUTOR"] });
+  await orderedBefore(user);
   await signed(user, "CLIENT");
   return user;
 }
@@ -91,6 +98,43 @@ describe("switchRoleAction", () => {
   it("только выданная роль: покупатель без роли мастера не переключается", async () => {
     await signed(await makeClient());
     expect(await run(switchRoleAction({ role: "EXECUTOR" }))).toMatchObject({ ok: false });
+    expect((await getCurrentUser())!.role).toBe("CLIENT");
+  });
+
+  it.each(["PENDING", "APPROVED"] as const)("мастер (%s) без прежних заказов в роль покупателя не переходит; удалённый черновик не считается", async (status) => {
+    const user = await makeExecutor({ status, roles: ["CLIENT", "EXECUTOR"] });
+    await db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "CANCELLED" } });
+    await signed(user, "EXECUTOR");
+    expect(await run(switchRoleAction({ role: "CLIENT" }))).toMatchObject({ ok: false, code: "FORBIDDEN", error: ru.oneRole.errors.masterCannotOrder });
+    expect((await getCurrentUser())!.role).toBe("EXECUTOR");
+  });
+
+  it("покупатель с одним черновиком стал мастером: переходит в роль покупателя, удаляет черновик, и больше ему там нечего делать", async () => {
+    const client = await makeClient();
+    const draft = await makeDraft(client);
+    const donor = await makeExecutor({ status: "PENDING" });
+    await db.executorProfile.update({ where: { id: donor.executor.id }, data: { userId: client.id } });
+    await db.user.update({ where: { id: client.id }, data: { roles: ["CLIENT", "EXECUTOR"] } });
+    await signed(client, "EXECUTOR");
+
+    expect(await run(switchRoleAction({ role: "CLIENT", returnTo: "/requests" }))).toEqual({ redirect: "/requests" });
+    await deleteDraft((await getCurrentUser())!, { requestId: draft });
+    expect((await db.request.findUniqueOrThrow({ where: { id: draft } })).status).toBe("CANCELLED");
+
+    expect(await run(switchRoleAction({ role: "EXECUTOR", returnTo: "/profile" }))).toEqual({ redirect: "/profile" });
+    expect(await run(switchRoleAction({ role: "CLIENT" }))).toMatchObject({ ok: false, code: "FORBIDDEN" });
+  });
+
+  it("флаг oneRole выключен (по умолчанию): мастер без заказов переходит в роль покупателя, как в ADR-004", async () => {
+    setEnv({ FEATURE_ONE_ROLE: undefined });
+    await signed(await makeExecutor({ roles: ["CLIENT", "EXECUTOR"] }), "EXECUTOR");
+    expect(await run(switchRoleAction({ role: "CLIENT" }))).toEqual({ redirect: "/" });
+    expect((await getCurrentUser())!.role).toBe("CLIENT");
+  });
+
+  it("мастер после отказа переходит в роль покупателя и без прежних заказов", async () => {
+    await signed(await makeExecutor({ status: "REJECTED", roles: ["CLIENT", "EXECUTOR"] }), "EXECUTOR");
+    expect(await run(switchRoleAction({ role: "CLIENT" }))).toEqual({ redirect: "/" });
     expect((await getCurrentUser())!.role).toBe("CLIENT");
   });
 
@@ -136,10 +180,12 @@ describe("/switch-role", () => {
     expect(primaryCount(html!)).toBe(1);
   });
 
-  it("мастер без роли покупателя: пояснение, действия нет", async () => {
-    await signed(await makeExecutor());
+  it.each([[["EXECUTOR"]], [["CLIENT", "EXECUTOR"]]] as const)("мастер без прежних заказов (роли %j): почему заказать нельзя, действия нет", async (roles) => {
+    await signed(await makeExecutor({ roles: [...roles] }), "EXECUTOR");
     const { html } = await render({ to: "CLIENT" });
-    expect(html).toContain(t.noRole("покупатель"));
+    expect(html).toContain(ru.oneRole.orderRefused.now);
+    expect(html).toContain(ru.oneRole.orderRefused.body);
+    expect(html).not.toContain('name="role"');
     expect(html).toContain(`>${t.home}<svg`);
     expect(html).toContain('href="/"');
     expect(primaryCount(html!)).toBe(0);
@@ -175,12 +221,20 @@ describe("/switch-role", () => {
     expect(primaryCount(html!)).toBe(1);
   });
 
-  it("без `to`: мастер с ролью покупателя — «Перейти к покупкам»; гость — вход с возвратом", async () => {
+  it("мастер после отказа — «Перейти к покупкам»", async () => {
+    await signed(await makeExecutor({ status: "REJECTED", roles: ["CLIENT", "EXECUTOR"] }), "EXECUTOR");
+    expect((await render({ to: "CLIENT" })).html).toContain(t.action.CLIENT);
+  });
+
+  it("без `to`: мастер с прежними заказами — «Открыть мои заказы» и что нового не оформить; гость — вход с возвратом", async () => {
     const user = await makeExecutor({ roles: ["CLIENT", "EXECUTOR"] });
+    await orderedBefore(user);
     await signed(user, "EXECUTOR");
     const { html } = await render({});
     expect(html).toContain(t.now("мастер"));
-    expect(html).toContain(t.action.CLIENT);
+    expect(html).toContain(ru.oneRole.oldOrders.action);
+    expect(html).toContain(ru.oneRole.oldOrders.keeps);
+    expect(html).not.toContain(t.action.CLIENT);
     freshBrowser({ "user-agent": "vitest" });
     expect(await render({})).toEqual({ redirect: `/login?next=${encodeURIComponent("/switch-role")}` });
   });

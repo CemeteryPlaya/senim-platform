@@ -3,17 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { DisputeReason } from "@/generated/prisma/enums";
-import { ActionDock, Button, Card, ConfirmDialog, Explain, Narrow, PageTitle, RadioCard, RadioGroup, Stack, TextArea, toast, Uploader } from "@/kit";
-import { PHOTO_ACCEPT } from "@/features/upload/transfer";
+import { ActionDock, Button, Card, ConfirmDialog, Explain, Narrow, PageTitle, RadioCard, RadioGroup, Stack, TextArea, toast } from "@/kit";
 import type { Device } from "@/platform/device";
 import { FormError } from "../../../_shell/FormError";
 import { useActionForm } from "../../../_shell/form";
 import { LeaveGuard } from "../../../_shell/LeaveGuard";
-import { PhotoError, usePhotoRefusal } from "../../../_upload/usePhotoRefusal";
-import { usePhotoUploads } from "../../../_upload/usePhotoUploads";
 import { openDisputeAction } from "./actions";
 import type { DealSide } from "../../../_shell/side";
-import { disputeTexts, MAX_PHOTOS, REASONS, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { disputeTexts, REASONS, TEXT_MAX, TEXT_MIN, textValid } from "./dispute-view";
+import { DisputePhotoField, useDisputePhotos } from "./PhotoField";
 
 const FORM = "dispute-form";
 
@@ -35,8 +33,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
   const formRef = useRef<HTMLFormElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(false);
-  const uploads = usePhotoUploads("DISPUTE", [], t.photoName);
-  const { section: photoSection, error: photoError, refuse: refusePhotos } = usePhotoRefusal(uploads.blocked);
+  const { uploads, section, error: photoError, ready } = useDisputePhotos(side);
   const form = useActionForm(openDisputeAction, {
     formRef,
     // Значения держит состояние формы; схема действия на сервере проверяет причину и тексты.
@@ -52,11 +49,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploads.blocked === "uploading") {
-      toast(t.uploading);
-      return;
-    }
-    if (uploads.blocked === "failed") return refusePhotos();
+    if (!ready()) return;
     const next = { ...(reason ? {} : { reason: t.errors.reason }), ...(textValid(description) ? {} : { description: t.errors.description }) };
     form.reject(next);
     if (Object.keys(next).length === 0) setConfirm(true);
@@ -89,21 +82,7 @@ export function DisputeForm({ dealId, side, dealTitle, backHref, device }: Props
                 rows={5}
                 {...(fieldErrors.description ? { error: fieldErrors.description } : {})}
               />
-              <div ref={photoSection} tabIndex={-1} className="flex min-w-0 flex-col gap-stack-group outline-none">
-                <p className="text-sub font-medium text-ink">{t.photosTitle}</p>
-                <Uploader
-                  items={uploads.items}
-                  max={MAX_PHOTOS}
-                  accept={PHOTO_ACCEPT}
-                  capture="environment"
-                  label={t.addPhoto}
-                  onAdd={uploads.add}
-                  onRemove={uploads.remove}
-                  onRetry={uploads.retry}
-                  onReject={(_files, why) => toast.error(why === "type" ? t.rejectType : t.rejectLimit(MAX_PHOTOS))}
-                />
-                <PhotoError>{photoError}</PhotoError>
-              </div>
+              <DisputePhotoField side={side} uploads={uploads} section={section} error={photoError} />
               <FormError error={form.error} />
             </Stack>
           </form>

@@ -7,9 +7,19 @@ const t = ru.app.deal.ordered;
 /**
  * «Что заказано» — вид мебели, размеры, материалы и пожелания теми же строками, что в п. 1.2 оферты (`readDealSubject`): на экране
  * подписи и на карточке обеих сторон, чтобы сверять мебель с заказом, не открывая PDF. Размеров и материалов нет — так и
- * сказано, со ссылкой на переписку. Под строками — снимки помещения из заявки (в оферту они не входят).
+ * сказано, со ссылкой на переписку. `beforeSign` — что условия после подписи не изменить (только экран подписи). Под строками — снимки помещения из заявки (в оферту они не входят).
  */
-export function OrderedItems({ subject, photos, chatHref }: { subject: DealSubject; photos: readonly { id: string; src: string }[]; chatHref: string }) {
+export function OrderedItems({
+  subject,
+  photos,
+  chatHref,
+  beforeSign,
+}: {
+  subject: DealSubject;
+  photos: readonly { id: string; src: string }[];
+  chatHref: string;
+  beforeSign?: string;
+}) {
   return (
     <Section title={t.section}>
       <Stack gap="tight">
@@ -28,6 +38,7 @@ export function OrderedItems({ subject, photos, chatHref }: { subject: DealSubje
             <TextLink href={chatHref}>{t.ask}</TextLink>
           </p>
         )}
+        {beforeSign && <p className="text-body text-ink">{beforeSign}</p>}
         {photos.length > 0 && (
           <Card>
             <Stack gap="tight">

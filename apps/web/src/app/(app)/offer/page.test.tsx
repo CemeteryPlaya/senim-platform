@@ -45,6 +45,8 @@ describe("/offer", () => {
     expect(count(out, "<h1")).toBe(1);
     expect(out).toContain(`>${doc.title}</h1>`);
     expect(out).toContain(ru.legal.view.backLabel);
+    // Дата и номер редакции — из версии этого документа: п. 14.1 обещает публикацию «с датой редакции».
+    expect(out).toContain(ru.legal.view.edition(doc.version));
     for (const s of doc.sections) {
       expect(out).toContain(`<h2 id="${s.id}"`);
       expect(out).toContain(`>${s.heading}</h2>`);

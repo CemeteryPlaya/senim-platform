@@ -8,6 +8,7 @@ import { useActionForm } from "../../../_shell/form";
 import { submitPositionAction } from "./actions";
 import type { DealSide } from "../../../_shell/side";
 import { disputeTexts, TEXT_MAX, textValid } from "./dispute-view";
+import { DisputePhotoField, useDisputePhotos } from "./PhotoField";
 
 const FORM = "position-form";
 
@@ -39,7 +40,7 @@ export function SupplementPosition(props: Props) {
   );
 }
 
-/** Позиция стороны по открытому спору (тексты по стороне): одно поле и «Отправить позицию» — главное действие, у «Дополнить» (`quiet`) вторичное. */
+/** Позиция стороны по открытому спору (тексты по стороне): текст, фото по желанию и «Отправить позицию» — главное действие, у «Дополнить» (`quiet`) вторичное. */
 export function PositionForm({ disputeId, side, quiet = false }: Props & { quiet?: boolean }) {
   const o = disputeTexts(side).open;
   const t = quiet ? o.supplementForm : o.positionForm;
@@ -47,9 +48,10 @@ export function PositionForm({ disputeId, side, quiet = false }: Props & { quiet
   const [position, setPosition] = useState("");
   // Форма — хуку: ошибка поля прокручивается к глазам и снимается, как только его правят.
   const formRef = useRef<HTMLFormElement>(null);
+  const { uploads, section, error: photoError, ready } = useDisputePhotos(side);
   const form = useActionForm(submitPositionAction, {
     formRef,
-    toInput: () => ({ disputeId, position }),
+    toInput: () => ({ disputeId, position, photoIds: uploads.fileIds }),
     onSuccess: () => {
       toast(t.sent);
       router.refresh();
@@ -59,6 +61,7 @@ export function PositionForm({ disputeId, side, quiet = false }: Props & { quiet
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready()) return;
     if (!textValid(position)) return form.reject({ position: t.tooShort });
     void form.submit(new FormData());
   }
@@ -70,6 +73,7 @@ export function PositionForm({ disputeId, side, quiet = false }: Props & { quiet
           <Stack>
             <p className="text-sub text-muted">{t.lead}</p>
             <TextArea label={t.label} name="position" value={position} onChange={(event) => setPosition(event.target.value)} maxLength={TEXT_MAX} rows={5} autoFocus={quiet} {...(error ? { error } : {})} />
+            <DisputePhotoField side={side} uploads={uploads} section={section} error={photoError} />
             <FormError error={form.error} />
             {quiet && (
               <div>

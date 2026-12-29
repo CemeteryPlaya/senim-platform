@@ -89,10 +89,10 @@ export type CardView = {
   documents: DocumentRow[] | null;
   /**
    * Другая сторона: мастеру — покупатель, покупателю — мастер; контакты — после оферты (сделка окончена без неё — `ended`: не
-   * откроются, строки о них нет). `buyerName` — мастеру после оферты;
+   * откроются, строки о них нет). `unpaid` — заказ ещё не оплачен: под контактами — платить только через сделку. `buyerName` — мастеру после оферты;
    * покупателю имени здесь нет: имя мастера — под заголовком экрана.
    */
-  party: { contacts: PartyContacts | null; chatHref: string; buyerName?: string | null; ended?: boolean };
+  party: { contacts: PartyContacts | null; chatHref: string; buyerName?: string | null; ended?: boolean; unpaid?: boolean };
   /** «Ход работ» мастера: отчёты и ссылка «Добавить отчёт» (`null` — не добавить); у покупателя блока нет (`null`). */
   reports: { items: ReportView[]; addHref: string | null } | null;
   /** «Сдача работы»: фото результата и место сдачи (`deliveryView`) — обеим сторонам; не сдано — нет. */
@@ -139,7 +139,7 @@ const running = (steps: DealStepsView): steps is Extract<DealStepsView, { kind: 
 
 /**
  * Ход сделки — только у идущей сделки (у остановленной и завершённой о состоянии говорят «Сейчас» и деньги). Компьютер —
- * полная шкала. Телефон — компактно: «Шаг N из 5» с полосой, полная шкала — по нажатию; подписи шага нет, когда она уже на
+ * полная шкала. Телефон — компактно: «Шаг N из 6» с полосой, полная шкала — по нажатию; подписи шага нет, когда она уже на
  * обложке (`captionOnCover`). Пройденные этапы видны без нажатия: на компьютере — галочки шкалы, на телефоне — заполненные
  * деления полосы. Карточка — цель подсказки «Путь сделки» (`deal-path`).
  */
@@ -334,7 +334,7 @@ function Documents({ view }: { view: CardView }) {
  */
 function Party({ view, device }: { view: CardView; device: Device }) {
   const m = view.side === "EXECUTOR" ? tm.buyer : t.master;
-  const { contacts, buyerName, ended } = view.party;
+  const { contacts, buyerName, ended, unpaid } = view.party;
   const write = <TextLink href={view.party.chatHref}>{m.write}</TextLink>;
   if (!contacts && ended) return <Section title={m.section}>{write}</Section>;
   return (
@@ -364,6 +364,7 @@ function Party({ view, device }: { view: CardView; device: Device }) {
           )}
         </List>
       </Card>
+      {contacts && unpaid && <p className="text-body text-ink">{m.payHere}</p>}
       {write}
     </Section>
   );
@@ -517,11 +518,12 @@ function Help({ side, accepted }: { side: DealSide; accepted: boolean }) {
  * в `ActionDock` последним. Есть фото отчёта — фото-герой: обложка сразу под заголовком, под ней сумма, затем «Сейчас»,
  * ход работ и ход сделки. Компьютер — `Split`: слева процесс (обложка, «Сейчас» с действием внутри, ход, ход работ,
  * документы, другая сторона, история), справа деньги, заказ и помощь. Второстепенное — меню «Действия» («…» в строке
- * заголовка). Завершённой сделке без шага карточка «Сейчас» не нужна: о ней говорят плашка и сумма.
+ * заголовка). Завершённой сделке без шага карточка «Сейчас» не нужна: о ней говорят плашка и сумма;
+ * нужна, пока у покупателя действует гарантия мастера, — там её срок и ссылка в чат.
  */
 export function DealCardView({ view, device }: { view: CardView; device: Device }) {
   const { now } = view;
-  const showNow = now.kind !== "done";
+  const showNow = now.kind !== "done" || now.link !== null;
   const primary = now.primary && <ButtonLink href={now.primary.href}>{now.primary.label}</ButtonLink>;
   // Действие блока «Фото в портфолио»: у покупателя — главное, только когда у «Сейчас» своего нет; у мастера (как в v1) и
   // при своём действии «Сейчас» — ссылкой в блоке.

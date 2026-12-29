@@ -52,6 +52,7 @@ export async function BuyerHome({ user, device }: { user: CurrentUser; device: D
     needsPosition: d.needsPosition,
     transferTiyn: paymentWait(d) === "transfer" ? d.estimate.totalTiyn : null,
     paid: d.money.kind !== "awaiting",
+    payout: d.money.kind === "completed",
     next: nexts.get(d.id) ?? null,
     payWaitsMaster: waiting.has(d.id),
     paidAt: d.paidAt,

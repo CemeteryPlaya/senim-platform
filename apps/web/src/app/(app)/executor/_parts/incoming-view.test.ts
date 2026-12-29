@@ -120,6 +120,12 @@ describe("карточка входящей заявки", () => {
     expect(card.lines[1]).toContain(t.card.offers(2));
   });
 
+  it("дата покупателя прошла — «Срок прошёл», сегодняшняя — ещё «Нужно к»", () => {
+    const line = (day: string) => incomingCard(row({ desiredDate: new Date(`${day}T00:00:00Z`) }), NOW).lines[0].at(-1)?.replace(/\s/g, " ");
+    expect(line("2026-11-13")).toBe("Срок прошёл: 13 нояб");
+    expect(line("2026-11-14")).toBe("Нужно к 14 нояб");
+  });
+
   it("с моим предложением метки «Новая» нет", () => {
     expect(incomingCard(row({ myOfferStatus: "ACCEPTED" }), NOW).badges.map((b) => b.text)).toEqual([t.card.myOfferShort.ACCEPTED]);
   });

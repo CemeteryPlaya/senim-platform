@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import type { RequestStatus } from "@/generated/prisma/enums";
+import { formatDayMonth } from "@/features/format/format";
 import { ru } from "@/i18n/ru";
+import { cannotOrder } from "@/modules/identity";
 import { getClientRequest, getDraft, listInvitations, listOffers, myOfferStates, REQUEST_TRANSITIONS } from "@/modules/requests";
 import { pushPublicKey } from "@/modules/notifications";
 import { getDevice } from "@/platform/device";
@@ -14,7 +16,7 @@ import { to } from "../../_shell/paths";
 import { seenNotices } from "../../_shell/seen-notices";
 import { designView } from "../../_parts/design-files";
 import { requestState, withChoosable } from "../../_parts/request-state";
-import { detailRows, draftHref, invitationRows, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
+import { datePassedNotice, detailRows, draftHref, invitationRows, missingRow, nowView, offersGuide, offersView, parseSort, photoView, sentNotice, type OfferInput } from "./_parts/card-view";
 import { buyerPreView, withPre } from "./_parts/pre-view";
 import { RequestCardView, type CardView } from "./_parts/RequestCardView";
 
@@ -82,6 +84,8 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
   const state = requestState({ status: request.status, offers: live });
   const notice = sentNotice(one(sp.sent) === "1", request.status, request.mode, state.liveOffers);
   const withoutSent = Object.fromEntries(Object.entries(sp).filter(([key]) => key !== "sent"));
+  // Мастер в деле прежнюю заявку заново не отправит и мастеров к ней не позовёт (ADR-023): ни кнопок, ни советов.
+  const noRepeat = cannotOrder(user.executor);
   const base = nowView({
     id,
     mode: request.mode,
@@ -89,15 +93,25 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
     state,
     dealId: request.deal?.id ?? null,
     chosenOfferId: request.chosen?.id ?? null,
+    publishedAt: request.publishedAt,
+    now: new Date(),
+    noRepeat,
   });
-  const now = withPre(base, pre);
+  const missing = missingRow({
+    title: request.title,
+    details: request.details,
+    photos: own.photos.length,
+    sizesInFiles: request.design.length > 0 || (pre?.siteRows ?? []).length > 0,
+  });
   const view: CardView = {
     id,
     title: request.title,
     number: request.number,
+    sentOn: request.publishedAt && formatDayMonth(request.publishedAt),
     sent: notice && { ...notice, href: pageHref(`/requests/${encodeURIComponent(id)}`, withoutSent) },
-    now,
-    repeat: state.kind === "cancelled",
+    now: withPre(base, pre),
+    datePassed: datePassedNotice(state.kind, request.desiredDate, { noRepeat }),
+    repeat: state.kind === "cancelled" && !noRepeat,
     push: state.kind === "waiting" && pushPublicKey() !== null,
     invitations: invitationRows(invitations, request.status),
     offers: offersView({ id, status: request.status, pre: pre !== null }, inputs, sort),
@@ -112,11 +126,12 @@ export default async function RequestCardPage({ params, searchParams }: Props) {
         directLabel: request.mode === "DIRECT" ? own.targetLabel : null,
       }),
       ...(pre?.siteRows ?? []),
+      ...(missing ? [missing] : []),
     ],
     photos: photoView(own.photos),
     // Свой дизайн-проект: покупатель-загрузчик видит и скрытые оператором файлы — с пометкой.
     design: designView(request.design, ru.app.requests.wizard.room.design),
-    cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT" } : null,
+    cancel: cancellable(request.status) ? { offersCount: state.liveOffers, direct: request.mode === "DIRECT", noRepeat } : null,
     pre,
   };
   // ФИО и ИИН покупателя (спека 2026-12-13, п. 7.3): без них согласие на оферту спрашивает их в окне.

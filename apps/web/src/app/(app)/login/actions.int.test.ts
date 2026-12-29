@@ -21,7 +21,7 @@ const NEXT = "/deals/1";
 
 beforeEach(() => {
   freshBrowser({ "user-agent": "vitest" });
-  setEnv({ SMS_PROVIDER: "mock" });
+  setEnv({ SMS_PROVIDER: "mock", FEATURE_ONE_ROLE: undefined });
 });
 
 /** Итог действия: адрес перехода (redirect) или результат. */
@@ -52,12 +52,12 @@ async function existingClient(phone = PHONE) {
 }
 
 /** Известный номер с обеими ролями (активна — заказчика по умолчанию) и одобренным профилем мастера. */
-async function clientAndMaster() {
+async function clientAndMaster(active: "CLIENT" | "EXECUTOR" = "CLIENT") {
   const iin = testIin("870304", 3, 62);
   const person = { fullName: "Сапаров Ерлан", email: "erlan@mail.kz" };
-  const user = identityFake.addUser({ phone: PHONE, defaultRole: Role.CLIENT, roles: [Role.CLIENT, Role.EXECUTOR], person: { ...person, iin, emailVerified: true } });
+  const user = identityFake.addUser({ phone: PHONE, defaultRole: Role[active], roles: [Role.CLIENT, Role.EXECUTOR], person: { ...person, iin, emailVerified: true } });
   await db.user.create({
-    data: { id: user.id, phone: PHONE, role: "CLIENT", roles: ["CLIENT", "EXECUTOR"], ...person, iinLast4: iin.slice(-4), emailVerifiedAt: new Date() },
+    data: { id: user.id, phone: PHONE, role: active, roles: ["CLIENT", "EXECUTOR"], ...person, iinLast4: iin.slice(-4), emailVerifiedAt: new Date() },
   });
   await db.executorProfile.create({
     data: {
@@ -244,6 +244,21 @@ describe("verifyCodeAction", () => {
     expect(callsOf("switchRole")).toHaveLength(1);
     expect((await getCurrentUser())?.role).toBe("EXECUTOR");
     expect(deletedCookies.map((c) => c.name)).toContain(roleCookieName());
+    expect(await recallRole()).toBeNull();
+  });
+
+  it.each([
+    ["без прежних заказов остаётся мастером", false, "EXECUTOR"],
+    ["с прежними заказами — в роль покупателя", true, "CLIENT"],
+  ] as const)("мастер выбрал «Заказать мебель»: %s (ADR-023)", async (_, ordered, role) => {
+    setEnv({ FEATURE_ONE_ROLE: "true" });
+    const user = await clientAndMaster("EXECUTOR");
+    if (ordered) await db.request.create({ data: { clientId: user.id, mode: "TENDER", status: "CLOSED", publishedAt: new Date() } });
+    await run(chooseRoleAction({ role: "client", next: "" }));
+    await run(requestCodeAction({ phone: PHONE }));
+
+    expect(await run(verifyCodeAction({ phone: PHONE, code: FAKE_OTP_CODE, next: "" }))).toEqual({ redirect: "/" });
+    expect((await getCurrentUser())?.role).toBe(role);
     expect(await recallRole()).toBeNull();
   });
 

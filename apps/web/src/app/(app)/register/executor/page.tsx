@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { ru } from "@/i18n/ru";
 import { listDeals } from "@/modules/deal-core";
-import { canCorrectIdentity, getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, type CurrentUser } from "@/modules/identity";
+import { canCorrectIdentity, getMyRegistration, getOwnContacts, getOwnKyc, getShellUser, hasOpenOrders, type CurrentUser } from "@/modules/identity";
 import { getDevice } from "@/platform/device";
+import { isEnabled } from "@/platform/features";
 import { logger } from "@/platform/logger";
 import { masterStatusOf, requireV2User } from "../../_shell/auth";
 import { becomingMaster } from "../../_shell/role-choice";
@@ -10,6 +11,7 @@ import { recallRole } from "../../_shell/role-cookie";
 import { draftKey } from "./_parts/draft-storage";
 import { initialAnswers, parseStep, REGISTER_PATH } from "./_parts/steps";
 import { ForgetDraft } from "./ForgetDraft";
+import { OrdersFirst } from "./OrdersFirst";
 import { RegisterGuest, RegisterStatus, type KycState } from "./RegisterStatus";
 import { RegisterWizard } from "./RegisterWizard";
 
@@ -23,6 +25,7 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
  * Регистрация мастера — дом заказчика, выбравшего «Я мастер», и мастера до одобрения (`homeFor`):
  * - гость — что нужно и вход с ролью мастера и возвратом сюда; вошедший при недоступном identity — не гость: общая
  *   ошибка оболочки (плашка «сервис недоступен» и граница ошибок группы с «Повторить»);
+ * - есть открытая заявка или незавершённая сделка покупателя (ADR-023) — вместо анкеты «Сначала завершите свои заказы»;
  * - нет профиля — анкета по шагам (`?step=`);
  * - на проверке, одобрено, отказ — экран статуса (у мастера со сделками — ссылка «Ваши сделки»); после отказа `?step=` открывает ту же анкету заново.
  *
@@ -52,6 +55,8 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
     );
   }
 
+  if (await hasOpenOrders(user.id)) return <OrdersFirst role={user.role} />;
+
   const rejected = registration !== null;
   // Анкета — дом (homeFor): у мастера без профиля и у идущего к профилю мастера; «Назад» на главную вело бы сюда же.
   const [chosen, email, canChangeIin] = await Promise.all([recallRole(), user.emailVerified ? emailOf(user) : null, user.iinLast4 !== null && canCorrectIdentity(user.id)]);
@@ -78,6 +83,7 @@ export default async function RegisterExecutorPage({ searchParams }: Props) {
       fullName={user.fullName}
       emailVerified={user.emailVerified}
       email={email}
+      noNewOrders={isEnabled("oneRole")}
       // Кто пришёл стать мастером, заявок покупателя обычно не имеет: «ваши заявки сохранятся» — не про него.
       keepsBuyer={!toMaster && user.roles.includes("CLIENT") && !user.roles.includes("EXECUTOR")}
       isHome={isHome}

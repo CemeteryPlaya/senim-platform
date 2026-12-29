@@ -19,7 +19,7 @@ import { seenNotices } from "../../../_shell/seen-notices";
 import type { DealSide } from "../../../_shell/side";
 import { cardCover } from "../../../_parts/deal-cover";
 import { designView } from "../../../_parts/design-files";
-import { dealChip, dealStepsView, masterConsentMissing, masterPaid, neverPaid, payWaitsMaster } from "../../../_parts/deal-summary";
+import { dealChip, dealStepsView, masterConsentMissing, masterPaid, neverPaid, payWaitsMaster, resolvedOutcome } from "../../../_parts/deal-summary";
 import {
   cancelText,
   dealEnded,
@@ -208,6 +208,16 @@ function actNeedsHand(documents: CardInput["documents"], actId: string | null): 
   return mine ? mine.required.hand && mine.hand === null : false;
 }
 
+/**
+ * Смотрящий подписал действующий документ от руки, а ЭЦП ещё нет: карточка говорит, что осталось. Документ, где подпись от
+ * руки не требуется (акт мастера без флага), сюда не попадает.
+ */
+function ecpLeft(documents: CardInput["documents"], side: DealSide, documentId: string | null): boolean {
+  const doc = documents.find((d) => d.id === documentId);
+  const signedByHand = doc?.parties.some((p) => p.party === side && p.hand !== null) ?? false;
+  return doc !== undefined && signedByHand && doc.canSign.ecp;
+}
+
 /** Покупатель уже поставил на оферте все свои подписи — мастеру не говорят «когда покупатель подпишет». */
 function buyerSigned(documents: CardInput["documents"], contractId: string | null): boolean {
   const buyer = documents.find((d) => d.id === contractId)?.parties.find((p) => p.party === "CLIENT");
@@ -220,14 +230,14 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
   const hrefs = dealHrefs(deal.id);
   const chatHref = to(`/chats/${encodeURIComponent(deal.offerId)}`);
   const openDispute = deal.dispute?.status === "OPEN";
-  const outcome = deal.dispute?.status === "RESOLVED" ? deal.dispute.outcome : null;
+  const outcome = resolvedOutcome(deal);
   const ended = dealEnded(deal.status);
   const papers = documentRows(documents, outcome);
   const manual = deal.paymentProvider === "MANUAL";
   // Мастеру — его смета (`deal.estimate` модуля по стороне: цена − гарантия 6%) и журнал; сумм покупателя нет.
   const money = master
-    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate, manual }, "card")
-    : moneyView({ block: deal.moneyBlock, estimate: deal.estimate, snapshot: deal.money, manual }, "card");
+    ? masterMoneyView({ block: deal.moneyBlock, estimate: deal.estimate, manual, outcome }, "card")
+    : moneyView({ block: deal.moneyBlock, estimate: deal.estimate, snapshot: deal.money, manual, outcome }, "card");
   const now = nowView({
     id: deal.id,
     side,
@@ -245,10 +255,12 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     cancelled: deal.status === "CANCELLED",
     refundAll: deal.moneyBlock.kind === "refunded",
     disputeOutcome: outcome,
+    warrantyUntil: deal.dates.warrantyUntil,
     today: todayAstana(),
     paidAt: deal.dates.paidAt,
     chatHref,
     canDispute: deal.can.openDispute,
+    ecpLeft: ecpLeft(documents, side, deal.act?.id ?? deal.contract?.id ?? null),
   });
   // Решение оператора — из «Истории», если его нет в «Сейчас» (спор решён «продолжить»).
   const decision = deal.dispute?.status === "RESOLVED" && now.link?.href !== hrefs.dispute ? { label: t.now.dispute.decision, href: hrefs.dispute } : null;
@@ -273,7 +285,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
       : null,
     accepted: deal.dates.acceptedAt !== null,
     now,
-    steps: dealStepsView(deal.status, openDispute, outcome, side),
+    steps: dealStepsView({ status: deal.status, signed: deal.dates.signedAt !== null, hasOpenDispute: openDispute }, outcome, side),
     cover: cardCover(deal),
     money: neverPaid(deal.status, deal.moneyBlock) ? null : { ...money, historyHref: money.operations ? hrefs.money : null },
     order: orderRows({
@@ -295,6 +307,7 @@ function cardView({ deal, side, documents, subject, contacts, bank, place, showc
     party: {
       contacts,
       ended,
+      unpaid: deal.status === "CREATED",
       chatHref,
       buyerName: deal.buyerName,
     },

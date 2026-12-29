@@ -2,7 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RevealPurpose, SigningSide } from "@/gen/senim/identity/v1/identity_pb";
-import { cancelDeal, getDealView, payForDeal, startWork, submitReady } from "@/modules/deal-core";
+import { cancelDeal, getDealView, openDispute, payForDeal, startWork, submitReady } from "@/modules/deal-core";
 import { jobHandlers as filesJobs } from "@/modules/files";
 import { createMockEmailProvider, sendEmail, type EmailMessage, type EmailResult } from "@/modules/notifications";
 import { sha256Hex } from "@/platform/crypto";
@@ -126,6 +126,17 @@ describe("ПДн сторон — из identity (RevealPartyDetails), не из 
     const f = await makeDeal();
     identityFake.reset();
     await expect(contractData(db, f.dealId, META)).rejects.toThrow(/ИИН\/БИН исполнителя/);
+  });
+
+  // Обещание публичной оферты (п. 8.1) и оферты сделки (п. 7.1): право на спор кончается со второй подписью акта.
+  it.each(["CLIENT", "EXECUTOR"] as const)("акт подписала только одна сторона (%s) — спор ещё можно открыть", async (signed) => {
+    const f = await dealAt("READY");
+    const act = await latestDocument(f.dealId, "ACCEPTANCE_ACT");
+    if (signed === "CLIENT") await signTyped(f.client, act.id);
+    await signEcp(signed === "CLIENT" ? f.client : f.executor, act.id);
+    expect((await dealOf(f.dealId)).status).toBe("READY");
+    await openDispute(f.client, { dealId: f.dealId, reason: "QUALITY", description: "Фасады не совпадают с договором" });
+    expect(await db.dispute.count({ where: { dealId: f.dealId, status: "OPEN" } })).toBe(1);
   });
 
   it("расписка: ИИН/БИН и IBAN — из identity с целью RELEASE_RECEIPT, сессией оператора; суммы — из журнала", async () => {

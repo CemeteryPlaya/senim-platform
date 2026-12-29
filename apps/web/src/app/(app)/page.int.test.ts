@@ -73,7 +73,7 @@ describe("главная для покупателя: по одному глав
     await signInAs(await buyer());
     const out = await render();
     expect(out.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1]).toBe("Здравствуйте, Ерлан");
-    expect(out).toContain(ru.app.kit.firstSteps.left(3));
+    expect(out).toContain(ru.app.kit.firstSteps.left(4));
     expect(h2s(out)).toContain(t.now.order.title);
     expect(primaries(out)).toEqual([{ href: "/requests/new", label: "Заказать мебель" }]);
     expect(out).not.toContain(t.requests.section);
@@ -116,7 +116,7 @@ describe("главная для покупателя: по одному глав
     const out = await render();
     expect(primaries(out)).toEqual([{ href: `/deals/${deal.dealId}`, label: t.now.pay.action }]);
     expect(out).toContain(">Тестовый заказ</a>");
-    expect(out).toContain(ru.app.deal.steps[0]);
+    expect(out).toContain(ru.app.deal.stepCaption(2, 6, ru.app.deal.steps[1]));
     expect(out).toContain(ru.common.home.client.toPay);
     expect(out).not.toMatch(/тестов(ый|ая) (платёж|сделк)|демо|комисси|эскроу/i);
   });

@@ -57,7 +57,8 @@ async function masterBank(user: CurrentUser, deal: DealView, kind: string): Prom
  * (текст с прокруткой и отметка над подписью; без отметки подпись закрыта с объяснением); акт — ЭЦП, а при флаге
  * `executorHandSignsAct` (требования подписей — из модуля, `parties[].required`) — сначала от руки, затем ЭЦП. Оферта мастером уже
  * подписана, а согласия нет (Ruling 7) — экран согласия с единственным действием «Дать согласие».
- * Под «Что вы подписываете» у оферты — «Что заказано» (вид, размеры, материалы): сверить мебель, не открывая PDF. У акта
+ * Под «Что вы подписываете» у оферты — «Что заказано» (вид, размеры, материалы): сверить мебель, не открывая PDF, — и что
+ * условия после подписи обеих сторон не изменить. У акта
  * покупателю — «Есть замечания»: спор после подписи акта открыть нельзя.
  * «Что вы подписываете» — по стороне: мастеру — его суммы из сметы модуля («Вы получите»), без сумм покупателя.
  * Компьютер — `Split`: слева подпись и кнопка, справа «Что вы подписываете» со ссылкой на документ. Кнопка видна без
@@ -126,7 +127,14 @@ export default async function SignPage({ params, searchParams }: Props) {
           {ru.app.deal.openDocument[kind]}
         </TextLink>
       </Section>
-      {subject && <OrderedItems subject={subject} photos={deal.subject.roomPhotos} chatHref={to(`/chats/${encodeURIComponent(deal.offerId)}`)} />}
+      {subject && (
+        <OrderedItems
+          subject={subject}
+          photos={deal.subject.roomPhotos}
+          chatHref={to(`/chats/${encodeURIComponent(deal.offerId)}`)}
+          beforeSign={master ? tm.beforeSign : ru.app.deal.ordered.beforeSign}
+        />
+      )}
     </>
   );
   const farNotice = far && (

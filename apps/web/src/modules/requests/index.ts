@@ -41,7 +41,10 @@ export { myOfferStates, type OfferPriceState } from "./offer-prices";
 export { geocodeAddress, geocodeSchema, type Geocoder, type GeocodePrecision, type GeocodeResult } from "./geocoder";
 export { acceptPrice, getNegotiation, proposePrice, withdrawPrice, type NegotiationView } from "./negotiation";
 export { currentMasterPrice } from "./negotiation-state";
+import { eraseDeletedDrafts, JOB_ERASE_DELETED_DRAFTS } from "./drafts";
 import { JOB_MEASUREMENT_REMINDER, remindMeasurement } from "./measurements";
+
+export { JOB_ERASE_DELETED_DRAFTS };
 
 export {
   agreeToContract,
@@ -75,4 +78,4 @@ export * from "./pre-contract-schema";
 export * from "./schema";
 export { INVITATION_TRANSITIONS, MEASUREMENT_TRANSITIONS, OFFER_TRANSITIONS, PROPOSAL_TRANSITIONS, REQUEST_TRANSITIONS } from "./transitions";
 
-export const jobHandlers = { [JOB_MEASUREMENT_REMINDER]: remindMeasurement } as const;
+export const jobHandlers = { [JOB_MEASUREMENT_REMINDER]: remindMeasurement, [JOB_ERASE_DELETED_DRAFTS]: eraseDeletedDrafts } as const;

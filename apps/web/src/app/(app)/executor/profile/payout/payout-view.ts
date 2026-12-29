@@ -33,7 +33,7 @@ export type PayoutNow = { title: string; body: string; next?: string };
 export function payoutNow(last4: string | null, locked: boolean): PayoutNow {
   if (locked) return { ...t.now.locked };
   if (last4 === null) return { ...t.now.none };
-  return { title: t.now.set.title(last4), body: t.now.set.body };
+  return { title: t.now.set.title(last4), body: t.now.set.body, next: t.now.set.next };
 }
 
 /** Строка «Счёт»: последние 4 знака или «Не указан». */

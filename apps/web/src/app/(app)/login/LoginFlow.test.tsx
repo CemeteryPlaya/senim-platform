@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { count, hasClass, html, text } from "@/kit/test-utils";
 import { ru } from "@/i18n/ru";
-import { CodeStep, RoleStep } from "./LoginFlow";
+import { CodeStep, PhoneStep, RoleStep } from "./LoginFlow";
 
 
 const t = ru.app.login.code;
@@ -105,6 +105,32 @@ describe("CodeStep: поле → «Войти» → повтор; к номер�
     expect(text(render({ notice: "alreadySent", shownCode: null }))).toContain(t.alreadySent);
     expect(text(render({ notice: "resent" }))).toContain(t.resent);
     expect(text(render())).not.toContain(t.alreadySent);
+  });
+});
+
+describe("PhoneStep: зачем номер и где политика", () => {
+  const phone = ru.app.login.phone;
+  const render = (device: "mobile" | "desktop") => html(<PhoneStep next={null} device={device} phone={undefined} onSent={() => {}} />);
+
+  it("тихая строка у кнопки: телефон — над доком, компьютер — под ним; политика — ссылкой в новой вкладке", () => {
+    expect(phone.privacy.before + phone.privacy.link).toBe(
+      "Номер нужен, чтобы прислать код и открыть учётную запись. Как мы обращаемся с данными — в политике конфиденциальности",
+    );
+    const [mobile, desktop] = [render("mobile"), render("desktop")];
+    expect(mobile.indexOf("data-login-terms")).toBeGreaterThan(mobile.indexOf('name="phone"'));
+    expect(mobile.indexOf("data-login-terms")).toBeLessThan(mobile.indexOf("data-action-dock"));
+    expect(desktop.indexOf("data-login-terms")).toBeGreaterThan(desktop.indexOf("data-action-dock"));
+    for (const out of [mobile, desktop]) {
+      expect(out).toContain(phone.privacy.before);
+      const link = out.match(/<a [^>]*href="\/privacy"[^>]*>.*?<\/a>/)?.[0] ?? "";
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+      expect(link).toContain(`>${phone.privacy.link}<span class="sr-only">`);
+      expect(hasClass(link, "min-h-control")).toBe(true);
+      // Уведомление, а не согласие: отметок и второй главной кнопки нет.
+      expect(out).not.toContain('type="checkbox"');
+      expect(count(out, "data-primary-action")).toBe(1);
+    }
   });
 });
 

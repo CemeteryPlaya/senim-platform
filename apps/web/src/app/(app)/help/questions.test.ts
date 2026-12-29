@@ -7,14 +7,14 @@ import { helpItem, masterHelpItem } from "./questions";
 const h = ru.app.profile.help;
 
 describe("вопросы блоков помощи — дословно заголовки разделов «Помощи»", () => {
-  it("экраны сделок: «Где мои деньги?» и «Что, если мебель не подошла?» — со ссылками на разделы", () => {
+  it("экраны сделок: «Где мои деньги?» и «Мебель не такая, как договаривались…» — со ссылками на разделы", () => {
     expect(dealHelpItems()).toEqual([
       { question: "Где мои деньги?", href: "/help#money" },
       { question: h.notFit.title, href: "/help#not-fit" },
     ]);
   });
 
-  it("мебель принята — вместо «не подошла» (спор уже не открыть) «Мебель сломалась после приёмки»", () => {
+  it("мебель принята — вместо вопроса о недостатках (спор уже не открыть) «Мебель сломалась после приёмки»", () => {
     expect(dealHelpItems("CLIENT", true)[1]).toEqual({ question: h.broken.title, href: "/help#broken" });
   });
 

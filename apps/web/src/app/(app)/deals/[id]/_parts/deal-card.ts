@@ -5,7 +5,7 @@ import { ru } from "@/i18n/ru";
 import { formatMoney, type MoneyRow, type MoneyTone } from "@/kit";
 import type { DealPortfolioPanel } from "@/modules/companies";
 import type { BankConsentState, NextStep } from "@/modules/deal-core";
-import { readyOverdue, startLate } from "@/modules/deal-core/client";
+import { daysSince, readyOverdue, startLate } from "@/modules/deal-core/client";
 import type { MoneyBlock } from "@/modules/payments";
 import { mapQuery } from "@/platform/city";
 import { masterPaid, type DisputeOutcome } from "../../../_parts/deal-summary";
@@ -101,6 +101,8 @@ export type NowInput = {
   refundAll: boolean;
   /** Исход решённого спора (последний спор); открыт или не было — `null`. */
   disputeOutcome: DisputeOutcome | null;
+  /** До какой даты гарантия мастера (`dates.warrantyUntil`); мебель не принята или срок ноль — `null`. */
+  warrantyUntil: Date | null;
   /** Мастер: покупатель оферту уже подписал. */
   buyerSigned?: boolean;
   /** Мастер: оплата уже у него, а банк ещё проводит остальные операции (`masterPaid`). */
@@ -113,6 +115,8 @@ export type NowInput = {
   chatHref: string;
   /** Спор можно открыть (`deal.can.openDispute`): иначе ссылка вела бы в отказ. */
   canDispute: boolean;
+  /** Документ, который ждёт подписи смотрящего, он уже подписал от руки — осталась ЭЦП. */
+  ecpLeft: boolean;
 };
 
 export type NowView = {
@@ -123,7 +127,7 @@ export type NowView = {
   /** Единственное главное действие экрана; `null` — от смотрящего сейчас ничего не нужно. */
   primary: { label: string; href: string } | null;
   /**
-   * Второстепенная ссылка под «Сейчас»: спор и решение по нему, согласие заранее (экран оплаты), замечания и спор, чат, новая заявка
+   * Второстепенная ссылка под «Сейчас»: спор и решение по нему, согласие заранее (экран оплаты), замечания и спор, чат (и о гарантии), новая заявка
    * или отчёт о ходе работ (мастер). `external` — файл в новой вкладке.
    */
   link: { label: string; href: string; external?: boolean } | null;
@@ -147,8 +151,9 @@ function resolvedDispute(i: NowInput, review: NowView["primary"]): NowView | nul
   const { action } = i.next;
   const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
-  if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done" || action === "leaveReview")) {
-    return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? n.disputeSplit.pending : n.disputeSplit.done }, review, decision);
+  if ((i.disputeOutcome === "PARTIAL_SPLIT" || i.disputeOutcome === "FULL_PAYOUT") && (leaving || action === "done" || action === "leaveReview")) {
+    const text = i.disputeOutcome === "FULL_PAYOUT" ? n.disputePayout : n.disputeSplit;
+    return row("dispute-split", { title: text.title, body: leaving ? text.pending : text.done }, review, decision);
   }
   if (i.disputeOutcome === "FULL_REFUND" && (action === "waitRefund" || action === "refunded" || action === "leaveReview")) {
     const done = action !== "waitRefund";
@@ -189,9 +194,13 @@ function buyerNow(i: NowInput): NowView {
   const resolved = resolvedDispute(i, review);
   if (resolved) return resolved;
   const again = { label: n.cancelled.again, href: to("/requests/new") };
+  // Гарантия действует (последний день — ещё да): у завершённой сделки — её срок и ссылка в чат.
+  const warranty = i.warrantyUntil && daysSince(i.warrantyUntil, i.today) <= 0 ? { next: n.warranty.next(formatDate(i.warrantyUntil)) } : null;
+  const aboutWarranty = warranty && { label: n.warranty.write, href: i.chatHref };
+  const done = row("done", { ...n.done, ...warranty }, null, aboutWarranty);
   switch (action) {
     case "signContract":
-      return mine && i.contractId ? row("sign-offer", n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
+      return mine && i.contractId ? row("sign-offer", i.ecpLeft ? { ...n.signOffer, body: n.signOffer.bodyEcpLeft } : n.signOffer, { label: n.signOffer.action, href: h.sign(i.contractId) }) : row("unknown", n.unknown);
     case "waitContractSignature":
       return row("wait-offer", n.waitOffer);
     case "pay":
@@ -226,9 +235,15 @@ function buyerNow(i: NowInput): NowView {
       }
       return row("wait-ready", { ...n.waitReady, body: i.plannedReadyAt ? n.waitReady.readyBy(formatDate(i.plannedReadyAt)) : n.waitReady.body });
     case "signAct":
-      return mine && i.actId ? row("accept", n.accept, { label: n.accept.action, href: h.sign(i.actId) }, i.canDispute ? { label: n.accept.remarks, href: h.openDispute } : null) : row("unknown", n.unknown);
+      if (!mine || !i.actId) return row("unknown", n.unknown);
+      return row(
+        "accept",
+        i.ecpLeft ? { ...n.accept, body: n.accept.bodyEcpLeft } : n.accept,
+        { label: n.accept.action, href: h.sign(i.actId) },
+        i.canDispute ? { label: n.accept.remarks, href: h.openDispute } : null,
+      );
     case "waitMasterActSignature":
-      return row("wait-act", n.waitAct);
+      return dispute ? row("wait-act", { ...n.waitAct, body: n.waitAct.silent }, null, dispute) : row("wait-act", n.waitAct);
     case "waitPayout":
       return row("wait-payout", n.waitPayout);
     case "waitRefund":
@@ -238,9 +253,9 @@ function buyerNow(i: NowInput): NowView {
     case "leaveReview":
       if (review && i.cancelled) return row("cancelled", n.cancelled, review, again);
       // Деньги вернулись: мебели нет, заявка закрыта — заказать снова можно отсюда же, как после отмены до оплаты.
-      return review ? row("review", n.review, review, i.refundAll ? again : null) : row("done", n.done);
+      return review ? row("review", { ...n.review, ...warranty }, review, i.refundAll ? again : aboutWarranty) : done;
     case "done":
-      return row("done", n.done);
+      return done;
     case "cancelled":
       return row("cancelled", n.cancelled, null, again);
     case "refunded":
@@ -263,6 +278,9 @@ function masterResolvedDispute(i: NowInput): NowView | null {
   const { action } = i.next;
   const decision = { label: n.dispute.decision, href: dealHrefs(i.id).dispute };
   const leaving = action === "waitRefund" || action === "waitPayout";
+  if (i.disputeOutcome === "FULL_PAYOUT" && (leaving || action === "done")) {
+    return row("dispute-split", { title: n.disputePayout.title, body: leaving && !i.paid ? n.disputePayout.pending : n.disputePayout.done }, null, decision);
+  }
   if (i.disputeOutcome === "PARTIAL_SPLIT" && (leaving || action === "done")) {
     const pending = i.paid ? n.disputeSplit.paid : n.disputeSplit.pending;
     return row("dispute-split", { title: n.disputeSplit.title, body: leaving ? pending : n.disputeSplit.done }, null, decision);
@@ -292,7 +310,8 @@ function masterNow(i: NowInput): NowView {
   switch (action) {
     case "signContract": {
       if (!mine || !i.contractId) return row("unknown", n.unknown);
-      const body = i.bank?.mine ? n.signOffer.bodyConsentGiven : n.signOffer.body;
+      const unsigned = i.bank?.mine ? n.signOffer.bodyConsentGiven : n.signOffer.body;
+      const body = i.ecpLeft ? n.signOffer.bodyEcpLeft : unsigned;
       const next = i.buyerSigned ? n.signOffer.nextBuyerSigned : n.signOffer.next;
       return row("sign-offer", { title: n.signOffer.title, body, next }, { label: n.signOffer.action, href: h.sign(i.contractId) });
     }
@@ -354,6 +373,8 @@ export type MoneyInput = {
   snapshot: { priceTiyn: bigint; buyerTotalTiyn: bigint };
   /** Оплата переводом по реквизитам (провайдер `MANUAL`); по умолчанию — нет. */
   manual?: boolean;
+  /** Исход решённого спора: при `FULL_PAYOUT` оплата ушла мастеру без приёмки — пояснение говорит о решении оператора. */
+  outcome?: DisputeOutcome | null;
 };
 
 /**
@@ -392,7 +413,7 @@ const hasOperations = (block: MoneyBlock): boolean => block.kind !== "awaiting" 
  * оплате») с пояснением по факту: до приёмки — деньги в банке, после — оплата мастеру. Пометка тестового платежа (`isTest`)
  * в v2 не выводится.
  */
-export function moneyView({ block, estimate, snapshot, manual = false }: MoneyInput, place: MoneyPlace = "history"): MoneyView {
+export function moneyView({ block, estimate, snapshot, manual = false, outcome = null }: MoneyInput, place: MoneyPlace = "history"): MoneyView {
   const m = t.money;
   const card = place === "card";
   const operations = hasOperations(block);
@@ -430,7 +451,8 @@ export function moneyView({ block, estimate, snapshot, manual = false }: MoneyIn
       const rows = [...offerRows, ...(split ? [{ label: block.settled ? m.refundedRow : m.refundingRow, amount: block.refundedTiyn }] : [])];
       const c = m.completed;
       const note = split ? (block.settled ? c.splitDone : c.splitPending) : block.settled ? c.done : c.pending;
-      const after = block.settled ? m.explain.paid : m.explain.paying;
+      const x = m.explain;
+      const after = outcome === "FULL_PAYOUT" ? (block.settled ? x.paidByDispute : x.payingByDispute) : block.settled ? x.paid : x.paying;
       // Сколько заплатил покупатель — из журнала (`paidTiyn`, подтверждённая оплата); снимок оферты — только если оплаты в журнале нет.
       return { tone: "completed", title: c.title, amount: block.paidTiyn ?? snapshot.buyerTotalTiyn, rows, note, ...(card ? {} : { explain: after }), operations };
     }
@@ -445,6 +467,8 @@ export type MasterMoneyInput = {
   estimate: { priceTiyn: bigint; extraTiyn: bigint; totalTiyn: bigint };
   /** Оплата переводом (провайдер `MANUAL`); по умолчанию — нет. */
   manual?: boolean;
+  /** Исход решённого спора — как у покупателя (`MoneyInput`). */
+  outcome?: DisputeOutcome | null;
 };
 
 /**
@@ -458,7 +482,7 @@ export type MasterMoneyInput = {
  * остаток в банке) мастеру не показываем; полный возврат — «Вы получите по этой сделке: 0 ₸», без суммы. Раздел по спору —
  * исключение: возвращённое покупателю и гарантия — строками из журнала, иначе часть мастера не сходится с ценой.
  */
-export function masterMoneyView({ block, estimate, manual = false }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
+export function masterMoneyView({ block, estimate, manual = false, outcome = null }: MasterMoneyInput, place: MoneyPlace = "history"): MoneyView {
   const m = tmd.card.money;
   const card = place === "card";
   const operations = hasOperations(block);
@@ -506,13 +530,15 @@ export function masterMoneyView({ block, estimate, manual = false }: MasterMoney
           operations,
         };
       }
+      const x = m.explain;
+      const why = outcome === "FULL_PAYOUT" ? (paid ? x.paidByDispute : x.payingByDispute) : paid ? x.paid : x.paying;
       // Оплата получена — итог в прошедшем времени («Вы получили»); пока банк переводит — «Вы получите».
       return {
         tone: "completed",
         title: paid ? c.done : c.pending,
         amount: block.paidToMasterTiyn,
         rows: offerRows(block.paidToMasterTiyn, paid ? m.youGot : m.youGet),
-        explain: explain(paid ? m.explain.paid : m.explain.paying),
+        explain: explain(why),
         operations,
       };
     }
@@ -646,7 +672,7 @@ export type DocumentRow = {
 function documentStatus(doc: DocumentInput, outcome: DisputeOutcome | null): string | null {
   const d = t.documents;
   if (!doc.signable || (doc.kind !== "CONTRACT" && doc.kind !== "ACCEPTANCE_ACT")) return null;
-  if (doc.kind === "ACCEPTANCE_ACT" && doc.status === "SIGNING" && (outcome === "PARTIAL_SPLIT" || outcome === "FULL_REFUND")) return d.actByDispute;
+  if (doc.kind === "ACCEPTANCE_ACT" && doc.status === "SIGNING" && outcome !== null && outcome !== "CONTINUE") return d.actByDispute;
   if (doc.status === "SIGNING" && (doc.canSign.hand || doc.canSign.ecp)) return d.yours;
   return d.status[doc.kind][doc.status];
 }

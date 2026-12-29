@@ -57,6 +57,8 @@ export const operatorDisputes = {
     positions: "Позиции сторон",
     attachments: "Фото к спору",
     noAttachments: "Фото не приложены",
+    /** Чьи фото — подпись над миниатюрами стороны. */
+    attachmentsBy: { CLIENT: "Фото покупателя", EXECUTOR: "Фото мастера" },
     attachmentAlt: (n: number) => `Фото ${n} к спору`,
     /** Контрольные суммы файлов — под раскрытием: нужны только для сверки оригинала. */
     attachmentHashes: "Контрольные суммы (SHA-256)",
@@ -155,6 +157,12 @@ export const operatorDisputes = {
         body: (master: string, platform: string, refund: string) =>
           `Мастеру — ${master}, доход платформы — ${platform}, покупателю вернётся ${refund}. Решение нельзя отменить.`,
         action: "Разделить деньги",
+      },
+      /** Раздел, в котором мастеру — вся цена: возвращать покупателю нечего. */
+      FULL_PAYOUT: {
+        title: "Отдать всю оплату мастеру?",
+        body: (master: string, platform: string) => `Мастеру — ${master}, доход платформы — ${platform}. Покупателю ничего не вернётся. Решение нельзя отменить.`,
+        action: "Отдать мастеру",
       },
       cancel: "Не сейчас",
     },

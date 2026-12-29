@@ -373,6 +373,8 @@ describe("«Счёт для оплаты»", () => {
       expect(out).toContain(m.payout.now.none.title);
       expect(out).toContain(m.payout.none);
       expect(out).toContain(m.payout.form.save);
+      expect(out).not.toContain(m.payout.form.change);
+      expect(out).not.toContain(m.payout.form.ibanNew);
       expect(h1(out)).toBe(1);
       expect(primaries(out)).toBe(1);
       expect(out).not.toMatch(/выплат|договор/i);
@@ -401,6 +403,13 @@ describe("«Счёт для оплаты»", () => {
     const out = await renderPayout();
     expect(out).toContain("KZ •••• 0100");
     expect(out).toContain(m.payout.now.set.title("0100"));
+    // Поле снова пустое (полный номер не возвращается): экран говорит, что оно для смены, а не что счёт не сохранился.
+    expect(out).toContain(m.payout.now.set.next);
+    expect(out).toContain("Новый номер счёта (IBAN)");
+    expect(out).toContain("Сменить счёт");
+    expect(out).not.toContain(m.payout.form.save);
+    expect(primaries(out)).toBe(1);
+    expect(out).not.toMatch(/выплат|договор/i);
     for (const secret of [IBAN, GROUPED, "125KZT", "5004100"]) expect(out).not.toContain(secret);
     expect(logs.filter((line) => line.includes("86125") || line.includes("5004100"))).toEqual([]);
   });
@@ -421,6 +430,7 @@ describe("«Счёт для оплаты»", () => {
     expect(out).toContain(m.payout.now.locked.title);
     expect(out).not.toContain('name="iban"');
     expect(out).not.toContain(m.payout.form.save);
+    expect(out).not.toContain(m.payout.form.change);
     expect(out).toContain("mailto:");
     expect(primaries(out)).toBe(0);
   });

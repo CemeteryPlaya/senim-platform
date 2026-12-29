@@ -9,6 +9,7 @@ import { AppError, expectOneUpdated, fail } from "@/platform/errors";
 import { enforceRateLimit } from "@/platform/rate-limit";
 import type { ReviewExecutorRegistration } from "./index";
 import { rejectKycWithRegistration } from "./kyc";
+import { assertNoOpenOrders } from "./one-role";
 import { canCorrectIdentity, correctPersonIdentity, identityLocked, identityRequired, isPersonError, recordPersonIdentity } from "./person-identity";
 import { legalFormToProto, ownParty, partyColumns, projectParty, projectUser, type PartyColumns } from "./projection";
 import { identity } from "./remote";
@@ -53,13 +54,13 @@ async function upsertPendingProfile(tx: Tx, userId: string, input: ExecutorRegis
 
 /**
  * Регистрация исполнителя (как «роль, потом профиль» плана 2), по шагам:
- *  1. анкета ещё не подана (assertCanSubmit);
+ *  1. анкета ещё не подана (assertCanSubmit) и у человека нет незаконченных заказов покупателя (assertNoOpenOrders, ADR-023);
  *  2. проверки без вызовов и без траты попытки лимита: подтверждённая почта (EMAIL_REQUIRED) и, у самозанятого и ИП, что
  *     делать с ФИО и ИИН личности (`personStep`);
  *  3. лимит попыток;
  *  4. ФИО (подписант: у самозанятого наименование, у ИП владелец) и свой ИИН — в личность: первый раз (recordPersonIdentity)
  *     или исправление уже записанных (correctPersonIdentity, ADR-021); ошибки — у полей анкеты;
- *  5. роль EXECUTOR добавляется к выданным в identity (заказчик остаётся заказчиком, ADR-004), затем реквизиты —
+ *  5. роль EXECUTOR добавляется к выданным в identity (CLIENT не снимается: с ней человек видит прежние заказы, ADR-004, ADR-023), затем реквизиты —
  *     RegisterParty (ИИН/БИН и ИИН подписанта шифрует и проверяет на занятость identity; ИИН ИП и самозанятого — из
  *     личности), затем транзакция web: профиль PENDING с городом, опытом и проекцией стороны, аудит и уведомление каждому
  *     оператору.
@@ -69,6 +70,7 @@ async function upsertPendingProfile(tx: Tx, userId: string, input: ExecutorRegis
 export async function registerExecutor(user: CurrentUser, input: ExecutorRegistrationInput): Promise<{ profileId: string }> {
   if (isStaffRole(user.role)) return fail.forbidden(t.errors.operator);
   await assertCanSubmit(user.id);
+  await assertNoOpenOrders(user.id);
   if (!user.emailVerified) throw new AppError("VALIDATION", t.errors.emailRequired, { reason: "EMAIL_REQUIRED" });
   const writePerson = await personStep(user, input);
   await enforceRateLimit(`registration:user:${user.id}`, REGISTRATION_LIMIT, t.errors.tooMany);
@@ -194,6 +196,8 @@ function register(user: CurrentUser, input: ExecutorRegistrationInput, party: Pa
   return transaction(async (tx) => {
     // Блокировка строки пользователя: двойная отправка формы выполняется последовательно.
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+    // Заявку могли отправить после первой проверки (requests, requireOrderer берёт ту же строку): решает эта, под блокировкой.
+    await assertNoOpenOrders(user.id, tx);
 
     const profileId = await upsertPendingProfile(tx, user.id, input, party);
     // Роль EXECUTOR уже выдана в identity (registerExecutor) и записана в проекцию: строка пользователя блокируется выше с ней.

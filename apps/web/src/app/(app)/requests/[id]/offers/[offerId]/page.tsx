@@ -161,6 +161,17 @@ function Money({ view, device }: { view: OfferViewModel; device: Device }) {
   );
 }
 
+/** Совет уточнить размеры до принятия цены и ссылка на переписку: под суммой, обычным текстом. */
+function SizesHint({ view }: { view: OfferViewModel }) {
+  if (!view.sizesHint) return null;
+  return (
+    <div>
+      <p className="max-w-measure text-body text-ink">{view.sizesHint}</p>
+      <TextLink href={view.chatHref}>{t.actions.chat}</TextLink>
+    </div>
+  );
+}
+
 function Conditions({ view }: { view: OfferViewModel }) {
   return (
     <Section title={t.conditions.title}>
@@ -285,7 +296,10 @@ export default async function OfferPage({ params }: Props) {
           }
           aside={
             <Stack gap="section">
-              <Money view={view} device={device} />
+              <Stack>
+                <Money view={view} device={device} />
+                <SizesHint view={view} />
+              </Stack>
               <Executor view={view} />
               <Reviews reviews={reviews} />
             </Stack>
@@ -302,7 +316,10 @@ export default async function OfferPage({ params }: Props) {
         {now}
         {secondary}
       </Stack>
-      <Money view={view} device={device} />
+      <Stack>
+        <Money view={view} device={device} />
+        <SizesHint view={view} />
+      </Stack>
       <Conditions view={view} />
       <Executor view={view} />
       <Reviews reviews={reviews} />

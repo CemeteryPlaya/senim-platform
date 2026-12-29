@@ -82,6 +82,26 @@ describe("экран предложения: состояния торга", () 
     if (device === "mobile") expect(out).toContain("data-action-dock");
   });
 
+  it.each(["mobile", "desktop"] as const)("%s в заявке нет размеров — под суммой совет уточнить их в чате; с размерами или дизайн-проектом совета нет", async (device) => {
+    h.device = device;
+    const { client, requestId, offerId } = await offered();
+    expect(text(await render(requestId, offerId))).not.toContain(t.noSizes);
+
+    await db.request.update({ where: { id: requestId }, data: { details: { unknown: ["size"] } } });
+    const out = await render(requestId, offerId);
+    expect(out).toContain(t.noSizes);
+    expect(out.indexOf(t.noSizes)).toBeGreaterThan(out.indexOf(t.money.title));
+    expect(primaries(out)).toHaveLength(1);
+
+    const file = await db.storedFile.create({
+      data: { storageKey: `test/design/${requestId}`, provider: "local", purpose: "REQUEST_DESIGN", contentType: "application/pdf", size: 1, sha256: "x", uploadedById: client.id, requestId },
+    });
+    expect(await render(requestId, offerId)).not.toContain(t.noSizes);
+    // Скрытый оператором проект мастер не видит — размеров у него нет.
+    await db.storedFile.update({ where: { id: file.id }, data: { hiddenAt: new Date() } });
+    expect(await render(requestId, offerId)).toContain(t.noSizes);
+  });
+
   it("смета: к оплате — цена без доплат, значения computeDealMoney (цена с тиынами)", async () => {
     const { requestId, offerId } = await offered();
     const opening = await openProposal(offerId);

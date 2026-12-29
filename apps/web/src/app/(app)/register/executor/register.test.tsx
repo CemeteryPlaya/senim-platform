@@ -7,6 +7,7 @@ import { count, hasClass, html } from "@/kit/test-utils";
 import { consentDocument, consentTextSha256 } from "@/modules/identity";
 import { computeDealMoney } from "@/modules/payments";
 import { AppError } from "@/platform/errors";
+import { withFeature } from "../../../../../test/factories/companies";
 import { SUPPORT_HREF } from "../../_shell/support";
 
 const h = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const h = vi.hoisted(() => ({
   unavailable: false,
   kyc: "NOT_SUBMITTED" as string | Error,
   canCorrect: true,
+  openOrders: false,
   deals: [] as { myRole: string }[],
   chosen: null as "CLIENT" | "EXECUTOR" | null,
   email: "erlan@mail.kz" as string | null | Error,
@@ -30,6 +32,7 @@ vi.mock("@/modules/identity", async (original) => ({
   getShellUser: async () => ({ user: h.unavailable ? null : h.user, unavailable: h.unavailable }),
   getMyRegistration: async () => h.registration,
   canCorrectIdentity: async () => h.canCorrect,
+  hasOpenOrders: async () => h.openOrders,
   getOwnContacts: async () => {
     if (h.email instanceof Error) throw h.email;
     return { phone: "+77000000000", instagram: null, email: h.email };
@@ -128,10 +131,63 @@ beforeEach(() => {
   h.unavailable = false;
   h.kyc = "NOT_SUBMITTED";
   h.canCorrect = true;
+  h.openOrders = false;
   h.deals = [];
   h.chosen = null;
   h.email = "erlan@mail.kz";
   h.form ={ pending: false, error: null, fieldErrors: {} };
+});
+
+describe("незаконченные заказы покупателя (ADR-023)", () => {
+  const first = ru.oneRole.ordersFirst;
+
+  it.each([undefined, "form", "check"])("шаг %s: вместо анкеты — «Сначала завершите свои заказы» и одно действие", async (step) => {
+    h.openOrders = true;
+    const out = await page(step);
+    expectScreen(out);
+    expect(out).toContain(first.now);
+    expect(count(out, "data-primary-action")).toBe(1);
+    expect(out).toMatch(new RegExp(`<button[^>]*data-primary-action[^>]*>(?:(?!</button>).)*${first.action}`));
+    expect(out).not.toContain(t.steps.form);
+  });
+
+  it("мастер после отказа: причина отказа видна, а «исправить» ведёт к заказам через смену роли", async () => {
+    h.openOrders = true;
+    h.user = person({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"], executor: { id: "e1", status: "REJECTED" } });
+    h.registration = registration("REJECTED", { rejectReason: "Нет фото работ" });
+    expect(await page()).toContain("Нет фото работ");
+    const out = await page("form");
+    expect(out).toContain(first.now);
+    expect(out).toContain('href="/switch-role?to=CLIENT&amp;returnTo=%2Frequests"');
+  });
+
+  it("анкета на проверке: заказы экрану статуса не мешают", async () => {
+    h.openOrders = true;
+    h.user = person({ role: "EXECUTOR", roles: ["CLIENT", "EXECUTOR"], executor: { id: "e1", status: "PENDING" } });
+    h.registration = registration("PENDING");
+    expect(await page()).toContain(t.status.pending.now);
+  });
+});
+
+describe("предупреждение до анкеты: с номера мастера не заказать (ADR-023)", () => {
+  it("флаг oneRole включён: видит каждый, кто подаёт анкету, и выбравший «Я мастер» на входе; «заявки сохранятся» — только покупателю", async () => {
+    await withFeature("oneRole", true, async () => {
+      expect(await page()).toContain(`${t.form.keepsBuyer} ${t.form.noNewOrders}`);
+      h.chosen = "EXECUTOR";
+      const out = await page();
+      expect(out).toContain(t.form.noNewOrders);
+      expect(out).not.toContain(t.form.keepsBuyer);
+      h.chosen = null;
+      h.user = person({ role: "EXECUTOR", roles: ["EXECUTOR"] });
+      expect(await page()).toContain(t.form.noNewOrders);
+    });
+  });
+
+  it("флаг выключен (по умолчанию): запрета нет — и предупреждения нет", async () => {
+    expect(await page()).not.toContain(t.form.noNewOrders);
+    h.chosen = "EXECUTOR";
+    expect(await page()).not.toContain(t.form.noNewOrders);
+  });
 });
 
 describe("регистрация мастера: кто что видит", () => {
